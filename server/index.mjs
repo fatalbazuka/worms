@@ -385,7 +385,8 @@ export function createApp({
         if (!limits.duel.hit(me.id)) throw new HttpError(429, 'слишком много дуэлей за час');
         const body = await readJson(req);
         const r = path.endsWith('/join') ? duels.join(me, body.code)
-          : duels.create(me, { opponent: body.opponent, code: body.code ?? null, link: body.link === true, theyFirst: body.theyFirst === true });
+          : body.random === true ? duels.random(me)
+            : duels.create(me, { opponent: body.opponent, code: body.code ?? null, link: body.link === true, theyFirst: body.theyFirst === true });
         if (r.error) throw new HttpError(r.status ?? 400, r.error);
         return r;
       }

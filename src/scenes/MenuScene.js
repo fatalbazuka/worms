@@ -514,12 +514,14 @@ export default class MenuScene extends Phaser.Scene {
       this.items.push(fill);
     }
     this.items.push(this.add.rectangle(0, y0, W, 2, 0xffffff, 0.09).setOrigin(0, 0));
+    // Главное в игре — дуэли, рейтинг и скины: у каждого своя вкладка.
+    // Задания, турниры и режимы — кнопками на «Бое»
     const tabs = [
       ['battle', 'Бой', 'battle', () => this.showRoot()],
-      ['tasks', 'Задания', 'tasks', () => this.showTasks()],
-      ['shop', 'Магазин', 'shop', () => this.showShop()],
-      // Топ и друзья — одна вкладка: сначала свои, переключатель «все» там же
-      ['top', 'Друзья', 'podium', () => { this.topFrom = 'tab'; this.showTop('rating', 'friends'); }],
+      ['duels', 'Дуэли', 'scroll', () => { this.duelsFrom = 'tab'; this.showDuels(); }],
+      // Топ и друзья — одна вкладка: сначала все и сезон, «Друзья» — переключателем
+      ['top', 'Рейтинг', 'podium', () => { this.topFrom = 'tab'; this.showTop('rating', 'all'); }],
+      ['skins', 'Скины', 'shirt', () => this.showShop()],
       ['account', 'Профиль', 'profile', () => this.openAccount()],
     ];
     const span = Math.min(W, 960);
@@ -536,8 +538,8 @@ export default class MenuScene extends Phaser.Scene {
         font(this.portrait && W < 640 ? 16 : 18, 800, on ? UI.accent : UI.textDim)).setOrigin(0.5);
       // Есть что забрать — красная точка на «Заданиях»
       // Красные точки — после первой победы: до неё новичку нужна одна «Играть»
-      if (!on && !isNewbie() && ((key === 'tasks' && rewardWaiting()) || (key === 'shop' && skinState().boxes > 0)
-        || (key === 'top' && (this.duelsTurn ?? 0) > 0))) {
+      if (!on && !isNewbie() && ((key === 'skins' && skinState().boxes > 0)
+        || (key === 'duels' && (this.duelsTurn ?? 0) > 0))) {
         this.items.push(this.add.circle(x + size * 0.55, y0 + h * 0.36 - size * 0.45, 9, 0xff4d4d)
           .setStrokeStyle(3, 0x0b1018));
       }
@@ -630,40 +632,43 @@ export default class MenuScene extends Phaser.Scene {
       this._levelBadge(inRow ? pillX : pad, inRow ? top + 156 : top + 222, lw);
     }
 
-    // --- «Играть» ---
-    // Самый первый раз «Играть» — это обучение: мишень, без ветра
+    // --- кнопки ---
+    // Самый первый раз — одна «Играть»: это обучение (мишень, без ветра).
+    // Дальше главное — «⚔️ ДУЭЛЬ» с соперником по силе; под ней — друг и
+    // быстрый бой с ботом; ещё ниже — задания, турниры и режимы
     const tutorial = onboardStage() === 'tutorial';
-    const playH = portrait ? 128 : 104;
-    // Под «Играть» — «Позвать друга» во всю ширину: бой с друзьями — вторая
-    // главная кнопка экрана, а не пункт в глубине меню
-    const friendH = portrait ? 84 : 66;
-    const lift = tutorial ? 0 : friendH + (portrait ? 14 : 10);
-    const playY = bottom - tabH - (portrait ? 168 : 124) - lift;
+    const rowW = Math.min(W - 48, 600);
     const choice = this.playChoice;
-    this._button('play', cx, playY, 'ИГРАТЬ',
-      tutorial ? 'Первый бой · научим стрелять'
-        : choice.level ? `Башня · бот «${BOT_LEVELS[choice.level].name}»` : 'Башня · вдвоём на одном телефоне',
-      () => this.start(tutorial ? tutorialMatch()
-        : choice.level === 'rookie' && onboardStage() === 'rookie' ? rookieMatch() : towerMatch(choice.level)),
-      { w: Math.min(W - 72, 560), h: playH, variant: 'primary', big: true });
-    // Под «Играть»: позвать друга на шахматную партию, ниже — соперник,
-    // режимы и всё с людьми. Новичку — только «Играть»: выбирать не из чего
-    if (!tutorial) {
-      const fy = playY + playH / 2 + (portrait ? 14 : 10) + friendH / 2;
-      this._button('friend', cx, fy, '⚔️ Позвать друга', 'дуэль · ходите по очереди, когда удобно',
-        () => this._inviteFriend(), { w: Math.min(W - 72, 560), h: friendH, titleSize: portrait ? 30 : 26, hintSize: portrait ? 17 : 15, variant: 'active' });
-      const subY = fy + friendH / 2 + (portrait ? 48 : 36) - (portrait ? 14 : 10);
-      const rowW = Math.min(W - 72, 560), gap = 10;
-      const subW = (rowW - gap * 2) / 3;
-      const sub = { w: subW, h: portrait ? 56 : 48, titleSize: 20 };
-      this._button('tower', cx - subW - gap, subY, 'Соперник', '', () => this.showTower(), sub);
-      this._button('modes', cx, subY, 'Режимы', '', () => this.showModes(), sub);
-      this._button('social', cx + subW + gap, subY, 'С друзьями', '', () => this.showSocial(), sub);
-      // Твой ход в дуэли — красный значок на «С друзьями»
-      const n = this.duelsTurn ?? 0;
-      if (n) {
-        this.items.push(this.add.circle(cx + subW * 1.5 + gap - 6, subY - sub.h / 2 + 4, 15, 0xff4d4d).setStrokeStyle(3, 0x0b1018));
-        this.items.push(this.add.text(cx + subW * 1.5 + gap - 6, subY - sub.h / 2 + 4, String(n), font(16, 900, '#ffffff')).setOrigin(0.5));
+    let playY, playH;
+    const quick = () => this.start(choice.level === 'rookie' && onboardStage() === 'rookie' ? rookieMatch() : towerMatch(choice.level));
+    if (tutorial) {
+      playH = portrait ? 128 : 104;
+      playY = bottom - tabH - (portrait ? 168 : 124);
+      this._button('play', cx, playY, 'ИГРАТЬ', 'Первый бой · научим стрелять', () => this.start(tutorialMatch()),
+        { w: Math.min(W - 72, 560), h: playH, variant: 'primary', big: true });
+    } else {
+      const chipH = portrait ? 58 : 48, rowH = portrait ? 86 : 70, duelH = portrait ? 124 : 100;
+      const chipY = bottom - tabH - 14 - chipH / 2;
+      const rowY = chipY - chipH / 2 - 12 - rowH / 2;
+      playY = rowY - rowH / 2 - 14 - duelH / 2;
+      playH = duelH;
+      this._button('duel', cx, playY, '⚔️ ДУЭЛЬ',
+        loggedIn() ? 'соперник по силе · ходите по очереди · на рейтинг' : 'с другом · ходите по очереди',
+        () => this.randomDuel(), { w: rowW, h: duelH, variant: 'primary', big: true });
+      const half = (rowW - 12) / 2;
+      this._button('friend', cx - half / 2 - 6, rowY, '👥 Позвать друга', 'дуэль с другом',
+        () => this._inviteFriend(), { w: half, h: rowH, variant: 'active', titleSize: portrait ? 26 : 22, hintSize: portrait ? 16 : 14 });
+      this._button('play', cx + half / 2 + 6, rowY, '▶ Быстрый бой',
+        choice.level ? `бот «${BOT_LEVELS[choice.level].name}» · без рейтинга` : 'вдвоём на одном телефоне',
+        quick, { w: half, h: rowH, titleSize: portrait ? 26 : 22, hintSize: portrait ? 16 : 14 });
+      // Чипы: задания (с точкой, если есть что забрать), турниры, режимы
+      const third = (rowW - 20) / 3;
+      const chip = { w: third, h: chipH, titleSize: portrait ? 21 : 18 };
+      this._button('tasks', cx - third - 10, chipY, '📋 Задания', '', () => this.showTasks(), chip);
+      this._button('tournaments', cx, chipY, '🏆 Турниры', '', () => this.openTournaments(), chip);
+      this._button('modes', cx + third + 10, chipY, '🎮 Режимы', '', () => this.showModes(), chip);
+      if (rewardWaiting()) {
+        this.items.push(this.add.circle(cx - third / 2 - 16, chipY - chipH / 2 + 4, 11, 0xff4d4d).setStrokeStyle(3, 0x0b1018));
       }
     }
     if (loggedIn()) this._refreshDuelBadge();
@@ -679,8 +684,8 @@ export default class MenuScene extends Phaser.Scene {
     // «Путь новичка» — пока не пройден: дуэль, рейтинг, скины. Иначе «Что
     // дальше» — одна строка над «Играть». До обучения — ничего: только «Играть»
     const path = tutorial ? null : pathState({ duelsLive: this.duelsLive ?? 0, pastTutorial: true });
-    if (path) areaBottom = this._pathRow(cx, areaBottom - 16, Math.min(W - 72, 560), path) - 22;
-    else if (!isNewbie()) areaBottom = this._goalLine(cx, areaBottom - 16, Math.min(W - 72, 560)) - 22;
+    // («Что дальше» с главного убрано: цель теперь — сезон и «Путь новичка»)
+    if (path) areaBottom = this._pathRow(cx, areaBottom - 16, Math.min(W - 48, 600), path) - 22;
     const pending = pendingSession();
     if (pending && Date.now() - pending.at < 15 * 60 * 1000) {
       const y = areaBottom - 30;
@@ -697,16 +702,21 @@ export default class MenuScene extends Phaser.Scene {
     if (dn > 0 || (tutorial && (this.duelsLive ?? 0) > 0)) {
       const y = areaBottom - 30;
       const one = dn === 1 && this.duelsNext;
-      this._button('duel-turn', cx, y, dn ? '⚔️ Твой ход в дуэли' : 'Мои дуэли',
-        dn ? (one ? `против ${this.duelsNext.name}` : `ждут твоего хода: ${dn}`) : 'ход соперника · бот напишет',
-        () => (one ? this.openDuel(this.duelsNext.id) : this.showDuels()),
-        { w: 360, h: 60, variant: dn ? 'active' : 'normal' });
-      areaBottom = y - 44;
+      this._button('duel-turn', cx, y - 6, dn ? (one ? `⚔️ Твой ход против ${this.duelsNext.name}` : '⚔️ Твой ход в дуэли') : 'Мои дуэли',
+        dn ? (one ? 'тап — ходить' : `ждут твоего хода: ${dn}`) : 'ход соперника · бот напишет',
+        () => (one ? this.openDuel(this.duelsNext.id) : (this.duelsFrom = 'tab', this.showDuels())),
+        { w: Math.min(W - 48, 600), h: 70, variant: dn ? 'active' : 'normal', titleSize: 24, hintSize: 15 });
+      areaBottom = y - 52;
     }
 
 
     // --- твой боец ---
-    const areaTop = coinY + 40;
+    // Сезон — плашкой под шапкой: сколько осталось и где ты. Тап — в рейтинг
+    let areaTop = coinY + 40;
+    if (onboardStage() !== 'tutorial' && loggedIn()) {
+      this._seasonCard(cx, coinY + 66, Math.min(W - 48, 600));
+      areaTop = coinY + 102;
+    }
     const areaH = areaBottom - areaTop;
     // Первый вход за день — бонус серии, одним окном поверх экрана
     // Новичку — никаких окон до первого боя: сначала «Играть», бонус подождёт
@@ -1284,7 +1294,7 @@ export default class MenuScene extends Phaser.Scene {
 
     // Только задания и серия: коробка и украшения — в магазине, достижения —
     // в профиле, позвать друга — в «С друзьями»
-    this._tabs('tasks');
+    this._tabs('battle');
   }
 
   /**
@@ -1449,7 +1459,7 @@ export default class MenuScene extends Phaser.Scene {
     row('shop-skins', 'Скины', `собрано ${st.owned.length} из ${SKINS.length} · любой — поштучно`, () => this.showSkins());
     row('shop-cosmetics', 'Украшения', 'трос, след, надгробие · заморозка серии', () => this.showCosmetics());
     row('shop-promo', '🎟 Промокод', 'подарок от друга или из канала', () => this._askPromo());
-    this._tabs('shop');
+    this._tabs('skins');
     this._scrollable(y + 20);
   }
 
@@ -1899,6 +1909,10 @@ export default class MenuScene extends Phaser.Scene {
     const stars = totalStars(challengeStars());
     const done = ascentDone().size;
     const modes = [
+      // Бой с ботом с выбором силы и бой по сети — раньше «Соперник» и
+      // «С друзьями» на главном; теперь главное там — дуэль
+      ['tower', 'Бой с ботом', 'выбери силу: Новичок, Боец, Снайпер · или вдвоём', () => this.showTower()],
+      ['online', 'Бой по сети', 'живой соперник прямо сейчас · на рейтинг', () => this.showOnline()],
       ['ascent', 'Кампания «Подъём»', `${ASCENT.length} боёв, монстры и боссы · пройдено ${done} из ${ASCENT.length}`, () => this.showAscent()],
       ['daily', 'Башня дня', 'одна башня на всех · таблица дня', () => this.showDailyTower()],
       ['challenges', 'Испытания', `задачи на три звезды · ★ ${stars} из ${CHALLENGES.length * 3}`, () => this.showChallenges()],
@@ -1914,7 +1928,7 @@ export default class MenuScene extends Phaser.Scene {
       const x = cols === 1 ? cx : cx + ((i % 2) ? 1 : -1) * (w / 2 + 12);
       const y = y0 + Math.floor(i / cols) * step;
       this._button(key, x, y, title, hint, go,
-        { w, h, titleSize: 28, hintSize: 17, variant: i < 2 ? 'primary' : 'normal' });
+        { w, h, titleSize: 28, hintSize: 17, variant: i < 2 ? 'active' : 'normal' });
     });
     this._back();
   }
@@ -2305,7 +2319,7 @@ export default class MenuScene extends Phaser.Scene {
     // С другом — всегда шахматная партия: каждый со своего телефона, когда удобно
     this._button('tower-friend', cx, y0 + step * 4, '⚔️ С другом', 'дуэль · каждый со своего телефона',
       () => this._inviteFriend(), big);
-    this._back();
+    this._back(() => this.showModes());
   }
 
   // ------------------------------------------------------- быстрая игра
@@ -2488,7 +2502,7 @@ export default class MenuScene extends Phaser.Scene {
     this._button('top', this.W - 300, this.bottomY(46), '🏆 Топ', '',
       () => { this.topFrom = 'online'; this.showTop(); }, { w: 170, h: 50 });
 
-    this._back(() => this.showSocial());
+    this._back(() => this.showModes());
     this._ensureLobby();
     this._showTables(this.lobby?.tables() ?? []);
   }
@@ -2620,6 +2634,34 @@ export default class MenuScene extends Phaser.Scene {
     }
     add(this.add.text(cx, top + ph - 44, `в конце сезона рейтинг сжимается к 1000 вдвое · в зачёт — от ${s.minGames} боёв`,
       font(15, 700, UI.textDim)).setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(pw - 40));
+  }
+
+  /**
+   * Плашка сезона на главном: «🏁 Сезон 1 · ещё 8 д» и справа «ты 5-й ›»
+   * (или «в зачёт: ещё 2 боя»). Данные — с сервера, раз в минуту.
+   */
+  _seasonCard(cx, y, w) {
+    const h = 54;
+    const g = this.add.graphics();
+    g.fillStyle(0x2a1f40, 0.96).fillRoundedRect(cx - w / 2, y - h / 2, w, h, 16);
+    g.lineStyle(3, 0xffd166, 0.85).strokeRoundedRect(cx - w / 2, y - h / 2, w, h, 16);
+    const left = this.add.text(cx - w / 2 + 18, y, '🏁 Сезон', font(20, 900, '#ffd166')).setOrigin(0, 0.5);
+    const right = this.add.text(cx + w / 2 - 18, y, 'награды ›', font(18, 800, '#ffe9c2')).setOrigin(1, 0.5);
+    const zone = this.add.zone(cx, y, w, h).setInteractive({ useHandCursor: true });
+    zone.on('pointerup', () => { if (!this._dragging) { haptic('tap'); this.topFrom = 'tab'; this.showTop('rating', 'all'); } });
+    this.items.push(g, left, right, zone);
+    this.buttons.season = { x: cx, y: y + this.oy, w, h, enabled: true };
+    const fill = (s) => {
+      if (!s || !left.active) return;
+      const d = Math.max(0, Math.ceil((s.endsAt - Date.now()) / 86400_000));
+      left.setText(`🏁 Сезон ${s.n} · ещё ${d} д`);
+      const me = s.me;
+      right.setText(me?.eligible ? `ты ${me.rank}-й ›` : me ? `в зачёт: ещё ${s.minGames - me.games} ›` : 'награды ›');
+      right.setColor(me?.eligible ? '#8ef0a0' : '#ffe9c2');
+    };
+    const now = Date.now();
+    if (this.seasonData && now - this.seasonData.at < 60_000) { fill(this.seasonData.s); return; }
+    fetchSeason().then((s) => { this.seasonData = { at: Date.now(), s }; fill(s); }).catch(() => {});
   }
 
   /**
@@ -3280,6 +3322,27 @@ export default class MenuScene extends Phaser.Scene {
    * карточкой в любой чат: кто первым примет, тот и ходит первым. Сам
    * вызвавший никого не ждёт — попадает в список дуэлей.
    */
+  /**
+   * «⚔️ ДУЭЛЬ»: соперник по силе одним тапом — сервер подберёт живого или
+   * из топа. Ходишь первым — сразу в бой.
+   */
+  async randomDuel() {
+    if (!loggedIn()) { this._inviteFriend(); return; }
+    this.duelsAt = 0;
+    this.duelsFrom = this.duelsFrom ?? 'tab';
+    this.showDuels();
+    this._duelNote('подбираю соперника по силе…');
+    try {
+      const d = await createDuel({ random: true });
+      trackStep('invite');
+      haptic('win');
+      this.openDuel(d.id);
+    } catch (e) {
+      this.showDuels();
+      this._duelNote(e.message || 'не вышло — попробуй ещё раз', 5000);
+    }
+  }
+
   async duelChallenge(friend = null) {
     this.duelsAt = 0;
     this.showDuels();
@@ -3386,7 +3449,8 @@ export default class MenuScene extends Phaser.Scene {
     // «Назад» — туда, откуда пришли: с главного (кнопка «Позвать друга»,
     // строка «Твой ход») — на главный, из «С друзьями» — туда
     const from = this.duelsFrom;
-    this._back(() => (from === 'social' && onboardStage() !== 'tutorial' ? this.showSocial() : this.showRoot()));
+    if (from === 'tab') this._tabs('duels');
+    else this._back(() => (from === 'social' && onboardStage() !== 'tutorial' ? this.showSocial() : this.showRoot()));
     if (!loggedIn()) {
       note.setText('Дуэли живут на сервере — открой игру в Telegram.');
       return;
@@ -3471,12 +3535,16 @@ export default class MenuScene extends Phaser.Scene {
     const can = live.length < (max ?? 5);
     // Новая партия — одна главная кнопка: карточка в любой чат
     const bw = Math.min(300, (Math.min(lw, 640) - 16) / 2);
-    this._button('duel-new-link', cx - bw / 2 - 8, endY, '⚔️ Позвать друга', 'карточкой в любой чат',
-      () => this.duelChallenge(), { w: bw, h: 72, enabled: can, variant: 'primary' });
-    this._button('duel-new-friend', cx + bw / 2 + 8, endY, 'Из друзей', 'список и знакомые',
+    // Сверху — соперник по силе одним тапом, под ним — с другом
+    this._button('duel-random', cx, endY, '⚔️ Соперник по силе', 'подберу живого или из топа · на рейтинг',
+      () => this.randomDuel(), { w: bw * 2 + 16, h: 76, enabled: can, variant: 'primary', titleSize: 28 });
+    const row2 = endY + 90;
+    this._button('duel-new-link', cx - bw / 2 - 8, row2, '👥 Позвать друга', 'карточкой в любой чат',
+      () => this.duelChallenge(), { w: bw, h: 72, enabled: can, variant: 'active' });
+    this._button('duel-new-friend', cx + bw / 2 + 8, row2, 'Из друзей', 'список и знакомые',
       () => { this.topFrom = 'tab'; this.showTop('rating', 'friends'); }, { w: bw, h: 72, enabled: can });
     if (!can) {
-      add(this.add.text(cx, endY + 46, `идёт ${live.length} из ${max} — доиграй одну, чтобы начать новую`,
+      add(this.add.text(cx, row2 + 46, `идёт ${live.length} из ${max} — доиграй одну, чтобы начать новую`,
         font(this.fs(12), 700, UI.textDim)).setOrigin(0.5, 0));
     }
     this._scrollable(endY + 80);

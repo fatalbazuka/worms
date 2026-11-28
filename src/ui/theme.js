@@ -268,6 +268,32 @@ const ICONS = {
     ctx.lineTo(s * 0.63, s * 0.38);
     ctx.stroke();
   },
+  // Свиток: дуэли по переписке
+  scroll: (ctx, s) => {
+    stroke(ctx, s);
+    ctx.beginPath();
+    ctx.moveTo(s * 0.3, s * 0.2); ctx.lineTo(s * 0.74, s * 0.2);
+    ctx.quadraticCurveTo(s * 0.84, s * 0.2, s * 0.84, s * 0.3);
+    ctx.quadraticCurveTo(s * 0.84, s * 0.38, s * 0.74, s * 0.38);
+    ctx.moveTo(s * 0.3, s * 0.2); ctx.quadraticCurveTo(s * 0.22, s * 0.2, s * 0.22, s * 0.3);
+    ctx.lineTo(s * 0.22, s * 0.72);
+    ctx.quadraticCurveTo(s * 0.22, s * 0.82, s * 0.32, s * 0.82); ctx.lineTo(s * 0.74, s * 0.82);
+    ctx.moveTo(s * 0.74, s * 0.2); ctx.lineTo(s * 0.74, s * 0.82);
+    ctx.moveTo(s * 0.34, s * 0.44); ctx.lineTo(s * 0.62, s * 0.44);
+    ctx.moveTo(s * 0.34, s * 0.58); ctx.lineTo(s * 0.62, s * 0.58);
+    ctx.moveTo(s * 0.34, s * 0.7); ctx.lineTo(s * 0.52, s * 0.7);
+    ctx.stroke();
+  },
+  // Футболка: скины
+  shirt: (ctx, s) => {
+    stroke(ctx, s);
+    ctx.beginPath();
+    ctx.moveTo(s * 0.38, s * 0.2); ctx.quadraticCurveTo(s * 0.5, s * 0.3, s * 0.62, s * 0.2);
+    ctx.lineTo(s * 0.84, s * 0.32); ctx.lineTo(s * 0.76, s * 0.46); ctx.lineTo(s * 0.68, s * 0.42);
+    ctx.lineTo(s * 0.68, s * 0.82); ctx.lineTo(s * 0.32, s * 0.82); ctx.lineTo(s * 0.32, s * 0.42);
+    ctx.lineTo(s * 0.24, s * 0.46); ctx.lineTo(s * 0.16, s * 0.32); ctx.closePath();
+    ctx.stroke();
+  },
   // Голова и плечи: профиль
   profile: (ctx, s) => {
     stroke(ctx, s);

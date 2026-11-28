@@ -131,15 +131,15 @@ await page.evaluate(() => {
 });
 const rootButtons = await page.evaluate(
   () => Object.keys(window.__WORMS__.scene.getScene('Menu').buttons));
-check('на главном экране «Играть», «Позвать друга», соперник, режимы, «С друзьями» и вкладки без турниров',
-  ['play', 'friend', 'tower', 'modes', 'social', 'top', 'account'].every((k) => rootButtons.includes(k))
-    && !rootButtons.includes('tournaments') && !rootButtons.includes('aim-mode'),
+check('на главном: «⚔️ ДУЭЛЬ», «Позвать друга», «Быстрый бой», задания, турниры, режимы; вкладки Бой·Дуэли·Рейтинг·Скины·Профиль',
+  ['duel', 'play', 'friend', 'tasks', 'tournaments', 'modes', 'battle', 'duels', 'top', 'skins', 'account'].every((k) => rootButtons.includes(k))
+    && !rootButtons.includes('social') && !rootButtons.includes('tower') && !rootButtons.includes('aim-mode'),
   rootButtons.join(', '));
 await menuTap('modes');
 const modeButtons = await page.evaluate(
   () => Object.keys(window.__WORMS__.scene.getScene('Menu').buttons));
-check('в режимах три: Подъём, Башня дня, Испытания (с друзьями — на главном)',
-  ['ascent', 'daily', 'challenges'].every((k) => modeButtons.includes(k))
+check('в режимах: бой с ботом, бой по сети, Подъём, Башня дня, Испытания',
+  ['tower', 'online', 'ascent', 'daily', 'challenges'].every((k) => modeButtons.includes(k))
     && !modeButtons.includes('social') && !modeButtons.includes('campaign') && !modeButtons.includes('quick'),
   modeButtons.join(', '));
 
@@ -343,7 +343,7 @@ check('быстрая игра против бота собирается',
 // --- быстрый бой онлайн: соперника нет — бой с ботом на башне ---
 await page.evaluate(() => window.__WORMS__.scene.getScene('Game').toMenu());
 await menuReady();
-await menuTap('social');
+await menuTap('modes');
 await menuTap('online');
 await menuTap('quickmatch');
 const searching = await page.evaluate(() => {

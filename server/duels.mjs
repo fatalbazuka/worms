@@ -101,6 +101,20 @@ export function createDuels({ db, players, friends, analytics, notify, social = 
                              and coalesce(reminded_turn, 0) != turn limit 200`),
     staleOpen: db.prepare(`select id from duel where status = 'open' and created_at < ? limit 200`),
     pinged: db.prepare("select count(*) as n from friend_ping where kind = 'duel_turn' and to_id = ? and day = ?"),
+    // «⚔️ ДУЭЛЬ» без друга: соперник по силе — сначала живой, кто заходил
+    // недавно и не занят, потом бот (server/simbots.mjs)
+    pickHuman: db.prepare(`select p.* from player p where p.id != $me and p.sim is null and p.tg_id is not null
+                             and p.banned_at is null and p.remind = 1 and p.app_at is not null and p.seen_at > $since
+                             and abs(p.rating - $r) <= 200
+                             and (select count(*) from duel d where (d.p1 = p.id or d.p2 = p.id) and d.status in ('open', 'active')) < 2
+                             and not exists (select 1 from duel d where d.status in ('open', 'active')
+                                              and ((d.p1 = $me and d.p2 = p.id) or (d.p1 = p.id and d.p2 = $me)))
+                           order by abs(p.rating - $r) + abs(random() % 80) limit 1`),
+    pickBot: db.prepare(`select p.* from player p where p.sim is not null and p.banned_at is null
+                           and (select count(*) from duel d where (d.p1 = p.id or d.p2 = p.id) and d.status in ('open', 'active')) < ${MAX_ACTIVE}
+                           and not exists (select 1 from duel d where d.status in ('open', 'active')
+                                            and ((d.p1 = $me and d.p2 = p.id) or (d.p1 = p.id and d.p2 = $me)))
+                         order by abs(p.rating - $r) + abs(random() % 60) limit 1`),
     // Ход бота (server/simbots.mjs): когда он «сходит» и кому уже написали
     botDue: db.prepare('update duel set bot_due = ?, deadline = ? where id = ?'),
     botReady: db.prepare(`select * from duel where status = 'active' and bot_due is not null and bot_due <= ?
@@ -331,6 +345,20 @@ export function createDuels({ db, players, friends, analytics, notify, social = 
     return { duel: view(d, me.id) };
   }
 
+  /**
+   * «⚔️ ДУЭЛЬ»: соперник по силе одним тапом. Живой — если кто-то рядом по
+   * рейтингу заходил за последние сутки и не занят; иначе — бот, если боты
+   * включены. Ходит первым тот, кто нажал: он здесь и готов.
+   */
+  function random(me) {
+    if (activeCount(me.id) >= MAX_ACTIVE) return { status: 409, error: `дуэлей уже ${MAX_ACTIVE} — доиграй одну` };
+    const botsOn = !['off', 'hide'].includes(db.prepare("select value from setting where key = 'simbots'").get()?.value);
+    const foe = q.pickHuman.get({ me: me.id, r: me.rating, since: now() - 86400_000 })
+      ?? (botsOn ? q.pickBot.get({ me: me.id, r: me.rating }) : null);
+    if (!foe) return { status: 404, error: 'сейчас некого подобрать — позови друга' };
+    return create(me, { opponent: foe.id });
+  }
+
   /** Принять дуэль по коду ссылки. */
   function join(me, rawCode) {
     const d = q.byCode.get(String(rawCode ?? '').toUpperCase());
@@ -523,7 +551,7 @@ export function createDuels({ db, players, friends, analytics, notify, social = 
   }
 
   return {
-    list, create, join, get, submit, submitBot, resign, tick, view, history,
+    list, create, random, join, get, submit, submitBot, resign, tick, view, history,
     byId: (id) => q.byId.get(Number(id)),
     byCode: (c) => q.byCode.get(String(c ?? '').toUpperCase()) ?? null,
   };

@@ -1032,6 +1032,11 @@ check('«твой ход» бот не пишет', !calls('sendMessage').some((
       && ready.myTurn === true && ready.botTurn?.team === 1 && ['weak', 'mid', 'strong'].includes(ready.botTurn.level)
       && bt.status === 200 && bt.data.duel.turn === 3 && bt.data.duel.myTurn === true && row?.player_id === duel.p2,
     `${t1.status} ${early.myTurn} ${earlyBot.status} ${pinged.length} ${JSON.stringify(ready.botTurn)} ${bt.status}`);
+  // «⚔️ ДУЭЛЬ»: соперник по силе одним тапом — живых нет, значит бот; ходит нажавший
+  const rnd = await call('POST', '/api/duels', { random: true }, H.token);
+  check('«⚔️ ДУЭЛЬ»: соперник по силе одним тапом (бот, если живых нет), ходит нажавший',
+    rnd.status === 200 && rnd.data.duel.myTurn === true && bots.some((b) => b.id === rnd.data.duel.opponent?.id),
+    `${rnd.status} ${JSON.stringify(rnd.data?.duel?.opponent)}`);
   // Выключатель у админа: hide — боты не играют и не видны в топе
   await shook({ message: { from: { id: ADMIN }, chat: { id: ADMIN, type: 'private' }, text: '/simbots hide' } });
   const rep = calls('sendMessage').at(-1)?.params.text ?? '';
