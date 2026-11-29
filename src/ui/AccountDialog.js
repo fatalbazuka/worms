@@ -1,6 +1,7 @@
 import {
-  loggedIn, syncMe, fetchHistory, donateInvoice, telegramLogin, ApiError, forgetLogin,
+  loggedIn, syncMe, fetchHistory, donateInvoice, telegramLogin, ApiError, forgetLogin, setEmailLogin,
 } from '../net/server.js';
+import { mountSiteAuth, siteAuthStyles } from './SiteAuth.js';
 import { player } from '../platform/player.js';
 import { leagueLabel } from '../platform/league.js';
 import {
@@ -103,8 +104,13 @@ function settingsRow(settings) {
 function guestView(box, render, onAch) {
   const note = inTelegram()
     ? 'Не получилось войти через Telegram. Проверь связь и попробуй ещё раз.'
-    : 'Кабинет, рейтинг и турниры работают в Telegram: открой игру через бота.';
+    : 'Войди — и будут дуэли, рейтинг, сезоны и турниры. Сыгранное без входа перенесётся в аккаунт.';
   const children = [el('h2', {}, 'Кабинет'), el('p', { class: 'acc-note' }, note)];
+  // На сайте — вход через Telegram, по почте или регистрация, прямо здесь
+  if (!inTelegram()) {
+    siteAuthStyles();
+    children.push(mountSiteAuth(el('div', { class: 'acc-auth' })));
+  }
   if (inTelegram()) {
     children.push(el('div', { class: 'acc-row' }, el('button', {
       class: 'acc-btn primary', type: 'button',
@@ -176,7 +182,49 @@ function profileView(box, { onTop, onTours, onAch, history }) {
     row2.append(el('button', { class: 'acc-btn', type: 'button',
       onclick: () => { forgetLogin(); location.reload(); } }, 'Выйти'));
   }
-  box.append(err, row, row2);
+  box.append(err, row, row2, siteLoginSection(p));
+}
+
+/**
+ * «Вход на сайте»: почта и пароль своего аккаунта — играть с компьютера
+ * на fatalbazuka.ru тем же аккаунтом. В Telegram пароль можно задать
+ * заново без старого (подтверждает подпись Telegram).
+ */
+function siteLoginSection(p) {
+  const wrap = el('div', {});
+  const has = Boolean(p.email || p.login);
+  const status = el('p', { class: 'acc-note' }, p.email
+    ? `Почта для входа на сайте: ${p.email}`
+    : p.login ? `Логин для входа на сайте: ${p.login}` : 'Задай почту и пароль — и играй с компьютера тем же аккаунтом.');
+  const msg = el('div', { class: 'acc-err', role: 'alert' });
+  const form = el('form', { class: 'acc-form', hidden: '' });
+  const email = el('input', { name: 'email', type: 'email', placeholder: 'почта', autocomplete: 'email', value: p.email ?? '' });
+  const pass = el('input', { name: 'password', type: 'password', placeholder: 'новый пароль, от 6 знаков', autocomplete: 'new-password' });
+  const cur = has && !inTelegram()
+    ? el('input', { name: 'current', type: 'password', placeholder: 'текущий пароль', autocomplete: 'current-password' }) : null;
+  const save = el('button', { class: 'acc-btn primary', type: 'submit' }, 'Сохранить');
+  form.append(email, pass, ...(cur ? [cur] : []), save);
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    msg.style.color = '';
+    msg.textContent = '';
+    save.disabled = true;
+    try {
+      const pl = await setEmailLogin(email.value.trim(), pass.value, cur?.value || null);
+      status.textContent = `Почта для входа на сайте: ${pl.email}`;
+      msg.style.color = '#8ef0a0';
+      msg.textContent = 'Готово: входи на сайте по этой почте и паролю.';
+      form.hidden = true;
+      syncMe();
+    } catch (ex) {
+      msg.textContent = ex instanceof ApiError ? ex.message : 'не вышло';
+    }
+    save.disabled = false;
+  });
+  const toggle = el('button', { class: 'acc-btn', type: 'button', onclick: () => { form.hidden = !form.hidden; } },
+    has ? 'Сменить почту или пароль' : 'Задать почту и пароль');
+  wrap.append(el('div', { class: 'ov-sec' }, 'Вход на сайте'), status, el('div', { class: 'acc-row' }, toggle), form, msg);
+  return wrap;
 }
 
 /** Поддержка звёздами: 10, 50 или 100 — счёт открывает сам Telegram. */

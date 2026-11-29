@@ -51,7 +51,10 @@
  *   GET  /api/shop                        → {items, skinStars, owned}  товары и что положено
  *   POST /api/shop/buy {item}             → {invoice}        box1 | box5 | skin-<id>
  *   POST /api/challenge {room, link}      → {id}             карточка «вызов на бой» для shareMessage
- *   POST /api/login {login, password}     → {token, player}  вход с сайта (логин и пароль выдаёт /web)
+ *   POST /api/login {login, password}     → {token, player}  вход с сайта: логин (выдаёт /web) или почта
+ *   POST /api/register {email, password, name} → {token, player}  регистрация с сайта по почте
+ *   POST /api/telegram/widget {id, first_name, …, auth_date, hash} → {token, player}  «Войти через Telegram» на сайте
+ *   POST /api/me/email {email, password, current?|initData?} → {player}  почта и пароль для входа с сайта
  *   GET  /api/save · PUT /api/save {key, value}            прогресс игры на сервере
  *   GET  /api/daily-tower                 → {day, seed, top, me, players}  «Башня дня»
  *   POST /api/daily-tower {day, won, turns, hp} → то же + accepted       итог попытки
@@ -62,8 +65,8 @@ import { createServer } from 'node:http';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDb, tx } from './db.mjs';
-import { newToken, tokenHash, verifyPassword } from './lib/accounts.js';
-import { verifyInitData } from './lib/telegram.js';
+import { newToken, tokenHash, verifyPassword, hashPassword } from './lib/accounts.js';
+import { verifyInitData, verifyLoginWidget } from './lib/telegram.js';
 import { settle } from './lib/elo.js';
 import { isCasualRoom } from './lib/rooms.js';
 import { HttpError, limiter, send, readJson, clientIp, serveStatic } from './http.mjs';
@@ -89,11 +92,11 @@ import { createSocial } from './social.mjs';
 export function createApp({
   db, botToken = '', trustProxy = false, staticDir = null, now = () => Date.now(),
   adminIds = [], publicUrl = '', telegramApiBase = 'https://api.telegram.org', secret = '', tz = 'Europe/Moscow',
-  log = console, mediaDir = null, appName = '', simRandom = Math.random,
+  log = console, mediaDir = null, appName = '', simRandom = Math.random, loginLimit = 10,
 }) {
   const admins = new Set(adminIds.map(Number).filter(Boolean));
   // login — подбор пароля: не больше 10 попыток в минуту с одного адреса
-  const limits = { write: limiter(120, 60_000), login: limiter(10, 60_000), media: limiter(30, 3600_000), promo: limiter(10, 60_000),
+  const limits = { write: limiter(120, 60_000), login: limiter(loginLimit, 60_000), media: limiter(30, 3600_000), promo: limiter(10, 60_000),
     // Новых дуэлей и входов по ссылке — не больше 20 в час на игрока
     duel: limiter(20, 3600_000) };
   // Картинки для сторис и клипы: лежат несколько дней (server/media.mjs)
@@ -175,6 +178,68 @@ export function createApp({
     if (!botToken) throw new HttpError(503, 'вход через Telegram не настроен');
     const v = await verifyInitData(String(body.initData ?? ''), botToken, { now: now() });
     if (!v.ok) throw new HttpError(401, v.reason);
+    return loginTgUser(v);
+  }
+
+  /**
+   * Вход с сайта кнопкой «Войти через Telegram» (виджет telegram.org):
+   * тот же аккаунт, что в мини-приложении, — по id пользователя Telegram.
+   */
+  async function telegramWidgetLogin(body) {
+    if (!botToken) throw new HttpError(503, 'вход через Telegram не настроен');
+    const v = await verifyLoginWidget(body, botToken, { now: now() });
+    if (!v.ok) throw new HttpError(401, v.reason);
+    return loginTgUser({ user: v.user, startParam: null });
+  }
+
+  /** Почта, пароль и имя для регистрации с сайта: ошибка — строкой. */
+  function checkEmail(email) {
+    const e = String(email ?? '').trim();
+    return e.length <= 254 && /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@.]{2,}$/.test(e) ? null : 'проверь почту';
+  }
+  function checkPassword(pw) {
+    const p = String(pw ?? '');
+    return p.length < 6 ? 'пароль — хотя бы 6 знаков' : p.length > 100 ? 'слишком длинный пароль' : null;
+  }
+  function cleanName(name) {
+    return String(name ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 24);
+  }
+
+  /** Регистрация с сайта: почта и пароль, без писем (подтверждения пока нет). */
+  function register(body) {
+    const err = checkEmail(body.email) ?? checkPassword(body.password);
+    if (err) throw new HttpError(400, err);
+    const name = cleanName(body.name);
+    if (name.length < 2) throw new HttpError(400, 'имя — хотя бы 2 буквы');
+    if (players.byEmail(body.email)) throw new HttpError(409, 'эта почта уже зарегистрирована — войди');
+    const p = players.createEmail(body.email, name, hashPassword(String(body.password)));
+    return { token: issueToken(p.id), player: players.view(p, { self: true }) };
+  }
+
+  /**
+   * Почта и пароль для входа с сайта — у своего аккаунта (например, из
+   * Telegram). Есть пароль — сменить можно, зная его, или с подписью
+   * Telegram (initData): так забытый пароль сбрасывается из мини-приложения.
+   */
+  async function setEmailLogin(me, body) {
+    const err = checkEmail(body.email) ?? checkPassword(body.password);
+    if (err) throw new HttpError(400, err);
+    if (me.pass_hash) {
+      let ok = body.current != null && verifyPassword(String(body.current), me.pass_hash);
+      if (!ok && body.initData && botToken) {
+        const v = await verifyInitData(String(body.initData), botToken, { now: now() });
+        ok = v.ok && me.tg_id != null && Number(v.user.id) === Number(me.tg_id);
+      }
+      if (!ok) throw new HttpError(403, 'неверный текущий пароль');
+    }
+    const other = players.byEmail(body.email);
+    if (other && other.id !== me.id) throw new HttpError(409, 'эта почта уже занята другим аккаунтом');
+    players.setEmail(me.id, body.email, hashPassword(String(body.password)));
+    return { player: players.view(players.byId(me.id), { self: true }) };
+  }
+
+  /** Вход пользователя Telegram (мини-приложение или виджет на сайте). */
+  function loginTgUser(v) {
     const photo = typeof v.user.photo_url === 'string' && /^https:\/\//.test(v.user.photo_url)
       ? v.user.photo_url.slice(0, 300) : null;
     // Новичок — кто игру ещё не открывал. Нажать /start в чате с ботом
@@ -391,10 +456,24 @@ export function createApp({
         return r;
       }
       case 'POST /api/telegram': return telegramLogin(await readJson(req));
+      case 'POST /api/telegram/widget': {
+        if (!limits.login.hit(ip)) throw new HttpError(429, 'слишком много попыток, подожди минуту');
+        return telegramWidgetLogin(await readJson(req));
+      }
+      case 'POST /api/register': {
+        if (!limits.login.hit(ip)) throw new HttpError(429, 'слишком много попыток, подожди минуту');
+        return register(await readJson(req));
+      }
+      case 'POST /api/me/email': {
+        const me = auth(req);
+        if (!limits.login.hit(ip)) throw new HttpError(429, 'слишком много попыток, подожди минуту');
+        return setEmailLogin(me, await readJson(req));
+      }
       case 'POST /api/login': {
         if (!limits.login.hit(ip)) throw new HttpError(429, 'слишком много попыток, подожди минуту');
         const { login, password } = await readJson(req);
-        const p = players.byLogin(login);
+        // Логин (выдан ботом через /web) или почта (регистрация с сайта)
+        const p = players.byLogin(login) ?? (String(login ?? '').includes('@') ? players.byEmail(login) : null);
         if (!p || !verifyPassword(password, p.pass_hash)) throw new HttpError(401, 'неверный логин или пароль');
         if (p.banned_at) throw new HttpError(403, 'аккаунт заблокирован');
         return { token: issueToken(p.id), player: players.view(p, { self: true }) };

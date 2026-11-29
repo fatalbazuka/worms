@@ -1436,6 +1436,8 @@ export default class MenuScene extends Phaser.Scene {
 
   /** Позвать друга: с входом — шахматная партия карточкой в чат, без — ссылка в игру. */
   _inviteFriend() {
+    // Гость на сайте: дуэли — с аккаунтом, сначала вход или регистрация
+    if (globalThis.WORMS_TELEGRAM_ONLY && !loggedIn() && !inTelegram()) { this.openAccount(); return; }
     markInvited();
     if (loggedIn()) { this.challengeFriend(); return; }
     const link = refLink();

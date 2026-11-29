@@ -10,7 +10,7 @@
 import { createServer } from 'node:http';
 import { openDb } from '../server/db.mjs';
 import { createApp } from '../server/index.mjs';
-import { signInitData } from '../server/lib/telegram.js';
+import { signInitData, signLoginWidget } from '../server/lib/telegram.js';
 
 const failures = [];
 function check(name, ok, detail = '') {
@@ -86,7 +86,7 @@ check('обычный игрок — не админ', a.player.admin === undefi
 let r = await call('POST', '/api/telegram', { initData: (await signed({ id: 5, first_name: 'X' })).replace('%22id%22%3A5', '%22id%22%3A6') });
 check('подделка подписи не проходит', r.status === 401, r.data?.error);
 r = await call('POST', '/api/register', { name: 'Вася', password: '1234' });
-check('входа по нику и паролю больше нет', r.status === 404);
+check('регистрации по одному нику нет: нужна почта', r.status === 400);
 
 // ----------------------------------------------------------------- дуэль
 await call('POST', '/api/result', { room: 'ROOM01', seed: 7, opponent: b.player.id, won: true }, a.token);
@@ -1157,6 +1157,60 @@ check('«твой ход» бот не пишет', !calls('sendMessage').some((
       && JSON.stringify(toV[0].params.reply_markup).includes(`rival=${U.player.id}`) && toV2.length === 1,
     `${toV.length} ${toV2.length} ${toV[0]?.params.text}`);
   clock = realNow;
+  xsrv.close();
+  xdb.close();
+}
+
+// --- сайт: регистрация по почте, вход по почте и через виджет Telegram ---
+{
+  const xdb = openDb(':memory:');
+  const xapp = createApp({
+    db: xdb, botToken: BOT, mediaDir, adminIds: [ADMIN], publicUrl: 'https://example.test/worms',
+    telegramApiBase: `http://127.0.0.1:${fakeTg.address().port}`, now: () => clock, loginLimit: 1000,
+    log: { warn() {}, log() {}, info() {}, error: console.error },
+  });
+  const xsrv = createServer(xapp);
+  await new Promise((res) => xsrv.listen(0, '127.0.0.1', res));
+  const at = `http://127.0.0.1:${xsrv.address().port}`;
+  const call = (method, path, body, token) => callAt(method, path, body, token, {}, at);
+  const reg = await call('POST', '/api/register', { email: 'Site.User@Example.com ', password: 'secret77', name: '  Новый   игрок ' });
+  check('регистрация по почте: аккаунт без Telegram, имя почищено, вход сразу',
+    reg.status === 200 && reg.data.token && reg.data.player.name === 'Новый игрок' && reg.data.player.email === 'site.user@example.com'
+      && reg.data.player.hasTelegram === false, JSON.stringify(reg.data));
+  const dup = await call('POST', '/api/register', { email: 'site.user@example.com', password: 'other123', name: 'Двойник' });
+  const bad = await call('POST', '/api/register', { email: 'not-an-email', password: 'secret77', name: 'Имя' });
+  const short = await call('POST', '/api/register', { email: 'x@y.ru', password: '123', name: 'Имя' });
+  check('регистрация: занятая почта, кривая почта и короткий пароль — отказ',
+    dup.status === 409 && bad.status === 400 && short.status === 400, `${dup.status} ${bad.status} ${short.status}`);
+  const byMail = await call('POST', '/api/login', { login: 'SITE.USER@example.com', password: 'secret77' });
+  const wrong = await call('POST', '/api/login', { login: 'site.user@example.com', password: 'nope1234' });
+  check('вход по почте и паролю; неверный пароль — 401',
+    byMail.status === 200 && byMail.data.player.id === reg.data.player.id && wrong.status === 401, `${byMail.status} ${wrong.status}`);
+
+  // Виджет на сайте — тот же аккаунт, что и мини-приложение
+  const viaApp = await call('POST', '/api/telegram', { initData: await signed({ id: 8801, first_name: 'Сайтовый' }) });
+  const widget = await signLoginWidget({ id: 8801, first_name: 'Сайтовый', username: 'site_tg', auth_date: String(Math.floor(clock / 1000)) }, BOT);
+  const viaWidget = await call('POST', '/api/telegram/widget', widget);
+  const forged = await call('POST', '/api/telegram/widget', { ...widget, id: 8802 });
+  const stale = await call('POST', '/api/telegram/widget',
+    await signLoginWidget({ id: 8801, first_name: 'Сайтовый', auth_date: String(Math.floor(clock / 1000) - 3 * 86400) }, BOT));
+  check('«Войти через Telegram» на сайте: тот же аккаунт; подделка и старая подпись — отказ',
+    viaWidget.status === 200 && viaWidget.data.player.id === viaApp.data.player.id && forged.status === 401 && stale.status === 401,
+    `${viaWidget.status} ${viaWidget.data?.player?.id} ${forged.status} ${stale.status}`);
+
+  // Почта для входа с сайта — у аккаунта из Telegram; сменить пароль — со старым или подписью Telegram
+  const T = viaApp.data.token;
+  const set1 = await call('POST', '/api/me/email', { email: 'tg.user@example.com', password: 'first123' }, T);
+  const login1 = await call('POST', '/api/login', { login: 'tg.user@example.com', password: 'first123' });
+  const noCur = await call('POST', '/api/me/email', { email: 'tg.user@example.com', password: 'second12' }, T);
+  const withInit = await call('POST', '/api/me/email', { email: 'tg.user@example.com', password: 'second12',
+    initData: await signed({ id: 8801, first_name: 'Сайтовый' }) }, T);
+  const login2 = await call('POST', '/api/login', { login: 'tg.user@example.com', password: 'second12' });
+  const taken = await call('POST', '/api/me/email', { email: 'site.user@example.com', password: 'zzz12345', current: 'second12' }, T);
+  check('почта для сайта у Telegram-аккаунта: вход тем же аккаунтом, смена — с паролем или подписью Telegram, чужая почта — нет',
+    set1.status === 200 && login1.data?.player?.id === viaApp.data.player.id && noCur.status === 403
+      && withInit.status === 200 && login2.status === 200 && taken.status === 409,
+    `${set1.status} ${login1.status} ${noCur.status} ${withInit.status} ${login2.status} ${taken.status}`);
   xsrv.close();
   xdb.close();
 }

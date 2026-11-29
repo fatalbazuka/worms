@@ -26,6 +26,10 @@ const CSS = `
 .acc-box input[aria-invalid="true"] { border-color: #ff6b6b; }
 .acc-err { min-height: 18px; margin: 10px 0 2px; font-size: 13px; color: #ff9a9a; }
 .acc-row { display: flex; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+.acc-form { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.acc-form[hidden] { display: none; }
+.acc-form input { padding: 11px 12px; border-radius: 10px; border: 2px solid #2a3550; background: #141b30; color: #fff; font: inherit; font-size: 15px; }
+.acc-auth { margin: 8px 0 14px; }
 .acc-btn { flex: 1 1 140px; padding: 12px 14px; font: inherit; font-size: 15px; font-weight: 800;
   color: #f4ece0; background: linear-gradient(#4a5263, #343a47); border: 2px solid #12151c;
   border-radius: 10px; cursor: pointer; }

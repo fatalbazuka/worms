@@ -383,6 +383,12 @@ const MIGRATIONS = [
   );
   create index if not exists feed_time on feed (created_at);
   `,
+  // 20: вход с сайта по почте и паролю (регистрация без Telegram) — почта
+  // в нижнем регистре, одна на аккаунт
+  `
+  alter table player add column email text;
+  create unique index if not exists player_email on player (email) where email is not null;
+  `,
 ];
 
 export function openDb(path) {

@@ -127,9 +127,29 @@ export async function telegramLogin() {
   }
 }
 
-/** Вход с сайта по логину и паролю, которые выдал админ (/web в боте). */
+/** Вход с сайта: логин (выдал админ через /web) или почта, и пароль. */
 export async function passwordLogin(login, password) {
   return signedIn(await call('POST', '/login', { login, password }));
+}
+
+/** Регистрация с сайта по почте: сразу и вход. */
+export async function registerEmail(email, password, name) {
+  return signedIn(await call('POST', '/register', { email, password, name }));
+}
+
+/** «Войти через Telegram» на сайте: данные от виджета telegram.org. */
+export async function telegramWidgetLogin(data) {
+  return signedIn(await call('POST', '/telegram/widget', data));
+}
+
+/**
+ * Почта и пароль для входа с сайта — у своего аккаунта. В Telegram вместо
+ * старого пароля годится подпись Telegram: так забытый пароль сбрасывается.
+ */
+export async function setEmailLogin(email, password, current = null) {
+  const initData = inTelegram() ? tgApi()?.initData ?? null : null;
+  const data = await call('POST', '/me/email', { email, password, ...(current ? { current } : {}), ...(initData ? { initData } : {}) });
+  return data.player;
 }
 
 /** Прогресс игры на сервере: { ключ: строка JSON }. null — не вышло. */

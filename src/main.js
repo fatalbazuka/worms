@@ -5,7 +5,8 @@ import GameScene from './scenes/GameScene.js';
 import { initTelegram, startRoom, screenInsets, inTelegram, botLink } from './platform/telegram.js';
 import { apiBase } from './net/server.js';
 import { applyUiClass } from './platform/device.js';
-import { loggedIn, telegramLogin, syncMe, track, fetchShop, passwordLogin } from './net/server.js';
+import { loggedIn, telegramLogin, syncMe, track, fetchShop } from './net/server.js';
+import { mountSiteAuth, siteAuthStyles } from './ui/SiteAuth.js';
 import { prefetchServerSave } from './platform/cloud.js';
 import { syncSkinsCloud, applyServerOwned } from './platform/skins.js';
 import { syncDailyCloud } from './platform/daily.js';
@@ -26,13 +27,14 @@ applyUiClass();
 // Английский — до того, как появится первый текст (экран входа тоже)
 installI18n(globalThis.Phaser);
 
-// Игра живёт в Telegram. На сервере env.js включает WORMS_TELEGRAM_ONLY, и
-// в обычном браузере вместо игры — ссылка на бота и вход по логину и
-// паролю (их выдаёт админ командой /web). Вошёл — тот же аккаунт, что в
-// Telegram, игра грузится как обычно. Локально и в тестах флага нет.
-if (globalThis.WORMS_TELEGRAM_ONLY && !inTelegram() && !loggedIn()) {
+// На сервере env.js включает WORMS_TELEGRAM_ONLY: в обычном браузере сначала
+// экран входа — «Войти через Telegram» (тот же аккаунт, что в боте), вход по
+// почте, регистрация или «Играть без входа». Гость дальше играет без
+// экрана входа (войти можно из кабинета). Локально и в тестах флага нет.
+const GUEST_KEY = 'worms.guest.v1';
+const guestChosen = () => { try { return localStorage.getItem(GUEST_KEY) === '1'; } catch { return false; } };
+if (globalThis.WORMS_TELEGRAM_ONLY && !inTelegram() && !loggedIn() && !guestChosen()) {
   await showTelegramGate();
-  await new Promise(() => {});   // дальше не грузимся, пока не вошли
 }
 
 async function showTelegramGate() {
@@ -46,25 +48,20 @@ async function showTelegramGate() {
     } catch { /* ссылки не будет — останется текст */ }
   }
   const gate = document.getElementById('gate');
-  if (!gate) return;
+  if (!gate) { await new Promise(() => {}); return; }
   gate.style.display = 'flex';
-  const a = gate.querySelector('a');
-  if (link) { a.href = link; a.textContent = `Открыть в Telegram`; } else a.remove();
-  // Вход по логину и паролю: удался — перезагрузка, игра поднимется уже с аккаунтом
-  const form = gate.querySelector('#gate-login');
-  const err = form?.querySelector('.gate-error');
-  form?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const btn = form.querySelector('button');
-    btn.disabled = true;
-    err.textContent = '';
-    try {
-      await passwordLogin(form.login.value.trim(), form.password.value);
-      location.reload();
-    } catch (ex) {
-      err.textContent = ex.message || 'не вышло';
-      btn.disabled = false;
-    }
+  const a = gate.querySelector('a.gate-tg');
+  if (a) { if (link) a.href = link; else a.remove(); }
+  siteAuthStyles();
+  // Вошёл — перезагрузка: игра поднимется уже с аккаунтом. Гость — играем дальше
+  await new Promise((resolve) => {
+    mountSiteAuth(gate.querySelector('#gate-auth'), {
+      guest: () => {
+        try { localStorage.setItem(GUEST_KEY, '1'); } catch { /* инкогнито — до закрытия вкладки */ }
+        gate.style.display = 'none';
+        resolve();
+      },
+    });
   });
 }
 

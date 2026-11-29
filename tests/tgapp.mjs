@@ -116,10 +116,10 @@ const menuReady = (p) => p.waitForFunction(() => window.__WORMS__?.scene.isActiv
 // --- обычный браузер при TELEGRAM_ONLY: заглушка со ссылкой на бота ---
 {
   const gate = await tgPage(0, null, { gateOnly: true });
-  await gate.waitForSelector('#gate a', { timeout: 15000 }).catch(() => {});
+  await gate.waitForSelector('#gate a.gate-tg', { timeout: 15000 }).catch(() => {});
   const g = await gate.evaluate(() => ({
     shown: getComputedStyle(document.getElementById('gate')).display !== 'none',
-    href: document.querySelector('#gate a')?.href ?? null,
+    href: document.querySelector('#gate a.gate-tg')?.href ?? null,
     game: Boolean(window.__WORMS__),
   }));
   check('вне Telegram — заглушка со ссылкой на бота, игра не грузится',
@@ -314,14 +314,14 @@ check('башня дня в Telegram: попытка в таблице, мест
   W.on('pageerror', (e) => errors.push(`[сайт] pageerror: ${e.message}`));
   await W.addInitScript(() => { globalThis.WORMS_TELEGRAM_ONLY = true; });
   await W.goto(URL, { waitUntil: 'domcontentloaded' });
-  const gate = await W.waitForSelector('#gate-login', { state: 'visible', timeout: 15000 }).then(() => true).catch(() => false);
-  await W.fill('#gate-login input[name=login]', 'admin.site');
-  await W.fill('#gate-login input[name=password]', 'wrong');
-  await W.click('#gate-login button');
-  const wrongMsg = await W.waitForFunction(() => document.querySelector('#gate .gate-error')?.textContent, null, { timeout: 8000 })
+  const gate = await W.waitForSelector('#gate .sa-form:not([hidden])', { state: 'visible', timeout: 15000 }).then(() => true).catch(() => false);
+  await W.fill('#gate .sa-form:not([hidden]) input[name=login]', 'admin.site');
+  await W.fill('#gate .sa-form:not([hidden]) input[name=password]', 'wrong');
+  await W.click('#gate .sa-form:not([hidden]) button');
+  const wrongMsg = await W.waitForFunction(() => document.querySelector('#gate .sa-error')?.textContent, null, { timeout: 8000 })
     .then((h) => h.jsonValue()).catch(() => '');
-  await W.fill('#gate-login input[name=password]', 'pw-12345');
-  await W.click('#gate-login button');
+  await W.fill('#gate .sa-form:not([hidden]) input[name=password]', 'pw-12345');
+  await W.click('#gate .sa-form:not([hidden]) button');
   await W.waitForFunction(() => window.__WORMS__?.scene.isActive('Menu'), null, { timeout: 40000 });
   const web = await W.evaluate(async () => {
     const { player } = await import('/src/platform/player.js');
@@ -341,10 +341,10 @@ check('башня дня в Telegram: попытка в таблице, мест
   X.on('pageerror', (e) => errors.push(`[сайт без tg] pageerror: ${e.message}`));
   await X.addInitScript(() => { globalThis.WORMS_TELEGRAM_ONLY = true; });
   await X.goto(URL, { waitUntil: 'domcontentloaded' });
-  await X.waitForSelector('#gate-login', { state: 'visible', timeout: 15000 });
-  await X.fill('#gate-login input[name=login]', 'exs');
-  await X.fill('#gate-login input[name=password]', 'exs123');
-  await X.click('#gate-login button');
+  await X.waitForSelector('#gate .sa-form:not([hidden])', { state: 'visible', timeout: 15000 });
+  await X.fill('#gate .sa-form:not([hidden]) input[name=login]', 'exs');
+  await X.fill('#gate .sa-form:not([hidden]) input[name=password]', 'exs123');
+  await X.click('#gate .sa-form:not([hidden]) button');
   await X.waitForFunction(() => window.__WORMS__?.scene.isActive('Menu'), null, { timeout: 40000 });
   const who = await X.evaluate(async () => {
     const { player } = await import('/src/platform/player.js');
