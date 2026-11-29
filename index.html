@@ -347,8 +347,9 @@
      окружения. -->
 <script src="./env.js"></script>
 
-<!-- Загрузка: Telegram SDK (только внутри Telegram) → Phaser → игра.
-     Phaser берётся со своего же сервера, CDN — запасной путь. -->
+<!-- Загрузка: Telegram SDK (только внутри Telegram) и Phaser — параллельно,
+     игра — когда готовы оба. Phaser берётся со своего же сервера, CDN —
+     запасной путь. -->
 <script>
   (function boot() {
     // Нужно ли грузить SDK Telegram. Telegram всегда передаёт параметры
@@ -379,15 +380,27 @@
       document.head.appendChild(s);
     }
 
+    // SDK и Phaser друг от друга не зависят: качаем оба сразу (раньше Phaser
+    // ждал, пока доедет telegram.org, — на медленной сети это секунды).
+    // Этап 'phaser' ставится, когда готовы оба: в журнале запуска «застрял
+    // после tg_sdk» по-прежнему значит «не доехал Phaser»
+    var sdkDone = !insideTelegram();
+    var phaserDone = false;
+    function maybeStart() {
+      if (!sdkDone || !phaserDone) return;
+      window.__BOOT.mark('phaser');
+      start();
+    }
+
     function loadPhaser(i) {
-      if (window.Phaser) { window.__BOOT.mark('phaser'); return start(); }
+      if (window.Phaser) { phaserDone = true; return maybeStart(); }
       if (i >= phaser.length) {
         var el = document.getElementById('fatal');
         el.style.display = 'flex';
         el.textContent = 'Не удалось загрузить Phaser 3. Проверьте сеть и обновите страницу.';
         return;
       }
-      load(phaser[i], function () { window.__BOOT.mark('phaser'); start(); },
+      load(phaser[i], function () { phaserDone = true; maybeStart(); },
         function () { loadPhaser(i + 1); });
     }
 
@@ -399,13 +412,11 @@
     }
 
     // Без SDK игра всё равно запустится — как в обычном браузере
-    if (insideTelegram()) {
-      load('https://telegram.org/js/telegram-web-app.js',
-        function () { window.__BOOT.mark('tg_sdk'); loadPhaser(0); },
-        function () { window.__BOOT.mark('tg_sdk'); loadPhaser(0); });
-    } else {
-      loadPhaser(0);
+    if (!sdkDone) {
+      var sdkLoaded = function () { window.__BOOT.mark('tg_sdk'); sdkDone = true; maybeStart(); };
+      load('https://telegram.org/js/telegram-web-app.js', sdkLoaded, sdkLoaded);
     }
+    loadPhaser(0);
   })();
 </script>
 </body>

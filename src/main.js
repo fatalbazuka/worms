@@ -7,9 +7,10 @@
  *   2. installI18n — до первого текста, экрана входа тоже;
  *   3. экран входа (#gate) — только с WORMS_TELEGRAM_ONLY из env.js, вне
  *      Telegram, без входа и без выбора «играть гостем»;
- *   4. prefetchServerSave — серверная копия прогресса (до 2 с);
- *   5. шрифт, профиль из облака Telegram и свод всех хранилищ (sync.js) —
- *      параллельно, всё до первой сцены: читаются синхронно;
+ *   4. prefetchServerSave — серверная копия прогресса (до 2 с); шрифт и
+ *      профиль из облака Telegram грузятся параллельно с ней;
+ *   5. свод всех хранилищ (sync.js) — после копии сервера; шрифт, профиль
+ *      и свод — всё до первой сцены: читаются синхронно;
  *   6. аккаунт (syncMe или вход по подписи Telegram) и событие open — фоном;
  *      серверная копия не прочиталась или вход случился сейчас —
  *      resyncServerSave (sync.js) сводит прогресс с сервером заново;
@@ -94,9 +95,11 @@ async function showTelegramGate() {
 // старта: имя и рейтинг читаются синхронно, второго шанса подменить их нет.
 // Копия прогресса с сервера — до сведения облаков: с сайта по логину она
 // единственная, в Telegram — вторая к облаку Telegram
+// Шрифт и профиль от сервера не зависят — ждём их параллельно с ним
+const fontAndProfile = Promise.all([loadUiFont(), loadCloudProfile()]);
 await prefetchServerSave();
 globalThis.__BOOT?.mark('save');
-await Promise.all([loadUiFont(), loadCloudProfile(), syncAllClouds()]);
+await Promise.all([fontAndProfile, syncAllClouds()]);
 globalThis.__BOOT?.mark('clouds');
 
 // Аккаунт. Профиль помнит, что вход был, а токена уже нет (вышли в другой
