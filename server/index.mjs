@@ -138,7 +138,7 @@ export function createApp({
   const admin = createAdmin({ db, players, analytics, tournaments, shop, saves, api, now, log });
   // Дуэли заводятся ниже (им нужны друзья, а друзьям — бот): боту — ссылка
   bot = createBot({ db, api, players, tournaments, analytics, admin, adminIds: admins, publicUrl, tz, now, log, appName, promos,
-    duels: () => duels, bootlog, simbots: () => simbots, seasons: () => seasons });
+    duels: () => duels, bootlog, simbots: () => simbots, seasons: () => seasons, shop });
   const notify = (...a) => bot.notify(...a);
   weekly = createWeekly({ db, tournaments, shop, notify, tz, now, log });
   const friends = createFriends({ db, players, analytics, now, log, notify, invite: (...a) => bot.inviteDuel(...a) });
