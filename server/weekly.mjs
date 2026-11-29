@@ -5,9 +5,15 @@
  * Создаётся один раз за неделю: если турнир недели с этой недели уже есть
  * (в любом статусе), второй не появится, — так же и после перезапуска.
  * Сразу после создания бот один раз зовёт тех, кто не отписался от
- * напоминаний (/mute). Чемпиону сверх обычного (титул, +25 к рейтингу) —
- * коробки со скинами.
+ * напоминаний (/mute). Чемпиону сверх обычного (титул, +CHAMPION_BONUS к
+ * рейтингу) — коробки со скинами (onFinish из tournaments.finish).
+ *
+ * Подводный камень: в тексте анонса пояс зашит как «(МСК)», хотя он берётся
+ * из BOT_TZ: сменят пояс — поправить и текст.
  */
+import { tzParts, zonedTime } from './lib/tz.js';
+import { CHAMPION_BONUS } from './tournaments.mjs';
+
 export const WEEKLY_PREFIX = 'Турнир недели';
 export const WEEKLY_SIZE = 16;
 export const WEEKLY_BOXES = 3;
@@ -21,27 +27,12 @@ export function createWeekly({ db, tournaments, shop, notify = async () => null,
                             where tg_id is not null and banned_at is null and remind = 1`),
   };
 
-  /** Части даты в поясе бота. */
-  function parts(ms) {
-    const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
-      timeZone: tz, hourCycle: 'h23', weekday: 'short', year: 'numeric', month: '2-digit', day: '2-digit',
-      hour: '2-digit', minute: '2-digit',
-    }).formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
-    const wd = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(p.weekday);
-    return { y: +p.year, m: +p.month, d: +p.day, h: +p.hour, min: +p.minute, wd };
-  }
-
   /** Момент «день y-m-d, час h» в поясе бота, мс. */
-  function at(y, m, d, h) {
-    const guess = Date.UTC(y, m - 1, d, h);
-    const p = parts(guess);
-    const shift = Date.UTC(p.y, p.m - 1, p.d, p.h) - guess;
-    return guess - shift;
-  }
+  const at = (y, m, d, h) => zonedTime(tz, y, m, d, h);
 
   /** Начало недели (понедельник 00:00) и старт турнира этой недели. */
   function week(ms = now()) {
-    const p = parts(ms);
+    const p = tzParts(ms, tz);
     const back = (p.wd + 6) % 7;                   // сколько дней назад был понедельник
     const mon = new Date(Date.UTC(p.y, p.m - 1, p.d - back));
     const start = new Date(Date.UTC(p.y, p.m - 1, p.d - back + (START_DAY + 6) % 7));
@@ -60,7 +51,7 @@ export function createWeekly({ db, tournaments, shop, notify = async () => null,
     try {
       const text = `🏆 ${t.name}: запись открыта!\n`
         + `Старт в субботу в ${START_HOUR}:00 (МСК), ${WEEKLY_SIZE} мест, бесплатно.\n`
-        + `Чемпиону — титул, +25 к рейтингу и ${WEEKLY_BOXES} коробки со скинами.\n\n/mute — не присылать такое`;
+        + `Чемпиону — титул, +${CHAMPION_BONUS} к рейтингу и ${WEEKLY_BOXES} коробки со скинами.\n\n/mute — не присылать такое`;
       for (const r of q.recipients.all()) {
         try {
           if (await notify(r.id, text, { tour: t.id })) sent++;

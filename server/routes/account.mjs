@@ -1,0 +1,68 @@
+/**
+ * Маршруты: вход, профиль, прогресс на сервере, служебное.
+ *
+ *   POST /api/telegram {initData}              → {token, player}   вход по подписи мини-приложения (без лимита входа)
+ *   POST /api/telegram/widget {id, …, hash}    → {token, player}   «Войти через Telegram» на сайте   · лимит login по IP
+ *   POST /api/register {email, password, name} → {token, player}   регистрация с сайта по почте      · лимит login по IP
+ *   POST /api/login {login, password}          → {token, player}   логин (/web) или почта            · лимит login по IP
+ *   POST /api/me/email {email, password, current?|initData?} → {player}  auth, потом лимит login по IP
+ *   GET  /api/me                               → {player}
+ *   GET  /api/me/history                       → {items}           бои: по сети, турниры, дуэли
+ *   GET  /api/save · PUT /api/save {key, value} → {items} · {ok}   прогресс игры (тело PUT — до 80 КБ)
+ *   POST /api/event {name, props}              → {ok}              статистика: open | battle | step
+ *   POST /api/boot {outcome, stage, …}         → {ok}              журнал запусков, без входа (тело до 8 КБ)
+ *   GET  /api/config                           → {bot, stars}
+ *   GET  /api/health                           → {ok: true}
+ * Подробности входа — server/auth.mjs.
+ */
+import { HttpError, readJson } from '../http.mjs';
+import { TOO_MANY_TRIES } from '../router.mjs';
+
+export function accountRoutes({ auth, limits, players, saves, matches, analytics, bootlog, bot, api }) {
+  const tooManyTries = (ip) => limits.check('login', ip, TOO_MANY_TRIES);
+  return [
+    { method: 'GET', path: '/api/health', run: () => ({ ok: true }) },
+    { method: 'GET', path: '/api/config', run: () => ({ bot: bot.username || null, stars: api.enabled }) },
+
+    { method: 'POST', path: '/api/telegram', run: async ({ req }) => auth.telegramLogin(await readJson(req)) },
+    { method: 'POST', path: '/api/telegram/widget', run: async ({ req, ip }) => {
+      tooManyTries(ip);
+      return auth.telegramWidgetLogin(await readJson(req));
+    } },
+    { method: 'POST', path: '/api/register', run: async ({ req, ip }) => {
+      tooManyTries(ip);
+      return auth.register(await readJson(req));
+    } },
+    { method: 'POST', path: '/api/login', run: async ({ req, ip }) => {
+      tooManyTries(ip);
+      return auth.passwordLogin(await readJson(req));
+    } },
+    { method: 'POST', path: '/api/me/email', run: async ({ req, ip }) => {
+      const me = auth.me(req);
+      tooManyTries(ip);
+      return auth.setEmailLogin(me, await readJson(req));
+    } },
+
+    { method: 'GET', path: '/api/me', run: ({ req }) => ({ player: players.view(auth.me(req), { self: true }) }) },
+    { method: 'GET', path: '/api/me/history', run: ({ req }) => matches.history(auth.me(req)) },
+
+    { method: 'GET', path: '/api/save', run: ({ req }) => ({ items: saves.all(auth.me(req).id) }) },
+    { method: 'PUT', path: '/api/save', run: async ({ req }) => {
+      const me = auth.me(req);
+      // Значение — до 32 КБ (saves.mjs), в JSON ещё и экранированное
+      const { key, value } = await readJson(req, 80 * 1024);
+      const err = saves.put(me.id, String(key ?? ''), value);
+      if (err) throw new HttpError(400, err);
+      return { ok: true };
+    } },
+
+    { method: 'POST', path: '/api/event', run: async ({ req }) => {
+      const me = auth.me(req);
+      const body = await readJson(req);
+      return { ok: analytics.record(me, body.name, body.props) };
+    } },
+    // Журнал запусков: без входа — застревают как раз до него.
+    // Общий лимит записи уже стоит; тело — несколько килобайт
+    { method: 'POST', path: '/api/boot', run: async ({ req, ip }) => ({ ok: bootlog.record(await readJson(req, 8 * 1024), ip) }) },
+  ];
+}

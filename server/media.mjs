@@ -9,6 +9,10 @@
  * WebM из Android-браузера Telegram в сторис не возьмёт — если на сервере
  * есть ffmpeg, клип перекодируется в MP4 (H.264). Нет ffmpeg — остаётся как
  * есть: сохранить его можно, в сторис — нет (клиент это видит по ext).
+ *
+ * upload(req) — из POST /api/media (лимит media в маршруте); serve() — из
+ * handle (index.mjs), без входа: адрес — 24 случайных hex-знака. Отдача
+ * понимает Range (видео в WebView просит кусками) и CORS для Telegram Web.
  */
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';

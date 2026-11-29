@@ -1,0 +1,53 @@
+/**
+ * Маршруты дуэлей по переписке (логика — server/duels.mjs).
+ *
+ *   GET  /api/duels                         → {items, myTurn, max}
+ *   POST /api/duels {opponent} | {code} | {link} | {random: true}, + theyFirst → {duel, existing?}  · лимит duel
+ *   POST /api/duels/join {code}             → {duel}   принять по ссылке                           · лимит duel
+ *   GET  /api/duels/:id                     → {duel}   с историей ходов; отмечает «смотрит сейчас»
+ *   POST /api/duels/:id/turn {turn, cmds, state, hash, prevHash, prevTurn, over, winner} → {duel, repeated?}
+ *   POST /api/duels/:id/botturn {…}         → {duel}   ход соперника-бота, разыгранный у этого игрока
+ *   POST /api/duels/:id/resign              → {duel}
+ * Ход — приказы и снимок: тело до 96 КБ. Ошибка дуэли — {status, error[, duel]}
+ * из duels.mjs; вместе с ошибкой клиент получает свежую дуэль (поле duel).
+ * Лимит duel (20 в час на игрока) общий с POST /api/room/knock.
+ */
+import { HttpError, readJson } from '../http.mjs';
+import { notFound } from '../router.mjs';
+
+const TURN_BODY = 96 * 1024;
+
+export function duelRoutes({ auth, limits, duels }) {
+  /** Ответ duels.* с полем error — в HttpError (status, текст, свежая дуэль). */
+  const fail = (r) => { if (r.error) throw new HttpError(r.status ?? 400, r.error, r.duel ? { duel: r.duel } : {}); return r; };
+  return [
+    { method: 'GET', path: '/api/duels', run: ({ req }) => duels.list(auth.me(req).id) },
+    ...['/api/duels', '/api/duels/join'].map((path) => ({ method: 'POST', path, run: async ({ req }) => {
+      const me = auth.me(req);
+      limits.check('duel', me.id, 'слишком много дуэлей за час');
+      const body = await readJson(req);
+      const r = path.endsWith('/join') ? duels.join(me, body.code)
+        : body.random === true ? duels.random(me)
+          : duels.create(me, { opponent: body.opponent, code: body.code ?? null, link: body.link === true, theyFirst: body.theyFirst === true });
+      if (r.error) throw new HttpError(r.status ?? 400, r.error);
+      return r;
+    } })),
+    // auth — раньше разбора метода: чужой метод без входа получает 401, со входом — 404
+    { method: '*', path: /^\/api\/duels\/(\d+)(?:\/(turn|botturn|resign))?$/, run: async ({ req, match }) => {
+      const me = auth.me(req);
+      const [, id, action = ''] = match;
+      switch (`${req.method} ${action}`) {
+        case 'GET ': {
+          const d = duels.get(me.id, id);
+          if (!d) throw new HttpError(404, 'нет такой дуэли');
+          return { duel: d };
+        }
+        case 'POST turn': return fail(await duels.submit(me, id, await readJson(req, TURN_BODY)));
+        // Ход соперника-бота, разыгранный у этого игрока (server/simbots.mjs)
+        case 'POST botturn': return fail(await duels.submitBot(me, id, await readJson(req, TURN_BODY)));
+        case 'POST resign': return fail(await duels.resign(me, id));
+        default: throw notFound();
+      }
+    } },
+  ];
+}

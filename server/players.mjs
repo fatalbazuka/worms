@@ -1,17 +1,31 @@
 /**
  * Игроки: заводятся из Telegram (вход в мини-приложение или /start в
- * боте), id — tg<id>. Здесь же вид игрока наружу и статистика кабинета.
+ * боте), id — tg<id>; аккаунты сайта (почта или логин от админа) и боты —
+ * u<hex>. Здесь же вид игрока наружу (view), Эло-итог (rate), топы, код
+ * игрока, бан, поиск для админки, история боёв по сети.
+ *
+ * Главное: createPlayers({db, now, adminIds}); skinSql(idCol) — SQL надетого
+ * скина из копии прогресса (save_kv, ключ 'worms.skins.v1' — это ключ
+ * localStorage игры, переименовывать нельзя).
+ *
+ * Подводные камни:
+ *   • view(p, {self: true}) пишет в базу: codeOf() выдаёт код при первом показе;
+ *   • view().telegram всегда true (даже у почты) — поле устарело, но форма
+ *     ответа общая с выкаченными клиентами; честное — hasTelegram;
+ *   • место (rank) и топ не считают забаненных и ботов при /simbots hide
+ *     (SIMBOTS_HIDDEN_SQL), то же правило — в seasons.mjs и social.mjs;
+ *   • name_key — логин для сайта (исторически «ник в нижнем регистре»).
  */
 import { randomBytes, randomInt } from 'node:crypto';
 import { START_RATING } from './lib/elo.js';
 import { displayName } from './lib/telegram.js';
+import { CODE_ABC } from './lib/rooms.js';
+import { SIMBOTS_HIDDEN_SQL } from './simbots.mjs';
 
 /** Надетый скин игрока idCol из его прогресса на сервере; битая копия — null. */
 export const skinSql = (idCol) => `(select case when json_valid(s.value) then json_extract(s.value, '$.equipped') end
   from save_kv s where s.player_id = ${idCol} and s.key = 'worms.skins.v1')`;
 const SKIN_SQL = skinSql('player.id');
-
-const CODE_ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 export function createPlayers({ db, now = () => Date.now(), adminIds = new Set() }) {
   const q = {
@@ -31,13 +45,13 @@ export function createPlayers({ db, now = () => Date.now(), adminIds = new Set()
                         values (?, ?, null, null, ?, ?, ?, ?, ?)`),
     update: db.prepare('update player set name = ?, photo = coalesce(?, photo), seen_at = ? where id = ?'),
     rank: db.prepare(`select count(*) + 1 as rank from player where wins + losses > 0 and banned_at is null and rating > ?
-                       and (sim is null or not exists (select 1 from setting where key = 'simbots' and value = 'hide'))`),
+                       and (sim is null or not ${SIMBOTS_HIDDEN_SQL})`),
     // skin — надетый скин из прогресса на сервере (save_kv): топ показывает
     // игроков в их модельках. Битая копия — null, а не ошибка всего топа
     top: db.prepare(`select id, name, photo, rating, wins, losses, tourney_wins, ${SKIN_SQL} as skin from player
                      where wins + losses > 0 and banned_at is null
                        -- боты (server/simbots.mjs) прячутся из таблицы по /simbots hide
-                       and (sim is null or not exists (select 1 from setting where key = 'simbots' and value = 'hide'))
+                       and (sim is null or not ${SIMBOTS_HIDDEN_SQL})
                      order by rating desc, wins desc, created_at asc limit ?`),
     topTourney: db.prepare(`select id, name, photo, rating, wins, losses, tourney_wins, ${SKIN_SQL} as skin from player
                             where tourney_wins > 0 and banned_at is null order by tourney_wins desc, rating desc limit ?`),

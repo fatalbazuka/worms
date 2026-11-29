@@ -1,0 +1,43 @@
+/**
+ * Жизнь сервера по часам — для main-блока server/index.mjs (тесты зовут
+ * tick() модулей сами, с подкрученным временем).
+ *
+ * startTicker: раз в TICK_MS по очереди, каждый шаг в своём try/catch —
+ * сбой одного не останавливает остальные:
+ *   tournaments.tick — автостарт по времени, матчи, вышедшие за окно;
+ *   weekly.tick      — «Турнир недели» (только когда бот настроен: иначе
+ *                      анонс ушёл бы в никуда);
+ *   bot.remind       — вечернее напоминание о серии;
+ *   duels.tick       — просроченный ход — пропуск, за 2 часа — напоминание,
+ *                      досылка «твой ход», ход бота наступил;
+ *   simbots.tick     — партии ботов между собой и вызовы людям, днём;
+ *   seasons.tick     — сезон кончился: награды, сброс, следующий.
+ *
+ * keepSetupBot: настроить бота (вебхук, меню, команды); Telegram мог быть
+ * недоступен при запуске — пробуем снова каждые RETRY_MS, пока не выйдет.
+ */
+export const TICK_MS = 30_000;
+const RETRY_MS = 5 * 60_000;
+
+/** @returns {() => void} остановить тикер */
+export function startTicker(handle, { log = console, every = TICK_MS } = {}) {
+  const timer = setInterval(() => {
+    try { handle.tournaments.tick(); } catch (e) { log.error('[tournaments] tick', e); }
+    if (handle.bot.username) {
+      try { handle.weekly.tick(); } catch (e) { log.error('[weekly] tick', e); }
+    }
+    handle.bot.remind().catch((e) => log.error('[bot] напоминания', e));
+    handle.duels.tick().catch((e) => log.error('[duels] tick', e));
+    try { handle.simbots.tick(); } catch (e) { log.error('[simbots] tick', e); }
+    try { handle.seasons.tick(); } catch (e) { log.error('[seasons] tick', e); }
+  }, every);
+  return () => clearInterval(timer);
+}
+
+/** Настраивать бота, пока не выйдет (handle.setupBot → true). */
+export function keepSetupBot(handle, { log = console } = {}) {
+  const attempt = () => handle.setupBot()
+    .then((ok) => { if (!ok) setTimeout(attempt, RETRY_MS); })
+    .catch((e) => { log.warn('[bot] настройка не удалась', e.message); setTimeout(attempt, RETRY_MS); });
+  attempt();
+}

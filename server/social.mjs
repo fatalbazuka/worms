@@ -16,6 +16,7 @@
  *     server/friends.mjs — им не дублируем.
  */
 import { leagueOf, LEAGUES } from './seasons.mjs';
+import { SIMBOTS_HIDDEN_SQL } from './simbots.mjs';
 
 /** Подарок за первую в сезоне лигу. */
 export const LEAGUE_GIFTS = {
@@ -28,7 +29,6 @@ export const LEAGUE_GIFTS = {
 };
 const STREAKS = new Set([3, 5, 7, 10, 15, 20]);
 const FEED_KEEP = 7 * 86400_000;
-const DAY_FROM = 9, DAY_TO = 23;
 const RIVALS_PER_WIN = 3;
 
 export function createSocial({ db, players, analytics, seasons, friends = null, notify = async () => null, now = () => Date.now(), log = console }) {
@@ -36,8 +36,7 @@ export function createSocial({ db, players, analytics, seasons, friends = null, 
     feedAdd: db.prepare('insert into feed (kind, player_id, text, created_at) values (?, ?, ?, ?)'),
     feedPrune: db.prepare('delete from feed where created_at < ?'),
     feed: db.prepare(`select f.kind, f.text, f.created_at from feed f left join player p on p.id = f.player_id
-                      where p.id is null or p.sim is null
-                         or not exists (select 1 from setting where key = 'simbots' and value = 'hide')
+                      where p.id is null or p.sim is null or not ${SIMBOTS_HIDDEN_SQL}
                       order by f.id desc limit ?`),
     reached: db.prepare('select league from league_reward where season_id = ? and player_id = ?'),
     reach: db.prepare('insert or ignore into league_reward (season_id, player_id, league, created_at) values (?, ?, ?, ?)'),
@@ -97,8 +96,7 @@ export function createSocial({ db, players, analytics, seasons, friends = null, 
   /** Обогнал людей в общем рейтинге — им бот: «верни место». */
   async function rivals(w, loserId, before, after) {
     if (!(after > before)) return 0;
-    const h = analytics.hourOf();
-    if (h < DAY_FROM || h >= DAY_TO) return 0;
+    if (!analytics.isDaytime()) return 0;
     const day = analytics.dayOf();
     const due = [];
     for (const p of q.passed.all({ me: w.id, skip: loserId ?? '', before, after })) {
