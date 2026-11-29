@@ -18,7 +18,8 @@
  * Известные расхождения: пароль здесь 6–64 знака, а на сайте 6–100
  * (lib/accounts.js checkPassword); имя аккаунта режется до 24 знаков без
  * чистки cleanName. Подарок пишет игроку через api.call напрямую, мимо
- * bot.notify (без кнопки «Играть»); рассылка идёт всем, кто не отписался.
+ * bot.notify (без кнопки «Играть»); рассылка идёт всем, кто не отписался,
+ * по одной за раз и без повтора того же текста в течение REPEAT_GAP.
  */
 import { randomBytes } from 'node:crypto';
 import { hashPassword, newPassword } from './lib/accounts.js';
@@ -28,6 +29,7 @@ import { join } from 'node:path';
 
 const KEY_TTL = 10 * 60_000;
 const SEND_GAP = 50;          // мс между сообщениями рассылки: ~20 в секунду
+const REPEAT_GAP = 10 * 60_000;   // тот же текст второй раз — не раньше чем через столько
 
 export function createAdmin({ db, players, analytics, tournaments, shop, saves, api, now = () => Date.now(), log = console }) {
   const keys = new Map();      // одноразовый ключ → { playerId, exp }
@@ -51,7 +53,9 @@ export function createAdmin({ db, players, analytics, tournaments, shop, saves, 
     bcStep: db.prepare('update broadcast set sent = ?, failed = ? where id = ?'),
     bcDone: db.prepare('update broadcast set done_at = ? where id = ?'),
     bcList: db.prepare('select * from broadcast order by id desc limit 10'),
+    bcSame: db.prepare('select 1 from broadcast where text = ? and created_at > ? limit 1'),
   };
+  let sending = false;         // рассылка идёт в этом процессе
 
   // --------------------------------------------------------------- вход
 
@@ -194,13 +198,21 @@ export function createAdmin({ db, players, analytics, tournaments, shop, saves, 
     return q.recipientsCount.get().n;
   }
 
-  /** Запустить рассылку в фоне. @returns id записи */
+  /**
+   * Запустить рассылку в фоне. Вторая, пока идёт первая, и тот же текст
+   * чаще REPEAT_GAP — отказ: двойное «Отправить» (или повтор после обрыва
+   * связи у админа) иначе слало бы всем два одинаковых сообщения.
+   * @returns {{ok:true, id, total}|{ok:false, error}}
+   */
   function broadcast(text) {
     const msg = String(text ?? '').trim().slice(0, 3500);
     if (!msg) return { ok: false, error: 'пустой текст' };
     if (!api.enabled) return { ok: false, error: 'бот не настроен' };
+    if (sending) return { ok: false, error: 'прошлая рассылка ещё идёт — дождись её конца' };
+    if (q.bcSame.get(msg, now() - REPEAT_GAP)) return { ok: false, error: 'этот текст уже разослан только что — второй раз не шлю' };
     const list = audience();
     const id = Number(q.bcAdd.run(msg, list.length, now()).lastInsertRowid);
+    sending = true;
     (async () => {
       let sent = 0, failed = 0;
       for (const r of list) {
@@ -214,7 +226,7 @@ export function createAdmin({ db, players, analytics, tournaments, shop, saves, 
       q.bcStep.run(sent, failed, id);
       q.bcDone.run(now(), id);
       log.log?.(`[admin] рассылка #${id}: доставлено ${sent}, не дошло ${failed}`);
-    })().catch((e) => log.error?.('[admin] рассылка', e));
+    })().catch((e) => log.error?.('[admin] рассылка', e)).finally(() => { sending = false; });
     return { ok: true, id, total: list.length };
   }
 
