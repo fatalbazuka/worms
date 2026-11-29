@@ -1571,6 +1571,8 @@ export default class GameScene extends Phaser.Scene {
     this._lastNow = now;
 
     this._handleMovement(dt, realDt);
+    // Живой бой: очередь шагов соперника — следующий, когда показан прошлый
+    this.net?.pump?.();
     this._tickMoveTrack();
     this._drawWalkBar();
     // Бот решает и «держит кнопку» до набора силы — оба шага на системных

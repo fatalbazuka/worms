@@ -261,11 +261,12 @@ export class DuelSession {
   /** Бот сходил: ход — на сервер от его имени, а здесь — сразу свой ход. */
   _botDone() {
     const s = this.scene;
+    this._flushMove();
     const state = captureState(s);
     state.frozen = s.worms.map((w) => (w.frozen ? 1 : 0));
     const over = s.turn.state === STATE.OVER;
     const payload = {
-      turn: this.rec.n, cmds: thin(this.rec.cmds), state, hash: turnHash(s), prevHash: this.prevHash, prevTurn: this.prevTurn,
+      turn: this.rec.n, cmds: thin(this.rec.cmds, movesBudget(state)), state, hash: turnHash(s), prevHash: this.prevHash, prevTurn: this.prevTurn,
       over, ...(over ? { winner: s.checkVictory() ?? -1 } : {}),
     };
     this.prevHash = payload.hash;
@@ -456,17 +457,34 @@ export class DuelSession {
     if (!this.recording || !m) return;
     const r = this.rec;
     const t = this._at();
-    const prev = r.cmds.findLast?.((c) => c.k === 'move')?.m;
-    // Раз в 100 мс (показ доводит между ними плавно), но смена троса,
-    // оружия или повиса — сразу
+    const prev = r.lastM;
+    // Раз в ~100 мс (показ доводит между ними плавно), но смена троса,
+    // оружия или повиса — сразу. Слишком частый шаг не выбрасывается, а
+    // ждёт (pending): раньше он терялся насовсем, а сцена считала его
+    // отправленным и больше не слала — и последняя точка, где боец встал,
+    // в запись не попадала. В повторе он не доходил и прыгал на место.
     const sharp = prev && (String(prev.zip) !== String(m.zip) || prev.hang !== m.hang || prev.weapon !== m.weapon);
-    if (t - r.lastMove < 100 && !sharp) return;
+    if (t - r.lastMove < 80 && !sharp) { r.pending = { k: 'move', at: t, m }; return; }
+    r.pending = null;
     r.lastMove = t;
+    r.lastM = m;
     r.cmds.push({ k: 'move', at: t, m });
   }
 
+  /** Отложенный шаг — в запись: перед выстрелом и в конце хода. */
+  _flushMove() {
+    const r = this.rec;
+    if (!r?.pending) return;
+    r.cmds.push(r.pending);
+    r.lastMove = r.pending.at;
+    r.lastM = r.pending.m;
+    r.pending = null;
+  }
+
   sendShot(cmd) {
-    if (this.recording) this.rec.cmds.push({ k: 'shot', at: this._at(), cmd });
+    if (!this.recording) return;
+    this._flushMove();
+    this.rec.cmds.push({ k: 'shot', at: this._at(), cmd });
   }
 
   /**
@@ -481,7 +499,9 @@ export class DuelSession {
   }
 
   sendSplit(m) {
-    if (this.recording) this.rec.cmds.push({ k: 'split', at: this._at(), turn: m.turn, t: m.t });
+    if (!this.recording) return;
+    this._flushMove();
+    this.rec.cmds.push({ k: 'split', at: this._at(), turn: m.turn, t: m.t });
   }
 
   /** Ход отыгран и очередь передана — на сервер. */
@@ -489,11 +509,12 @@ export class DuelSession {
     if (this.phase === 'botplay' && actedTeam === this.botTeam && this.rec) { this._botDone(); return; }
     if (this.phase !== 'play' || actedTeam !== this.myTeam || !this.rec) return;
     const s = this.scene;
+    this._flushMove();
     const state = captureState(s);
     state.frozen = s.worms.map((w) => (w.frozen ? 1 : 0));
     const over = s.turn.state === STATE.OVER;
     const payload = {
-      turn: this.rec.n, cmds: thin(this.rec.cmds), state, hash: turnHash(s), prevHash: this.prevHash, prevTurn: this.prevTurn,
+      turn: this.rec.n, cmds: thin(this.rec.cmds, movesBudget(state)), state, hash: turnHash(s), prevHash: this.prevHash, prevTurn: this.prevTurn,
       over, ...(over ? { winner: s.checkVictory() ?? -1 } : {}),
     };
     this.prevHash = payload.hash;
@@ -580,11 +601,49 @@ export class DuelSession {
   }
 }
 
-/** Шагов слишком много — оставляем каждый k-й, выстрелы и деления ракеты — все. */
-function thin(cmds) {
+/**
+ * Сколько шагов влезет в запрос: сервер берёт ход до 96 КБ, снимок
+ * поля тоже там. Шаг в JSON — около 150 байт.
+ */
+export function movesBudget(state) {
+  const room = 80_000 - JSON.stringify(state ?? {}).length;
+  return Math.max(MAX_MOVES, Math.min(400, Math.floor(room / 150)));
+}
+
+/**
+ * Шагов слишком много — прореживаем, но так, чтобы движение не пропадало:
+ * всегда остаются первый и последний шаг, смена троса, повиса, оружия и
+ * бойца (раньше прореживание выкидывало их, и рывок по тросу в повторе
+ * исчезал), шаг прямо перед выстрелом и делением ракеты. Из остальных —
+ * сначала уходят те, где боец стоял и только вёл прицел, потом — через один.
+ */
+export function thin(cmds, max = MAX_MOVES) {
   const moves = cmds.filter((c) => c.k === 'move');
-  if (moves.length <= MAX_MOVES) return cmds;
-  const k = Math.ceil(moves.length / MAX_MOVES);
-  const keep = new Set(moves.filter((_, i) => i % k === 0 || i === moves.length - 1));
+  if (moves.length <= max) return cmds;
+  const keep = new Set();
+  const key = (m) => `${m.worm}|${m.zip}|${m.hang}|${m.weapon}`;
+  moves.forEach((c, i) => {
+    const prev = moves[i - 1], next = moves[i + 1];
+    if (!prev || !next || key(prev.m) !== key(c.m) || key(next.m) !== key(c.m)) keep.add(c);
+  });
+  cmds.forEach((c, i) => {
+    if (c.k === 'move' || i === 0) return;
+    const before = cmds.slice(0, i).findLast((x) => x.k === 'move');
+    if (before) keep.add(before);
+  });
+  // Остальные: сперва — где боец сдвинулся, потом — где только целился
+  const rest = moves.filter((c) => !keep.has(c));
+  const moved = rest.filter((c, i) => {
+    const p = moves[moves.indexOf(c) - 1]?.m;
+    return p && (p.x !== c.m.x || p.y !== c.m.y);
+  });
+  const still = rest.filter((c) => !moved.includes(c));
+  for (const group of [moved, still]) {
+    const room = max - keep.size;
+    if (room <= 0) break;
+    if (group.length <= room) { group.forEach((c) => keep.add(c)); continue; }
+    const step = group.length / room;
+    for (let j = 0; j < room; j++) keep.add(group[Math.floor(j * step)]);
+  }
   return cmds.filter((c) => c.k !== 'move' || keep.has(c));
 }

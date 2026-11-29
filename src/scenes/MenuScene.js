@@ -1052,10 +1052,12 @@ export default class MenuScene extends Phaser.Scene {
     if (wide) for (const o of this.items.slice(pinFrom)) o.setX(hx);
     const hw = wide ? Math.min(W * 0.42, 560) : Math.min(W - 48, 640);
     const hTop = wide ? 150 : 146, hh = wide ? 246 : 236;
-    const card = this.add.graphics();
-    card.fillStyle(0x1c1440, 0.92).fillRoundedRect(hx - hw / 2, hTop, hw, hh, 26);
-    card.lineStyle(4, 0xffc247, 0.85).strokeRoundedRect(hx - hw / 2, hTop, hw, hh, 26);
-    this.items.push(card);
+    if (!this._rowArt((o) => { this.items.push(o); return o; }, hx - hw / 2, hTop, hw, hh, 'blue')) {
+      const card = this.add.graphics();
+      card.fillStyle(0x1c1440, 0.92).fillRoundedRect(hx - hw / 2, hTop, hw, hh, 26);
+      card.lineStyle(4, 0xffc247, 0.85).strokeRoundedRect(hx - hw / 2, hTop, hw, hh, 26);
+      this.items.push(card);
+    }
     this.items.push(this.add.text(hx, hTop + 50, `Уровень ${lv.level}`, font(46, 900, '#ffe27a'))
       .setOrigin(0.5).setStroke('#5a2a08', 7));
     const bw = hw - 64, bl = hx - bw / 2, by = hTop + 112;
@@ -1063,12 +1065,12 @@ export default class MenuScene extends Phaser.Scene {
     this.items.push(this.add.rectangle(bl, by, Math.max(6, bw * lv.progress), 20, 0x8fe3ff).setOrigin(0, 0.5));
     this.items.push(this.add.text(bl, by + 20, `${lv.into} из ${lv.need} опыта`, font(19, 800, UI.text)).setOrigin(0, 0));
     this.items.push(this.add.text(bl + bw, by + 20, `до ур. ${lv.level + 1} ещё ${lv.need - lv.into}`,
-      font(19, 700, UI.textDim)).setOrigin(1, 0));
+      font(19, 700, '#e9f6ff')).setOrigin(1, 0));
     // Откуда берётся опыт — чтобы было понятно, что делать
     this.items.push(this.add.text(hx, by + 62,
       `опыт: бой +${XP.battle} · победа +${XP.win} · урон до +${XP.damageMax} · с человеком +${XP.online}`
         + ` · новые звёзды и миссии — ещё больше`,
-      font(this.fs(14), 700, UI.textDim)).setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(hw - 48));
+      font(this.fs(14), 700, '#e9f6ff')).setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(hw - 48));
     if (wide) {
       // Дорога крутится справа, а шапка и карточка стоят на месте
       for (const o of this.items.slice(pinFrom)) o.setScrollFactor(0).setY(o.y + this.oy).setDepth(40);
@@ -1191,20 +1193,24 @@ export default class MenuScene extends Phaser.Scene {
   /** Карточка достижения: x, y — левый верхний угол. */
   _achCard(a, x, y, w, h) {
     const done = a.done;
-    const g = this.add.graphics();
-    g.fillStyle(done ? 0x241a4e : 0x121826, 0.94).fillRoundedRect(x, y, w, h, 18);
-    g.lineStyle(3, done ? 0xffc247 : 0x2a3350, done ? 0.9 : 1).strokeRoundedRect(x, y, w, h, 18);
-    this.items.push(g);
+    // Открытое — оранжевая дощечка, закрытое — простое дерево
+    const art = this._rowArt((o) => { this.items.push(o); return o; }, x, y, w, h, done ? 'orange' : 'wood');
+    if (!art) {
+      const g = this.add.graphics();
+      g.fillStyle(done ? 0x241a4e : 0x121826, 0.94).fillRoundedRect(x, y, w, h, 18);
+      g.lineStyle(3, done ? 0xffc247 : 0x2a3350, done ? 0.9 : 1).strokeRoundedRect(x, y, w, h, 18);
+      this.items.push(g);
+    }
     // Значок: открытое — цветной эмодзи, закрытое — силуэт
     const key = `emoji_${a.icon}`;
     if (this.textures.exists(key)) {
       const img = this.add.image(x + 46, y + 46, key).setScale(62 / 128);
-      if (!done) img.setTintFill(0x3a4560);
+      if (!done) img.setTintFill(art ? 0x6b4526 : 0x3a4560);
       this.items.push(img);
     }
-    this.items.push(this.add.text(x + 88, y + 46, a.title, font(21, 800, done ? '#ffe27a' : UI.text))
+    this.items.push(this.add.text(x + 88, y + 46, a.title, font(21, 800, done && !art ? '#ffe27a' : UI.text))
       .setOrigin(0, 0.5).setWordWrapWidth(w - 100));
-    this.items.push(this.add.text(x + 16, y + 86, a.desc, font(this.fs(13), 700, done ? UI.text : UI.textDim))
+    this.items.push(this.add.text(x + 16, y + 86, a.desc, font(this.fs(13), 700, art ? '#fff1d6' : done ? UI.text : UI.textDim))
       .setOrigin(0, 0).setWordWrapWidth(w - 32));
     // Низ: когда открыто — или сколько набрано; справа — награда
     const by = y + h - 24;
