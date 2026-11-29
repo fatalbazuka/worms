@@ -1,0 +1,147 @@
+# Архитектура Smiles
+
+Карта кода: что где лежит и как части связаны. Правила, которые нельзя нарушать, и «куда что
+добавлять» — в [CLAUDE.md](../CLAUDE.md). У каждого файла есть шапка-комментарий с назначением,
+экспортами и тем, кто его вызывает: эта карта — оглавление к ним.
+
+## Общая схема
+
+```
+index.html ─► vendor/phaser.min.js ─► src/main.js ─► BootScene ─► MenuScene ⇄ GameScene
+   │ экран входа (#gate, SiteAuth)        │                           │          │
+   │                                      │                           │          ├─ core/ entities/ weapons/  — симуляция боя
+   │                                      │                           │          ├─ ui/ (HUD, прицел, камеры)  — вид и ввод
+   │                                      │                           │          └─ net/session|duel            — сеть
+   │                                      └─ platform/ (Telegram, хранилища, облако)
+   ▼
+server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, дуэли, турниры, магазин, вебхук бота
+```
+
+* **Клиент** — статика: nginx отдаёт файлы как есть, сборки нет. `env.js` пишется при старте
+  контейнера (deploy/40-worms-env.sh) или `tools/build.mjs`.
+* **Сеть вживую** — Supabase Realtime (src/net/supabase.js); сервер игры в ней не участвует.
+* **Дуэли по переписке, рейтинг, турниры, прогресс** — сервер игры (server/).
+
+## Клиент: src/
+
+### Вход и сцены
+| Файл | Роль |
+|---|---|
+| main.js | точка входа: конфиг Phaser, экран входа вне Telegram, облако до старта, сцены |
+| config.js | все числа игры: `CFG` (мир, физика, боец, ход, камера, ввод), `DEPTH`, цвета команд |
+| scenes/BootScene.js | загрузка картинок, эмодзи и спрайтшитов; терпит отсутствие файлов |
+| scenes/MenuScene.js + menu/ | одна сцена на всё вне боя; разделы — методы `showXxx` |
+| scenes/GameScene.js + game/ | сцена боя для всех режимов: хотсит, бот, кампании, сеть, дуэль |
+
+**menu/**: `widgets` (кнопки, вкладки, плашки — общие кирпичи), `root` (главная «Бой»),
+`duels` (дуэли по переписке), `online` (лобби и бой вживую), `rating` (топ, турниры),
+`season` (сезон и лента), `progress` (уровень, «Дорога наград», достижения), `shop` (скины,
+коробки, украшения), `modes` (режимы, «Подъём», испытания, «Башня дня»), `account` (профиль
+и окна), `legacy` (экраны только для тестов), `format` (склонения и подписи).
+
+**game/**: `setup` (шаги `create()`), `world` (биом, фон, вода), `spawn` (расстановка от зерна),
+`teams` (кто есть кто), `turn` (ход, ветер, победа, монстры), `combat` (выстрел, взрыв, урон),
+`tactics` (трос, «Окопаться»), `crates` (ящики), `input` (клавиши, ходьба), `camera`,
+`net` (онлайн-комната), `duelUi` (дуэль на стороне сцены), `result` (конец боя), `rewards`
+(строки наград), `battleStats` (статистика для достижений), `emotes`, `share` (сторис и клипы).
+
+### Симуляция боя (детерминированная)
+| Файл | Роль |
+|---|---|
+| core/rng.js | ГПСЧ mulberry32, производные потоки `subRng`, value-noise |
+| core/Terrain.js + terrainPaint.js | маска земли: генерация, разрушение, запросы; видимая текстура |
+| core/shapes.js, shapeGeometry.js, towerLayouts.js | формы карты, куски башни, раскладка этажей |
+| core/terrainDetails.js | камешки и корни в теле земли (только вид) |
+| core/TurnManager.js | очередь ходов: `STATE` AIM → FLYING → RESOLVE → (OVER); таймер, ветер, победа |
+| entities/Worm.js + WormView.js | боец: состояние, пиксельная коллизия, падение; картинка |
+| entities/Projectile.js + ProjectileMotion.js + ProjectileView.js | снаряд: подшаги, отскок, фитиль; вид |
+| entities/Mine, Spring, Crate, Gas, Props, Monster, Affixes | мины, батут, ящики, газ, укрытия, монстры, аффиксы мест |
+| weapons/index.js | реестр `WEAPONS` (индекс = номер в сети, только дописывать) |
+| weapons/base, instant, placed, special, targeted | классы оружия (Weapon.js реэкспортирует их) |
+
+### Правила, кампании, бот
+| Файл | Роль |
+|---|---|
+| core/match.js | описание партии: режим, стороны, правила, задача |
+| core/{achievements,daily,levels,skins,cosmetics,dailytower,nextgoal,knockouts,emotes,loadout,biomes}.js | правила меты без хранилищ (хранят platform/*) |
+| core/assets.js, sprite-meta.js | манифест картинок; sprite-meta генерирует tools/build_assets.py |
+| campaign/missions.js | «Компостная куча» (широкие карты) |
+| campaign/ascent.js | «Подъём»: 20 боёв на башне, 4 главы, боссы |
+| campaign/challenges.js, objectives.js | испытания на три звезды; цели миссий |
+| ai/Bot.js + position.js, solvers.js, scoring.js | бот: фазы хода, решатель выстрела, оценка |
+| ai/ballistics.js, levels.js | симулятор траектории для бота; уровни бота `BOT_LEVELS` |
+
+### Интерфейс
+| Файл | Роль |
+|---|---|
+| ui/theme.js | палитра, шрифт, кнопки; рисованные детали assets/ui/*.png через 9-slice (`drawNine`, `ensureArt`) |
+| ui/icons.js | рисованные иконки одной толщины |
+| ui/Hud.js + hud/*.js | HUD боя: верхняя панель, кнопки, стик и рогатка, служебные кнопки, памятка, оружие |
+| ui/AimController.js + aimDraw.js | весь ввод указателя в бою: прицел, свайп-выстрел, протяжка камеры |
+| ui/CameraRig.js | три камеры (небо / мир / интерфейс), зум и протяжка |
+| ui/Inventory.js | арсенал — панель оружия |
+| ui/Fx, Ambience, ShotTrace, OffscreenMarkers, KoLog, AchToast, Tips, Coach, coachAim | эффекты, атмосфера, подсказки, обучение |
+| ui/Overlay.js | основа HTML-окон поверх игры (стили, рисованная рамка) |
+| ui/AccountDialog.js, Tournaments.js, SiteAuth.js | кабинет, турниры, вход с сайта (Telegram-виджет, почта, гость) |
+
+### Сеть
+| Файл | Роль |
+|---|---|
+| net/session.js | живой бой на двоих: рукопожатие, ходы, снимки, переподключение |
+| net/protocol.js | снимок и применение состояния, команды хода |
+| net/hash.js | свёртки `stateHash`/`turnHash` — **формат заморожен** |
+| net/playback.js | очередь и проигрывание ходов соперника (джиттер-буфер по времени отправителя) |
+| net/sessionStore.js | запись живой партии на устройстве (`worms.session.v1`) — для возврата после перезапуска |
+| net/transport.js, supabase.js, connect.js | транспорт (Supabase Realtime или подставной из тестов) и выбор канала для партии и лобби |
+| net/duel.js + duelRecord.js + duelStore.js | дуэль по переписке: запись хода с прореживанием, очередь отправки |
+| net/lobby.js, matchmaker.js, rooms.js, invite.js | лобби и столы, подбор по рейтингу, коды комнат и режим боя, приглашение в дуэль |
+| net/server.js | клиент API игры (`/api/*`) |
+
+### Платформа, звук, перевод
+| Файл | Роль |
+|---|---|
+| platform/telegram.js | Telegram Mini App: полный экран, отступы, ссылки, «На экран Домой», CloudStorage |
+| platform/player.js | кто играет: личность из initData или аккаунт сайта |
+| platform/store.js | общий шаблон хранилищ: прочитать, записать, свести с облаком |
+| platform/cloud.js, sync.js | облако Telegram и копия на сервере; свод всех хранилищ |
+| platform/{achievements,ascent,challenges,cosmetics,daily,dailytower,levels,skins}.js | хранилища прогресса `worms.*.vN` |
+| platform/device.js | интерфейс для мыши или для пальцев |
+| platform/story.js, clip.js | сторис и клипы |
+| platform/{league,onboard,path,nextgoal}.js | лиги, первые шаги, «Путь новичка», ближайшая цель |
+| audio/Sfx.js, Voice.js | звуки (синтез WebAudio), голоса смайликов |
+| audio/Music.js + musicThemes.js, instruments.js, musicTrack.js | фоновая музыка: темы-данные, инструменты, дорожка, плеер |
+| i18n/index.js, en.js | английский поверх русского кода: русская строка → перевод |
+
+## Сервер: server/
+
+| Файл | Роль |
+|---|---|
+| index.mjs | сборка `createApp(...)` и запуск: база, модули, маршруты, бот, часы |
+| router.mjs + routes/*.mjs | таблица маршрутов `/api/*` и лимиты частоты; маршруты по группам |
+| http.mjs | JSON, ошибки, адрес клиента, лимиты тела |
+| auth.mjs, lib/accounts.js, lib/telegram.js | сессии и токены, scrypt-пароли, подпись initData и Login Widget |
+| db.mjs | схема SQLite и миграции (`MIGRATIONS`, только дописывать) |
+| players.mjs | игроки: из Telegram, по почте, по логину |
+| matches.mjs, lib/elo.js | итог сетевого боя и Эло |
+| duels.mjs | дуэли по переписке: ходы, сроки, бот-соперник |
+| tournaments.mjs, weekly.mjs | турниры (сетка на выбывание), «Турнир недели» |
+| seasons.mjs, social.mjs, friends.mjs | сезоны, лиги и лента, друзья и вызовы |
+| shop.mjs, promo.mjs, saves.mjs, media.mjs | магазин за звёзды, промокоды, прогресс, картинки для сторис |
+| dailytower.mjs | «Башня дня» |
+| simbots.mjs | игроки-боты, пока живых мало |
+| analytics.mjs, bootlog.mjs, admin.mjs | статистика и напоминания, журнал запусков, данные админки (admin/index.html) |
+| bot.mjs + bot/*.mjs, tgapi.mjs | Telegram-бот: вебхук, команды, инлайн-вызовы, оплата, тексты; клиент Bot API |
+| ticker.mjs, lib/tz.js | дела сервера по часам; часовой пояс бота |
+| backup.mjs, restore.mjs | копия базы на ходу и восстановление |
+
+## Инструменты и тесты
+
+* **tests/** — `run.mjs` поднимает сервер и гоняет наборы. Без браузера: `match`, `terrain`,
+  `server`, `api`, `weapons`. В Chromium: `smoke` (игровой цикл), `desktop` (мышь и клавиатура),
+  `single` (меню и бот), `net` и `lobby` (два браузера), `tower`, `supabase`, `telegram` и `tgapp`
+  (поддельный Telegram), `duel` (дуэли по переписке). Общие хелперы — tests/browser.mjs.
+* **tools/** — `passability.mjs` (проходимость башен), `sim/` (бои ботов, кривая «Подъёма»,
+  замеры, общий harness), `build.mjs` (dist/ без Docker), `build_*.py` (сборка ассетов),
+  `ads/`, `record_promo.mjs`, `store_shots.mjs` (материалы для каталогов).
+* **deploy/** — nginx, Caddy, systemd-юнит, `40-worms-env.sh`, `agent-prompt.md` (бриф агенту
+  выкладки). Подробно — DEPLOY.md.

@@ -1,0 +1,88 @@
+# CLAUDE.md — путеводитель для модели
+
+«Smiles» — пошаговая артиллерия в духе Worms: Telegram Mini App (бот @Fatalgame) и сайт.
+Клиент — Phaser 3 **без встроенной физики** (интегратор и коллизии свои), ES-модули без
+сборщика. Сервер — Node ≥ 22.13 + `node:sqlite`, без npm-зависимостей.
+Прод: https://fatalbazuka.ru/worms, сервер `/opt/worms`, Docker Compose (`web` nginx + `api` + `caddy`).
+
+Карта модулей — [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Игровые правила и подробности
+механик — README.md. Развёртывание — DEPLOY.md.
+
+## Команды
+| Что | Команда |
+|---|---|
+| Игра + API локально | `npm run dev` → http://localhost:5173 (база `data/dev.db`) |
+| Быстрые тесты (~2–5 мин) | `npm run test:quick` (match terrain server api weapons smoke) |
+| Все тесты (~30–40 мин) | `npm test` |
+| Выбранные наборы | `node tests/run.mjs net duel` (имена — `ALL` в tests/run.mjs) |
+| Проверка синтаксиса | `node --check файл.js` |
+| Проходимость башен | `node tools/passability.mjs` |
+| Сборка без Docker | `npm run build` → `dist/` |
+
+`tests/run.mjs` сам поднимает настоящий сервер на свободном порту с временной базой.
+Браузерные наборы чувствительны ко времени: гоняй их по одному, не параллельно.
+Линтера в зависимостях нет; если подключаешь eslint разово — `no-undef` обязан быть чистым
+(после переноса методов по файлам забытый импорт виден только им или в рантайме).
+
+## Инварианты — нарушать нельзя
+1. **Детерминизм боя.** Оба клиента, запись дуэли и бот считают бой одинаково по зерну:
+   случайность хода — `subRng(seed, номер хода)` (src/core/rng.js), воронки по целым
+   координатам, свёртки `turnHash`/`stateHash` (src/net/hash.js — формат заморожен).
+   Не менять формулы, константы `src/config.js`, порядок вызовов ГПСЧ и шагов симуляции.
+   Даже «эквивалентная» перестановка float-арифметики может разъехать клиентов.
+2. **`WEAPONS` (src/weapons/index.js) — только дописывать в конец.** Индекс оружия уходит в сеть и в записи дуэлей.
+3. **Миграции `server/db.mjs` — только дописывать.** Версия схемы = `PRAGMA user_version` = число шагов.
+4. **Русские строки — ключи перевода.** `src/i18n/en.js` переводит по точному совпадению.
+   Поменял русскую строку в коде — поменяй ключ в en.js (иначе в английской версии вылезет русский).
+5. **Технические имена не переименовывать:** ключи localStorage `worms.*.vN` (данные игроков),
+   том `worms_worms_data`, переменные `WORMS_*`, путь `/opt/worms`, сервисы compose.
+   На проде никогда `docker compose down -v` — это удаление базы игроков.
+6. **Имена методов сцен и классов — API.** Тесты и модули зовут `scene.getScene('Menu').showDuels()`,
+   читают `menu.buttons`/`buttonHandlers`, `hud.*`, `scene.onGameOver`, `Worm.prototype.damage`
+   (tools/sim патчит), `Bot.prototype.decide`. Переименование часто молча выключает хук (`scene.x?.()`).
+7. **Секреты.** Токен бота — только в `.env` на сервере и только в контейнере `api`.
+   Не в репозиторий, не в чат, не в `env.js` (его видит любой игрок).
+
+## Как устроены большие классы (миксины)
+Большие классы разложены по файлам, но **каждый метод живёт на `Class.prototype` под прежним
+именем** — как если бы был написан в теле класса. Свойства переносятся дескрипторами
+(геттеры остаются геттерами); одно имя в двух частях — ошибка при загрузке.
+
+Сборка — одна функция `mixin(Class, ...части)` из src/core/mixin.js (её шапка — подробности).
+
+| Класс | Ядро | Части |
+|---|---|---|
+| `MenuScene` | src/scenes/MenuScene.js | src/scenes/menu/*.js (классы-части `XxxPart`) |
+| `GameScene` | src/scenes/GameScene.js | src/scenes/game/*.js (объекты с методами) |
+| `Hud`, `AimController` | src/ui/Hud.js, src/ui/AimController.js | src/ui/hud/*.js, src/ui/aimDraw.js |
+| `Worm`, `Projectile`, `Terrain` | src/entities/Worm.js, Projectile.js, src/core/Terrain.js | WormView, ProjectileMotion, ProjectileView, terrainPaint |
+| `Bot` | src/ai/Bot.js | src/ai/position.js, solvers.js, scoring.js |
+
+Новый метод — в ту часть, к которой он относится по смыслу; новая часть — добавить в вызов
+`mixin(...)` в конце ядра. Части не импортируют друг друга, видят друг друга через `this`.
+
+## Где что менять
+| Задача | Куда |
+|---|---|
+| Новое оружие | класс в src/weapons/{base,instant,placed,special,targeted}.js, экземпляр — **в конец** `WEAPONS` (src/weapons/index.js) |
+| Числа физики, мира, хода | src/config.js (`CFG`) — сломает совместимость с записанными дуэлями |
+| Экран меню | src/scenes/menu/*.js; общие кнопки/вкладки — menu/widgets.js |
+| Логика боя | src/scenes/game/*.js (ход — turn.js, выстрел и взрыв — combat.js, итог — result.js) |
+| Интерфейс боя | src/ui/hud/*.js; палитра, кнопки, 9-slice рисованных деталей — src/ui/theme.js |
+| HTML-окна (кабинет, турниры, вход) | src/ui/Overlay.js (основа), AccountDialog.js, Tournaments.js, SiteAuth.js |
+| Сетевой бой вживую | src/net/session.js (+ protocol.js, playback.js, transport.js) |
+| Дуэли по переписке | клиент src/net/duel.js (+ duelRecord.js, duelStore.js), сервер server/duels.mjs |
+| Хранилище прогресса | src/platform/*.js по шаблону src/platform/store.js; правила — src/core/*.js |
+| API-маршрут | server/routes/*.mjs (таблица — server/router.mjs), логика — server/*.mjs |
+| Схема БД | новый шаг **в конец** `MIGRATIONS` в server/db.mjs |
+| Тексты и команды бота | server/bot.mjs, server/bot/*.mjs (texts.mjs — постоянные тексты) |
+| Перевод | src/i18n/en.js (русская строка → английская) |
+| Кампании | src/campaign/{missions,ascent,challenges,objectives}.js |
+
+## Соглашения
+- Комментарии и документация — по-русски. В начале каждого файла — шапка: назначение,
+  главные экспорты, кто вызывает, подводные камни (у части файлов — сразу после импортов).
+- Никаких сборщиков и npm-зависимостей в рантайме; Phaser и Supabase лежат в vendor/.
+- Тесты гоняют настоящую игру в Chromium (Playwright) и настоящий сервер; ничего не мокается,
+  кроме Telegram SDK и транспорта. Новые тесты — только когда они ловят реальный риск.
+- Сообщения коммитов — по-русски: что и почему. Ветку и PR определяет пользователь.
