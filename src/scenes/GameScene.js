@@ -2351,7 +2351,7 @@ export default class GameScene extends Phaser.Scene {
     const mine = this.worms.find((w) => w.team === this.myTeamIndex) ?? this.worms[0];
     const st = this.battleStats;
     const lines = [];
-    if (this.match.mode === 'daily') lines.push(`Башня дня взята за ${this.myTurns} ${this.myTurns < 5 ? 'хода' : 'ходов'}`);
+    if (this.match.mode === 'daily') lines.push(`Башня дня взята за ${this.myTurns} ${plural(this.myTurns, ['ход', 'хода', 'ходов'])}`);
     if (this.match.mode === 'daily' && this._daily?.place) lines.push(`${this._daily.place}-е место из ${this._daily.players}`);
     else lines.push(`Урон за бой: ${st.damage}${st.kills ? ` · добито: ${st.kills}` : ''}`);
     lines.push(`Ходов: ${this.turn.turnNumber}`);
@@ -3190,7 +3190,7 @@ export default class GameScene extends Phaser.Scene {
       this.gameOverUi?.push(t);
     }
     const hint = won
-      ? (stars < 3 ? (stars < 2 ? `★★ — победи за ${c.stars.turns} ${c.stars.turns < 5 ? 'хода' : 'ходов'}` : '★★★ — ещё и без потерь здоровья') : 'идеально!')
+      ? (stars < 3 ? (stars < 2 ? `★★ — победи за ${c.stars.turns} ${plural(c.stars.turns, ['ход', 'хода', 'ходов'])}` : '★★★ — ещё и без потерь здоровья') : 'идеально!')
       : 'попробуй ещё раз';
     const line = res.coins ? `${hint} · +${res.coins} монет за новые звёзды` : hint;
     const t = this.rig.ui(this.add.text(CFG.VIEW_W / 2, y + 52, line, font(19, 800, '#ffe27a'))
