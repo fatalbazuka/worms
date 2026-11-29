@@ -150,7 +150,13 @@ async function heap(cdp) {
   return Math.round(h.usedSize / 1024 / 1024 * 10) / 10;
 }
 
-const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+// Таймер снимается, как только p решилось: иначе он держал бы процесс
+// живым после конца прогона ещё до HANG_MS (четыре минуты)
+const withTimeout = (p, ms) => {
+  let timer;
+  const limit = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('timeout')), ms); });
+  return Promise.race([p, limit]).finally(() => clearTimeout(timer));
+};
 
 const results = [];
 const memory = [];   // [{worker, n, heapMB, counts}]

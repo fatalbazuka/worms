@@ -22,8 +22,9 @@
  *         [--render <папка>] [--json <файл>]
  */
 import { deflateSync } from 'node:zlib';
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { writeFileSync, mkdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 // ------------------------------------------------------------ холст-заглушка
 
@@ -1045,4 +1046,6 @@ async function main() {
   if (jsonOut) writeFileSync(jsonOut, JSON.stringify({ groups: Object.fromEntries(groups), rows }, null, 1));
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) await main();
+// Запущен сам, а не импортирован (tests/terrain.mjs): сравниваем настоящие
+// пути — в import.meta.url пробелы закодированы, а ссылки уже раскрыты
+if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.argv[1])) await main();
