@@ -230,13 +230,20 @@ export const Setup = {
 
   /** Плашки в начале боя: вид башни и «соперник не нашёлся». */
   _introBanners() {
-    if (this.variant?.intro) {
-      this.time.delayedCall(this.match.fallback ? 3200 : 500,
-        () => this.fx.banner(this.variant.intro, '#ffd166', 2600, null));
-    }
-    if (this.match.fallback) {
-      this.time.delayedCall(400, () => this.fx.banner('Соперник не нашёлся — бой с ботом, без рейтинга', '#ffd166', 2600, null));
-    }
+    // Пока вводная плашка не показана и не сошла, подсказки «один раз»
+    // молчат (_tipsTick; дальше их держит fx.bannerUntil): у них одно место
+    // под рядом оружия, и карточка закрывала плашку целиком. Счётчик, а не
+    // время: time.now в create() ещё старый (0 у новой сцены)
+    this._introPending = 0;
+    const later = (ms, text) => {
+      this._introPending++;
+      this.time.delayedCall(ms, () => {
+        this._introPending--;
+        this.fx.banner(text, '#ffd166', 2600, null);
+      });
+    };
+    if (this.variant?.intro) later(this.match.fallback ? 3200 : 500, this.variant.intro);
+    if (this.match.fallback) later(400, 'Соперник не нашёлся — бой с ботом, без рейтинга');
   },
 
   /** Подписки сцены (снимаются на shutdown), плашки достижений, клип, класс страницы, курсор. */

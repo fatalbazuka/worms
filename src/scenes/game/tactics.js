@@ -192,6 +192,9 @@ export const Tactics = {
   _tipsTick() {
     const t = this.tips;
     if (!t || this.fastForward || this.gameOverUi || this.match.tutorial) return;
+    // Плашка (вводная башни, «Ход: …») висит на том же месте под рядом
+    // оружия — карточка подождёт, иначе закрыла бы её
+    if (this._introPending > 0 || (this.fx?.bannerUntil ?? 0) > this.time.now) return;
     const n = this.net;
     if (n?.isDuel) {
       if (n.showing) t.show('duel_replay', '👀 Это повтор хода соперника — смотри, куда он стрелял. Надоело — «Пропустить повтор» внизу');
