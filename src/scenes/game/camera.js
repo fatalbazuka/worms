@@ -1,0 +1,67 @@
+/**
+ * Камера боя поверх ui/CameraRig.js: обычный масштаб партии, слежение за
+ * снарядом или бойцом, кадр в начале хода, ручной режим.
+ *
+ * Кто зовёт: GameScene.create()/relayout() — _applyBaseZoom;
+ * GameScene.update() — _updateCamera; TurnManager — frameTurn;
+ * Hud/клавиша F — focusCamera; выстрел и трос — setCameraManual(false).
+ */
+import { CFG } from '../../config.js';
+import { STATE } from '../../core/TurnManager.js';
+
+export const Camera = {
+  /**
+   * Обычный масштаб партии. На широкой карте это 1. Башня уже экрана в
+   * ландшафте и шире — в портрете: там отдаляемся ровно настолько, чтобы
+   * она влезла по ширине, и тогда в вертикальном телефоне видна вся арена.
+   */
+  _applyBaseZoom() {
+    const rig = this.rig;
+    rig.baseZoom = this.shape.world
+      ? Phaser.Math.Clamp(rig.W / CFG.WORLD_W, 0.6, 1)
+      : 1;
+    rig.setZoom(rig.baseZoom);
+    if (this.turn?.activeWorm) rig.focus(this.turn.activeWorm);
+  },
+
+  /** Кадр камеры: в полёте снаряда — по центру за ним, иначе — с «мёртвой зоной» за бойцом. */
+  _updateCamera(dt, realDt) {
+    const flying = this.turn.state === STATE.FLYING && this.projectiles.length > 0;
+    this.rig.update(dt, realDt, this._cameraTarget(), flying ? 'center' : 'deadzone');
+  },
+
+  /** За кем камера следит сейчас: за снарядом в полёте, иначе за бойцом. */
+  _cameraTarget() {
+    if (this.turn.state === STATE.FLYING && this.projectiles.length) {
+      return this.projectiles[0];
+    }
+    if (this.turn.activeWorm) return this.turn.activeWorm;
+    return this.followTarget;
+  },
+
+  /** Кнопка «к бойцу»: снимает ручной режим и мгновенно наводится на цель. */
+  focusCamera() {
+    this.rig.focus(this._cameraTarget());
+  },
+
+  /**
+   * Кадрирование в начале хода: показываем бойца и, если влезает,
+   * ближайшего противника — чтобы было видно, по кому стрелять.
+   */
+  frameTurn(worm) {
+    const enemies = this.worms.filter((w) => w.alive && w.team !== worm.team);
+    let center = worm.x;
+    if (enemies.length) {
+      const near = enemies.reduce((a, b) =>
+        (Math.abs(b.x - worm.x) < Math.abs(a.x - worm.x) ? b : a));
+      // Оба влезают в кадр — центрируем между ними, иначе держим бойца
+      if (Math.abs(near.x - worm.x) < this.rig.visibleW - 260) {
+        center = (worm.x + near.x) / 2;
+      }
+    }
+    this.rig.frame(center, worm.centerY);
+  },
+
+  /** Ручной режим камеры (игрок двигает её сам) — вкл/выкл, отсчёт простоя заново. */
+  setCameraManual(on) { this.rig.manual = on; this.rig.idle = 0; },
+};

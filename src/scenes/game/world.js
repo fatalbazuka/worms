@@ -1,0 +1,237 @@
+/**
+ * Мир боя: биом, небо, нарисованный фон или параллакс, подложка верхней
+ * панели, земля (Terrain и её текстуры по чанкам), вода/лава/пустота,
+ * звёзды космоса и потоп.
+ *
+ * Кто зовёт: GameScene.create() (_chooseBiome, _build*), relayout()
+ * (_fitBg, _buildBarBacking), update() (_scrollBg), resetAim → applyFlood
+ * в начале каждого хода.
+ *
+ * ДЕТЕРМИНИЗМ: _chooseBiome тратит this.rng ровно один раз (pickBiome) и
+ * только когда биом не задан; Terrain в _buildTerrain тратит this.rng;
+ * форма — от shapeRng(seed), звёзды — subRng(seed, 0x57a2). applyFlood —
+ * чистая функция номера хода и правит общий CFG.WATER_Y/DROWN_Y.
+ * tools/passability.mjs повторяет _buildTerrain вручную.
+ */
+import { CFG, DEPTH, canvasSize } from '../../config.js';
+import { subRng } from '../../core/rng.js';
+import { BIOMES, pickBiome } from '../../core/biomes.js';
+import { shapeRng } from '../../core/shapes.js';
+import { Terrain } from '../../core/Terrain.js';
+import { has, meta } from '../../core/assets.js';
+import { TOP_H } from '../../ui/Hud.js';
+
+export const World = {
+  /**
+   * Биом случайный; можно зафиксировать через ?biome=tundra — удобно для
+   * отладки. ДЕТЕРМИНИЗМ: pickBiome — ровно один вызов this.rng.
+   */
+  _chooseBiome() {
+    const forced = this.registry.get('forceBiome')
+      ?? new URLSearchParams(location.search).get('biome');
+    const own = BIOMES.find((b) => b.id === forced) ?? BIOMES.find((b) => b.id === this.variant?.biome);
+    if (own) return own;
+    // Случайная — из списка вида башни; ГПСЧ расходуется как раньше
+    const picked = pickBiome(this.rng);
+    const list = this.variant?.biomes;
+    if (!list?.length) return picked;
+    return BIOMES.find((b) => b.id === list[BIOMES.indexOf(picked) % list.length]) ?? picked;
+  },
+
+  /** Небо (картинка биома или градиент), фон места или параллакс, подложка панели. */
+  _buildSky(biome) {
+    // Градиент неба из темы: узкая вертикальная полоска, растянутая по ширине.
+    // По высоте НЕ ужимаем: градиент рассчитан на карту выше экрана, и его
+    // нижняя (почти чёрная) часть должна остаться за кадром.
+    // Небо — на весь канвас, включая рамку безопасной области
+    const [cw, ch] = canvasSize();
+    if (has(this, `${biome.id}_sky`)) {
+      const skyH = meta(`terrain_${biome.id}`)?.skyH ?? ch;
+      this.skyImage = this.rig.bg(this.add.image(0, 0, `${biome.id}_sky`)
+        .setOrigin(0, 0)
+        .setDisplaySize(cw, Math.max(skyH, ch))
+        .setScrollFactor(0)
+        .setDepth(DEPTH.SKY));
+      this.skyHeight = Math.max(skyH, ch);
+    } else {
+      const key = 'sky-tex';
+      if (this.textures.exists(key)) this.textures.remove(key);
+      const tex = this.textures.createCanvas(key, 8, ch);
+      const ctx = tex.getContext();
+      const g = ctx.createLinearGradient(0, 0, 0, ch);
+      g.addColorStop(0, biome.fallback.sky[0]);
+      g.addColorStop(1, biome.fallback.sky[1]);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 8, ch);
+      tex.refresh();
+      this.skyImage = this.rig.bg(this.add.image(0, 0, key).setOrigin(0, 0)
+        .setDisplaySize(cw, ch)
+        .setScrollFactor(0).setDepth(DEPTH.SKY));
+      this.skyHeight = ch;
+    }
+
+    // Нарисованный фон места: под ним небо, задник темы уже не нужен
+    const bgKey = this.variant ? `bg_${this.variant.id}` : null;
+    this.bgImage = null;
+    if (bgKey && has(this, bgKey)) {
+      this.bgImage = this.rig.bg(this.add.image(0, 0, bgKey).setOrigin(0.5, 0)
+        .setScrollFactor(0).setDepth(DEPTH.SKY + 0.5));
+      this._fitBg();
+    } else {
+      this._buildParallax(biome);
+    }
+    this._buildBarBacking();
+  },
+
+  /**
+   * Фон места — во весь экран и чуть выше него: пока камера идёт по башне
+   * сверху вниз, фон медленно едет от неба к силуэтам у его низа.
+   */
+  _fitBg() {
+    const img = this.bgImage;
+    if (!img) return;
+    const [cw, ch] = canvasSize();
+    const src = img.texture.getSourceImage();
+    const k = Math.max(cw / src.width, (ch * 1.3) / src.height);
+    img.setScale(k).setX(cw / 2);
+    this._bgTravel = src.height * k - ch;
+    this._scrollBg();
+  },
+
+  /** Фон места едет вслед за камерой: от неба вверху к силуэтам у воды (кадр update). */
+  _scrollBg() {
+    if (!this.bgImage) return;
+    const r = this.rig;
+    const span = Math.max(1, CFG.WATER_Y - r.visibleH);
+    const p = Math.min(1, Math.max(0, r.viewTop / span));
+    this.bgImage.y = -this._bgTravel * p;
+  },
+
+  /**
+   * Фон верхней панели до самых краёв экрана. Сама панель живёт в камере
+   * интерфейса и начинается от безопасной области; без этого по бокам
+   * от неё, под «чёлкой», торчали бы клочки неба.
+   */
+  _buildBarBacking() {
+    this.barBacking?.destroy();
+    this.barBacking = null;
+    const f = CFG.FRAME;
+    if (!f.left && !f.right && !f.top) return;
+    const [cw] = canvasSize();
+    this.barBacking = this.rig.bg(this.add.rectangle(0, 0, cw, f.top + TOP_H, 0x10131a, 0.9)
+      .setOrigin(0, 0).setScrollFactor(0).setDepth(DEPTH.SKY + 1));
+  },
+
+  /** Задник биома (без нарисованного фона места): тайлится по ширине, низ — на линии воды. */
+  _buildParallax(biome) {
+    const key = `${biome.id}_back`;
+    if (!has(this, key)) return;
+
+    const src = this.textures.get(key).getSourceImage();
+    // Фон тайлится по горизонтали. Верхняя кромка у него силуэтная (с альфой)
+    // и красиво переходит в небо, а нижняя обрезана «по живому» — поэтому
+    // сажаем низ на линию воды, где её закрывает земля и водная плёнка.
+    this.rig.world(this.add.tileSprite(0, CFG.WATER_Y - src.height, CFG.WORLD_W, src.height, key)
+      .setOrigin(0, 0)
+      .setScrollFactor(0.45, 1)
+      .setDepth(DEPTH.PARALLAX));
+  },
+
+  /**
+   * Земля партии и её текстуры. ДЕТЕРМИНИЗМ: Terrain тратит this.rng,
+   * форма — shapeRng(seed); у обоих игроков в сети земля одна.
+   */
+  _buildTerrain(biome) {
+    this.terrain = new Terrain(CFG.WORLD_W, CFG.WORLD_H, biome, this.rng);
+    this.terrain.setTextures({
+      soil: has(this, `${biome.id}_soil`)
+        ? this.textures.get(`${biome.id}_soil`).getSourceImage() : null,
+      grass: has(this, `${biome.id}_grass`)
+        ? this.textures.get(`${biome.id}_grass`).getSourceImage() : null,
+    });
+    // Форма башни — от места: карнизы, вулкан, астероиды (shapes.js)
+    this.terrain.layout = this.variant?.layout ?? null;
+    // Стены по краям — у некоторых мест; у остальных за краем обрыв в воду
+    this.terrain.walls = Boolean(this.variant?.walls);
+    // Детали в теле земли — по месту (terrainDetails.js); на обычных картах нет
+    if (this.variant) { this.terrain.look = this.variant.id; this.terrain.decorSeed = this.seed; }
+    this.terrain.generate(this.shape, shapeRng(this.seed));
+
+    // По одной Phaser-текстуре на чанк: после взрыва в GPU уходит
+    // только задетый кусок, а не вся карта целиком.
+    this.terrainTextures = this.terrain.chunks.map((chunk, i) => {
+      const key = `terrain-tex-${i}`;
+      if (this.textures.exists(key)) this.textures.remove(key);
+      const tex = this.textures.addCanvas(key, chunk.canvas);
+      this.rig.world(this.add.image(chunk.x0, 0, key).setOrigin(0, 0).setDepth(DEPTH.TERRAIN));
+      return tex;
+    });
+    this.terrain.dirtyChunks.clear();
+  },
+
+  /** Вода (лава, пустота космоса) ниже мира и шире его; запоминает уровень для потопа. */
+  _buildWater(biome) {
+    // Вода уходит заметно ниже мира: при отдалении под землёй не должно
+    // зиять ничего, там продолжается вода.
+    const deep = CFG.WORLD_H - CFG.WATER_Y + 900;
+    // Шире мира: на узкой башне в горизонтальном экране по бокам от неё
+    // иначе была бы пустота вместо моря
+    const wide = CFG.WORLD_W + 4000;
+    // Лава — гуще и ярче воды, с огненной кромкой
+    const lava = this.rules.liquid === 'lava';
+    // Пустота космоса: тёмная, с фиолетовой кромкой — упал туда, и всё
+    const space = this.rules.liquid === 'void';
+    this.waterBody = this.rig.world(this.add.rectangle(-2000, CFG.WATER_Y, wide, deep + 2000,
+      lava ? 0xd2400f : space ? 0x07041a : biome.water, lava ? 0.93 : space ? 0.97 : biome.waterAlpha)
+      .setOrigin(0, 0).setDepth(DEPTH.WATER));
+    this.waterLine = this.rig.world(this.add.rectangle(-2000, CFG.WATER_Y, wide, lava || space ? 6 : 3,
+      lava ? 0xffc23a : space ? 0x9a6bff : 0xffffff, lava || space ? 0.9 : 0.25)
+      .setOrigin(0, 0).setDepth(DEPTH.WATER));
+    if (space) this._buildStars();
+    this.waterBase = CFG.WATER_Y;
+    this.floodLevel = 0;
+  },
+
+  /** Космос: небо темнее и в звёздах — от зерна, у всех одинаково. */
+  _buildStars() {
+    this.skyImage?.setTint(0x3a2a6a);
+    const [cw, ch] = canvasSize();
+    const r = subRng(this.seed >>> 0, 0x57a2);
+    const g = this.rig.bg(this.add.graphics().setScrollFactor(0).setDepth(DEPTH.SKY + 1));
+    for (let i = 0; i < 140; i++) {
+      g.fillStyle(0xffffff, 0.35 + r() * 0.6).fillCircle(r() * cw, r() * ch, r() < 0.15 ? 2 : 1);
+    }
+  },
+
+  /**
+   * Потоп: с хода rules.flood.after вода каждый ход поднимается на step.
+   * Без него бой на башне мог тянуться, пока двое прячутся по этажам;
+   * с ним партия сама сжимается к верху и кончается за несколько минут.
+   * Уровень — функция от номера хода, поэтому в сети он у обоих один.
+   * ДЕТЕРМИНИЗМ: правит общий CFG.WATER_Y/DROWN_Y; зовёт resetAim.
+   */
+  applyFlood() {
+    const f = this.rules.flood;
+    if (!f || !this.waterBody) return;
+    const turn = this.turn?.turnNumber ?? 0;
+    const level = Math.max(0, turn - f.after) * f.step;
+    const lava = this.rules.liquid === 'lava';
+    if (turn === f.after && !this.fastForward) {
+      this.fx.banner(lava ? 'Со следующего хода лава пойдёт вверх' : 'Со следующего хода вода пойдёт вверх',
+        lava ? '#ffb37a' : '#9fd8ff', 1800);
+    }
+    if (level === this.floodLevel) return;
+    this.floodLevel = level;
+    CFG.WATER_Y = this.waterBase - level;
+    CFG.DROWN_Y = CFG.WATER_Y + 15;
+    // Дуэль перематывает историю: вода сразу на месте, без шума на каждый ход
+    if (this.fastForward) {
+      this.waterBody.y = CFG.WATER_Y;
+      this.waterLine.y = CFG.WATER_Y;
+      return;
+    }
+    this.tweens.add({ targets: [this.waterBody, this.waterLine], y: CFG.WATER_Y, duration: 900, ease: 'Sine.easeInOut' });
+    this.fx.banner(lava ? 'Лава поднимается!' : 'Вода поднимается!', lava ? '#ffb37a' : '#9fd8ff', 1300, 'splash');
+    this.rig.shake(260, 0.004);
+  },
+};

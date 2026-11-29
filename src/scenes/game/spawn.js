@@ -1,0 +1,189 @@
+/**
+ * Расстановка от зерна: бойцы (на этажах башни или десантом на парашюте)
+ * и монстры «Подъёма» (с боссом на вершине).
+ *
+ * Кто зовёт: GameScene.create() (_spawnWorms, _spawnMonsters);
+ * addMonster — ещё и аффиксы/монстры по ходу боя (Великан зовёт слизней).
+ *
+ * ДЕТЕРМИНИЗМ: места бойцов — из this.rng, монстров — из subRng(seed,
+ * 0xb055); у обоих игроков в сети они должны совпасть. Число и порядок
+ * вызовов rng (перемешивание, окно расселения, высота десанта) не менять.
+ * tools/passability.mjs повторяет _findFloorSpots, _findSpawnSpots и
+ * _spawnMonsters вручную (а _findTeamSpots — нет: он берёт точки этажей,
+ * хотя партии с тактикой на башне стартуют с _findTeamSpots).
+ */
+import { CFG } from '../../config.js';
+import { subRng } from '../../core/rng.js';
+import { Worm } from '../../entities/Worm.js';
+import { Monster, isBoss } from '../../entities/Monster.js';
+
+/**
+ * Перемешать массив на месте (Фишер — Йетс) генератором rng: по одному
+ * rng.int(0, i) на шаг, i — от конца к началу. ДЕТЕРМИНИЗМ: этот порядок
+ * вызовов и есть расстановка — не менять.
+ */
+function shuffleInPlace(arr, rng) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = rng.int(0, i);
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+export const Spawn = {
+  /**
+   * Расстановка. Состав команд берётся из описания партии: в миссиях
+   * стороны бывают неравными, и «по два бойца всем» тут не годится.
+   * Команды чередуются слева направо, пока у кого-то не кончились бойцы.
+   * ДЕТЕРМИНИЗМ: места и высота десанта — из this.rng.
+   */
+  _spawnWorms() {
+    const sizes = this.match.teams.map((t) => t.worms ?? CFG.WORMS_PER_TEAM);
+    const order = [];
+    for (let i = 0; i < Math.max(...sizes); i++) {
+      sizes.forEach((n, team) => { if (i < n) order.push({ team, idx: i }); });
+    }
+
+    // Многоэтажная карта: бойцы сразу стоят на своих этажах. Десант сверху
+    // посадил бы всех на крышу
+    if (this.terrain.tops) {
+      // Тренировка — со старых мест: под них подобраны мишень, флажок и трос
+      const spots = this.tactics && !this.match.tutorial ? this._findTeamSpots(order) : this._findFloorSpots(order.length);
+      order.forEach(({ team, idx }, i) => {
+        const p = spots[i] ?? { x: CFG.WORLD_W / 2, y: 100 };
+        const worm = new Worm(this, p.x, p.y, team, idx);
+        worm.snapToGround();
+        worm.fallStartY = worm.y;
+        this.worms.push(worm);
+      });
+      return;
+    }
+
+    const spots = this._findSpawnSpots(order.length);
+    order.forEach(({ team, idx }, i) => {
+      const x = spots[i] ?? this.rng.range(300, CFG.WORLD_W - 300);
+      const top = this.terrain.surfaceYAt(x, 0) ?? CFG.GROUND_BASE - 100;
+      // Десант: боец появляется над землёй и спускается на парашюте. Высота
+      // из общего генератора — у обоих игроков в сети одинаковая
+      const drop = this.rng.range(CFG.SPAWN_DROP_MIN, CFG.SPAWN_DROP_MAX);
+      const worm = new Worm(this, x, top - 1 - drop, team, idx);
+      worm.deployChute();
+      this.worms.push(worm);
+    });
+  },
+
+  /**
+   * Тактика: команды стартуют далеко друг от друга — за первый ход до
+   * соперника не добраться. Свои — не вплотную. Перемешивание то же, что
+   * в _findFloorSpots: зерно у обоих одно, точки совпадают.
+   */
+  _findTeamSpots(order) {
+    const all = shuffleInPlace(this.terrain.standSpots(), this.rng);
+    for (let far = 1100; far >= 250; far -= 50) {
+      const picked = [];
+      for (const { team } of order) {
+        const p = all.find((q) => !picked.some((o) => o.p === q) && picked.every((o) => Math.hypot(o.p.x - q.x, o.p.y - q.y)
+          >= (o.team === team ? 120 : far)));
+        if (!p) break;
+        picked.push({ p, team });
+      }
+      if (picked.length === order.length) return picked.map((o) => o.p);
+    }
+    return this._findFloorSpots(order.length);
+  },
+
+  /** Точки старта на этажах: случайные, но подальше друг от друга. */
+  _findFloorSpots(count) {
+    const all = shuffleInPlace(this.terrain.standSpots(), this.rng);
+    for (let minDist = 420; minDist >= 60; minDist -= 40) {
+      const picked = [];
+      for (const p of all) {
+        if (picked.every((q) => Math.hypot(q.x - p.x, q.y - p.y) >= minDist)) picked.push(p);
+        if (picked.length === count) return picked;
+      }
+    }
+    return all.slice(0, count);
+  },
+
+  /**
+   * Точки старта: разнесены друг от друга, но все внутри окна шириной
+   * CFG.SPAWN_SPAN — иначе противник может оказаться дальше максимальной
+   * дальности выстрела, и ход будет нечем занять.
+   */
+  _findSpawnSpots(count) {
+    const all = [];
+    for (let x = 180; x < CFG.WORLD_W - 180; x += 6) {
+      if (this.terrain.isSpawnable(x)) all.push(x);
+    }
+    if (!all.length) return [];
+
+    // Случайное окно расселения внутри пригодной части острова
+    const lo = all[0], hi = all[all.length - 1];
+    const span = Math.min(CFG.SPAWN_SPAN, hi - lo);
+    const start = lo + this.rng() * Math.max(0, (hi - lo) - span);
+    let pool = all.filter((x) => x >= start && x <= start + span);
+    if (pool.length < count) pool = all;
+
+    // Перемешиваем и жадно набираем разнесённые точки
+    const shuffled = shuffleInPlace(pool.slice(), this.rng);
+
+    for (let minDist = CFG.SPAWN_MIN_DIST; minDist >= 40; minDist -= 40) {
+      const picked = [];
+      for (const x of shuffled) {
+        if (picked.every((p) => Math.abs(p - x) >= minDist)) picked.push(x);
+        if (picked.length === count) break;
+      }
+      if (picked.length === count) {
+        picked.sort((a, b) => a - b); // команды чередуются слева направо
+        return picked;
+      }
+    }
+    return shuffled.slice(0, count).sort((a, b) => a - b);
+  },
+
+  /**
+   * Монстры из описания партии (кампания «Подъём»): match.monsters —
+   * сколько каких, match.boss — Великан на вершине. Места — от зерна,
+   * подальше от бойцов и друг от друга. ДЕТЕРМИНИЗМ: свой поток
+   * subRng(seed, 0xb055) — this.rng не трогает.
+   */
+  _spawnMonsters() {
+    const want = this.match.monsters ?? {};
+    if (!this.terrain.tops || (!this.match.boss && !Object.keys(want).length)) return;
+    const rng = subRng(this.seed >>> 0, 0xb055);
+    const spots = shuffleInPlace(this.terrain.standSpots(10, 40), rng);
+    const taken = this.worms.map((w) => ({ x: w.x, y: w.y, r: 150 }));
+    // k — насколько строго держать дистанцию; на тесных башнях (вулкан)
+    // её постепенно ослабляем, чтобы все монстры нашли место
+    let k = 1;
+    const free = (p, r) => taken.every((q) => Math.hypot(q.x - p.x, q.y - p.y) >= Math.max(r, q.r) * k);
+    if (this.match.boss) {
+      // Великан — на самом верхнем месте, где хватает простора над головой
+      const roomy = spots.filter((p) => !this.terrain.solidInRect(p.x - 46, p.y - 104, p.x + 46, p.y - 6)
+        && free(p, 260));
+      const top = (roomy.length ? roomy : spots).reduce((a, b) => (b.y < a.y ? b : a));
+      // boss: true — тролль; иначе имя босса главы (yeti, golem, slimeking)
+      this.addMonster(isBoss(this.match.boss) ? this.match.boss : 'boss', top.x, top.y, this.match.bossHp ?? null);
+      taken.push({ x: top.x, y: top.y, r: 160 });
+    }
+    for (const [kind, n] of Object.entries(want)) {
+      let placed = 0;
+      for (k = 1; k >= 0.4 && placed < n; k -= 0.2) {
+        for (const p of spots) {
+          if (placed >= n) break;
+          if (!free(p, 90)) continue;
+          this.addMonster(kind, p.x, p.y);
+          taken.push({ x: p.x, y: p.y, r: 90 });
+          placed++;
+        }
+      }
+    }
+  },
+
+  /** Монстр в сцене (kind — entities/Monster.js); hp — своё здоровье вместо обычного. */
+  addMonster(kind, x, y, hp = null) {
+    const m = new Monster(this, kind, x, y, hp);
+    this.monsters.push(m);
+    return m;
+  },
+};

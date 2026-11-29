@@ -1,0 +1,294 @@
+/**
+ * Шаги GameScene.create(): правила партии, обнуление состояния, системы
+ * сцены (эффекты, HUD, очередь ходов, прицел…), жизнь башни, первый ход,
+ * подписки. Сам порядок шагов — в GameScene.create(), здесь — их тела.
+ *
+ * Кто зовёт: только GameScene.create(); setGravityMul — аффикс «скачок
+ * гравитации» (entities/Affixes.js).
+ *
+ * ДЕТЕРМИНИЗМ. От зерна (_chooseSeed) зависят карта, расстановка, ящики и
+ * ветер — в сети и в дуэли у обоих игроков всё это должно выйти одинаковым.
+ * Поэтому: порядок шагов create() не менять, вызовов this.rng()/turnRng()
+ * между ними не добавлять; Math.random — только для украшений и для зерна
+ * без внешнего (одиночная игра).
+ *
+ * ГЛОБАЛЬНЫЙ CFG. Партия правит общий CFG: TEAMS, GRAVITY, HOOK_RANGE
+ * (здесь), WORLD_* (applyWorld формы), WATER_Y/DROWN_Y (World.applyFlood).
+ * Поэтому _initRules выставляет их заново на каждый create(): иначе одна
+ * партия протекла бы в другую. BASE_GRAVITY/BASE_HOOK_RANGE снимаются один
+ * раз при загрузке модуля — до того, как их тронет первая партия.
+ *
+ * СЦЕНА ОДНА НА ВКЛАДКУ: scene.restart() и scene.start('Game') зовут
+ * create() на том же объекте, а Phaser на выключении сцены уничтожает все
+ * её объекты. Всё, что живёт одну партию, обнуляется в _initState (или в
+ * GameScene._shutdown). Кэш объекта через ??= между партиями — нельзя.
+ */
+import { CFG, DEPTH, applyWorld } from '../../config.js';
+import { makeRng, subRng } from '../../core/rng.js';
+import { pickShape, towerVariant } from '../../core/shapes.js';
+import { TurnManager } from '../../core/TurnManager.js';
+import { HOTSEAT } from '../../core/match.js';
+import { Props } from '../../entities/Props.js';
+import { Affixes, DEFAULT_AFFIXES } from '../../entities/Affixes.js';
+import { Ambience } from '../../ui/Ambience.js';
+import { Hud } from '../../ui/Hud.js';
+import { Fx } from '../../ui/Fx.js';
+import { AimController } from '../../ui/AimController.js';
+import { ShotTrace } from '../../ui/ShotTrace.js';
+import { KoLog } from '../../ui/KoLog.js';
+import { OffscreenMarkers } from '../../ui/OffscreenMarkers.js';
+import { AchToasts } from '../../ui/AchToast.js';
+import { Coach } from '../../ui/Coach.js';
+import { Tips } from '../../ui/Tips.js';
+import { onAchievement } from '../../platform/achievements.js';
+import { ClipRecorder, canClip } from '../../platform/clip.js';
+import { setBattle } from '../../platform/telegram.js';
+import { isDesktop, aimScheme } from '../../platform/device.js';
+
+// Тяжесть и длина троса без правил партии: космос их меняет на один бой
+const BASE_GRAVITY = CFG.GRAVITY;
+const BASE_HOOK_RANGE = CFG.HOOK_RANGE;
+
+export const Setup = {
+  /**
+   * Что за партия и по каким правилам. ДЕТЕРМИНИЗМ: зерно → rng и
+   * turnRng → форма карты и размеры мира → вид башни и его правила →
+   * тяжесть и трос. Ни одного вызова rng здесь нет: первый — в _chooseBiome.
+   */
+  _initRules() {
+    // Что за партия — решает меню. Прямой заход по адресу описания не даёт,
+    // и тогда игра ведёт себя как раньше: обычный хотсит на одном устройстве.
+    this.match = this.registry.get('match') ?? HOTSEAT;
+    // Команд обычно две; «Вечеринка» (partyMatch) — три-четыре. Число
+    // ставится заново на каждую партию, чтобы одна не протекала в другую
+    CFG.TEAMS = Math.max(2, Math.min(4, this.match.teams?.length ?? 2));
+    this.rules = this.match.rules ?? {};
+    this.turnTime = this.rules.turnTime ?? CFG.TURN_TIME;
+
+    // Зерно задаётся снаружи (сеть, ?seed= в адресе) либо разыгрывается.
+    // От него полностью зависят карта, расстановка и всё, что случайно.
+    this.seed = this._chooseSeed();
+    this.rng = makeRng(this.seed);
+    this.turnRng = subRng(this.seed, 0);
+    // Форма карты: из миссии или меню, иначе случайная от зерна (в сети у
+    // обоих одна). Кампания без поля shape — всегда остров, как и была.
+    // Выбирается первой: от формы зависят размеры мира, а от них — всё.
+    this.shape = pickShape(this.seed,
+      this.match.shape ?? (this.match.mode === 'campaign' ? 'island' : null));
+    applyWorld(this.shape.world);
+    // Вид башни (ледяная, лавовая, ветреная) — от зерна, у обоих в сети один.
+    // Его правило ложится поверх правил партии; миссия может задать свой
+    this.variant = this.shape.id === 'tower'
+      ? towerVariant(this.seed, this.match.variant ?? new URLSearchParams(location.search).get('variant'))
+      : null;
+    if (this.variant) {
+      const v = this.variant.rules;
+      this.rules = { ...this.rules, ...v, flood: 'flood' in v ? v.flood : this.rules.flood };
+    }
+    // Тяжесть и длина троса — от правил (космос); иначе как всегда.
+    // CFG общий на всю игру, поэтому выставляем каждый раз заново
+    CFG.GRAVITY = this._baseGravity();
+    CFG.HOOK_RANGE = BASE_HOOK_RANGE * (Number(this.rules.hookRange) || 1);
+    // Крюк-трос: сколько раз за ход. Ноль — крюка в партии нет. Вместе с
+    // ним приходит и новая схема под палец: рогатка, тап, любая ориентация
+    this.hookPerTurn = Math.max(0, Number(this.rules.hook) || 0);
+    this.hooksLeft = this.hookPerTurn;
+    this.sling = this.hookPerTurn > 0;
+    // Схема прицела на башне — выбор игрока: рогатка (по умолчанию) или
+    // прежние кнопки угла и «Огонь». Раскладка экрана от неё не зависит
+    this.slingAim = this.sling && aimScheme() !== 'buttons';
+    // Тактика (башня, онлайн, дуэли): трос один, шаги в запасе, ракета
+    // вплотную не взводится, прямое попадание сильнее, отброс слабее,
+    // отход после выстрела, «Окопаться», честный первый ход
+    this.tactics = Boolean(this.rules.tactics);
+    this.walkPerTurn = this.tactics && Number(this.rules.walk) > 0 ? Number(this.rules.walk) : null;
+    this.walkLeft = this.walkPerTurn;
+    // Рогатка с любого места: протяжка пальцем по полю — натяжение, а не камера
+    this.aimAnywhere = this.slingAim && aimScheme() === 'anywhere';
+  },
+
+  /**
+   * Состояние одной партии — с нуля. Сцена одна на вкладку, поэтому сюда
+   * — всё, что не должно перейти из прошлого боя. Нарочно НЕ обнуляются
+   * _slingUses/_hookUses (счётчики за все партии, Tactics._uses) и
+   * _emoteAt (перезарядка эмоций), myTeam (команда в сети, см. Teams).
+   */
+  _initState() {
+    this.overButtons = null;
+    // Phaser на рестарте уничтожает все объекты сцены — ссылка на прошлую
+    // полоску шагов (walkGfx) вела бы на мёртвый объект, и полоска пропадала
+    this.walkGfx = null;
+    this._highlight = null;
+    this._turnShot = null;
+    this._moveTrack = null;
+    this._stop = 0;
+    this._slow = null;
+    this._jumpAt = 0;
+    this.rewatchBtn = null;
+    this.skipBtn = null;
+    this._duelSub = null;
+    this._daily = null;
+    this.netStatusText = '';
+    this.netStatusColor = undefined;
+    this.myTurns = 0;            // своих ходов — для звёзд испытаний
+    // Счётчики боя для ежедневных заданий: только за свою команду
+    this.battleStats = { hits: 0, damage: 0, kills: 0, hooks: 0, crates: 0, grenadeHits: 0 };
+    // Достижения: открытые за бой (для экрана итога), трюк текущего своего
+    // выстрела, досталось ли своим за бой и здоровье на старте
+    this.achGot = [];
+    this._trick = null;
+    this._myHurt = false;
+    this._hpAtStart = null;
+
+    this.explosionLog = [];
+    // Все воронки с начала партии — для соперника, вернувшегося после
+    // обрыва: у него земля чистая, журнал одного хода ему не поможет
+    this.explosionHistory = [];
+    this.wind = 0;
+    this.replaying = false;   // показываем чужой ход: без урона и разрушений
+    this.worms = [];
+    this.projectiles = [];
+    this.crates = [];
+    this.mines = [];
+    this.springs = [];
+    this.gas = [];
+    this.monsters = [];
+    this.followTarget = null;
+    this.moveInput = {
+      left: false, right: false, jumpQueued: false,
+      aimUp: false, aimDown: false, fire: false,
+    };
+
+    // Прицеливание кнопками: угол хранится в «математической» системе
+    // (0 — горизонт, +π/2 — вверх) и разворачивается по facing бойца.
+    this.aimAngle = CFG.AIM_ANGLE_START;
+    this.charging = false;
+    this.charge = 0;
+    // Прицел и заряд соперника в его ход — только картинка
+    this.remoteAim = false;
+    this.remoteCharge = 0;
+    this._moveClock = 0;
+    this._lastMove = '';
+    this._lastNow = 0;   // отметка системных часов для realDt
+    this.gameOverUi = null;
+  },
+
+  /** Системы боя: эффекты, HUD, очередь ходов, прицел, журналы, подсказки, обучение. */
+  _buildSystems() {
+    this.fx = new Fx(this);
+    this.hud = new Hud(this);
+    this.turn = new TurnManager(this);
+    this.aim = new AimController(this);
+    // След прошлого выстрела и журнал выбывших — чтобы бой был понятен
+    this.shotTrace = new ShotTrace(this);
+    this.koLog = new KoLog(this);
+    this.kos = [];
+    this.offscreen = new OffscreenMarkers(this);
+    // Подсказки «один раз»: первая дуэль и новые правила боя
+    this.tips = new Tips(this);
+    // Новичок: пошаговая тренировка поверх «Первого выстрела»
+    this.coach = this.match.tutorial && this.slingAim && !isDesktop() ? new Coach(this) : null;
+  },
+
+  /**
+   * Эмодзи на башне: фон и ломкие предметы на этажах, атмосфера места,
+   * аффиксы. ДЕТЕРМИНИЗМ: всё от зерна и мест бойцов и монстров — у всех
+   * одно; поэтому после расстановки.
+   */
+  _buildTowerExtras() {
+    if (!this.terrain.tops) return;
+    this.props = new Props(this, this.seed, this.variant?.id ?? 'classic', { painted: !!this.bgImage })
+      .build([...this.worms, ...this.monsters].map((w) => ({ x: w.x, y: w.y })));
+    // Атмосфера вида башни: дальний фон, частицы, события между ходами
+    this.ambience = new Ambience(this, this.variant?.id ?? 'classic', this.seed, { painted: !!this.bgImage });
+    // Аффиксы: свои у уровня, иначе — по виду башни. Только без сети
+    const ids = this.match.affixes ?? DEFAULT_AFFIXES[this.variant?.id] ?? [];
+    this.affixes = new Affixes(this, ids, this.seed);
+    this.affixes.announce();
+  },
+
+  /**
+   * Первый ход. ДЕТЕРМИНИЗМ: turn.begin разыгрывает ящик и ветер из
+   * turnRng и поднимает воду по номеру хода (TurnManager.begin →
+   * beginTurnRandom, maybeDropCrate, rollWind, resetAim).
+   */
+  _startFirstTurn(biome) {
+    this.rig.bgCam.setBackgroundColor(biome.fallback.sky[1]);
+    // Дуэль по переписке начнёт с перемотки истории: табличка первого хода
+    // была бы о чужом, давно сыгранном ходе
+    this.fastForward = this.match.mode === 'duel';
+    // Первым ходит человек: отдавать первый ход боту в миссии — почти то же,
+    // что начать её с потери бойца.
+    this.turn.begin(this._firstTeam());
+    // Честный первый ход: кто ходит не первым — начинает окопавшимся, щит
+    // снимется в начале его хода. Первый выстрел партию не решает
+    if (this.tactics && !this.match.tutorial) {
+      for (const w of this.worms) if (w.team !== this.turn.currentTeam) w.guard = true;
+    }
+  },
+
+  /** Плашки в начале боя: вид башни и «соперник не нашёлся». */
+  _introBanners() {
+    if (this.variant?.intro) {
+      this.time.delayedCall(this.match.fallback ? 3200 : 500,
+        () => this.fx.banner(this.variant.intro, '#ffd166', 2600, null));
+    }
+    if (this.match.fallback) {
+      this.time.delayedCall(400, () => this.fx.banner('Соперник не нашёлся — бой с ботом, без рейтинга', '#ffd166', 2600, null));
+    }
+  },
+
+  /** Подписки сцены (снимаются на shutdown), плашки достижений, клип, класс страницы, курсор. */
+  _bindEvents() {
+    // Экран может поменять размер прямо посреди партии: повернули телефон,
+    // уехала панель браузера. Логический размер тогда пересчитывается, и
+    // интерфейс надо разложить заново.
+    this.game.events.on('worms-resize', this.relayout, this);
+    this.events.once('shutdown', this._shutdown, this);
+    // Открытое достижение — плашкой сверху, сбоку от главного; после боя —
+    // ещё и списком на экране итога
+    this.achToasts = new AchToasts(this, {
+      adopt: (o) => this.rig.ui(o.setDepth(DEPTH.HUD + 20)),
+      place: () => this._achToastPlace(),
+    });
+    const offAch = onAchievement((list) => {
+      this.achGot.push(...list);
+      if (!this.gameOverUi) this.achToasts.push(list);
+    });
+    this.events.once('shutdown', offAch);
+    // Клип своего красивого выстрела — для шортсов и сторис
+    this.clip = canClip() ? new ClipRecorder(this.game.canvas) : null;
+
+    // Обычный бой ландшафтный: в портрете страница показывает «поверни
+    // телефон», а Telegram держит ландшафт. Арена с крюком играется как
+    // угодно — ни просьбы, ни фиксации. Меню всего этого не касается.
+    if (!this.sling) {
+      globalThis.document?.body.classList.add('in-battle');
+      setBattle(true);
+    }
+    // На ПК над полем — перекрестие: сразу видно, что курсор и есть прицел
+    if (isDesktop()) this.input.setDefaultCursor('crosshair');
+  },
+
+  /**
+   * Зерно партии. ДЕТЕРМИНИЗМ: внешнее (registry 'seed' — сеть, дуэль,
+   * миссия; ?seed= в адресе) — как есть; иначе случайное (одиночная игра).
+   */
+  _chooseSeed() {
+    const forced = this.registry.get('seed')
+      ?? new URLSearchParams(location.search).get('seed');
+    const n = Number.parseInt(forced, 10);
+    if (Number.isFinite(n)) return n >>> 0;
+    return (Date.now() ^ (Math.random() * 0xffffffff)) >>> 0;
+  },
+
+  /** Тяжесть партии без аффиксов: обычная × rules.gravity (космос). */
+  _baseGravity() {
+    return BASE_GRAVITY * (Number(this.rules.gravity) || 1);
+  },
+
+  /** Множитель тяжести поверх правил партии (аффикс «скачок гравитации»). */
+  setGravityMul(k) {
+    CFG.GRAVITY = this._baseGravity() * k;
+  },
+};
