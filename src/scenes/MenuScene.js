@@ -215,7 +215,14 @@ export default class MenuScene extends Phaser.Scene {
       this.time.delayedCall(100, () => this.joinDuelByCode(startDuelCode()));
     }
 
-    this.input.keyboard?.on('keydown-ESC', () => this.showRoot());
+    // ESC — на главный. С экрана поиска и стола — как «Отменить»: иначе
+    // лобби продолжает искать или держать стол и потом утаскивает в бой
+    // с любого другого экрана
+    this.input.keyboard?.on('keydown-ESC', () => {
+      if (this.lobby?.state === 'searching') this.lobby.search(false);
+      if (this.hosting) { this.hosting = null; this.lobby?.unhost(); }
+      this.showRoot();
+    });
 
     // Повернули телефон или уехала панель браузера — раскладка считается
     // от ширины экрана, поэтому раздел перерисовывается целиком.
@@ -235,6 +242,12 @@ export default class MenuScene extends Phaser.Scene {
       offHome();
       offAccount();
       closeOverlay();
+      // Меню уснуло — никакой раздел не «открыт»: проверки вида
+      // section === showX в запоздалых ответах (лобби, дуэли, сезон) не
+      // должны рисовать в остановленную сцену. Таймеры сцены погасли вместе
+      // с ней — окно серии надо будет запланировать заново
+      this.section = null;
+      this.streakWait = null;
     });
   }
 
@@ -533,7 +546,7 @@ export default class MenuScene extends Phaser.Scene {
     img.setInteractive({ useHandCursor: true });
     img.on('pointerdown', () => { img.setScale(0.94); haptic('tap'); });
     img.on('pointerout', () => img.setScale(1));
-    img.on('pointerup', () => { img.setScale(1); onTap(); });
+    img.on('pointerup', () => { img.setScale(1); if (!this._dragging) onTap(); });
     this.buttons[key] = { x, y: y + this.oy, w: size, h: size, enabled: true };
     return img;
   }
@@ -617,7 +630,8 @@ export default class MenuScene extends Phaser.Scene {
       const zone = this.add.zone(x, y0 + h / 2, cell, h).setInteractive({ useHandCursor: true });
       zone.on('pointerdown', () => { glyph.setScale(baseScale * 0.9); haptic('tap'); });
       zone.on('pointerout', () => glyph.setScale(baseScale));
-      zone.on('pointerup', () => { glyph.setScale(baseScale); onTap(); });
+      // Палец протянул список и отпустил на полке — это прокрутка, не тап
+      zone.on('pointerup', () => { glyph.setScale(baseScale); if (!this._dragging) onTap(); });
       this.items.push(glyph, text, zone);
       if (on && !drawn) this.items.push(this.add.rectangle(x, y0 + 3, 54, 4, 0xffc247).setOrigin(0.5, 0));
       this.buttons[key] = { x, y: y0 + h / 2 + this.oy, w: cell, h, enabled: true };
@@ -800,10 +814,15 @@ export default class MenuScene extends Phaser.Scene {
     }
     const areaH = areaBottom - areaTop;
     // Первый вход за день — бонус серии, одним окном поверх экрана
-    // Новичку — никаких окон до первого боя: сначала «Играть», бонус подождёт
-    if (onboardStage() !== 'tutorial' && streakReady(dailyState(), dayKey()) && !this.streakShown) {
-      this.streakShown = true;
-      this.time.delayedCall(350, () => { if (this.section === this.showRoot) this._streakPopup(); });
+    // Новичку — никаких окон до первого боя: сначала «Играть», бонус подождёт.
+    // Окно — до «Забрать»: его стирает любая перерисовка главного (поворот,
+    // ответ про дуэли, вход), и тогда оно планируется снова. streakShown —
+    // «забрано или не показывать» (тесты ставят его, чтобы окно не мешало)
+    if (onboardStage() !== 'tutorial' && streakReady(dailyState(), dayKey()) && !this.streakShown && !this.streakWait) {
+      this.streakWait = this.time.delayedCall(350, () => {
+        this.streakWait = null;
+        if (this.section === this.showRoot) this._streakPopup();
+      });
     }
 
     const sheet = this.textures.exists(equippedSkin().sheet) ? equippedSkin().sheet : 'smiley';
@@ -1331,6 +1350,7 @@ export default class MenuScene extends Phaser.Scene {
     add(this.add.text(cx - 40, cy + 52, `+${coins}${box ? '  и коробка!' : ''}`, font(34, 800, '#ffe27a')).setOrigin(0, 0.5));
     const before = this.items.length;
     this._button('streak-claim', cx, cy + 140, 'Забрать', '', () => {
+      this.streakShown = true;
       const res = claimDailyStreak();
       // Серия выросла — серверу, чтобы вечернее напоминание знало число
       if (res) track('streak', { streak: res.streak });
@@ -2843,7 +2863,7 @@ export default class MenuScene extends Phaser.Scene {
    * и подарок (он уже лежит на сервере и придёт с синхронизацией).
    * Каждую лигу сезона — один раз (помним на устройстве).
    */
-  _leagueParty(p) {
+  _leagueParty(p, onSeen = () => {}) {
     const W = this.W, H = this.H, cx = W / 2, cy = this.topY(H * 0.4);
     const L = leagueOf(LEAGUES.find((l) => l.id === p.league)?.min ?? 0);
     const layer = [];
@@ -2879,6 +2899,7 @@ export default class MenuScene extends Phaser.Scene {
     sfx.play('pickup');
     const before = this.items.length;
     this._button('league-ok', cx, cy + 300, 'Забрать', '', () => {
+      onSeen();
       haptic('tap');
       for (const o of layer) o.destroy();
       fetchShop().then((sh) => { if (sh?.owned) applyServerOwned(sh.owned); this.showRoot(); }).catch(() => this.showRoot());
@@ -2900,14 +2921,16 @@ export default class MenuScene extends Phaser.Scene {
       const last = s.last;
       let seen = 0;
       try { seen = Number(localStorage.getItem('worms.seasonSeen')) || 0; } catch { /* инкогнито */ }
+      // Отмечаем «видел» по «Забрать», а не при показе: окно стирает любая
+      // перерисовка главного, и праздник пропадал бы насовсем
       if (!last || last.n <= seen) {
         if (!fresh.length) return;
         // Взял сразу несколько — празднуем самую высокую, остальные отмечаем
-        try { localStorage.setItem('worms.leagueParty', JSON.stringify([...partied, ...fresh.map((p) => `${p.season}:${p.league}`)].slice(-40))); } catch { /* инкогнито */ }
-        this._leagueParty(fresh.at(-1));
+        this._leagueParty(fresh.at(-1), () => {
+          try { localStorage.setItem('worms.leagueParty', JSON.stringify([...partied, ...fresh.map((p) => `${p.season}:${p.league}`)].slice(-40))); } catch { /* инкогнито */ }
+        });
         return;
       }
-      try { localStorage.setItem('worms.seasonSeen', String(last.n)); } catch { /* инкогнито */ }
       const W = this.W, H = this.H, cx = W / 2;
       const layer = [];
       const add = (o) => { o.setDepth(52); layer.push(o); this.items.push(o); return o; };
@@ -2927,6 +2950,7 @@ export default class MenuScene extends Phaser.Scene {
         font(17, 700, UI.textDim)).setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(pw - 40));
       const before = this.items.length;
       this._button('season-ok', cx, top + ph - 56, 'Забрать', '', () => {
+        try { localStorage.setItem('worms.seasonSeen', String(last.n)); } catch { /* инкогнито */ }
         haptic('win');
         sfx.play('pickup');
         close();
@@ -3254,13 +3278,12 @@ export default class MenuScene extends Phaser.Scene {
     try {
       this.lobby = new Lobby(await makeTransport());
       this.lobby.onChange = () => this._showTables(this.lobby.tables());
-      this.lobby.onMatch = (room, opponent) => {
-        this.lobbyNote = opponent ? `соперник: ${opponent.name}` : '';
-        this.startOnline(room);
-      };
+      this.lobby.onMatch = (room) => this.startOnline(room);
       // Игровая сцена по нему узнаёт, что лобби есть, и отмечает «в бою»
       this.registry.set('lobby', this.lobby);
       await this.lobby.start();
+      // Прошлая попытка могла не подняться — её «сеть недоступна» уже неправда
+      this.lobbyNote = '';
       // Стол открыли или поиск начали раньше, чем лобби поднялось
       if (this.hosting) this.lobby.host(this.hosting);
       else if (this.section === this.startSearch) this.lobby.search(true, this.searchQueue);
@@ -3280,7 +3303,11 @@ export default class MenuScene extends Phaser.Scene {
    */
   _showTables(tables) {
     if (this.section !== this.showOnline) return;
-    for (const o of this.playerRows ?? []) o.destroy();
+    // Прежние строки — долой и из экрана, и из items: лобби бьётся раз в
+    // полторы секунды, и список уничтоженных рос бы без конца
+    const old = new Set(this.playerRows ?? []);
+    for (const o of old) o.destroy();
+    if (old.size) this.items = this.items.filter((o) => !old.has(o));
     this.playerRows = [];
     const rows = this.playerRows;
 
@@ -3324,6 +3351,10 @@ export default class MenuScene extends Phaser.Scene {
 
   /** Поиск боя: ждём, пока лобби сведёт нас с кем-нибудь. */
   startSearch() {
+    // Перерисовка того же экрана (повернули телефон, Telegram сменил
+    // размер окна) — поиск продолжается: отсчёт до бота и расширение
+    // круга по рейтингу не начинаются заново
+    const resume = this.section === this.startSearch && this.lobby?.state === 'searching';
     this.section = this.startSearch;
     this._clear();
     const me = player();
@@ -3348,7 +3379,7 @@ export default class MenuScene extends Phaser.Scene {
       font(this.fs(13), 700, UI.textDim)).setOrigin(0.5, 0));
     // Пока людей мало, ждать можно долго. Через FALLBACK_AFTER секунд — бой
     // с ботом, честно подписанный и без рейтинга; можно и не ждать
-    this.searchStarted = performance.now();
+    if (!resume) this.searchStarted = performance.now();
     this.fallbackText = this.add.text(cx, 284, '', font(this.fs(14), 700, UI.textDim)).setOrigin(0.5, 0);
     this.items.push(this.fallbackText);
 
@@ -3362,7 +3393,7 @@ export default class MenuScene extends Phaser.Scene {
 
     this._ensureLobby();
     this.searchQueue = queue;
-    this.lobby?.search(true, queue);
+    if (!resume) this.lobby?.search(true, queue);
     this._startSearchTicker();
   }
 
