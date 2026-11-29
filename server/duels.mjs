@@ -54,7 +54,6 @@ import { skinSql } from './players.mjs';
 import { safeSkin } from './shop.mjs';
 import { settle } from './lib/elo.js';
 import { CODE_ABC } from './lib/rooms.js';
-import { DAY_FROM, DAY_TO } from './analytics.mjs';
 
 /**
  * Версия правил новых дуэлей (клиент: src/net/duel.js duelMatch): 1 —
@@ -64,6 +63,9 @@ import { DAY_FROM, DAY_TO } from './analytics.mjs';
 export const RULES = 3;
 export const TURN_MS = 24 * 3600_000;
 export const REMIND_BEFORE = 2 * 3600_000;
+/** Сколько минут бот-соперник «думает» над ходом в дуэли. */
+export const BOT_THINK_MIN = 10;
+export const BOT_THINK_MAX = 20;
 export const MAX_ACTIVE = 5;
 export const MAX_SKIPS = 3;
 export const OPEN_TTL = 7 * 86400_000;      // ссылку никто не принял за неделю — дуэль отменяется
@@ -240,17 +242,13 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
   const nameOf = (id) => players.byId(id)?.name ?? 'соперник';
 
   /**
-   * Очередь у бота: он «думает» несколько минут (ночью — до утра), потом
-   * ход разыгрывает игра соперника, а ему бот напишет «твой ход» (tick).
+   * Очередь у бота: он «думает» BOT_THINK_MIN..BOT_THINK_MAX минут в любое
+   * время суток (ночью сообщение придёт без звука — ping), потом ход
+   * разыгрывает игра соперника, а ему бот напишет «твой ход» (tick).
    */
   function scheduleBot(d) {
     const t = now();
-    let due = t + (3 + Math.floor(Math.random() * 40)) * 60_000;
-    const h = analytics.hourOf(due);
-    if (h < DAY_FROM || h >= DAY_TO) {
-      const toMorning = ((DAY_FROM - h + 24) % 24) * 3600_000;
-      due += toMorning + Math.floor(Math.random() * 90) * 60_000;
-    }
+    const due = t + (BOT_THINK_MIN + Math.floor(Math.random() * (BOT_THINK_MAX - BOT_THINK_MIN + 1))) * 60_000;
     q.botDue.run(due, due + TURN_MS, d.id);
     q.notified.run(d.id);
   }
