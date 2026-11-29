@@ -284,9 +284,11 @@ export class AimController {
     this.scene.rig.panEnd();
     this.anyStart = false;
     // Палец не двигался и не задержался — это тап: трос в сторону точки.
-    // Подержал и отпустил — передумал, ничего не делаем
+    // Подержал и отпустил — передумал, ничего не делаем. Только в свой ход:
+    // tryHook/canHook открыты и боту (canAct), и тап по полю в ход бота
+    // кидал трос ЕГО бойцом в точку пальца
     if (this.mode === 'pan' && this.tap && !this.tap.moved
-      && performance.now() - this.tap.at < CFG.TAP_TIME) {
+      && performance.now() - this.tap.at < CFG.TAP_TIME && this.scene.canPlayerAct()) {
       const p = this.scene.rig.worldPoint(this.tap);
       this.scene.tryHook(p.x, p.y);
     }
