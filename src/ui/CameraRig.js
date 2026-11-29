@@ -253,11 +253,27 @@ export class CameraRig {
    * центрируемся на полосе земли: сверху остаётся небо, снизу — вода
    * (её прямоугольник специально уходит намного ниже мира).
    */
-  _applyScrollY(targetY, k = 1) {
+  _applyScrollY(targetY, k = 1, { keep = false } = {}) {
     // Сама камера неба над миром не показывает (на высоком экране это
     // срезало бы низ башни) — только за снарядом, улетевшим выше мира
     const y = targetY ?? CFG.WORLD_H / 2;
-    const want = this.clampTop(y - this.visibleH / 2, y < 0);
+    let want = this.clampTop(y - this.visibleH / 2, y < 0);
+    // Высокая арена влезла целиком: кадр стоит как есть, но бойца не прячет —
+    // цель у верха опускает кадр ровно настолько, чтобы она была под шапкой
+    // и рядом оружия (иначе ходьба с верхнего этажа уводила его под панель)
+    if (this.freeY && !this.tall && targetY != null) {
+      const base = want;
+      // Цель не выше низа шапки с рядом оружия и не ниже верха пульта
+      const below = (CFG.FRAME.top + CFG.CAM_HUD_TOP + CFG.CAM_TARGET_PAD) / this.zoom;
+      const above = (CFG.FRAME.bottom + CFG.CAM_BOTTOM_PAD) / this.zoom;
+      // keep — ведём идущего бойца: кадр стоит, где его поставили, пока боец
+      // виден между шапкой и пультом, и сдвигается только у края. Без keep
+      // (начало хода, focus) — обычное место, но бойца под шапкой не прячет
+      const w = keep
+        ? Phaser.Math.Clamp(this.viewTop, y - this.visibleH + above, y - below)
+        : Math.min(base, y - below);
+      want = Phaser.Math.Clamp(w, Math.min(-this.headroom, base), base);
+    }
     this.setViewTop(k >= 1 ? want : this.viewTop + (want - this.viewTop) * k);
   }
 
@@ -360,8 +376,9 @@ export class CameraRig {
       }
       // По вертикали за целью идём плавно, когда есть куда идти: рывок по
       // тросу на три этажа иначе дёргал бы кадр
+      // Плавно и на влезшей башне (freeY): ручной кадр после «пошли» не прыгает
       this._applyScrollY(target.y ?? target.centerY,
-        this.tall ? Math.min(1, CFG.CAM_LERP_FAST * dt * 60) : 1);
+        this.panY ? Math.min(1, CFG.CAM_LERP_FAST * dt * 60) : 1, { keep: true });
     }
   }
 
