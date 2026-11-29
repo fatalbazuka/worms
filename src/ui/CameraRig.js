@@ -196,9 +196,24 @@ export class CameraRig {
     this.setViewTop(this.clampTop(worldYUnderAnchor - ay / next));
   }
 
+  /**
+   * Масштаб «Обзора карты». Обычно это fitZoom. Но башня в портрете и так
+   * влезает (fitZoom ≈ baseZoom ≈ 1), и кнопка обзора ничего не делала, а
+   * верх арены сидел под шапкой, низ — под пультом. Тогда обзор — вся арена
+   * в полосе между шапкой и пультом.
+   */
+  get overviewZoom() {
+    const fit = Math.max(CFG.ZOOM_MIN, this.fitZoom);
+    if (fit < this.baseZoom * 0.95) return fit;
+    const f = CFG.FRAME;
+    const free = this.H - f.top - CFG.CAM_HUD_TOP - f.bottom - CFG.CAM_BOTTOM_PAD;
+    return Math.max(CFG.ZOOM_MIN, Math.min(fit, free / CFG.WORLD_H));
+  }
+
   toggleOverview() {
-    const overview = this.zoom > this.fitZoom * 1.05;
-    this.setZoom(overview ? Math.max(CFG.ZOOM_MIN, this.fitZoom) : this.baseZoom);
+    const zoom = this.overviewZoom;
+    const overview = this.zoom > zoom * 1.05;
+    this.setZoom(overview ? zoom : this.baseZoom);
     this.manual = overview;   // в обзоре камера не дёргается за бойцом
     this.idle = 0;
   }
@@ -270,13 +285,22 @@ export class CameraRig {
     // срезало бы низ башни) — только за снарядом, улетевшим выше мира
     const y = targetY ?? CFG.WORLD_H / 2;
     let want = this.clampTop(y - this.visibleH / 2, y < 0);
+    // Цель не выше низа шапки с рядом оружия (экранные px → мировые)
+    const below = (CFG.FRAME.top + CFG.CAM_HUD_TOP + CFG.CAM_TARGET_PAD) / this.zoom;
+    // Высокая арена (башня) выше кадра: цель по центру, но у верха мира центр
+    // упирается в ноль, и верхний этаж уходил под шапку. Так было в портрете
+    // на 390x844: башня не влезала на 1 px (tall), ветка ниже не работала, и
+    // боец с верхнего этажа стоял под рядом оружия. Опускаем кадр в небо
+    // ровно настолько, чтобы цель вышла из-под шапки (не дальше headroom)
+    if (this.freeY && this.tall && targetY != null) {
+      want = Math.max(Math.min(want, y - below), Math.min(-this.headroom, want));
+    }
     // Высокая арена влезла целиком: кадр стоит как есть, но бойца не прячет —
     // цель у верха опускает кадр ровно настолько, чтобы она была под шапкой
     // и рядом оружия (иначе ходьба с верхнего этажа уводила его под панель)
     if (this.freeY && !this.tall && targetY != null) {
       const base = want;
-      // Цель не выше низа шапки с рядом оружия и не ниже верха пульта
-      const below = (CFG.FRAME.top + CFG.CAM_HUD_TOP + CFG.CAM_TARGET_PAD) / this.zoom;
+      // …и не ниже верха пульта
       const above = (CFG.FRAME.bottom + CFG.CAM_BOTTOM_PAD) / this.zoom;
       // keep — ведём идущего бойца: кадр стоит, где его поставили, пока боец
       // виден между шапкой и пультом, и сдвигается только у края. Без keep
