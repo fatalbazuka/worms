@@ -127,6 +127,18 @@ export class WidgetsPart {
       this.items.push(sub);
       into?.push(sub);
     }
+    // Значок у левого края и надписи по центру не должны наезжать друг на
+    // друга: на узкой кнопке (ландшафт телефона, «Режимы» в две колонки)
+    // подпись шире места рядом со значком. Только тогда надпись встаёт в
+    // свободную часть справа от значка и, если не влезает, ужимается.
+    if (ic && Boolean(hint) && !big) {
+      const left = ic.x + ic.displayWidth / 2 + 8, right = x + w / 2 - 14;
+      for (const t of [title, sub]) {
+        if (!t || t.x - t.displayWidth / 2 >= left) continue;
+        if (t.width > right - left) t.setScale((right - left) / t.width);
+        t.setX(Math.max(t.x, left + t.displayWidth / 2));
+      }
+    }
     if (depth != null) for (const o of [img, title, ic, sub]) o?.setDepth(depth);
     // Надписи кнопки — чтобы обновлять подсказку на месте (счётчик поиска)
     this.buttonTexts ??= {};
