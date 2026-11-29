@@ -36,7 +36,7 @@
 import { CFG } from '../config.js';
 import { ProjectileMotion } from './ProjectileMotion.js';
 import { ProjectileView } from './ProjectileView.js';
-import { mixin } from './mixin.js';
+import { mixin } from '../core/mixin.js';
 
 /** Тактика: ближе этого (px) от ствола ракета не взведена. Нужен и боту, и подсказкам. */
 export const ARM_DIST = 110;

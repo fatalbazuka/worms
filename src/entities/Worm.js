@@ -32,7 +32,7 @@
  */
 import { CFG } from '../config.js';
 import { WormView } from './WormView.js';
-import { mixin } from './mixin.js';
+import { mixin } from '../core/mixin.js';
 
 /** На сколько корпус уже прямоугольника WORM_W с каждой стороны (ходьба, опора). */
 const INSET = 2;

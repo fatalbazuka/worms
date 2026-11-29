@@ -1,14 +1,16 @@
 /**
- * Примесь методов к классу — так большие сущности (Worm, Projectile)
- * разложены по файлам: состояние и физика в файле класса, вид и прочее
- * в наборах-объектах рядом (WormView.js, ProjectileMotion.js, …).
+ * Примесь методов к классу — так большие классы пакета симуляции разложены
+ * по файлам: состояние и физика в файле класса, вид и прочее — в
+ * наборах-объектах рядом (entities/WormView.js, entities/ProjectileMotion.js,
+ * entities/ProjectileView.js, core/terrainPaint.js).
  *
  * Методы ложатся прямо на Class.prototype, как будто написаны в теле
  * класса: `this` прежний, имена прежние. Это важно не только для
  * читаемости: tools/passability.mjs строит бойца через
- * Object.create(Worm.prototype) и подменяет его методы, tools/sim/agent.js
- * оборачивает Worm.prototype.damage/kill — все они должны найти метод на
- * прототипе, а не в отдельном объекте.
+ * Object.create(Worm.prototype) и подменяет его методы (и
+ * Terrain.prototype._paintTexture), tools/sim/agent.js оборачивает
+ * Worm.prototype.damage/kill — все они должны найти метод на прототипе, а
+ * не в отдельном объекте. Свойства записываемые: такая подмена работает.
  *
  * Свойства переносятся дескрипторами (getOwnPropertyDescriptors), а не
  * Object.assign: геттер переехал бы значением, посчитанным один раз.

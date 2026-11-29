@@ -1,23 +1,43 @@
-import { CFG } from '../config.js';
-import { makeNoise1D } from './rng.js';
-import { planDetails, paintDetails } from './terrainDetails.js';
-
-/** Ширина одного чанка видимой текстуры (см. this.chunks). */
-const CHUNK_W = 640;
-
 /**
- * Разрушаемый ландшафт.
+ * Разрушаемый ландшафт: генерация, впечатывание укрытий, воронки и
+ * пиксельные запросы физики. Видимая текстура — terrainPaint.js
+ * (примешана к Terrain.prototype).
  *
- * Источник истины по геометрии — offscreen canvas `maskCanvas`:
- * непрозрачный пиксель = твердь. Взрыв стирает круг через
- * globalCompositeOperation = 'destination-out'.
- *
- * Параллельно с маской ведётся зеркальный Uint8Array `solid` — это чисто
- * оптимизация чтения: getImageData на каждый пиксельный запрос физики
- * съел бы весь кадр. Массив обновляется теми же операциями, что и канвас.
+ * Два представления земли:
+ *   solid      — Uint8Array width x height, индекс y * width + x, 1 —
+ *                твердь. После генерации это и есть земля: по ней ходят
+ *                бойцы и летят снаряды, её читают ai/ballistics.js,
+ *                свёртки (hash здесь, net/duel.turnHash — каждый 8-й
+ *                столбец) и тесты;
+ *   maskCanvas — альфа-холст, на котором земля рисуется при генерации и
+ *                впечатывании (alpha > 8 — твердь). solid берётся из него
+ *                целиком только в конце generate (_syncSolidFromMask) и
+ *                кусками в stamp().
+ * Дальше они расходятся нарочно: destroyCircle режет маску сглаженной
+ * дугой, а solid — точной целой арифметикой, поэтому на краях воронок
+ * маска и solid отличаются на пиксель. Отсюда два правила: solid из маски
+ * после первого взрыва не пересобирать, и stamp() (укрытия Props) звать до
+ * первого взрыва — иначе сглаженные края воронок снова станут твердью.
  *
  * Висящие в воздухе куски после взрыва НЕ падают — как в оригинале.
+ * Единицы — пиксели мира, y растёт вниз; за краем мира — пусто.
+ *
+ * Снаружи до generate() ставят поля layout, walls (вид башни), look и
+ * decorSeed (детали места) — GameScene._buildTerrain и tools/passability.
+ * tools/passability.mjs гоняет этот класс без браузера с холстом-заглушкой
+ * (MaskCtx): на маске можно звать только то, что заглушка умеет — пути
+ * (moveTo/lineTo/quadraticCurveTo/rect/ellipse/arc), fill/stroke,
+ * clearRect, getImageData, режимы source-over/destination-out, lineWidth и
+ * lineCap. После правок генерации: node tools/passability.mjs.
  */
+import { CFG } from '../config.js';
+import { makeNoise1D } from './rng.js';
+import { mixin } from './mixin.js';
+import { TerrainPaint } from './terrainPaint.js';
+
+/** Ширина одного чанка видимой текстуры, px (см. this.chunks). */
+const CHUNK_W = 640;
+
 export class Terrain {
   constructor(width, height, biome, rng) {
     this.width = width;
@@ -44,7 +64,10 @@ export class Terrain {
     this.dirtyChunks = new Set();
 
     this.solid = new Uint8Array(width * height);
-    this.surface = new Float32Array(width); // y поверхности на момент генерации
+    // y верха земли в столбце на момент генерации (у башни — первый «верх»
+    // сверху, _findTops). После взрывов не обновляется — живую поверхность
+    // даёт surfaceYAt
+    this.surface = new Float32Array(width);
   }
 
   /** Чанки, пересекающие горизонтальный интервал [x0, x1]. */
@@ -59,6 +82,11 @@ export class Terrain {
   // ---------------------------------------------------------------- генерация
 
   /**
+   * Построить землю. Порядок вызовов основного потока (this.rng) для
+   * обычной карты: фазы синусоид (по числу октав), makeNoise1D
+   * (ceil(w / cell) + 2 числа), пещеры (по 5 на каждую) — от него зависят
+   * все дальнейшие старты, поэтому лишний или пропавший вызов сдвигает
+   * всю партию. Башня (shape.build) основной поток не трогает вовсе.
    * @param shape  форма карты (core/shapes.js) или null — обычный остров
    * @param srng   генератор формы: свой поток, основной не трогается
    */
@@ -175,108 +203,12 @@ export class Terrain {
     }
   }
 
-  /** Полная перезапись solid[] из маски. Дорого — только при генерации. */
+  /** Полная перезапись solid[] из маски (alpha > 8 — порог тот же, что в stamp). Дорого — только при генерации. */
   _syncSolidFromMask() {
     const img = this.maskCtx.getImageData(0, 0, this.width, this.height).data;
     const solid = this.solid;
     for (let i = 0, p = 3; i < solid.length; i++, p += 4) {
       solid[i] = img[p] > 8 ? 1 : 0;
-    }
-  }
-
-  /**
-   * Подключить текстуры темы: тайл земли и полосу верхнего слоя.
-   * Вызывается до generate(); если текстур нет — рисуются запасные цвета.
-   */
-  setTextures({ soil = null, grass = null } = {}) {
-    this.soilImage = soil;
-    this.grassImage = grass;
-    for (const chunk of this.chunks) {
-      chunk.pattern = soil ? chunk.ctx.createPattern(soil, 'repeat') : null;
-    }
-  }
-
-  /**
-   * Перерисовать видимую текстуру во всех чанках.
-   * Внутри каждого чанка холст сдвинут так, что рисование идёт
-   * в мировых координатах — формулы одни и те же для всех кусков.
-   */
-  _paintTexture() {
-    const b = this.biome;
-    const h = this.height;
-    const grass = this.grassImage;
-    // Насколько полоса травы выступает над линией поверхности. Держим
-    // небольшим: визуальная кромка не должна заметно расходиться с той,
-    // по которой считается физика, иначе игрок мажет.
-    const over = grass ? Math.round(grass.height * (b.grassOver ?? 0.2)) : 0;
-    // Детали места (камешки, трещины, кристаллы) — раскладка один раз
-    if (this.look && this._details === undefined) this._details = planDetails(this, this.look, this.decorSeed ?? 0);
-
-    for (let i = 0; i < this.chunks.length; i++) {
-      const chunk = this.chunks[i];
-      const ctx = chunk.ctx;
-
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.clearRect(0, 0, chunk.w, h);
-      ctx.setTransform(1, 0, 0, 1, -chunk.x0, 0);
-
-      const x0 = chunk.x0, x1 = chunk.x0 + chunk.w;
-
-      // --- тело земли ---
-      if (chunk.pattern) {
-        ctx.fillStyle = chunk.pattern;
-      } else {
-        const grad = ctx.createLinearGradient(0, CFG.GROUND_BASE - 340, 0, h);
-        grad.addColorStop(0, b.fallback.fill);
-        grad.addColorStop(1, b.fallback.fillDark);
-        ctx.fillStyle = grad;
-      }
-      ctx.fillRect(x0, 0, chunk.w, h);
-
-      // Обрезаем тело по маске
-      ctx.globalCompositeOperation = 'destination-in';
-      ctx.drawImage(this.maskCanvas, 0, 0);
-      ctx.globalCompositeOperation = 'source-over';
-
-      // Объём и контур — в стиле персонажей: снизу у плит тень, по краю
-      // земли тёмная обводка. Только картинка: физика по маске не меняется
-      paintDetails(ctx, this._details, x0, x1);
-      this._shade(chunk);
-
-      // --- верхний слой (трава / песок / снег) ---
-      // Рисуется ПОСЛЕ обрезки, вертикальными срезами по одному пикселю:
-      // так полоса точно повторяет рельеф и её кромка торчит над землёй,
-      // а не срезается маской.
-      if (grass) {
-        const gw = grass.width, gh = grass.height;
-        for (let x = x0; x < x1; x++) {
-          const sx = ((x % gw) + gw) % gw;
-          if (this.tops) {
-            for (const [y, thick] of this.tops[x]) {
-              const hh = Math.min(gh, thick + over);
-              ctx.drawImage(grass, sx, 0, 1, hh, x, y - over, 1, hh);
-            }
-          } else {
-            ctx.drawImage(grass, sx, 0, 1, gh, x, this.surface[x] - over, 1, gh);
-          }
-        }
-      } else if (this.tops) {
-        ctx.fillStyle = b.fallback.rim;
-        for (let x = x0; x < x1; x++) {
-          for (const [y, thick] of this.tops[x]) ctx.fillRect(x, y, 1, Math.min(14, thick));
-        }
-      } else {
-        ctx.fillStyle = b.fallback.rim;
-        ctx.beginPath();
-        ctx.moveTo(x0, this.surface[x0]);
-        for (let x = x0; x < x1; x++) ctx.lineTo(x, this.surface[x]);
-        for (let x = x1 - 1; x >= x0; x--) ctx.lineTo(x, this.surface[x] + 14);
-        ctx.closePath();
-        ctx.fill();
-      }
-
-      this.dirtyChunks.add(i);
     }
   }
 
@@ -292,6 +224,9 @@ export class Terrain {
    * разойтись на пиксель, а земля у двух игроков по сети обязана совпадать.
    * Картинка рисуется поверх, в видимой текстуре, и откусывается взрывами
    * вместе с ней.
+   *
+   * solid пересчитывается из маски в задетом прямоугольнике, поэтому
+   * звать только до первого взрыва (см. шапку файла) — Props так и делает.
    *
    * @param shapes [{kind:'rect'|'ellipse', x, y, w, h}] — мировые координаты
    * @param image  что нарисовать (необязательно) и где: {src, x, y, w, h}
@@ -329,99 +264,20 @@ export class Terrain {
     }
   }
 
-  /**
-   * Полоса маски у края: пиксели земли, у которых в (dx, dy) уже пусто
-   * (или, если outside, — пустота рядом с землёй). Холст размером с чанк.
-   */
-  _edgeBand(chunk, offsets, outside = false) {
-    const c = this._tmp ??= document.createElement('canvas');
-    c.width = chunk.w; c.height = this.height;
-    const t = c.getContext('2d');
-    t.setTransform(1, 0, 0, 1, -chunk.x0, 0);
-    if (outside) {
-      // Расширенная маска минус сама маска — кольцо снаружи
-      for (const [dx, dy] of offsets) t.drawImage(this.maskCanvas, dx, dy);
-      t.globalCompositeOperation = 'destination-out';
-      t.drawImage(this.maskCanvas, 0, 0);
-    } else {
-      t.drawImage(this.maskCanvas, 0, 0);
-      t.globalCompositeOperation = 'destination-out';
-      for (const [dx, dy] of offsets) t.drawImage(this.maskCanvas, dx, dy);
-    }
-    t.globalCompositeOperation = 'source-over';
-    t.setTransform(1, 0, 0, 1, 0, 0);
-    return c;
-  }
-
-  /** Залить полосу цветом и положить на чанк. */
-  _paintBand(chunk, band, color, alpha) {
-    const t = band.getContext('2d');
-    t.globalCompositeOperation = 'source-in';
-    t.fillStyle = color;
-    t.fillRect(0, 0, band.width, band.height);
-    t.globalCompositeOperation = 'source-over';
-    const ctx = chunk.ctx;
-    ctx.save();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.globalAlpha = alpha;
-    ctx.drawImage(band, 0, 0);
-    ctx.restore();
-  }
-
-  _shade(chunk) {
-    const outline = this.biome.outline ?? '#1a1410';
-    // Тень у нижнего края: мягкая широкая и плотная узкая
-    this._paintBand(chunk, this._edgeBand(chunk, [[0, -16]]), '#000', 0.22);
-    this._paintBand(chunk, this._edgeBand(chunk, [[0, -6]]), '#000', 0.25);
-    // Светлый край слева и справа — лёгкий блик на гранях
-    this._paintBand(chunk, this._edgeBand(chunk, [[5, 0]]), '#fff', 0.08);
-    // Обводка снаружи, 3 px
-    const ring = [];
-    for (let a = 0; a < 16; a++) ring.push([Math.round(Math.cos((a / 16) * 6.283) * 3), Math.round(Math.sin((a / 16) * 6.283) * 3)]);
-    this._paintBand(chunk, this._edgeBand(chunk, ring, true), outline, 0.9);
-  }
-
   // ------------------------------------------------------------- разрушение
 
   /**
-   * Вырезать круг из ландшафта.
-   * Маска — destination-out, текстура — опалённая кромка + destination-out.
+   * Вырезать круг из ландшафта: картинка (_paintCrater), маска
+   * (destination-out) и `solid` — точной целой арифметикой
+   * (_clearSolidCircle, dx² + dy² <= r²). Воронки, которые соперник и
+   * дуэль восстанавливают из журнала, передавать с целым центром (так
+   * делают GameScene.explode и Projectile._carve), иначе край круга
+   * разъедется на пиксель.
    */
   destroyCircle(cx, cy, radius) {
-    const scorchR = radius + 7;
+    this._paintCrater(cx, cy, radius);
 
-    for (const i of this._chunksIn(cx - scorchR, cx + scorchR)) {
-      const chunk = this.chunks[i];
-      const ctx = chunk.ctx;
-      ctx.setTransform(1, 0, 0, 1, -chunk.x0, 0);
-
-      // 1. Опалённая кромка: source-atop красит только по уже существующей
-      // земле; поверх — тёмная обводка по краю воронки, как у всей земли
-      ctx.globalCompositeOperation = 'source-atop';
-      ctx.globalAlpha = 0.6;
-      ctx.fillStyle = this.biome.scorch;
-      ctx.beginPath();
-      ctx.arc(cx, cy, scorchR, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalAlpha = 0.9;
-      ctx.strokeStyle = this.biome.outline ?? '#1a1410';
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius + 1.5, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.globalAlpha = 1;
-
-      // 2. Сама воронка
-      ctx.globalCompositeOperation = 'destination-out';
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalCompositeOperation = 'source-over';
-
-      this.dirtyChunks.add(i);
-    }
-
-    // 3. Маска — источник истины для физики
+    // Маска — для картинки и впечатывания; физика — по solid ниже
     this.maskCtx.globalCompositeOperation = 'destination-out';
     this.maskCtx.beginPath();
     this.maskCtx.arc(cx, cy, radius, 0, Math.PI * 2);
@@ -449,7 +305,11 @@ export class Terrain {
 
   // ------------------------------------------------------------ запросы
 
-  /** Твердь ли пиксель. За пределами по бокам — «стена», сверху/снизу — пусто. */
+  /**
+   * Твердь ли пиксель. За пределами мира с любой стороны — пусто (стен
+   * нет: за краем падают). Координаты усекаются `| 0` — к нулю, поэтому
+   * x из (-1, 0) ещё попадает в столбец 0.
+   */
   solidAt(x, y) {
     const ix = x | 0, iy = y | 0;
     if (ix < 0 || ix >= this.width) return false;
@@ -492,7 +352,9 @@ export class Terrain {
   /**
    * Трассировка отрезка по пикселям (шаг 1px) — это и есть защита
    * от «проскока» сквозь тонкую землю внутри подшага.
-   * Возвращает точку первого касания и последнюю свободную точку.
+   * @returns {{hit:boolean, x, y, freeX, freeY}} точка первого касания
+   *   (x, y) и последняя свободная перед ней (freeX, freeY); без касания —
+   *   обе равны концу отрезка
    */
   raycast(x0, y0, x1, y1) {
     const dx = x1 - x0, dy = y1 - y0;
@@ -529,8 +391,9 @@ export class Terrain {
   }
 
   /**
-   * Короткая свёртка геометрии — для сверки карты между игроками.
-   * Считается по выборке, полного обхода 2.3 млн пикселей не нужно.
+   * Короткая свёртка геометрии — для сверки карты между игроками (входит
+   * в снимок и stateHash): FNV по верху земли в каждом 16-м столбце.
+   * Формулу и шаг не менять — у соперника старая версия считает так же.
    */
   hash() {
     let h = 2166136261;
@@ -571,6 +434,8 @@ export class Terrain {
     return true;
   }
 }
+
+mixin(Terrain, TerrainPaint);
 
 /**
  * Толщина каменной стены башни на высоте y (side: 0 — левая, 1 — правая).
