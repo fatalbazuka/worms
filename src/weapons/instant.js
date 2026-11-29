@@ -1,0 +1,205 @@
+/**
+ * Мгновенное оружие: снаряда нет, всё решается в кадр выстрела.
+ *
+ *   InstantWeapon — луч до первого бойца или земли (дробовик);
+ *   LaserWeapon   — луч с рикошетами от стен;
+ *   BatWeapon     — размах перед собой, толчок без воронки (бита);
+ *   GuardWeapon   — «Окопаться»: не выстрел, а щит до своего хода.
+ *
+ * Все четыре — наследники InstantWeapon, и это важно: ai/Bot.js делит
+ * оружие по instanceof, а TurnManager по instant держит ход открытым для
+ * второго выстрела дробовика. fire() у всех возвращает пустой список —
+ * ждать в воздухе нечего, сцена сразу переходит к разбору хода.
+ */
+import { Weapon } from './base.js';
+
+/**
+ * Мгновенное оружие: дробовик (и база для лазера, биты, «Окопаться»).
+ *
+ * Снаряда нет вовсе — попадание считается лучом в тот же кадр. Луч идёт
+ * шагами по 2 px на range px и останавливается на первом, что встретит:
+ * чужом бойце или земле. Своего стрелка пропускаем — ствол начинается
+ * внутри него.
+ */
+export class InstantWeapon extends Weapon {
+  constructor(cfg) {
+    super({ ...cfg, instant: true });
+    this.range = cfg.range ?? 600;
+  }
+
+  fire(scene, x, y, vx, vy, owner) {
+    const len = Math.hypot(vx, vy) || 1;
+    const dx = vx / len, dy = vy / len;
+
+    let hx = x, hy = y;
+    for (let d = 0; d <= this.range; d += 2) {
+      hx = x + dx * d;
+      hy = y + dy * d;
+      if (hx < 0 || hx > scene.terrain.width || hy > scene.terrain.height) break;
+
+      const worm = scene.worms.find(
+        (w) => w.alive && w !== owner && w.containsPoint(hx, hy),
+      );
+      if (worm) break;
+      if (scene.terrain.solidAt(hx, hy)) break;
+    }
+
+    scene.drawBeam(x, y, hx, hy, this.color);
+    this.onBeamHit(scene, hx, hy, dx, dy, owner);
+    return [];
+  }
+
+  /** Что происходит в точке попадания. По умолчанию — обычный взрыв. */
+  onBeamHit(scene, x, y, dx, dy, owner) {
+    scene.explode(x, y, this.explosion, owner);
+  }
+}
+
+/**
+ * Лазер: луч без полёта и гравитации, отражается от стен.
+ *
+ * Земля не прожигается — луч отскакивает от неё по нормали, до bounces
+ * раз. Каждый рикошет добавляет урона (bounceBonus hp): прямой выстрел —
+ * слабый, хитрый через две стены — самый больной. Бойца можно достать за
+ * углом, а можно и себя самого — после первого отскока свой стрелок уже
+ * не защищён. Всё считается по маске земли без случайности, поэтому у
+ * зрителя и в повторе луч идёт так же.
+ */
+export class LaserWeapon extends InstantWeapon {
+  constructor(cfg) {
+    super(cfg);
+    this.bounces = cfg.bounces ?? 3;
+    this.bounceBonus = cfg.bounceBonus ?? 10;
+  }
+
+  /**
+   * Путь луча (его же рисует прицел, ui/AimController). (dx, dy) — единичный.
+   * @returns {{segs:number[][], hit:object|null, end:{x,y},
+   * wall:boolean, bounces:number}}
+   */
+  trace(scene, x, y, dx, dy, owner) {
+    const t = scene.terrain;
+    const segs = [];
+    let left = this.range;
+    let cx = x, cy = y, bounces = 0, hit = null, wall = false;
+    while (left > 0) {
+      let hx = cx, hy = cy, d = 2, out = false;
+      wall = false;
+      for (; d <= left; d += 2) {
+        const nx = cx + dx * d, ny = cy + dy * d;
+        if (nx < 0 || nx > t.width || ny > t.height || ny < -1500) { out = true; break; }
+        hit = scene.worms.find((w) => w.alive && (w !== owner || bounces > 0) && w.containsPoint(nx, ny)) ?? null;
+        if (hit) { hx = nx; hy = ny; break; }
+        if (t.solidAt(nx, ny)) { wall = true; break; }
+        hx = nx; hy = ny;
+      }
+      segs.push([cx, cy, hx, hy]);
+      left -= d;
+      if (hit || out || !wall || bounces >= this.bounces) break;
+      // Отражение от стены по её нормали (нормаль смотрит из земли наружу)
+      const n = t.normalAt(hx, hy, 5);
+      const vn = dx * n.x + dy * n.y;
+      if (vn < 0) { dx -= 2 * vn * n.x; dy -= 2 * vn * n.y; } else { dx = -dx; dy = -dy; }
+      const len = Math.hypot(dx, dy) || 1;
+      dx /= len; dy /= len;
+      bounces++;
+      cx = hx; cy = hy;
+    }
+    const last = segs[segs.length - 1];
+    return { segs, hit, end: { x: last[2], y: last[3] }, wall, bounces };
+  }
+
+  fire(scene, x, y, vx, vy, owner) {
+    const len = Math.hypot(vx, vy) || 1;
+    const path = this.trace(scene, x, y, vx / len, vy / len, owner);
+    path.segs.forEach(([x0, y0, x1, y1], i) => {
+      // Луч держится дольше выстрела дробовика: рикошет надо успеть разглядеть
+      scene.drawBeam(x0, y0, x1, y1, this.color, 900);
+      // Искра и подпалина на каждом отскоке
+      if (i > 0) {
+        scene.fx?.dust(x0, y0, 4);
+        scene.explode(x0, y0, { radius: 5, damageRadius: 1, damage: 0, knockback: 0, shake: 0.001 }, owner);
+      }
+    });
+    const bonus = this.bounceBonus * path.bounces;
+    if (path.hit) {
+      // В центр задетого бойца: луч касается края тела, и по спаду урона
+      // от края попадание стоило бы вдвое меньше
+      scene.explode(path.hit.x, path.hit.centerY, { ...this.explosion, damage: this.explosion.damage + bonus }, owner);
+      if (path.bounces > 0 && !scene.replaying) scene.fx?.banner?.(`Рикошет ×${path.bounces}!`, '#ff6b8a', 1100);
+    } else if (path.wall) {
+      scene.explode(path.end.x, path.end.y, { radius: 12, damageRadius: 26, damage: 12 + bonus, knockback: 90, shake: 0.002 }, owner);
+    }
+    scene.fx?.sound('shot');
+    return [];
+  }
+}
+
+/**
+ * Бита: земля цела, зато отправляет в полёт.
+ *
+ * Урон небольшой, весь смысл — в толчке: сбросить соседа в воду стоит
+ * дешевле любого снаряда.
+ */
+export class BatWeapon extends InstantWeapon {
+  /**
+   * Бита бьёт не лучом, а размахом перед собой.
+   *
+   * Лучом она почти никогда не попадала: прицел в начале хода стоит на 45°,
+   * и тонкая линия уходила соседу над головой. Игрок видел взмах и полное
+   * отсутствие последствий. Поэтому цель ищется в секторе перед бойцом —
+   * по дальности от него самого (range px) и по стороне, куда он повёрнут,
+   * — а угол прицела задаёт только направление толчка.
+   *
+   * Урон и толчок — и при показе чужого хода (scene.replaying), в отличие
+   * от взрывов: см. правило показа в base.js.
+   */
+  fire(scene, x, y, vx, vy, owner) {
+    const len = Math.hypot(vx, vy) || 1;
+    const dx = vx / len;
+    const side = dx >= 0 ? 1 : -1;
+    const ox = owner ? owner.x : x;
+    const oy = owner ? owner.centerY : y;
+
+    scene.drawBeam(ox, oy, ox + side * this.range, oy - this.range * 0.3, this.color);
+
+    let hit = 0;
+    for (const w of scene.worms) {
+      if (!w.alive || w === owner) continue;
+      const gapX = (w.x - ox) * side;               // впереди, а не за спиной
+      const gapY = Math.abs(w.centerY - oy);
+      if (gapX < -6 || gapX > this.range) continue;
+      if (gapY > this.range * 0.8) continue;
+      // Бьём в сторону удара и вверх — иначе цель просто вжимается в землю
+      w.applyImpulse(dx * this.explosion.knockback,
+        -Math.abs(this.explosion.knockback) * 0.55);
+      w.damage(this.explosion.damage, 'бита');
+      hit++;
+    }
+
+    scene.fx.explosion(ox + side * 18, oy - 6, hit ? 16 : 8);
+    scene.rig.shake(120, 0.003);
+    return [];
+  }
+}
+
+/**
+ * «Окопаться»: вместо выстрела — защита до своего следующего хода. Урон
+ * вдвое меньше, отбрасывает втрое слабее (Worm.damage / applyImpulse).
+ * Ход кончается сразу, без отхода. Есть только в партиях с тактикой.
+ */
+export class GuardWeapon extends InstantWeapon {
+  constructor(cfg) {
+    super({ ...cfg, noRetreat: true });
+  }
+
+  fire(scene, x, y, vx, vy, owner) {
+    if (owner) {
+      owner.guard = true;
+      scene.fx?.dust(owner.x, owner.y, 8);
+      if (!scene.replaying) scene.fx?.callout?.(Math.max(110, Math.min(scene.terrain.width - 110, owner.x)), owner.y - 60, 'Окопался!', '#9fd2ff', 30);
+    }
+    scene.fx?.sound('thunk');
+    return [];
+  }
+}

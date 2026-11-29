@@ -49,14 +49,16 @@ export const DEFAULT_AFFIXES = {
   space: ['meteors'],
 };
 
+// id 'fireball' — картинка shot_fireball та же, что у шара голема
 const LAVA_BOMB = new Weapon({
   id: 'fireball', name: 'Лавовая бомба', color: 0xff7a2a,
-  projectile: { radius: 9, windScale: 0, gravityScale: 1 },
+  projectile: { radius: 9, windScale: 0, gravityScale: 1, pointed: true },
   explosion: { radius: 34, damageRadius: 64, damage: 24, knockback: 260, shake: 0.008 },
 });
+// Комета ☄️ нарисована носом вниз-влево
 const METEOR = new Weapon({
   id: 'meteor', name: 'Метеорит', color: 0x9a8a7a,
-  projectile: { radius: 8, windScale: 0, gravityScale: 1 },
+  projectile: { radius: 8, windScale: 0, gravityScale: 1, pointed: true, tilt: (-3 * Math.PI) / 4 },
   explosion: { radius: 30, damageRadius: 60, damage: 22, knockback: 240, shake: 0.007 },
 });
 /** Сосулька: при ударе разлетается осколками (fx_shatter). */
@@ -73,7 +75,7 @@ class IcicleWeapon extends Weapon {
 }
 const ICICLE = new IcicleWeapon({
   id: 'icicle', name: 'Сосулька', color: 0xbfe8ff,
-  projectile: { radius: 6, windScale: 0, gravityScale: 1.2, trail: false },
+  projectile: { radius: 6, windScale: 0, gravityScale: 1.2, trail: false, pointed: true },
   explosion: { radius: 18, damageRadius: 40, damage: 30, knockback: 160, shake: 0.004 },
 });
 const VENT_BLAST = { radius: 34, damageRadius: 62, damage: 38, knockback: 480, shake: 0.012 };

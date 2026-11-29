@@ -1,0 +1,391 @@
+/**
+ * Правила движения снаряда — методы Projectile, примешанные к
+ * Projectile.prototype (Projectile.js, там же порядок их вызова в _substep).
+ *
+ * Здесь: интегрирование скорости, касание земли по повадкам ствола
+ * (овца, магнитная мина, липучка, пролом гири и бура, бурение крота,
+ * отскок, фитиль), бег овцы, доворот самонаводки, бумеранг, бурение,
+ * попадание в бойца или монстра. Единицы: пиксели мира, секунды
+ * подшага (dt), px/с и px/с².
+ *
+ * ai/ballistics.js повторяет эти правила для бота (simulateFlight) — меняя
+ * формулу или порядок здесь, правь и там. Порядок операций с плавающей
+ * точкой не трогать даже «эквивалентно»: снимок и свёртка хода у
+ * соперника считаются по тем же числам.
+ */
+import { CFG } from '../config.js';
+
+export const ProjectileMotion = {
+  /**
+   * Скорость за подшаг: ветер как горизонтальное ускорение, тяжесть,
+   * сопротивление воздуха (drag, 1/с). Самонаводка после захвата цели
+   * летит ровно — сама держит курс: ветер слабее, тяжести нет.
+   */
+  _integrate(dt, p) {
+    const locked = p.homing && this.age >= p.homeDelay;
+    this.vx += this.scene.wind * p.windScale * (locked ? 0.2 : 1) * dt;
+    this.vy += CFG.GRAVITY * p.gravityScale * (locked ? 0 : 1) * dt;
+    if (p.drag > 0) {
+      const f = Math.exp(-p.drag * dt);
+      this.vx *= f; this.vy *= f;
+    }
+  },
+
+  /**
+   * Отрезок подшага упёрся в землю (ray — Terrain.raycast). Повадки ствола
+   * по порядку: первая подошедшая решает, иначе — взрыв в точке касания.
+   */
+  _onGround(ray, p) {
+    if (p.walker) { this._landWalker(ray); return; }
+    if (p.deploy === 'mine') { this._deployMine(ray); return; }
+    if (p.sticky) { this._stick(ray, p); return; }
+    // Гиря (pierce) и бур (pierceTimes — несколько перекрытий подряд)
+    if (p.pierce > 0 && (this.pierced ?? 0) < (p.pierceTimes ?? 1)) { this._pierce(ray, p); return; }
+    if (p.digRadius > 0) { this._startDig(ray, p); return; }
+    if (p.bounciness > 0) { this._bounce(ray, p); return; }
+    // Заряд с фитилём и без отскока (динамит) ложится и ждёт фитиля, а не
+    // рвётся от касания земли
+    if (this.fuseLeft > 0) { this._restOnFuse(ray); return; }
+
+    this.x = ray.x; this.y = ray.y;
+    this.detonate(ray.x, ray.y);
+  },
+
+  /** Овца: приземлилась — побежала туда, куда летела; боком о стену — отлетает. */
+  _landWalker(ray) {
+    this.x = ray.freeX; this.y = ray.freeY;
+    const n = this.terrain.normalAt(ray.x, ray.y, 5);
+    if (n.y < -0.45) {
+      this.walking = true; this.air = false;
+      this.dir = this.dir ?? (this.vx ? Math.sign(this.vx) : (this.owner?.facing ?? 1));
+      this.vx = 0; this.vy = 0;
+      this.scene.fx?.sound('jump');
+    } else {
+      // Ударилась боком о стену — отлетает и разворачивается
+      this.dir = -(Math.sign(this.vx) || 1);
+      this.vx = this.dir * Math.min(Math.abs(this.vx) * 0.3, 80);
+      this.vy = Math.max(this.vy * 0.3, 0);
+      this.x += n.x * 1.5; this.y += n.y * 1.5;
+    }
+  },
+
+  /** Магнитная мина: легла — стала миной (scene.addMine), без взрыва. */
+  _deployMine(ray) {
+    this.x = ray.freeX; this.y = ray.freeY;
+    this.alive = false;
+    this._cleanupView();
+    this.scene.addMine(this.x, this.y, this.weapon, this.owner, { magnetic: true });
+    this.scene.fx?.sound('thunk');
+  },
+
+  /** Липучка: встала на месте касания, фитиль stickFuse с этого момента. */
+  _stick(ray, p) {
+    this.x = ray.freeX; this.y = ray.freeY;
+    this.vx = 0; this.vy = 0;
+    this.stuck = true;
+    if (this.fuseLeft <= 0) this.fuseLeft = p.stickFuse || 3;
+    this.scene.fx?.sound('thunk');
+  },
+
+  /**
+   * Гиря: первый пол проламывает насквозь (колонна кругов r = 13 на
+   * pierce px вглубь) и летит дальше вниз. Пролом считается одинаково и
+   * при показе хода сопернику — как ходы крота.
+   */
+  _pierce(ray, p) {
+    this.pierced = (this.pierced ?? 0) + 1;
+    const r = 13;
+    for (let d = 0; d <= p.pierce; d += 6) this._carve(Math.round(ray.x), Math.round(ray.y + d), r);
+    this.x = ray.x; this.y = ray.y;
+    this.vx *= 0.25;
+    this.vy = Math.max(this.vy, 260);
+    this.scene.rig.shake(120, 0.004);
+    this.scene.fx?.sound('thunk');
+  },
+
+  /** Крот: в землю — и бурит digTime секунд (_digStep), потом взрыв. */
+  _startDig(ray, p) {
+    this.digging = true;
+    this.digLeft = p.digTime;
+    this.x = ray.x; this.y = ray.y;
+    this.scene.rig.shake(90, 0.002);
+  },
+
+  /** Динамит: лёг и ждёт фитиля. */
+  _restOnFuse(ray) {
+    this.x = ray.freeX; this.y = ray.freeY;
+    this.vx = 0; this.vy = 0;
+    this.resting = true;
+  },
+
+  /**
+   * Отскок от земли по нормали: отражение с потерей энергии (bounciness)
+   * и касательное трение (friction); медленнее 42 px/с — лёг (resting).
+   * Попрыгунчик (maxBounces) рвётся на N-м отскоке.
+   */
+  _bounce(ray, p) {
+    const n = this.terrain.normalAt(ray.x, ray.y, 5);
+    const vn = this.vx * n.x + this.vy * n.y;
+    // Правила партии могут приглушить отскок: на тесных этажах башни
+    // прыгучая граната скатывалась с плиты раньше, чем взрывалась
+    const rules = this.scene.rules ?? {};
+    const bounce = p.bounciness * (rules.bounce ?? 1);
+    const friction = p.friction * (rules.roll ?? 1);
+
+    // Отражение с потерей энергии + касательное трение
+    let rx = this.vx - (1 + bounce) * vn * n.x;
+    let ry = this.vy - (1 + bounce) * vn * n.y;
+    const tvn = rx * n.x + ry * n.y;
+    const tx = rx - tvn * n.x, ty = ry - tvn * n.y;
+    rx = tvn * n.x + tx * friction;
+    ry = tvn * n.y + ty * friction;
+
+    this.vx = rx; this.vy = ry;
+    // Попрыгунчик: на N-м отскоке рвётся сам
+    if (p.maxBounces > 0) {
+      this.bounces = (this.bounces ?? 0) + 1;
+      this.scene.fx?.sound('jump');
+      if (this.bounces >= p.maxBounces) {
+        this.x = ray.freeX; this.y = ray.freeY;
+        this.detonate(this.x, this.y);
+        return;
+      }
+    }
+    // Отодвигаем от поверхности, чтобы не залипнуть внутри пикселя
+    this.x = ray.freeX + n.x * 1.5;
+    this.y = ray.freeY + n.y * 1.5;
+
+    if (Math.hypot(this.vx, this.vy) < 42) {
+      this.vx = 0; this.vy = 0;
+      this.resting = true;
+    }
+  },
+
+  /**
+   * Шаг овцы по земле. Ноги — точка (x, y) в первом свободном пикселе над
+   * поверхностью. Вперёд на шаг (walkSpeed px/с): ступенька до CLIMB px —
+   * шагает, выше — прыгает, под ногами пусто — падает (и бежит дальше там,
+   * где упала). Две неудачные попытки перепрыгнуть одну стену — разворот.
+   * Задела бойца (своего — только после первых секунд) — взрыв.
+   * dir здесь — ±1, сторона бега.
+   */
+  _walkStep(dt, p) {
+    const t = this.terrain, s = this.scene;
+    const CLIMB = 7;
+    const speed = p.walkSpeed ?? 70;
+    for (const w of s.worms) {
+      if (!w.alive || (w === this.owner && this.age < 2)) continue;
+      if (Math.abs(w.x - this.x) < CFG.WORM_W / 2 + 4 && Math.abs(w.centerY - (this.y - 6)) < CFG.WORM_H / 2 + 6) {
+        this.detonate(this.x, this.y - 4);
+        return;
+      }
+    }
+    if (this.air) {
+      this.vy += CFG.GRAVITY * dt;
+      const nx = this.x + this.vx * dt, ny = this.y + this.vy * dt;
+      if (nx < -80 || nx > t.width + 80 || ny > t.height + 120) {
+        if (ny > CFG.WATER_Y && nx > 0 && nx < t.width) s.fx.splash(nx, CFG.WATER_Y);
+        this.destroy();
+        return;
+      }
+      const ray = t.raycast(this.x, this.y, nx, ny);
+      if (!ray.hit) { this.x = nx; this.y = ny; return; }
+      const n = t.normalAt(ray.x, ray.y, 5);
+      this.x = ray.freeX; this.y = ray.freeY;
+      if (n.y < -0.45 && this.vy >= 0) {
+        this.air = false; this.vx = 0; this.vy = 0;
+        // Прыгнула и упала туда же — стена не берётся
+        if (this.hopX != null && Math.abs(this.x - this.hopX) < 6) {
+          this.fails = (this.fails ?? 0) + 1;
+          if (this.fails >= 2) { this.dir = -this.dir; this.fails = 0; }
+        } else this.fails = 0;
+      } else {
+        this.vx = -this.vx * 0.2;
+        this.vy = Math.max(0, this.vy);
+        this.x += n.x * 1.5; this.y += n.y * 1.5;
+      }
+      return;
+    }
+    const nx = this.x + this.dir * speed * dt;
+    if (nx < 2 || nx > t.width - 2) { this.dir = -this.dir; return; }
+    if (t.solidAt(nx, this.y - CLIMB) || t.solidAt(nx, this.y - CLIMB - 6)) {
+      // Стена выше ступеньки — прыжок вперёд-вверх
+      this.air = true;
+      this.hopX = this.x;
+      this.vx = this.dir * speed * 1.3;
+      this.vy = -400;
+      this.y -= 1;
+      s.fx?.sound('jump');
+      return;
+    }
+    for (let y = Math.floor(this.y - CLIMB); y <= this.y + CLIMB; y++) {
+      if (t.solidAt(nx, y + 1)) { this.x = nx; this.y = y; return; }
+    }
+    // Обрыв: падаем, сохраняя ход вперёд
+    this.air = true;
+    this.hopX = null;
+    this.x = nx;
+    this.vx = this.dir * speed;
+    this.vy = 0;
+  },
+
+  /**
+   * Самонаводка: доворот курса к ближайшему врагу стрелка (до 700 px) не
+   * быстрее homing рад/с; скорость не меньше homeSpeed (380 px/с).
+   */
+  _steer(dt, p) {
+    const foe = this._nearestFoe(700);
+    if (!foe) return;
+    const want = Math.atan2(foe.centerY - this.y, foe.x - this.x);
+    const cur = Math.atan2(this.vy, this.vx);
+    let d = want - cur;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    const turn = Math.max(-p.homing * dt, Math.min(p.homing * dt, d));
+    const speed = Math.max(p.homeSpeed ?? 380, Math.hypot(this.vx, this.vy));
+    this.vx = Math.cos(cur + turn) * speed;
+    this.vy = Math.sin(cur + turn) * speed;
+  },
+
+  /** Ближайший живой боец не из команды стрелка в пределах range px. */
+  _nearestFoe(range) {
+    let best = null, bd = range;
+    for (const w of this.scene.worms) {
+      if (!w.alive || (this.owner && w.team === this.owner.team)) continue;
+      const d = Math.hypot(w.x - this.x, w.centerY - this.y);
+      if (d < bd) { bd = d; best = w; }
+    }
+    return best;
+  },
+
+  /**
+   * Бумеранг: летит по прицелу, тормозит (boomerang px/с² против начального
+   * направления boomDir) и возвращается к хозяину. Бьёт каждого, кого
+   * заденет в 22 px, — по разу туда и по разу обратно (scene.boomerangHit).
+   * Стена его ловит; вернулся к бросившему — пойман; дольше 4.5 с не живёт.
+   */
+  _boomerangStep(dt, p) {
+    if (!this.boomDir) {
+      const s = Math.hypot(this.vx, this.vy) || 1;
+      this.boomDir = { x: this.vx / s, y: this.vy / s };
+      this.hitOut = new Set();
+      this.hitBack = new Set();
+    }
+    this.vx -= this.boomDir.x * p.boomerang * dt;
+    this.vy -= this.boomDir.y * p.boomerang * dt;
+    this.vy += CFG.GRAVITY * p.gravityScale * dt;
+    this.vx += this.scene.wind * p.windScale * dt;
+    const nx = this.x + this.vx * dt, ny = this.y + this.vy * dt;
+    const back = this.vx * this.boomDir.x + this.vy * this.boomDir.y < 0;
+    const hit = back ? this.hitBack : this.hitOut;
+    for (const w of this.scene.worms) {
+      // Своего бросившего не бьёт ни туда, ни обратно
+      if (!w.alive || hit.has(w) || w === this.owner) continue;
+      if (Math.hypot(w.x - nx, w.centerY - ny) > 22) continue;
+      hit.add(w);
+      this.scene.boomerangHit?.(w, p.hitDamage, this.vx, this.vy, this.owner, back);
+    }
+    // Вернулся к бросившему — пойман
+    if (back && this.owner?.alive && this.age > 0.4 && Math.hypot(this.owner.x - nx, this.owner.centerY - ny) < 24) {
+      this.destroy();
+      return;
+    }
+    if (this.insideGround) {
+      this.x = nx; this.y = ny;
+      if (!this.terrain.solidAt(nx, ny)) this.insideGround = false;
+      return;
+    }
+    const ray = this.terrain.raycast(this.x, this.y, nx, ny);
+    if (ray.hit || ny > this.terrain.height + 60 || nx < -120 || nx > this.terrain.width + 120 || this.age > 4.5) {
+      this.scene.fx?.dust(this.x, this.y, 5);
+      this.scene.fx?.sound('thunk');
+      this.destroy();
+      return;
+    }
+    this.x = nx; this.y = ny;
+    this._pushTrail();
+  },
+
+  /**
+   * Бурение крота: по курсу не дальше 6 px за подшаг, за собой — ход
+   * радиусом digRadius (_carve). Кончилось время или дошёл до низа мира —
+   * взрыв.
+   */
+  _digStep(dt) {
+    const p = this.weapon.projectile;
+    this.digLeft -= dt;
+
+    const speed = Math.hypot(this.vx, this.vy) || 1;
+    const step = Math.min(speed * dt, 6);
+    this.x += (this.vx / speed) * step;
+    this.y += (this.vy / speed) * step;
+
+    this._carve(Math.round(this.x), Math.round(this.y), p.digRadius);
+
+    if (this.digLeft <= 0 || this.y > this.terrain.height - 4) {
+      this.detonate(this.x, this.y);
+    }
+  },
+
+  /**
+   * Вырезать круг мимо scene.explode: пролом гири и бура, ход крота. Центр
+   * целый, как у воронки взрыва: у соперника и в дуэли земля собирается
+   * заново из журнала, и дробный центр разъехался бы с ним на пиксель.
+   * В журнал хода (explosionLog — едет в снимке) и в полную историю пишет
+   * только ходивший; показ чужого хода режет землю лишь для картинки —
+   * итог всё равно приходит снимком. Раньше пролом и ход крота в снимок не
+   * попадали: дуэль, собранная из истории, теряла дыры, и свёртка хода
+   * расходилась.
+   */
+  _carve(x, y, r) {
+    this.terrain.destroyCircle(x, y, r);
+    if (this.scene.replaying) return;
+    this.scene.explosionLog?.push({ x, y, r });
+    this.scene.explosionHistory?.push({ x, y, r });
+  },
+
+  /** Есть ли земля вплотную — по восьми направлениям на расстоянии r. */
+  _touchesGround(r) {
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      if (this.terrain.solidAt(this.x + Math.cos(a) * r, this.y + Math.sin(a) * r)) return true;
+    }
+    return false;
+  },
+
+  /**
+   * Кто в точке: живой боец (свой стрелок — только после ownerGrace) по
+   * Worm.containsPoint, иначе монстр кампании.
+   */
+  _wormAt(x, y) {
+    for (const w of this.scene.worms) {
+      if (!w.alive) continue;
+      if (w === this.owner && this.ownerGrace > 0) continue;
+      if (w.containsPoint(x, y)) return w;
+    }
+    // Монстры кампании ловят снаряд так же, как бойцы
+    for (const m of this.scene.monsters ?? []) {
+      if (m.alive && m.containsPoint(x, y)) return m;
+    }
+    return null;
+  },
+
+  /**
+   * Первый боец на отрезке, если он там есть, и точка касания.
+   *
+   * Шаг в четыре пикселя: боец уже вдвое шире, так что проскочить сквозь
+   * него нельзя, а считать чаще незачем — это самый горячий цикл полёта.
+   * Возвращаем именно точку входа, а не конец подшага: воронка должна лечь
+   * там, где снаряд встретил цель.
+   */
+  _wormOnSegment(x0, y0, x1, y1) {
+    const dx = x1 - x0, dy = y1 - y0;
+    const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 4));
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      const x = x0 + dx * t, y = y0 + dy * t;
+      if (this._wormAt(x, y)) return { x, y };
+    }
+    return null;
+  },
+};

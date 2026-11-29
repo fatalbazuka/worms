@@ -1,5 +1,5 @@
 import { CFG, DEPTH } from '../config.js';
-import { has, fitScale } from '../core/assets.js';
+import { has } from '../core/assets.js';
 import { Projectile } from './Projectile.js';
 import { Weapon } from '../weapons/Weapon.js';
 
@@ -66,7 +66,7 @@ const CACTUS_BURST = { radius: 30, damageRadius: 70, damage: 34, knockback: 320,
 const CACTUS_PRICK = 10;
 
 /** Снаряды боссов: тяжёлые, ветер их почти не сносит. Не в арсенале игрока. */
-export const ROCK = new Weapon({
+const ROCK = new Weapon({
   id: 'rock', name: 'Камень', color: 0x8a7a66,
   projectile: { radius: 9, windScale: 0.15, gravityScale: 1 },
   explosion: { radius: 38, damageRadius: 76, damage: 34, knockback: 330, shake: 0.008 },
@@ -79,9 +79,10 @@ const BOSS_SHOTS = {
     projectile: { radius: 9, windScale: 0.15, gravityScale: 1 },
     explosion: { radius: 28, damageRadius: 70, damage: 22, knockback: 220, shake: 0.006, freeze: true },
   }),
+  // Огненный шар нарисован с хвостом пламени — летит хвостом назад
   fireball: new Weapon({
     id: 'fireball', name: 'Огненный шар', color: 0xff7a2a,
-    projectile: { radius: 10, windScale: 0.1, gravityScale: 1 },
+    projectile: { radius: 10, windScale: 0.1, gravityScale: 1, pointed: true },
     explosion: { radius: 50, damageRadius: 92, damage: 36, knockback: 360, shake: 0.011 },
   }),
   goo: new Weapon({
