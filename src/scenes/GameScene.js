@@ -25,7 +25,7 @@ import { currentGoal } from '../platform/nextgoal.js';
 import { plural } from '../core/nextgoal.js';
 import { font, UI, ensureButton } from '../ui/theme.js';
 import { WEAPONS, WEAPON_RARITY } from '../weapons/index.js';
-import { captureCommand, captureMove } from '../net/protocol.js';
+import { captureCommand, captureMove, applyMove, smoothable, lerpMove } from '../net/protocol.js';
 import { NetSession } from '../net/session.js';
 import { DuelSession } from '../net/duel.js';
 import { knock } from '../net/lobby.js';
@@ -1571,6 +1571,7 @@ export default class GameScene extends Phaser.Scene {
     this._lastNow = now;
 
     this._handleMovement(dt, realDt);
+    this._tickMoveTrack();
     this._drawWalkBar();
     // Бот решает и «держит кнопку» до набора силы — оба шага на системных
     // часах, иначе доворот ствола шёл бы в разы медленнее задуманного.
@@ -1683,6 +1684,30 @@ export default class GameScene extends Phaser.Scene {
    * Раз в сто миллисекунд и только если что-то поменялось; иначе зритель
    * видел бы соперника застывшим до самого выстрела.
    */
+  /**
+   * Шаг соперника (повтор дуэли, живой бой): боец едет к нему плавно за dur
+   * мс, по кадрам и по настоящим часам. dur = 0 или шаг «через трос» —
+   * сразу. null — перестать вести.
+   */
+  followMove(m, dur = 0) {
+    if (!m) { this._moveTrack = null; return; }
+    const prev = this._moveTrack?.to;
+    if (prev && dur > 30 && smoothable(prev, m)) {
+      this._moveTrack = { from: prev, to: m, t0: performance.now(), dur };
+      return;
+    }
+    this._moveTrack = { to: m, dur: 0 };
+    applyMove(this, m);
+  }
+
+  _tickMoveTrack() {
+    const tr = this._moveTrack;
+    if (!tr?.dur) return;
+    const k = Math.min(1, (performance.now() - tr.t0) / tr.dur);
+    applyMove(this, k >= 1 ? tr.to : lerpMove(tr.from, tr.to, k));
+    if (k >= 1) tr.dur = 0;
+  }
+
   _streamMove(realDt) {
     const net = this.net;
     if (!net?.connected || this.turn.currentTeam !== (net.recTeam ?? net.myTeam)) return;

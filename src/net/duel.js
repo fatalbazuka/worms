@@ -1,4 +1,4 @@
-import { captureState, applyState, applyCommand, applyMove, mixAmmo } from './protocol.js';
+import { captureState, applyState, applyCommand, applyMove, mixAmmo, smoothable } from './protocol.js';
 import { towerMatch } from '../core/match.js';
 import { STATE } from '../core/TurnManager.js';
 import { CFG } from '../config.js';
@@ -298,7 +298,17 @@ export class DuelSession {
     // Последний ход соперника — показом; всё, что до него, — мгновенно
     const show = Boolean(last && (last.team !== this.myTeam || this.forceShow));
     s.fastForward = true;
-    for (const t of show ? turns.slice(0, -1) : turns) this._applyInstant(t);
+    // Длинная история — порциями между кадрами: одним куском на телефоне
+    // экран замирал на полсекунды и больше, прежде чем начинался повтор
+    let budget = performance.now();
+    for (const t of show ? turns.slice(0, -1) : turns) {
+      this._applyInstant(t);
+      if (performance.now() - budget > 24) {
+        await new Promise((r) => requestAnimationFrame(() => r()));
+        if (this.dead) return;
+        budget = performance.now();
+      }
+    }
     s.fastForward = false;
     if (show && s.turn.state !== STATE.OVER) await this._show(last);
     else if (show) this._applyInstant(last);
@@ -368,21 +378,15 @@ export class DuelSession {
       const gap = gaps[i] * (firstShot < 0 || i <= firstShot ? speed : 1);
       at = c.at ?? at;
       if (c.k === 'move' && last && gap > 40 && smoothable(last, c.m)) {
-        // Шаги записаны раз в 150 мс: показывать их как есть — боец прыгал
-        // рывками. Ведём его между записями кадр за кадром (~30 в секунду)
-        // По настоящим часам: на медленном телефоне кадров меньше, но
-        // длительность та же — повтор не растягивается
-        const t0 = performance.now();
-        for (;;) {
-          await this._pause(16);
-          if (this.skip || this.dead) break;
-          const k = (performance.now() - t0) / gap;
-          if (k >= 1) break;
-          applyMove(s, lerpMove(last, c.m, k));
-        }
+        // Шаги записаны раз в 100 мс: показывать их как есть — боец прыгал
+        // рывками. Ведёт его сцена — каждый кадр, по настоящим часам
+        // (GameScene.followMove): таймер раз в 16 мс с кадрами не совпадал,
+        // и на телефоне боец то дёргался дважды за кадр, то стоял
+        s.followMove(c.m, gap);
+        await this._pause(gap);
       } else if (gap > 16) await this._pause(gap);
       if (this.skip) break;
-      if (c.k === 'move') { applyMove(s, c.m); last = c.m; }
+      if (c.k === 'move') { s.followMove(c.m, 0); last = c.m; }
       else if (c.k === 'shot') shot = applyCommand(s, c.cmd) || shot;
       else if (c.k === 'split') s.remoteSplit?.({ turn: c.turn, t: c.t });
     }
@@ -392,6 +396,7 @@ export class DuelSession {
         && s.turn.resolveTimer >= CFG.RESOLVE_SETTLE && s.worms.every((w) => w.settled), 15000);
     }
     if (!this.skip) await this._wait(400);
+    s.followMove(null);
     this.showing = false;
     this._applyInstant(t);
   }
@@ -573,28 +578,6 @@ export class DuelSession {
     st.stats[this.duel.id] = { ...this.scene.battleStats };
     writeStore(st);
   }
-}
-
-/**
- * Можно ли вести бойца плавно между двумя записями: тот же боец и ход, оба
- * на земле или оба висят на одном и том же (полёт по тросу доводит сам
- * applyMove — его не трогаем).
- */
-function smoothable(a, b) {
-  return a.worm === b.worm && a.turn === b.turn && !a.zip && !b.zip && (a.hang ?? null) === (b.hang ?? null)
-    && Math.hypot(b.x - a.x, b.y - a.y) < 160;
-}
-
-/** Промежуточный шаг между записями a и b: позиция, прицел и заряд — по прямой. */
-function lerpMove(a, b, k) {
-  const mix = (x, y) => x + (y - x) * k;
-  return {
-    ...b,
-    x: Math.round(mix(a.x, b.x)), y: Math.round(mix(a.y, b.y)),
-    aim: mix(a.aim ?? 0, b.aim ?? 0), charge: mix(a.charge ?? 0, b.charge ?? 0),
-    timeLeft: Math.round(mix(a.timeLeft ?? 0, b.timeLeft ?? 0)),
-    weapon: k < 1 ? a.weapon : b.weapon,
-  };
 }
 
 /** Шагов слишком много — оставляем каждый k-й, выстрелы и деления ракеты — все. */

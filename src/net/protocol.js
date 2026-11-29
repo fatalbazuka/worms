@@ -152,6 +152,29 @@ export function applyMove(scene, m) {
   return true;
 }
 
+/**
+ * Можно ли вести бойца плавно между двумя записями: тот же боец и ход, оба
+ * на земле или оба висят на одном и том же (полёт по тросу доводит сам
+ * applyMove — его не трогаем).
+ */
+export function smoothable(a, b) {
+  return a.worm === b.worm && a.turn === b.turn && !a.zip && !b.zip && (a.hang ?? null) === (b.hang ?? null)
+    && Math.hypot(b.x - a.x, b.y - a.y) < 160;
+}
+
+/** Промежуточный шаг между записями a и b: позиция, прицел и заряд — по прямой. */
+export function lerpMove(a, b, k) {
+  const mix = (x, y) => x + (y - x) * k;
+  return {
+    ...b,
+    // Без округления: по целым пикселям боец шёл «лесенкой» — ступенька в кадр
+    x: mix(a.x, b.x), y: mix(a.y, b.y),
+    aim: mix(a.aim ?? 0, b.aim ?? 0), charge: mix(a.charge ?? 0, b.charge ?? 0),
+    timeLeft: Math.round(mix(a.timeLeft ?? 0, b.timeLeft ?? 0)),
+    weapon: k < 1 ? a.weapon : b.weapon,
+  };
+}
+
 /** Снимок партии: итог хода и то, кому ходить дальше. */
 export function captureState(scene) {
   return {

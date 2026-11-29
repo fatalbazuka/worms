@@ -341,7 +341,13 @@ export class NetSession {
 
   _onMove(msg) {
     if (!this.sceneReady) return;
-    applyMove(this.scene, msg.m);
+    // Шаги приходят раз в ~100 мс: боец едет между ними плавно, по кадрам,
+    // за столько, сколько прошло с прошлого шага (с запасом на сеть)
+    const now = performance.now();
+    const dur = this._lastMoveAt ? Math.min(250, Math.max(60, now - this._lastMoveAt)) : 0;
+    this._lastMoveAt = now;
+    if (this.scene.followMove) this.scene.followMove(msg.m, dur);
+    else applyMove(this.scene, msg.m);
   }
 
   /** Живой ход: позиция, прицел, заряд — раз в сто миллисекунд, если менялось. */
