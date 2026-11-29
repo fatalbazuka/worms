@@ -30,12 +30,14 @@ export const SKIN_NAMES = {
   knight: 'Рыцарь', bomb: 'Бомба', beardo: 'Бородач', poophead: 'Какашка',
 };
 export const SKIN_IDS = Object.keys(SKIN_NAMES);
+/** Скины за главы «Подъёма»: не продаются, но их надевают — показывать другим. */
+export const CHAPTER_SKIN_IDS = ['frostdandy', 'hothead', 'rocketeer'];
 
 /**
  * Скин для показа другим (топ, друзья, дуэли): только из известных, иначе
  * 'classic'. Надетый скин сервер берёт из копии прогресса, а её пишет клиент.
  */
-export const safeSkin = (id) => (SKIN_IDS.includes(id) ? id : 'classic');
+export const safeSkin = (id) => (SKIN_IDS.includes(id) || CHAPTER_SKIN_IDS.includes(id) ? id : 'classic');
 
 export const SHOP = [
   { id: 'box1', title: 'Коробка со скином', stars: 25, boxes: 1 },

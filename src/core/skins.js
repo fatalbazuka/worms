@@ -52,7 +52,7 @@ export const RARITY_ORDER = ['common', 'rare', 'epic', 'legendary'];
 /** Цена скина за монеты (классический бесплатный — 0). */
 export function skinPrice(id) {
   const s = SKIN_BY_ID[id];
-  if (!s || s.id === DEFAULT_SKIN) return 0;
+  if (!s || s.id === DEFAULT_SKIN || s.chapter) return 0;   // за главу — не продаётся
   return RARITY[s.rarity]?.price ?? 0;
 }
 
@@ -82,10 +82,16 @@ export const SKINS = [
   { id: 'bomb', name: 'Бомба', sheet: 'skin_bomb', rarity: 'epic' },
   { id: 'beardo', name: 'Бородач', sheet: 'skin_beardo', rarity: 'legendary' },
   { id: 'poophead', name: 'Какашка', sheet: 'skin_poophead', rarity: 'legendary' },
+  // За главы «Подъёма»: chapter — id главы (campaign/ascent.js CHAPTERS). Не в
+  // коробках и не продаются — выдаются за прохождение главы
+  // (platform/skins.js grantChapterSkins). Сервер знает их в CHAPTER_SKIN_IDS
+  { id: 'frostdandy', name: 'Модник', sheet: 'skin_frostdandy', rarity: 'legendary', chapter: 'glacier' },
+  { id: 'hothead', name: 'Огнеголовый', sheet: 'skin_hothead', rarity: 'legendary', chapter: 'crater' },
+  { id: 'rocketeer', name: 'Ракетчик', sheet: 'skin_rocketeer', rarity: 'legendary', chapter: 'space' },
 ];
 
-/** Что может выпасть из коробки: все, кроме стартового. */
-export const BOX_SKINS = SKINS.filter((s) => s.id !== DEFAULT_SKIN);
+/** Что может выпасть из коробки: все, кроме стартового и скинов за главы. */
+export const BOX_SKINS = SKINS.filter((s) => s.id !== DEFAULT_SKIN && !s.chapter);
 
 export const SKIN_BY_ID = Object.fromEntries(SKINS.map((s) => [s.id, s]));
 

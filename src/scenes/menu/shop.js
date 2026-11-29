@@ -24,6 +24,7 @@ import { askText } from '../../ui/Overlay.js';
 import { haptic } from '../../platform/telegram.js';
 import { sfx } from '../../audio/Sfx.js';
 import { SKINS, SKIN_BY_ID, BOX_SKINS, RARITY, RARITY_ORDER, skinPrice } from '../../core/skins.js';
+import { CHAPTERS } from '../../campaign/ascent.js';
 import { skinState, equipSkin, openSkinBox, buySkin, applyServerOwned } from '../../platform/skins.js';
 import { BOX_PRICE, FREEZE_PRICE, FREEZE_MAX } from '../../core/daily.js';
 import { dailyState, buyBox, buyStreakFreeze } from '../../platform/daily.js';
@@ -277,12 +278,19 @@ export class ShopPart {
       this.items.push(face);
       const rar = RARITY[skin.rarity] ?? RARITY.common;
       // Закрытый: цена в монетах цветом редкости; тап — окно покупки
+      const chapter = skin.chapter && CHAPTERS.find((c) => c.id === skin.chapter);
       this.items.push(this.add.text(x, y + ch / 2 - 16,
-        owned ? (on ? 'надет' : skin.name) : `${skinPrice(skin.id)} 🪙`,
-        font(17, 800, on ? '#2a1c06' : rar.color)).setOrigin(0.5));
+        owned ? (on ? 'надет' : skin.name) : chapter ? `за главу «${chapter.title}»` : `${skinPrice(skin.id)} 🪙`,
+        font(chapter && !owned ? 14 : 17, 800, on ? '#2a1c06' : rar.color)).setOrigin(0.5));
       plate.setInteractive({ useHandCursor: true });
       if (owned) plate.on('pointerup', () => { if (this._dragging) return; haptic('select'); equipSkin(skin.id); this.showSkins(); });
-      else plate.on('pointerup', () => { if (this._dragging) return; haptic('select'); this._skinOffer(skin); });
+      else if (chapter) {
+        plate.on('pointerup', () => {
+          if (this._dragging) return;
+          haptic('select');
+          this._toast(`Пройди главу «${chapter.title}» в «Подъёме» — скин твой`, { color: '#ffd166', hold: 2200 });
+        });
+      } else plate.on('pointerup', () => { if (this._dragging) return; haptic('select'); this._skinOffer(skin); });
       this.buttons[`skin-${skin.id}`] = { x, y: y + this.oy, w: cw - 10, h: ch, enabled: true };
     });
 
