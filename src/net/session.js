@@ -1,37 +1,78 @@
-import { captureState, applyState, applyCommand, applyMove, stateHash } from './protocol.js';
-import { randomId } from './transport.js';
+import { captureState, applyState, stateHash } from './protocol.js';
+import { MovePlayback } from './playback.js';
+import { sessionIdFor, storedSeed, rememberSeed, forgetSession } from './sessionStore.js';
 import { player } from '../platform/player.js';
 import { equippedSkin } from '../platform/skins.js';
 import { myCosmetics } from '../platform/cosmetics.js';
 import { cleanEquipped } from '../core/cosmetics.js';
 import { CFG } from '../config.js';
 
+export { sessionIdFor, pendingSession, forgetSession } from './sessionStore.js';
+
 /**
- * Сетевая партия на двоих.
+ * Сетевая партия на двоих в реальном времени (NetSession) — без сервера,
+ * поверх любого широковещательного транспорта (net/transport.js,
+ * net/connect.js).
  *
- * Кто есть кто, решается без сервера: оба шлют приветствие со своим
+ * Кто есть кто, решается без арбитра: оба шлют приветствие со своим
  * идентификатором и своим зерном, и меньший идентификатор становится
- * первой командой — его зерно и берётся. Схема симметричная, арбитр не
- * нужен, и она одинаково работает и между вкладками, и через Supabase.
+ * первой командой — его зерно и берётся. Схема симметричная, и она
+ * одинаково работает и между вкладками, и через Supabase.
  *
  * Дальше ход принадлежит тому, чья команда сейчас ходит:
  *   • он играет как обычно, его приказ и итоговый снимок уходят второму;
  *   • второй в это время не может вводить ничего, показывает чужой выстрел
  *     по приказу и в конце приводит состояние к снимку.
+ * Живые шаги соперника показывает очередь net/playback.js.
  *
  * Переподключение. На телефоне связь рвётся постоянно: звонок, свернули
  * Telegram, погас экран, а Mini App при этом часто перезапускается с нуля.
  * Чтобы партия это пережила:
  *   • идентификатор сессии не случайный на каждый запуск, а хранится по
- *     комнате: вернувшийся приходит под тем же именем, и соперник узнаёт
- *     его, а не принимает за третьего;
+ *     комнате (net/sessionStore.js): вернувшийся приходит под тем же
+ *     именем, и соперник узнаёт его, а не принимает за третьего;
  *   • состояние восстанавливается снимком: вернувшийся просит sync, и
  *     соперник отдаёт всё — с полной историей воронок с начала партии,
  *     потому что земля у вернувшегося девственная;
  *   • раз в NET_PING секунд идёт пинг; кого не слышно NET_LOST секунд —
  *     «не в сети», и его ход ждут, а не играют за него. Через NET_GONE
  *     секунд молчания партия засчитывается оставшемуся.
+ *
+ * Сообщения комнаты 'worms:<room>' (общие с уже выпущенными клиентами —
+ * новое только добавочным полем; from проставляет транспорт):
+ *   hello{id,seed,name,rating,skin,cos,pid,paired,team}  ping{turn,over}
+ *   sync{}  move{m,at}  shot{cmd}  split{turn,t}  state{state,hash}
+ *   rematch{}  emote{emote}
+ *
+ * Сессия переживает перезапуски сцены: лежит в registry 'net', GameScene
+ * при каждом create ставит net.scene = this и sceneReady = true. Спаривание
+ * и реванш, наоборот, сбрасывают sceneReady и перезапускают сцену
+ * (scene.startNetMatch).
+ *
+ * Экспорты: NetSession, nextSeed; реэкспорт sessionIdFor, pendingSession,
+ * forgetSession (MenuScene).
  */
+
+/*
+ * Контракт BattleNet — что сцена (GameScene, TurnManager, protocol.applyState)
+ * берёт у this.net. Он утиный и общий у NetSession (живой бой) и
+ * DuelSession (net/duel.js); имена менять нельзя — по ним же ходят тесты.
+ *
+ *   оба:    connected, paired, sceneReady, synced, myTeam, scene,
+ *           opponent {id, name, rating, skin, cos}, peerLost, peerSilence,
+ *           sendMove(m), sendShot(cmd), sendSplit({turn, t}),
+ *           sendState(actedTeam), sendEmote(id), requestSync(), wantRematch(),
+ *           forget(), destroy()  — у дуэли часть из них заглушки;
+ *   живой:  start(), pump() (сцена зовёт через ?.), onStatus, onDiverge;
+ *   дуэль:  isDuel, phase, ready, started, showing, skip, canRewatch,
+ *           recTeam, duel, checks, forceShow, uploaded, dead, attach(scene), begin(),
+ *           skipShow(), noteBoom(b), claimReward().
+ *
+ * Тесты читают: myTeam, opponent, connected, synced, peerLost (net, lobby,
+ * tower, tgapp); phase, checks, started, showing, canRewatch, forceShow,
+ * uploaded, dead, duel, skipShow() (duel).
+ */
+
 export class NetSession {
   constructor(scene, transport, room) {
     this.scene = scene;
@@ -59,8 +100,16 @@ export class NetSession {
     this.synced = false;
     this.lastTurn = 0;         // отсекает опоздавшие приказы
     this.lastPeerSeen = 0;
-    this.lastSyncAsk = 0;
-    this.onStatus = null;      // сцена подписывается, чтобы показать статус
+    this.lastSyncAsk = 0;      // requestSync — не чаще раза в 3 с
+    this.forceFull = false;    // следующий полный снимок применить, даже если не отстали
+    this.healedTurn = null;    // в каком ходу уже лечили расхождение полным снимком
+    this.onStatus = null;      // (text, paired) — сцена показывает статус
+    this.onDiverge = null;     // (mine, theirs) — сцена показывает «земля разошлась»
+    this.playback = new MovePlayback(() => this.scene);
+    this.helloTimer = null;
+    this.pingTimer = null;
+    this.syncTimer = null;
+    this.dead = false;         // destroy(): больше не оживать (см. start)
     this._resume = () => this.resume();
   }
 
@@ -77,6 +126,7 @@ export class NetSession {
     return this.paired ? (Date.now() - this.lastPeerSeen) / 1000 : 0;
   }
 
+  /** Подключиться к комнате и начать здороваться. Ошибку транспорта отдаёт наверх (GameScene играет локально). */
   async start() {
     try {
       await this.transport.connect(this.room, (msg) => this._onMessage(msg));
@@ -154,12 +204,24 @@ export class NetSession {
       case 'sync': return this._onSync();
       case 'move': return this._onMove(msg);
       case 'shot': return this._onShot(msg);
-      case 'split': return this.sceneReady ? this._queueOrRun({ k: 'split', msg }) : undefined;
+      case 'split': return this.sceneReady ? this.playback.push({ k: 'split', turn: msg.turn, t: msg.t }) : undefined;
       case 'state': return this._onState(msg);
       case 'rematch': return this._onRematch();
+      // Команд две: соперник — та, что не моя
       case 'emote': return this.sceneReady ? this.scene.showEmote?.(this.myTeam === 0 ? 1 : 0, msg.emote) : undefined;
       default: return undefined;
     }
+  }
+
+  /** Соперник из приветствия; prev — прошлый, его поля — когда в hello их нет. */
+  _opponentFrom(msg, prev = null) {
+    return {
+      id: msg.pid ?? prev?.id ?? null,
+      name: msg.name ?? prev?.name ?? 'Соперник',
+      rating: msg.rating ?? prev?.rating ?? 1000,
+      skin: msg.skin ?? prev?.skin ?? null,
+      cos: msg.cos ? cleanEquipped(msg.cos) : prev?.cos ?? null,
+    };
   }
 
   _onHello(msg) {
@@ -173,11 +235,7 @@ export class NetSession {
         // Комната приватная, третьему тут взяться неоткуда
         this.peerId = msg.id;
       }
-      this.opponent = { id: msg.pid ?? this.opponent?.id ?? null,
-        name: msg.name ?? this.opponent?.name ?? 'Соперник',
-        rating: msg.rating ?? this.opponent?.rating ?? 1000,
-        skin: msg.skin ?? this.opponent?.skin ?? null,
-        cos: msg.cos ? cleanEquipped(msg.cos) : this.opponent?.cos ?? null };
+      this.opponent = this._opponentFrom(msg, this.opponent);
       // Отвечаем только тому, кто ещё не в партии: ему нужны наши зерно и
       // команда. Спаренный шлёт hello лишь в ответ на чужое — ответь мы и
       // ему, приветствия летали бы туда-обратно всю партию
@@ -189,10 +247,7 @@ export class NetSession {
     }
 
     this.peerId = msg.id;
-    this.opponent = {
-      id: msg.pid ?? null, name: msg.name ?? 'Соперник', rating: msg.rating ?? 1000, skin: msg.skin ?? null,
-      cos: msg.cos ? cleanEquipped(msg.cos) : null,
-    };
+    this.opponent = this._opponentFrom(msg);
 
     let seed;
     if (msg.paired && msg.team !== null && msg.team !== undefined) {
@@ -201,7 +256,8 @@ export class NetSession {
       this.myTeam = msg.team === 0 ? 1 : 0;
       seed = msg.seed;
     } else {
-      // Меньший идентификатор — первая команда, и его зерно общее.
+      // Меньший идентификатор (сравнение строк) — первая команда, и его
+      // зерно общее. Обе стороны обязаны получить один и тот же ответ.
       const iAmFirst = this.id < msg.id;
       this.myTeam = iAmFirst ? 0 : 1;
       seed = iAmFirst ? this.seed : msg.seed;
@@ -211,7 +267,7 @@ export class NetSession {
     this.paired = true;
     this.synced = false;
     this.sceneReady = false;   // сцена пересоберётся под общее зерно
-    this.inbox = [];
+    this.playback.clear();
     this._hello();
     clearInterval(this.helloTimer);
     this._status(`соперник: ${this.opponent.name} (${this.opponent.rating})`);
@@ -224,6 +280,8 @@ export class NetSession {
    * Попросить у соперника полное состояние. Зовётся после перезапуска
    * сцены и после возвращения из фона; не чаще раза в три секунды, чтобы
    * подвисшая связь не превращалась в шторм запросов.
+   * @param {boolean} force — применить ответ, даже если по номеру хода мы не отстали
+   * @returns {boolean} ушёл ли запрос (false — не спарены или слишком часто)
    */
   requestSync(force = false) {
     if (!this.paired) return false;
@@ -258,104 +316,20 @@ export class NetSession {
     this.lastTurn = msg.cmd.turn;
     // Выстрел — после всех шагов, что пришли раньше него: иначе боец
     // «телепортировался» на место выстрела, не дойдя
-    this._queueOrRun({ k: 'shot', cmd: msg.cmd });
+    this.playback.push({ k: 'shot', cmd: msg.cmd });
   }
 
-  /**
-   * Очередь живого хода соперника: шаги, выстрел, деление ракеты — строго
-   * по порядку и каждый шаг показан.
-   *
-   * На мобильном интернете шаги приходят не ровно раз в 100 мс, а пачками:
-   * сеть подвисла на полсекунды — и пять шагов прилетают разом. Раньше
-   * каждый следующий тут же перебивал предыдущий, и на экране оставалась
-   * только последняя точка: часть движения просто не рисовалась. Теперь
-   * шаги ложатся в очередь и проигрываются с тем шагом времени, с каким
-   * их снимал соперник (поле at); отстали — догоняем быстрее, но не
-   * пропуская ни одного.
-   */
-  _queueOrRun(item) {
-    this.inbox ??= [];
-    const idle = !this.inbox.length && !this._moving();
-    if (item.k !== 'move' && idle) { this._run(item); return; }
-    // Показ стоял — отсчёт времени заново: иначе первые шаги после паузы
-    // «догоняли» бы простой и пролетали
-    if (idle) { this._endAt = performance.now(); this._lastShownAt = null; }
-    this.inbox.push(item);
-    // Совсем отстали (вкладка спала): старое — сразу, хвост — показом
-    if (this.inbox.length > 120) this._drain(this.inbox.length - 20);
+  _onMove(msg) {
+    if (!this.sceneReady || !msg.m) return;
+    if (msg.m.turn < this.lastTurn) return;      // шаги прошлого хода
+    // Шаги — в очередь: проигрываются по одному, каждый (net/playback.js)
+    this.playback.push({ k: 'move', m: msg.m, at: typeof msg.at === 'number' ? msg.at : null });
   }
 
-  /** Идёт ли сейчас показ шага (сцена ведёт бойца между точками). */
-  _moving() {
-    const now = performance.now();
-    if (now < (this._holdUntil ?? 0)) return true;
-    const tr = this.scene?._moveTrack;
-    return Boolean(tr?.dur) && now - tr.t0 < tr.dur;
-  }
-
-  _run(item, spare = 0) {
-    const s = this.scene;
-    if (!s) return 0;
-    if (item.k === 'move') {
-      const prevAt = this._lastShownAt;
-      this._lastShownAt = item.at ?? null;
-      // Сколько шёл этот шаг у соперника; без метки времени (старый клиент) — 100 мс
-      let dur = prevAt != null && item.at != null ? item.at - prevAt : 100;
-      dur = Math.min(250, Math.max(30, dur));
-      // Есть ещё шаги в очереди — этот проходим быстрее: запас держим не
-      // больше одного шага, иначе зритель видит соперника с опозданием
-      const behind = this.inbox?.length ?? 0;
-      if (behind >= 2) dur = Math.max(16, dur * (1.5 / behind));
-      else if (behind === 1) dur *= 0.75;
-      const now = performance.now();
-      // Шаг уже «прошёл» за длинный кадр (слабый телефон) — ставим сразу
-      // и идём к следующему: показ идёт по часам, а не по шагу на кадр
-      if (spare >= dur) {
-        s.followMove?.(null);
-        applyMove(s, item.m);
-        this._endAt = now - (spare - dur);
-        this._holdUntil = 0;
-        return spare - dur;
-      }
-      if (s.followMove) s.followMove(item.m, dur);
-      else applyMove(s, item.m);
-      // Начат с опозданием на spare — столько уже и прошло
-      if (s._moveTrack?.dur) s._moveTrack.t0 = now - spare;
-      this._endAt = now - spare + dur;
-      // Шаг без плавного перехода (трос, повис, другой боец) встал сразу —
-      // следующий всё равно ждёт своё время, иначе рывок пролетал за кадр
-      this._holdUntil = s._moveTrack?.dur ? 0 : this._endAt;
-      return -1;
-    } else if (item.k === 'shot') {
-      s.followMove?.(null);
-      this._holdUntil = 0;
-      this._lastShownAt = null;
-      applyCommand(s, item.cmd);
-    } else if (item.k === 'split') {
-      s.remoteSplit?.(item.msg);
-    }
-    return spare;
-  }
-
-  /** Раз в кадр (GameScene.update): следующий шаг, когда показан прошлый. */
+  /** Раз в кадр (GameScene.update): следующий шаг соперника, когда показан прошлый. */
   pump() {
-    if (!this.sceneReady || !this.inbox?.length || this._moving()) return;
-    // Сколько времени прошло сверх показа прошлого шага (не больше 0,5 с)
-    let spare = Math.min(500, Math.max(0, performance.now() - (this._endAt ?? performance.now())));
-    while (this.inbox.length) {
-      spare = this._run(this.inbox.shift(), spare);
-      if (spare < 0) break;          // начат плавный шаг — ждём его
-    }
-  }
-
-  /** Показать сразу n первых из очереди (или все), без анимации. */
-  _drain(n = Infinity) {
-    const s = this.scene;
-    let k = 0;
-    while (this.inbox?.length && k++ < n) {
-      const item = this.inbox.shift();
-      if (item.k === 'move') { s?.followMove?.(null); applyMove(s, item.m); } else this._run(item);
-    }
+    if (!this.sceneReady) return;
+    this.playback.pump();
   }
 
   _onState(msg) {
@@ -364,7 +338,8 @@ export class NetSession {
     // остальное и так совпадает.
     if (!this.sceneReady) return;   // старая сцена, вот-вот пересоберётся
     // Итог хода пришёл, а показ шагов ещё идёт — досмотреть его сразу
-    if (this.inbox?.length) this._drain();
+    // (в том числе выстрел из очереди: снимок потом уберёт его снаряды)
+    this.playback.drain();
     // Когда мы уже в курсе, переприменять полный снимок нельзя: посреди
     // своего хода он сбросил бы прицел и таймер и убил бы наш снаряд.
     // Берём его, только если отстали.
@@ -428,7 +403,7 @@ export class NetSession {
    * перезапускается — иначе второго выкинуло бы из экрана результата.
    *
    * Новое зерно не согласовывается: оно выводится из старого одной и той
-   * же формулой у обеих сторон, значит совпадёт само.
+   * же формулой у обеих сторон (nextSeed), значит совпадёт само.
    */
   wantRematch() {
     if (!this.paired) return;
@@ -448,7 +423,7 @@ export class NetSession {
     this.iWantRematch = false;
     this.peerWantsRematch = false;
     this.lastTurn = 0;
-    this.inbox = [];
+    this.playback.clear();
     this.seed = nextSeed(this.seed);
     rememberSeed(this.room, this.seed);
     this.sceneReady = false;
@@ -456,19 +431,12 @@ export class NetSession {
     this.scene.startNetMatch(this.seed, this.myTeam);
   }
 
-  _onMove(msg) {
-    if (!this.sceneReady || !msg.m) return;
-    if (msg.m.turn < this.lastTurn) return;      // шаги прошлого хода
-    // Шаги — в очередь: проигрываются по одному, каждый (см. _queueOrRun)
-    this._queueOrRun({ k: 'move', m: msg.m, at: typeof msg.at === 'number' ? msg.at : null });
-  }
-
-  /** Живой ход: позиция, прицел, заряд — раз в сто миллисекунд, если менялось. */
   /** Эмоция — сопернику: только id, остальное он знает сам. */
   sendEmote(id) {
     if (this.paired) this.transport.send({ type: 'emote', emote: String(id).slice(0, 12) });
   }
 
+  /** Живой ход: позиция, прицел, заряд — раз в сто миллисекунд, если менялось (GameScene._streamMove). */
   sendMove(m) {
     if (!this.paired || !m) return;
     // at — когда снят шаг: зритель проигрывает шаги с тем же темпом
@@ -517,67 +485,9 @@ export class NetSession {
 
 /**
  * Зерно следующего боя. Линейный конгруэнтный шаг от общего зерна: обе
- * стороны получают одно и то же, ни о чём не договариваясь.
+ * стороны получают одно и то же, ни о чём не договариваясь. Формула
+ * заморожена — по ней сходятся клиенты разных версий.
  */
 export function nextSeed(seed) {
   return (Math.imul(seed >>> 0, 1103515245) + 12345) >>> 0;
-}
-
-// ------------------------------------------------------------ сессия
-
-const KEY = 'worms.session.v1';
-/** Дольше этого партия точно не живёт — запись устарела. */
-const SESSION_TTL = 2 * 3600 * 1000;
-
-function readSession() {
-  try {
-    const raw = JSON.parse(localStorage.getItem(KEY) || 'null');
-    if (!raw || typeof raw !== 'object') return null;
-    if (Date.now() - (raw.t ?? 0) > SESSION_TTL) return null;
-    return raw;
-  } catch {
-    return null;
-  }
-}
-
-function writeSession(rec) {
-  try { localStorage.setItem(KEY, JSON.stringify(rec)); } catch { /* инкогнито */ }
-}
-
-/**
- * Идентификатор сессии для комнаты: тот же, что в прошлый раз, если мы
- * в неё возвращаемся. Так соперник узнаёт вернувшегося.
- */
-export function sessionIdFor(room, fresh = false) {
-  const rec = readSession();
-  if (!fresh && rec && rec.room === room && rec.id) {
-    writeSession({ ...rec, t: Date.now() });
-    return rec.id;
-  }
-  const id = randomId();
-  writeSession({ room, id, t: Date.now() });
-  return id;
-}
-
-function storedSeed(room) {
-  const rec = readSession();
-  return rec && rec.room === room && Number.isFinite(rec.seed) ? rec.seed : null;
-}
-
-function rememberSeed(room, seed) {
-  const rec = readSession();
-  if (!rec || rec.room !== room) return;
-  writeSession({ ...rec, seed, t: Date.now() });
-}
-
-/** Комната, в которой мы недавно играли и ещё не доиграли, — или null. */
-export function pendingSession() {
-  const rec = readSession();
-  return rec?.room ? { room: rec.room, at: rec.t } : null;
-}
-
-export function forgetSession(room) {
-  const rec = readSession();
-  if (!rec || (room && rec.room !== room)) return;
-  try { localStorage.removeItem(KEY); } catch { /* — */ }
 }

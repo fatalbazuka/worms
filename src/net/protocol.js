@@ -6,7 +6,8 @@ import { GasCloud } from '../entities/Gas.js';
 import { WEAPONS, WEAPONS_BY_ID } from '../weapons/index.js';
 
 /**
- * Формат обмена для сетевой игры.
+ * Формат обмена ходом — общий для живого боя (net/session.js) и дуэлей
+ * по переписке (net/duel.js).
  *
  * За ход передаётся две вещи, и обе нужны:
  *
@@ -20,8 +21,33 @@ import { WEAPONS, WEAPONS_BY_ID } from '../weapons/index.js';
  * Одним приказом обойтись нельзя: физика идёт по кадровой дельте, и на
  * разных устройствах траектории неизбежно разойдутся. Одним снимком —
  * можно, но тогда чужой ход выглядел бы как мгновенная телепортация.
- * Поэтому: показываем по приказу, состояние берём из снимка.
+ * Поэтому: показываем по приказу, состояние берём из снимка. Между ними
+ * идёт живой ход (move) — где боец, куда целится, — только для картинки.
+ *
+ * Экспорты:
+ *   captureCommand / applyCommand — приказ на выстрел и его показ;
+ *   captureMove / applyMove, smoothable / lerpMove — живой ход и его
+ *     плавный показ (GameScene.followMove, очередь net/playback.js);
+ *   captureState / applyState — снимок конца хода;
+ *   stateHash, mixAmmo, LEGACY_WEAPONS — свёртка (живут в net/hash.js,
+ *     отсюда реэкспорт: тесты берут их из этого файла);
+ *   matchConfig — что обязано совпасть у обоих (tests/smoke.mjs).
+ *
+ * Инварианты. Поля приказа {type,turn,worm,x,y,facing,hang,weapon,vx,vy},
+ * живого хода {turn,worm,x,y,facing,hang,zip,aim,charge,weapon,timeLeft} и
+ * снимка (turn, team, worm, cursors, over, weapon, wind, explosions, terrain,
+ * worms[], ammo, crates, mines, springs, gas) лежат в истории дуэлей на
+ * сервере и приходят от клиентов старых версий: новое — только добавочным
+ * полем, а applyState обязан переживать его отсутствие (как gas). Строки
+ * патронов у старых клиентов короче — их добивают нулями (WEAPONS только
+ * дописываются в конец). Координаты всюду округляются до целых: воронки
+ * должны совпасть у обоих. server/bot.mjs читает cmd.weapon.
+ *
+ * Сцена дёргается по именам: fireActiveWorm, turn.forceTurn,
+ * hud.setWeaponIndex, awaitingPeer, setWind, foldChute, crate._land.
  */
+
+export { LEGACY_WEAPONS, mixAmmo, stateHash } from './hash.js';
 
 /** Приказ на выстрел: всё, что нужно, чтобы повторить его визуально. */
 export function captureCommand(scene, vx, vy) {
@@ -45,7 +71,9 @@ export function captureCommand(scene, vx, vy) {
  *
  * Состояние хода здесь навязывается приказом, а не сверяется с ним: часы
  * двух клиентов расходятся, и если наш таймер успел оборвать ход, чужой
- * выстрел всё равно обязан проиграться.
+ * выстрел всё равно обязан проиграться. Ставит scene.replaying: пока он
+ * поднят, урон и разрушения не считаются — их принесёт снимок (applyState).
+ * @returns {boolean} false — стрелок уже мёртв, показывать нечего
  */
 export function applyCommand(scene, cmd) {
   const w = scene.worms[cmd.worm];
@@ -73,14 +101,12 @@ export function applyCommand(scene, cmd) {
 }
 
 /**
- * Живой ход: где сейчас боец соперника, куда он целится и сколько набрал.
+ * Живой ход: где сейчас боец, куда он целится и сколько набрал. Снимает
+ * ходящий раз в 100 мс (GameScene._streamMove), зритель показывает.
  *
  * Без этого зритель видел бы соперника застывшим до самого выстрела, а
- * потом сразу результат — «ходы отображаются, когда кончаются». Здесь
- * ничего авторитетного нет: позиция и прицел только рисуются, итог хода
- * всё равно принесёт снимок. Поэтому применяем, лишь пока у нас тот же ход
- * и мы действительно ждём соперника: опоздавшее движение из прошлого хода
- * или движение во время показа выстрела дёрнуло бы бойца не туда.
+ * потом сразу результат — «ходы отображаются, когда кончаются».
+ * @returns {object|null} null — активного бойца нет
  */
 export function captureMove(scene) {
   const w = scene.turn.activeWorm;
@@ -102,6 +128,14 @@ export function captureMove(scene) {
   };
 }
 
+/**
+ * Показать живой ход соперника. Здесь ничего авторитетного нет: позиция и
+ * прицел только рисуются, итог хода всё равно принесёт снимок. Поэтому
+ * применяем, лишь пока у нас тот же ход и мы действительно ждём соперника
+ * (scene.awaitingPeer): опоздавшее движение из прошлого хода или движение
+ * во время показа выстрела дёрнуло бы бойца не туда. Тихий отказ — норма.
+ * @returns {boolean} применён ли шаг
+ */
 export function applyMove(scene, m) {
   const t = scene.turn;
   if (!m || m.turn !== t.turnNumber || t.state !== 'aim') return false;
@@ -226,7 +260,10 @@ export function captureState(scene) {
 
 /**
  * Привести партию к снимку. Взрывы применяются к земле здесь: во время
- * показа чужого хода они только рисовались.
+ * показа чужого хода они только рисовались. Снаряды показа уничтожаются,
+ * ящики, мины, батуты и газ пересоздаются, очередь навязывается forceTurn.
+ * Цифры урона — только после показа выстрела (scene.replaying) или в
+ * дуэли (scene.net.isDuel), и никогда при перемотке истории (fastForward).
  */
 export function applyState(scene, state) {
   // Снаряд показа мог не долететь — например, вкладку свернули и кадры
@@ -328,41 +365,6 @@ export function applyState(scene, state) {
       weapon: state.weapon, cursors: state.cursors,
     });
   }
-}
-
-/** Сколько оружий было до новых стволов (пчёлы, бур, магнит, овца, лазер, газ). */
-export const LEGACY_WEAPONS = 18;
-
-/**
- * Патроны в свёртку: старые стволы — все, новые — только если они есть.
- * Иначе у клиента с новыми стволами (нули в хвосте) свёртка расходилась
- * со старой на тех же патронах — и ходы старых дуэлей «не сходились».
- */
-export function mixAmmo(mix, row) {
-  row.forEach((n, i) => { if (i < LEGACY_WEAPONS || n) mix(n === null ? -1 : n); });
-}
-
-/**
- * Короткая свёртка состояния — чтобы замечать расхождение раньше, чем оно
- * станет заметным игроку.
- */
-export function stateHash(state) {
-  let h = 2166136261;
-  const mix = (n) => {
-    h ^= n | 0;
-    h = Math.imul(h, 16777619);
-  };
-  mix(state.turn);
-  mix(state.team);
-  mix(state.worm);
-  mix(state.wind);
-  for (const w of state.worms) { mix(w.x); mix(w.y); mix(w.hp); mix(w.alive ? 1 : 0); if (w.guard) mix(7); }
-  for (const row of state.ammo) mixAmmo(mix, row);
-  for (const g of state.gas ?? []) { mix(g.x); mix(g.y); mix(g.turns); }
-  // Журнал взрывов в свёртку не идёт: у принявшего он уже пуст. Сверяется
-  // результат — то, во что земля превратилась.
-  for (const ch of state.terrain ?? '') mix(ch.charCodeAt(0));
-  return (h >>> 0).toString(16);
 }
 
 /** Параметры партии, которые обязаны совпасть у обоих игроков. */

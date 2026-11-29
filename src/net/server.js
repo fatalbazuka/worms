@@ -3,10 +3,12 @@ import { adoptAccount, dropAccount, player } from '../platform/player.js';
 
 /**
  * Свой сервер: аккаунт, рейтинг, турниры, звёзды (server/index.mjs).
+ * Клиент API — тонкие обёртки над call() на каждый маршрут; пути и тела
+ * запросов — договор с server/index.mjs.
  *
  * Аккаунт — это Telegram: вход сам, сервер проверяет подпись initData и
- * заводит игрока tg<id>. Ника и пароля нет. Токен входа лежит в
- * localStorage; на сервере только его хэш.
+ * заводит игрока tg<id>. С сайта — почта и пароль или виджет Telegram.
+ * Токен входа лежит в localStorage; на сервере только его хэш.
  *
  * Рейтинг на сервере главный. Бой засчитывается, когда оба игрока
  * сообщили согласный итог; локальный пересчёт на экране итога — только
@@ -17,7 +19,27 @@ import { adoptAccount, dropAccount, player } from '../platform/player.js';
  * /worms/api — так одна и та же сборка работает в любой папке сайта.
  * Нет сервера (статика без бэкенда, локальная разработка) — игра живёт
  * как раньше, на локальном профиле.
+ *
+ * Соглашения об ошибках (переименовывать нельзя — у функций много импортёров):
+ *   • то, что нужно экрану и без чего игра живёт (fetchSave, fetchShop,
+ *     fetchDailyTower, submitDailyTower, uploadMedia, prepare*Challenge,
+ *     syncMe, knockRoom, fetchDuels, telegramLogin), — null без входа и
+ *     при любой ошибке; fetchFriends без входа — пустой список;
+ *   • reportResult — null без входа, {status:'error'} при ошибке;
+ *     inviteFriend — false;
+ *   • действия и всё остальное бросают ApiError {message, status, field}
+ *     (status 0 — сервер недоступен); duel.js по status решает, отвергнут
+ *     ли ход насовсем;
+ *   • putSave, track, trackStep — без ожидания, ошибки глотаются.
+ * Любой ответ с data.player тихо применяется к локальному профилю
+ * (adoptAccount) — на это полагаются вызывающие. Ответ 401 на запрос со
+ * входом (кроме /login и /register) сбрасывает вход на устройстве.
+ *
+ * localStorage: 'worms.account.v1' — {token}; 'worms.steps.v1' — какие шаги
+ * воронки уже отправлены (trackStep once).
  */
+
+// ------------------------------------------------------------ ядро
 
 const KEY = 'worms.account.v1';
 const listeners = new Set();
@@ -51,7 +73,7 @@ export function loggedIn() { return Boolean(token); }
 /** Сервер примет отчёт о бое — только от вошедшего. */
 export function serverAvailable() { return loggedIn(); }
 
-/** Подписка на вход и выход: меню перерисовывается. */
+/** Подписка на вход и выход: меню перерисовывается. @returns {() => void} отписка */
 export function onAccountChange(fn) {
   listeners.add(fn);
   return () => listeners.delete(fn);
@@ -68,6 +90,7 @@ export class ApiError extends Error {
   constructor(message, status, field = null) { super(message); this.status = status; this.field = field; }
 }
 
+/** Запрос к API с токеном. Не 2xx или не JSON — ApiError с текстом сервера. */
 async function call(method, path, body) {
   let res;
   try {
@@ -105,6 +128,8 @@ function signOutLocal() {
   dropAccount();
   changed();
 }
+
+// ------------------------------------------------------------ вход и профиль
 
 /** Выйти на этом устройстве (на случай смены аккаунта Telegram). */
 export function forgetLogin() {
@@ -152,6 +177,27 @@ export async function setEmailLogin(email, password, current = null) {
   return data.player;
 }
 
+let lastSync = 0;
+
+/**
+ * Подтянуть свой профиль: рейтинг, победы, место. Не чаще раза в десять
+ * секунд; ошибки глотаются — без сервера игра живёт на локальном.
+ */
+export async function syncMe(force = false) {
+  if (!token || (!force && Date.now() - lastSync < 10_000)) return null;
+  lastSync = Date.now();
+  try {
+    const data = await call('GET', '/me');
+    return data.player ?? null;
+  } catch (e) {
+    if (e.status !== 401) console.warn('[server] профиль не синхронизирован', e.message);
+    lastSync = 0;
+    return null;
+  }
+}
+
+// ------------------------------------------------------------ прогресс в облаке
+
 /** Прогресс игры на сервере: { ключ: строка JSON }. null — не вышло. */
 export async function fetchSave() {
   if (!token) return null;
@@ -159,7 +205,8 @@ export async function fetchSave() {
 }
 
 // Запись прогресса — не чаще раза в полторы секунды на ключ: кошелёк и
-// задания сохраняются после каждого боя, серверу хватит последнего
+// задания сохраняются после каждого боя, серверу хватит последнего.
+// Пишется последнее значение через 1,5 с после первого изменения.
 const pendingSave = new Map();
 export function putSave(key, value) {
   if (!token) return;
@@ -172,6 +219,8 @@ export function putSave(key, value) {
     call('PUT', '/save', { key, value: entry.value }).catch(() => {});
   }, 1500);
 }
+
+// ------------------------------------------------------------ статистика
 
 /**
  * Событие для статистики (open | battle). Только для вошедших в аккаунт и
@@ -197,13 +246,14 @@ export function trackStep(step, { once = false } = {}) {
   track('step', { step });
 }
 
+// ------------------------------------------------------------ магазин, башня дня, медиа, промокоды
+
 /** Магазин: товары, цены и что положено игроку (куплено и подарено). */
 export async function fetchShop() {
   if (!token) return null;
   try { return await call('GET', '/shop'); } catch { return null; }
 }
 
-/** Счёт на покупку: box1 | box5 | skin-<id>. @returns {Promise<string>} ссылка на счёт */
 /** «Башня дня»: таблица и моё место. null — сервера нет. */
 export async function fetchDailyTower() {
   if (!token) return null;
@@ -218,7 +268,8 @@ export async function submitDailyTower(run) {
 
 /**
  * Выложить картинку или клип на сервер — Telegram берёт сторис и «скачать»
- * только по ссылке. @returns {Promise<{url: string, ext: string}|null>}
+ * только по ссылке. Тело — сами байты, не JSON, поэтому мимо call().
+ * @returns {Promise<{url: string, ext: string}|null>}
  */
 export async function uploadMedia(blob) {
   if (!token || !blob) return null;
@@ -245,6 +296,8 @@ export async function redeemPromo(code) {
   return call('POST', '/promo', { code });
 }
 
+// ------------------------------------------------------------ вызовы, друзья, таблицы
+
 /** Карточка «вызов на бой» для комнаты башни. @returns {Promise<string|null>} id сообщения */
 export async function prepareChallenge(room, link) {
   if (!token) return null;
@@ -257,47 +310,6 @@ export async function prepareDuelChallenge(code, link) {
   try { return (await call('POST', '/challenge', { duel: code, link })).id ?? null; } catch { return null; }
 }
 
-export async function buyShopItem(item) {
-  const r = await call('POST', '/shop/buy', { item });
-  return r.invoice;
-}
-
-let lastSync = 0;
-
-/**
- * Подтянуть свой профиль: рейтинг, победы, место. Не чаще раза в десять
- * секунд; ошибки глотаются — без сервера игра живёт на локальном.
- */
-export async function syncMe(force = false) {
-  if (!token || (!force && Date.now() - lastSync < 10_000)) return null;
-  lastSync = Date.now();
-  try {
-    const data = await call('GET', '/me');
-    return data.player ?? null;
-  } catch (e) {
-    if (e.status !== 401) console.warn('[server] профиль не синхронизирован', e.message);
-    lastSync = 0;
-    return null;
-  }
-}
-
-/**
- * Сообщить итог сетевого боя.
- * @returns {Promise<{status:string, delta?:number}|null>}
- *   status: pending — ждём отчёт соперника; confirmed — засчитано;
- *   disputed — стороны разошлись; unrated — у соперника нет аккаунта.
- */
-export async function reportResult({ room, seed, opponent, won }) {
-  if (!token || !opponent) return null;
-  try {
-    return await call('POST', '/result', { room, seed, opponent, won });
-  } catch (e) {
-    console.warn('[server] итог не принят', e.message);
-    return { status: 'error', error: e.message };
-  }
-}
-
-/** Таблица лидеров: по рейтингу или по победам в турнирах. */
 /** Лента событий для главного: победы, серии, лиги (server/social.mjs). */
 export async function fetchFeed(limit = 12) {
   const data = await call('GET', `/feed?limit=${limit}`);
@@ -309,15 +321,22 @@ export async function fetchSeason() {
   return (await call('GET', '/season')).season ?? null;
 }
 
+/** Таблица лидеров: по рейтингу (kind 'rating') или по победам в турнирах. */
 export async function fetchTop(limit = 20, kind = 'rating') {
   const data = await call('GET', `/top?limit=${limit}&kind=${kind}`);
   return Array.isArray(data.players) ? data.players : [];
 }
 
+/** Моё место в таблице: null, если меня там нет. */
+export function myRank(rows) {
+  const i = rows.findIndex((r) => r.id === player().id);
+  return i >= 0 ? i + 1 : null;
+}
+
 /**
  * Топ друзей: кого позвал, кто позвал тебя, с кем доиграл бой на рейтинг —
  * и ты сам с местом среди них. Без входа друзей нет.
- * @returns {Promise<{friends: object[], place: number|null, total: number}>}
+ * @returns {Promise<{friends: object[], place: number|null, total: number, known: object[]}>}
  */
 export async function fetchFriends() {
   if (!token) return { friends: [], place: null, total: 0 };
@@ -329,10 +348,6 @@ export async function fetchFriends() {
 }
 
 /**
- * Вызвать друга через бота: ему придёт сообщение с кнопкой в комнату.
- * false — не вышло (лимит, друг отписался, нет сети): зовём карточкой.
- */
-/**
  * Сидим в комнате вызова одни: попросить бота написать позвавшему.
  * {sent, owner, reason} или null без входа / без сервера.
  */
@@ -341,12 +356,35 @@ export async function knockRoom(room) {
   try { return await call('POST', '/room/knock', { room }); } catch { return null; }
 }
 
+/**
+ * Вызвать друга через бота: ему придёт сообщение с кнопкой в комнату.
+ * false — не вышло (лимит, друг отписался, нет сети): зовём карточкой.
+ */
 export async function inviteFriend(id, room) {
   if (!token) return false;
   try { return (await call('POST', '/friends/challenge', { id, room })).sent === true; } catch { return false; }
 }
 
-// ------------------------------------------------- дуэли по переписке
+// ------------------------------------------------------------ итог боя
+
+/**
+ * Сообщить итог сетевого боя.
+ * @returns {Promise<{status:string, delta?:number}|null>}
+ *   status: pending — ждём отчёт соперника; confirmed — засчитано;
+ *   disputed — стороны разошлись; unrated — у соперника нет аккаунта;
+ *   error — запрос не прошёл (в error — текст).
+ */
+export async function reportResult({ room, seed, opponent, won }) {
+  if (!token || !opponent) return null;
+  try {
+    return await call('POST', '/result', { room, seed, opponent, won });
+  } catch (e) {
+    console.warn('[server] итог не принят', e.message);
+    return { status: 'error', error: e.message };
+  }
+}
+
+// ------------------------------------------------------------ дуэли по переписке
 
 /** Мои дуэли: {items, myTurn, max}. null — без входа или сервер молчит. */
 export async function fetchDuels() {
@@ -354,7 +392,7 @@ export async function fetchDuels() {
   try { return await call('GET', '/duels'); } catch { return null; }
 }
 
-/** Дуэль целиком, с историей ходов. */
+/** Дуэль целиком, с историей ходов (её же опрашивает DuelSession._poll). */
 export async function fetchDuel(id) {
   return (await call('GET', `/duels/${Number(id)}`)).duel;
 }
@@ -390,7 +428,7 @@ export async function fetchHistory() {
   return Array.isArray(data.items) ? data.items : [];
 }
 
-// ---------------------------------------------------------------- турниры
+// ------------------------------------------------------------ турниры
 
 export async function fetchTournaments() {
   return call('GET', '/tournaments');
@@ -413,13 +451,9 @@ export async function startTournament(id) {
   return call('POST', `/tournaments/${Number(id)}/start`, {});
 }
 
+// ------------------------------------------------------------ звёзды
+
 /** Счёт на поддержку игры звёздами: 10, 50 или 100. */
 export async function donateInvoice(amount) {
   return (await call('POST', '/stars/donate', { amount })).invoice;
-}
-
-/** Моё место в таблице: null, если меня там нет. */
-export function myRank(rows) {
-  const i = rows.findIndex((r) => r.id === player().id);
-  return i >= 0 ? i + 1 : null;
 }

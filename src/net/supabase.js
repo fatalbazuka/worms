@@ -9,6 +9,13 @@
  * не сохраняются. Ни одной таблицы не читается, не пишется и не создаётся,
  * SQL не выполняется, миграций нет — соседние проекты в той же Supabase
  * этим тронуть невозможно.
+ *
+ * Ключи обязаны лежать здесь литералами: tests/supabase.mjs читает текст
+ * этого файла и проверяет, что в нём publishable-ключ и JWT с role anon.
+ * env.js и deploy/docker-entrypoint.sh подменяют их через window.WORMS_NET.
+ *
+ * Экспорты: SUPABASE, supabaseConfig, loadCreateClient — их берёт
+ * net/connect.js (и tests/supabase.mjs).
  */
 
 export const SUPABASE = {
@@ -25,7 +32,11 @@ export const SUPABASE = {
   lib: 'vendor/supabase.min.js',
 };
 
-/** Настройки можно навязать из index.html через window.WORMS_NET. */
+/**
+ * Настройки можно навязать из index.html через window.WORMS_NET. null —
+ * Realtime выключен (WORMS_NET обнулил url или anonKey): тогда партия идёт
+ * между вкладками (ChannelTransport).
+ */
 export function supabaseConfig() {
   const cfg = { ...SUPABASE, ...(globalThis.WORMS_NET ?? {}) };
   return cfg.url && cfg.anonKey ? cfg : null;
@@ -34,7 +45,8 @@ export function supabaseConfig() {
 /**
  * Загружает клиент при первом обращении. Сборка UMD, а не модуль: она
  * одним файлом и без внутренних импортов, поэтому её достаточно положить
- * рядом и подключить тегом.
+ * рядом и подключить тегом. Два одновременных вызова (лобби и партия) могут
+ * вставить тег дважды — безвредно.
  */
 export async function loadCreateClient(lib) {
   if (globalThis.supabase?.createClient) return globalThis.supabase.createClient;
