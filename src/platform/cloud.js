@@ -11,6 +11,12 @@
  * Инварианты:
  *   — prefetchServerSave() завершается до любого sync*Cloud: cloudLoad
  *     берёт серверную копию из кеша модуля, а не с сервера;
+ *   — на сервер пишем, только когда его копия в этой сессии прочитана и
+ *     сведена (serverSaveRead). Сбой и таймаут чтения иначе неотличимы от
+ *     «копии нет», и первая же запись затёрла бы серверный прогресс,
+ *     сыгранный на другом устройстве. Не прочиталась при запуске или вход
+ *     случился посреди сессии — sync.js resyncServerSave читает и сводит
+ *     заново, после этого запись идёт как обычно;
  *   — сервер принимает только ключи из server/saves.mjs SAVE_KEYS (JSON до
  *     32 КБ) и хранит последнюю запись, ничего не сводя: сводит клиент;
  *   — запись «выстрелил и забыл»: cloudSet не ждём, putSave сам копит
@@ -21,17 +27,30 @@
 import { inTelegram, cloudGet, cloudSet } from './telegram.js';
 import { loggedIn, fetchSave, putSave } from '../net/server.js';
 
-let server = null;      // прочитанное с сервера при запуске: { ключ: строка }
+let server = null;      // прочитанное с сервера: { ключ: строка }
+let serverRead = false; // серверная копия прочитана в этой сессии (пусть и пустая)
 
 /** Есть ли куда сохранять, кроме этого устройства. */
 export function cloudReady() { return inTelegram() || loggedIn(); }
 
-/** Прочитать серверную копию один раз при запуске (до sync*Cloud). */
-export async function prefetchServerSave() {
-  if (!loggedIn()) { server = null; return; }
+/**
+ * Прочитать серверную копию: при запуске (до sync*Cloud) и при пересводе
+ * (sync.js). Без входа — ничего. @returns {Promise<boolean>} прочитана ли
+ */
+export async function prefetchServerSave(timeoutMs = 2000) {
+  server = null;
+  serverRead = false;
+  if (!loggedIn()) return false;
   // Сервер молчит — запуск не ждёт дольше двух секунд
-  server = await Promise.race([fetchSave(), new Promise((r) => setTimeout(() => r(null), 2000))]);
+  const got = await Promise.race([fetchSave(), new Promise((r) => setTimeout(() => r(null), timeoutMs))]);
+  // fetchSave: {} — копии нет, null — сбой или нет входа
+  server = got;
+  serverRead = got !== null;
+  return serverRead;
 }
+
+/** Прочитана ли серверная копия в этой сессии: до этого на сервер не пишем. */
+export function serverSaveRead() { return serverRead; }
 
 /** Все облачные копии ключа (строки JSON), какие есть. */
 export async function cloudLoad(key) {
@@ -44,8 +63,8 @@ export async function cloudLoad(key) {
   return out;
 }
 
-/** Записать во все доступные облака. */
+/** Записать во все доступные облака (сервер — если его копия уже сведена). */
 export function cloudSave(key, raw) {
   if (inTelegram()) cloudSet(key, raw);
-  if (loggedIn()) putSave(key, raw);
+  if (loggedIn() && serverRead) putSave(key, raw);
 }

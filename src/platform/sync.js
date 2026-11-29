@@ -1,5 +1,7 @@
 /**
- * Свод всех облачных хранилищ прогресса разом — main.js зовёт при запуске.
+ * Свод всех облачных хранилищ прогресса разом: syncAllClouds — main.js при
+ * запуске; resyncServerSave — main.js, когда серверную копию не удалось
+ * прочитать при запуске или вход случился посреди сессии.
  *
  * Реестр ключей localStorage 'worms.*' — где что живёт:
  *
@@ -33,6 +35,7 @@ import { syncCosmeticsCloud } from './cosmetics.js';
 import { syncLevelCloud } from './levels.js';
 import { syncAchCloud } from './achievements.js';
 import { syncDailyTowerCloud } from './dailytower.js';
+import { prefetchServerSave, serverSaveRead } from './cloud.js';
 
 /**
  * Свести с облаком все хранилища параллельно. Профиль игрока сюда не
@@ -44,4 +47,20 @@ export function syncAllClouds() {
     syncSkinsCloud(), syncDailyCloud(), syncChallengesCloud(), syncAscentCloud(), syncCosmeticsCloud(),
     syncLevelCloud(), syncAchCloud(), syncDailyTowerCloud(), syncAscentStarsCloud(),
   ]);
+}
+
+/**
+ * Перечитать серверную копию и свести все хранилища заново — если она в
+ * этой сессии ещё не прочитана: при запуске не ответил сервер (сбой,
+ * таймаут) или вход случился уже посреди сессии (вход по подписи Telegram,
+ * «Войти ещё раз» в кабинете). Пока копия не прочитана, cloud.js на сервер
+ * не пишет; после пересвода сводное уходит туда как обычно.
+ * @param {number} [timeoutMs]  сколько ждать сервер (фоном можно дольше)
+ * @returns {Promise<boolean>} прочитана ли серверная копия
+ */
+export async function resyncServerSave(timeoutMs) {
+  if (serverSaveRead()) return true;
+  if (!(await prefetchServerSave(timeoutMs))) return false;
+  await syncAllClouds();
+  return true;
 }

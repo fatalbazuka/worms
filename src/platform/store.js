@@ -48,8 +48,12 @@ export function writeJson(key, state) {
  */
 export async function syncCloud(key, { load, merge, save }) {
   if (!cloudReady()) return;
+  const copies = await cloudLoad(key);
+  // Местное — уже после ожидания облака: при пересводе посреди игры
+  // (sync.js resyncServerSave) за это время могли что-то купить или
+  // выиграть, и сохранённое не должно затереться прочитанным раньше
   let st = load();
-  for (const raw of await cloudLoad(key)) {
+  for (const raw of copies) {
     try { st = merge(st, JSON.parse(raw)); } catch { /* битая копия — мимо */ }
   }
   save(st);

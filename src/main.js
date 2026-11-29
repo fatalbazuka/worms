@@ -11,6 +11,8 @@
  *   5. шрифт, профиль из облака Telegram и свод всех хранилищ (sync.js) —
  *      параллельно, всё до первой сцены: читаются синхронно;
  *   6. аккаунт (syncMe или вход по подписи Telegram) и событие open — фоном;
+ *      серверная копия не прочиталась или вход случился сейчас —
+ *      resyncServerSave (sync.js) сводит прогресс с сервером заново;
  *   7. размер вида по окну и безопасной области → new Phaser.Game;
  *   8. пересчёт размеров при resize, повороте и сигналах Telegram.
  *
@@ -27,11 +29,11 @@ import BootScene from './scenes/BootScene.js';
 import MenuScene from './scenes/MenuScene.js';
 import GameScene from './scenes/GameScene.js';
 import { initTelegram, startRoom, screenInsets, inTelegram, botLink } from './platform/telegram.js';
-import { apiBase, loggedIn, telegramLogin, syncMe, track, fetchShop } from './net/server.js';
+import { apiBase, loggedIn, telegramLogin, syncMe, track, fetchShop, onAccountChange } from './net/server.js';
 import { applyUiClass } from './platform/device.js';
 import { mountSiteAuth, siteAuthStyles } from './ui/SiteAuth.js';
-import { prefetchServerSave } from './platform/cloud.js';
-import { syncAllClouds } from './platform/sync.js';
+import { prefetchServerSave, serverSaveRead } from './platform/cloud.js';
+import { syncAllClouds, resyncServerSave } from './platform/sync.js';
 import { applyServerOwned } from './platform/skins.js';
 import { noteInvited } from './platform/achievements.js';
 import { dailyState } from './platform/daily.js';
@@ -116,6 +118,12 @@ const openEvent = () => {
   track('open', { streak: live ? st.streak : 0 });
 };
 if (loggedIn()) { syncMe(); openEvent(); } else telegramLogin().then(openEvent);
+// Серверная копия не прочиталась (сервер не ответил за 2 с или ответил
+// ошибкой) — ещё раз фоном и подольше; вошли посреди сессии (по подписи
+// Telegram, из кабинета) — прочитать её впервые. До этого прогресс на
+// сервер не пишется (cloud.js), иначе затёр бы сыгранное на другом устройстве
+if (loggedIn() && !serverSaveRead()) resyncServerSave(15000);
+onAccountChange(() => { if (loggedIn() && !serverSaveRead()) resyncServerSave(); });
 
 async function loadUiFont() {
   if (!document.fonts) return;
