@@ -1,0 +1,162 @@
+/**
+ * Вход и сессии: кто прислал запрос и как игрок получает токен.
+ *
+ * Токен — случайные 32 байта (lib/accounts.js newToken); в таблице session
+ * лежит только его SHA-256, так что утёкшая база не даёт войти ни под кем.
+ * Клиент шлёт токен в заголовке «Authorization: Bearer <токен>».
+ *
+ * Способы входа (все кончаются signIn → {token, player}):
+ *   • мини-приложение — подпись initData (lib/telegram.js verifyInitData);
+ *   • сайт, «Войти через Telegram» — подпись виджета (verifyLoginWidget);
+ *     тот же аккаунт tg<id>, что в мини-приложении;
+ *   • сайт, логин (выдан ботом /web или админкой) или почта и пароль (scrypt);
+ *   • регистрация с сайта по почте — аккаунт u<hex> без Telegram;
+ *   • админка — одноразовый ключ из бота (маршрут /api/admin/enter).
+ *
+ * Жизнь сессии: строка session живёт бессрочно — проверки возраста нет,
+ * серверного выхода нет (клиент просто забывает токен), смена пароля
+ * старые токены не гасит; отрезать доступ можно только баном. seen_at
+ * сессии и игрока обновляется не чаще раза в час (побочный эффект me()).
+ *
+ * Тексты HttpError — ключи перевода в src/i18n/en.js: не менять ни на символ.
+ * Лимиты частоты на вход — в маршрутах (server/routes/account.mjs).
+ */
+import { newToken, tokenHash, verifyPassword, hashPassword, checkEmail, checkPassword, cleanName } from './lib/accounts.js';
+import { verifyInitData, verifyLoginWidget } from './lib/telegram.js';
+import { HttpError } from './http.mjs';
+
+const SEEN_EVERY = 3600_000;
+
+/**
+ * @param {object} o
+ * @param {string} o.botToken токен бота: ключ подписей Telegram; пусто — вход через Telegram выключен
+ * @param {(playerId: string, text: string) => Promise<any>} o.notify сообщение от бота (пригласившему — о подарке)
+ */
+export function createAuth({ db, players, shop, duels, botToken = '', notify = async () => null, now = () => Date.now() }) {
+  const q = {
+    sessionAdd: db.prepare('insert into session (token_hash, player_id, created_at, seen_at) values (?, ?, ?, ?)'),
+    session: db.prepare('select player_id, seen_at from session where token_hash = ?'),
+    sessionSeen: db.prepare('update session set seen_at = ? where token_hash = ?'),
+    seen: db.prepare('update player set seen_at = ? where id = ?'),
+  };
+
+  /** Новая сессия игрока: токен отдаётся один раз, в базе — только хеш. */
+  function issueToken(playerId) {
+    const token = newToken();
+    const t = now();
+    q.sessionAdd.run(tokenHash(token), playerId, t, t);
+    return token;
+  }
+
+  /** Ответ на вход: токен и игрок «для себя» (с кодом, почтой, логином). */
+  function signIn(p) {
+    return { token: issueToken(p.id), player: players.view(p, { self: true }) };
+  }
+
+  /**
+   * Игрок по заголовку Authorization или HttpError 401/403. Раз в час
+   * отмечает, что игрок заходил (session.seen_at и player.seen_at).
+   */
+  function me(req) {
+    const m = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '');
+    if (!m) throw new HttpError(401, 'нужно войти');
+    const h = tokenHash(m[1]);
+    const s = q.session.get(h);
+    if (!s) throw new HttpError(401, 'вход устарел — открой игру заново');
+    const p = players.byId(s.player_id);
+    if (!p) throw new HttpError(401, 'аккаунт не найден');
+    if (p.banned_at) throw new HttpError(403, 'аккаунт заблокирован');
+    const t = now();
+    if (t - s.seen_at > SEEN_EVERY) { q.sessionSeen.run(t, h); q.seen.run(t, p.id); }
+    return p;
+  }
+
+  /** Вход в мини-приложении: body.initData с подписью Telegram. */
+  async function telegramLogin(body) {
+    if (!botToken) throw new HttpError(503, 'вход через Telegram не настроен');
+    const v = await verifyInitData(String(body.initData ?? ''), botToken, { now: now() });
+    if (!v.ok) throw new HttpError(401, v.reason);
+    return loginTgUser(v);
+  }
+
+  /**
+   * Вход с сайта кнопкой «Войти через Telegram» (виджет telegram.org):
+   * тот же аккаунт, что в мини-приложении, — по id пользователя Telegram.
+   */
+  async function telegramWidgetLogin(body) {
+    if (!botToken) throw new HttpError(503, 'вход через Telegram не настроен');
+    const v = await verifyLoginWidget(body, botToken, { now: now() });
+    if (!v.ok) throw new HttpError(401, v.reason);
+    return loginTgUser({ user: v.user, startParam: null });
+  }
+
+  /**
+   * Пользователь Telegram с проверенной подписью: завести или освежить
+   * игрока. Новичок (игру ещё не открывал; /start в чате не в счёт) по
+   * ссылке друга ref_<tg id> или по ссылке на дуэль duel_<КОД> — обоим по
+   * коробке (shop.referral), пригласившему — сообщение от бота.
+   */
+  function loginTgUser(v) {
+    const photo = typeof v.user.photo_url === 'string' && /^https:\/\//.test(v.user.photo_url)
+      ? v.user.photo_url.slice(0, 300) : null;
+    const was = players.byId(`tg${Number(v.user.id)}`);
+    const fresh = !was || !was.app_at;
+    const p = players.upsertTg(v.user, photo);
+    if (players.byId(p.id)?.banned_at) throw new HttpError(403, 'аккаунт заблокирован');
+    if (fresh) {
+      players.markApp(p.id);
+      // Ссылка на шахматную партию (duel_КОД) — приглашение от её создателя
+      const dc = /^duel_([A-Z0-9]{4,10})$/i.exec(String(v.startParam ?? ''))?.[1];
+      const dh = dc ? duels.byCode(dc) : null;
+      const host = shop.referral(p, v.startParam, players, dh && !dh.p2 ? dh.p1 : null);
+      if (host) {
+        notify(host, `🎁 ${p.name} пришёл в игру по твоему приглашению — вам обоим по коробке со скином! `
+          + 'Открой игру, коробка уже там.').catch(() => {});
+      }
+    }
+    return signIn(p);
+  }
+
+  /** Регистрация с сайта: почта и пароль, без писем (подтверждения пока нет). */
+  function register(body) {
+    const err = checkEmail(body.email) ?? checkPassword(body.password);
+    if (err) throw new HttpError(400, err);
+    const name = cleanName(body.name);
+    if (name.length < 2) throw new HttpError(400, 'имя — хотя бы 2 буквы');
+    if (players.byEmail(body.email)) throw new HttpError(409, 'эта почта уже зарегистрирована — войди');
+    const p = players.createEmail(body.email, name, hashPassword(String(body.password)));
+    return signIn(p);
+  }
+
+  /** Вход с сайта: логин (выдан ботом через /web) или почта (регистрация с сайта). */
+  function passwordLogin({ login, password }) {
+    const p = players.byLogin(login) ?? (String(login ?? '').includes('@') ? players.byEmail(login) : null);
+    if (!p || !verifyPassword(password, p.pass_hash)) throw new HttpError(401, 'неверный логин или пароль');
+    if (p.banned_at) throw new HttpError(403, 'аккаунт заблокирован');
+    return signIn(p);
+  }
+
+  /**
+   * Почта и пароль для входа с сайта — у своего аккаунта (например, из
+   * Telegram). Есть пароль — сменить можно, зная его, или с подписью
+   * Telegram (initData): так забытый пароль сбрасывается из мини-приложения.
+   */
+  async function setEmailLogin(me, body) {
+    const err = checkEmail(body.email) ?? checkPassword(body.password);
+    if (err) throw new HttpError(400, err);
+    if (me.pass_hash) {
+      let ok = body.current != null && verifyPassword(String(body.current), me.pass_hash);
+      if (!ok && body.initData && botToken) {
+        const v = await verifyInitData(String(body.initData), botToken, { now: now() });
+        ok = v.ok && me.tg_id != null && Number(v.user.id) === Number(me.tg_id);
+      }
+      if (!ok) throw new HttpError(403, 'неверный текущий пароль');
+    }
+    const other = players.byEmail(body.email);
+    if (other && other.id !== me.id) throw new HttpError(409, 'эта почта уже занята другим аккаунтом');
+    players.setEmail(me.id, body.email, hashPassword(String(body.password)));
+    return { player: players.view(players.byId(me.id), { self: true }) };
+  }
+
+  return { me, issueToken, signIn, telegramLogin, telegramWidgetLogin, register, passwordLogin, setEmailLogin };
+}

@@ -5,17 +5,22 @@
  * гонять прямо в node: главное свойство здесь — симметричность. Если два
  * клиента из одинаковых данных получают разные пары, лобби разъезжается, и
  * поймать это в браузерном тесте гораздо дороже, чем здесь.
+ *
+ * Дальше в том же наборе — остальные чистые правила, которые гоняются без
+ * браузера: коды комнат (клиент и сервер понимают режим одинаково), скины
+ * и коробки, задания и бонус дня, кошелёк и покупки, испытания, заморозки,
+ * опыт, подарки и достижения, главы «Подъёма», арсенал боя, «что дальше»,
+ * башня дня.
+ *
+ *   node tests/match.mjs   (или node tests/run.mjs match)
  */
 
 import { findMatch, band, BAND_OPEN_AFTER } from '../src/net/matchmaker.js';
 import { isCasualRoom, randomRoom, queueOf } from '../src/net/rooms.js';
 import { isCasualRoom as serverCasual } from '../server/lib/rooms.js';
+import { checker } from './browser.mjs';
 
-const failures = [];
-function check(name, ok, detail = '') {
-  console.log(`${ok ? '  ok  ' : ' FAIL '} ${name}${detail ? ` — ${detail}` : ''}`);
-  if (!ok) failures.push(name);
-}
+const { check, failures } = checker();
 
 const p = (id, rating, waited = 0) => ({ id, rating, waited });
 
@@ -109,7 +114,7 @@ check('один в лобби никого не находит', findMatch(p('a'
 
 // --- скины и коробки: правила без браузера ---
 {
-  const { BOX_SKINS, RARITY, SKIN_BY_ID, emptyState, normalize, rewardMissions, claimBoxes, openBox, equip, skinPrice } = await import('../src/core/skins.js');
+  const { RARITY, SKIN_BY_ID, emptyState, normalize, rewardMissions, claimBoxes, openBox, equip, skinPrice } = await import('../src/core/skins.js');
   const missions = Array.from({ length: 12 }, (_, i) => `m${i}`);
   const rewards = rewardMissions(missions);
   // Кампания даёт коробки за первую миссию, через одну и за последнюю;

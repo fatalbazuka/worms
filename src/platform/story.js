@@ -5,8 +5,13 @@
  * картинку, поэтому карточка рисуется на холсте, уходит на сервер
  * (/api/media) и уже оттуда — в shareToStory. Ссылка-виджет на сторис
  * ведёт по рефералке: пришедший и позвавший получают по коробке.
+ *
+ * Вызывают GameScene (итог боя) и clip.js (postStory для клипа).
+ * drawStory, fighterFrame и snapshot зовут и тесты (tests/tgapp.mjs).
+ * Все надписи на карточке и text/button для Telegram — русские строки,
+ * переводятся здесь через tr: они же ключи в en.js.
  */
-import { tgApi, tgSupports, refLink, haptic } from './telegram.js';
+import { tgApi, tgCan, refLink, haptic } from './telegram.js';
 import { uploadMedia, loggedIn, trackStep } from '../net/server.js';
 import { UI } from '../ui/theme.js';
 import { tr } from '../i18n/index.js';
@@ -16,8 +21,7 @@ export const STORY_H = 1920;
 
 /** Можно ли выложить сторис прямо отсюда. */
 export function canStory() {
-  const tg = tgApi();
-  return Boolean(tg && typeof tg.shareToStory === 'function' && tgSupports('7.8') && loggedIn());
+  return tgCan('shareToStory', '7.8') && loggedIn();
 }
 
 /** Кадр игрового холста: следующий отрисованный кадр как <img>. */
@@ -46,11 +50,12 @@ export function fighterFrame(scene, sheet, frame = 13) {
 }
 
 /**
- * Надпись на карточке. Золотой заголовок — градиент с тонкой тёплой
- * обводкой; остальное — без обводки, только мягкая тень: толстый чёрный
- * контур на большой картинке смотрится грубо.
+ * Надпись на карточке (text — русская строка, переводится здесь). Золотой
+ * '#ffd166' — градиент с тонкой тёплой обводкой; любой другой цвет — без
+ * обводки, только мягкая тень: толстый чёрный контур на большой картинке
+ * смотрится грубо.
  */
-function strokeText(g, text, x, y, size, color, stroke = null, weight = 900) {
+function cardText(g, text, x, y, size, color, weight = 900) {
   text = tr(text);
   g.font = `${weight} ${size}px ${UI.fontFamily}`;
   g.lineJoin = 'round';
@@ -103,8 +108,8 @@ export function drawStory({ shot = null, fighter = null, title, lines = [], cta,
 
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  strokeText(g, 'SMILES', STORY_W / 2, 170, 120, '#ffd166');
-  strokeText(g, 'артиллерия смайликов в Telegram', STORY_W / 2, 270, 40, '#e8ecf5', '#141821', 800);
+  cardText(g, 'SMILES', STORY_W / 2, 170, 120, '#ffd166');
+  cardText(g, 'артиллерия смайликов в Telegram', STORY_W / 2, 270, 40, '#e8ecf5', 800);
 
   // Боец — крупно, в позе победы, с лучами за спиной
   if (fighter) {
@@ -118,8 +123,8 @@ export function drawStory({ shot = null, fighter = null, title, lines = [], cta,
     g.drawImage(fighter, STORY_W / 2 - (fighter.width * k) / 2, fy - (fighter.height * k) / 2, fighter.width * k, fighter.height * k);
   }
 
-  strokeText(g, title, STORY_W / 2, STORY_H - 420, 150, '#ffd166');
-  lines.slice(0, 2).forEach((t, i) => strokeText(g, t, STORY_W / 2, STORY_H - 300 + i * 66, 50, '#ffffff', '#141821', 800));
+  cardText(g, title, STORY_W / 2, STORY_H - 420, 150, '#ffd166');
+  lines.slice(0, 2).forEach((t, i) => cardText(g, t, STORY_W / 2, STORY_H - 300 + i * 66, 50, '#ffffff', 800));
 
   // Призыв: плашка-кнопка
   const bw = 820, bh = 120, bx = (STORY_W - bw) / 2, by = STORY_H - 200;
@@ -129,8 +134,8 @@ export function drawStory({ shot = null, fighter = null, title, lines = [], cta,
   g.fillStyle = bgr; g.beginPath(); g.roundRect(bx, by, bw, bh, 36); g.fill(); g.restore();
   g.lineWidth = 4; g.strokeStyle = 'rgba(90,15,10,0.9)'; g.stroke();
   g.fillStyle = 'rgba(255,255,255,0.18)'; g.beginPath(); g.roundRect(bx + 10, by + 6, bw - 20, bh * 0.38, 30); g.fill();
-  strokeText(g, cta, STORY_W / 2, by + bh / 2, 52, '#ffffff', '#7a1712', 900);
-  if (handle) strokeText(g, handle, STORY_W / 2, STORY_H - 45, 40, '#c9d1e3', '#141821', 800);
+  cardText(g, cta, STORY_W / 2, by + bh / 2, 52, '#ffffff', 900);
+  if (handle) cardText(g, handle, STORY_W / 2, STORY_H - 45, 40, '#c9d1e3', 800);
   return c;
 }
 

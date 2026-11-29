@@ -1,11 +1,22 @@
 /**
  * Украшения за монеты — правила без хранилища (хранит platform/cosmetics.js).
+ * Чистый модуль: без Phaser, DOM и хранилища.
  *
  * На бой не влияют, только на вид: цвет троса, след за снарядом, что
  * остаётся на месте выбитого бойца. Сопернику по сети уходит то, что надето
  * (session hello), и он видит тебя таким же.
  *
  * Первая вещь в каждом ряду бесплатная и есть у всех — это то, как было.
+ *
+ * Зовут: platform/cosmetics.js, platform/levels.js (подарок-украшение),
+ * entities/Worm.js и Projectile.js (item), net/session.js (cleanEquipped —
+ * чужое надетое из сети), core/achievements.js («Модник»), MenuScene,
+ * GameScene; core/levels.js реэкспортирует COS_LABEL.
+ *
+ * ИНВАРИАНТЫ: id вещей хранятся (worms.cosmetics.v1) и ходят по сети —
+ * не переименовывать; REWARDS в levels.js ссылается на них. name, KIND_NAMES
+ * и COS_LABEL — ключи перевода. Новый вид (kind) — допиши его в COSMETICS,
+ * KIND_NAMES и COS_LABEL.
  */
 
 export const COSMETICS = {
@@ -34,8 +45,12 @@ export const COSMETICS = {
 };
 
 export const KINDS = Object.keys(COSMETICS);
+/** Заголовок ряда в магазине. */
 export const KIND_NAMES = { rope: 'Трос', trail: 'След снаряда', grave: 'Что остаётся от выбитого' };
+/** Как назвать украшение в подарке за уровень: «трос «Неоновый»» (реэкспорт — levels.js). */
+export const COS_LABEL = { rope: 'трос', trail: 'след снаряда', grave: 'надгробие' };
 
+/** Вещь по виду и id; null — такой нет (чужое из сети, старое хранилище). */
 export function item(kind, id) {
   return COSMETICS[kind]?.find((x) => x.id === id) ?? null;
 }
@@ -95,6 +110,7 @@ export function buyCos(state, kind, id, coins) {
   };
 }
 
+/** Надеть вещь — только купленную. */
 export function equipCos(state, kind, id) {
   if (!state.owned[kind]?.includes(id)) return state;
   return { ...state, equipped: { ...state.equipped, [kind]: id } };

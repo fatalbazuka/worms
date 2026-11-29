@@ -1,7 +1,7 @@
 /**
  * Дуэль по переписке в двух браузерах: сходятся ли партии.
  *
- *   node tests/duel.mjs
+ *   node tests/duel.mjs     (свой сервер в процессе; или node tests/run.mjs duel)
  *
  * Главный риск дуэли — что у двух игроков получатся разные партии: каждый
  * собирает её у себя с зерна по истории ходов с сервера. Здесь двое (два
@@ -21,16 +21,12 @@
  */
 import { createServer } from 'node:http';
 import { chromium } from 'playwright';
-import { launchOptions } from './browser.mjs';
+import { checker, launchOptions } from './browser.mjs';
 import { openDb } from '../server/db.mjs';
 import { createApp } from '../server/index.mjs';
 import { signInitData } from '../server/lib/telegram.js';
 
-const failures = [];
-function check(name, ok, detail = '') {
-  console.log(`${ok ? '  ok  ' : ' FAIL '} ${name}${detail ? ` — ${detail}` : ''}`);
-  if (!ok) failures.push(name);
-}
+const { check, failures } = checker();
 
 const BOT = '515151:duel-test-token';
 const tgCalls = [];

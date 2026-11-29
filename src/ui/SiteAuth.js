@@ -1,19 +1,28 @@
 /**
  * Вход с сайта: «Войти через Telegram», вход по почте и регистрация.
  *
- * Один и тот же блок стоит на экране входа (index.html, #gate) и в
+ * Один и тот же блок стоит на экране входа (index.html, #gate — main.js) и в
  * кабинете гостя (AccountDialog). После входа страница перезагружается:
  * игра поднимется уже с аккаунтом, а прогресс гостя сведётся с серверной
  * копией сам (platform/cloud.js) — сыгранное без входа не пропадает.
  *
- * Кнопка Telegram — официальный виджет telegram.org. Он работает только
- * на домене, который привязан к боту в @BotFather (/setdomain).
+ * Экспорт: mountSiteAuth(root, {guest, done}), siteAuthStyles() — стили
+ * блока, один раз на страницу.
+ *
+ * Подводные камни:
+ * - Кнопка Telegram — официальный виджет telegram.org. Он работает только
+ *   на домене, который привязан к боту в @BotFather (/setdomain). Ответ
+ *   приходит в глобальный __wormsTgAuth: каждый mountSiteAuth его
+ *   перезаписывает и ставит ещё один скрипт виджета — получает последний блок.
+ * - Тесты (tgapp) ищут '#gate .sa-form:not([hidden]) input[name=login|password]'
+ *   и '#gate .sa-error': имена полей и классы не менять.
+ * - Тексты по-русски: на английском их переводит наблюдатель DOM из
+ *   installI18n (main.js ставит его раньше, чем блок входа).
+ * - CSS дощечек повторяет «девятку» ART из theme.js вручную (border-image).
  */
 import { passwordLogin, registerEmail, telegramWidgetLogin, apiBase } from '../net/server.js';
 import { botLink } from '../platform/telegram.js';
-import { tr } from '../i18n/index.js';
-
-const T = (s) => tr(s);
+import { el } from './Overlay.js';
 
 /** Имя бота для виджета: из ссылки на бота или с сервера (/api/config). */
 async function botName() {
@@ -25,17 +34,6 @@ async function botName() {
   } catch { return null; }
 }
 
-function h(tag, attrs = {}, ...kids) {
-  const e = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (k === 'class') e.className = v;
-    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
-    else e.setAttribute(k, v);
-  }
-  for (const c of kids) if (c != null) e.append(c);
-  return e;
-}
-
 /**
  * Собрать блок входа в контейнер.
  * @param {HTMLElement} root
@@ -44,12 +42,12 @@ function h(tag, attrs = {}, ...kids) {
  */
 export function mountSiteAuth(root, { guest = null, done = () => location.reload() } = {}) {
   root.classList.add('site-auth');
-  const err = h('div', { class: 'sa-error', role: 'alert' });
-  const fail = (e) => { err.textContent = e?.message || T('не вышло'); };
+  const err = el('div', { class: 'sa-error', role: 'alert' });
+  const fail = (e) => { err.textContent = e?.message || 'не вышло'; };
   const busy = (form, on) => form.querySelectorAll('button, input').forEach((x) => { x.disabled = on; });
 
   // --- Telegram ---
-  const tg = h('div', { class: 'sa-tg' });
+  const tg = el('div', { class: 'sa-tg' });
   botName().then((name) => {
     if (!name) { tg.remove(); return; }
     globalThis.__wormsTgAuth = async (user) => {
@@ -68,18 +66,18 @@ export function mountSiteAuth(root, { guest = null, done = () => location.reload
   });
 
   // --- вкладки: вход / регистрация ---
-  const login = h('form', { class: 'sa-form', autocomplete: 'on' },
-    h('input', { name: 'login', placeholder: T('почта или логин'), autocomplete: 'username', autocapitalize: 'off', spellcheck: 'false', required: '' }),
-    h('input', { name: 'password', type: 'password', placeholder: T('пароль'), autocomplete: 'current-password', required: '' }),
-    h('button', { type: 'submit', class: 'sa-main' }, T('Войти')));
-  const reg = h('form', { class: 'sa-form', autocomplete: 'on', hidden: '' },
-    h('input', { name: 'name', placeholder: T('имя в игре'), autocomplete: 'nickname', maxlength: '24', required: '' }),
-    h('input', { name: 'email', type: 'email', placeholder: T('почта'), autocomplete: 'email', autocapitalize: 'off', spellcheck: 'false', required: '' }),
-    h('input', { name: 'password', type: 'password', placeholder: T('пароль, от 6 знаков'), autocomplete: 'new-password', minlength: '6', required: '' }),
-    h('button', { type: 'submit', class: 'sa-main' }, T('Зарегистрироваться')));
+  const login = el('form', { class: 'sa-form', autocomplete: 'on' },
+    el('input', { name: 'login', placeholder: 'почта или логин', autocomplete: 'username', autocapitalize: 'off', spellcheck: 'false', required: '' }),
+    el('input', { name: 'password', type: 'password', placeholder: 'пароль', autocomplete: 'current-password', required: '' }),
+    el('button', { type: 'submit', class: 'sa-main' }, 'Войти'));
+  const reg = el('form', { class: 'sa-form', autocomplete: 'on', hidden: '' },
+    el('input', { name: 'name', placeholder: 'имя в игре', autocomplete: 'nickname', maxlength: '24', required: '' }),
+    el('input', { name: 'email', type: 'email', placeholder: 'почта', autocomplete: 'email', autocapitalize: 'off', spellcheck: 'false', required: '' }),
+    el('input', { name: 'password', type: 'password', placeholder: 'пароль, от 6 знаков', autocomplete: 'new-password', minlength: '6', required: '' }),
+    el('button', { type: 'submit', class: 'sa-main' }, 'Зарегистрироваться'));
 
-  const tabLogin = h('button', { type: 'button', class: 'sa-tab on' }, T('Вход'));
-  const tabReg = h('button', { type: 'button', class: 'sa-tab' }, T('Регистрация'));
+  const tabLogin = el('button', { type: 'button', class: 'sa-tab on' }, 'Вход');
+  const tabReg = el('button', { type: 'button', class: 'sa-tab' }, 'Регистрация');
   const show = (which) => {
     login.hidden = which !== 'login';
     reg.hidden = which !== 'reg';
@@ -108,13 +106,13 @@ export function mountSiteAuth(root, { guest = null, done = () => location.reload
 
   root.append(
     tg,
-    h('div', { class: 'sa-or' }, T('или по почте')),
-    h('div', { class: 'sa-tabs' }, tabLogin, tabReg),
+    el('div', { class: 'sa-or' }, 'или по почте'),
+    el('div', { class: 'sa-tabs' }, tabLogin, tabReg),
     login, reg, err,
   );
   if (guest) {
-    root.append(h('button', { type: 'button', class: 'sa-guest', onclick: guest }, T('Играть без входа')),
-      h('div', { class: 'sa-note' }, T('Без входа — бои с ботом и кампания. Дуэли, рейтинг и покупки — после входа; сыгранное перенесётся.')));
+    root.append(el('button', { type: 'button', class: 'sa-guest', onclick: guest }, 'Играть без входа'),
+      el('div', { class: 'sa-note' }, 'Без входа — бои с ботом и кампания. Дуэли, рейтинг и покупки — после входа; сыгранное перенесётся.'));
   }
   return root;
 }

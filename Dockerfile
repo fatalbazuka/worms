@@ -1,6 +1,9 @@
-# Игра — чистая статика: nginx отдаёт файлы, сборки нет.
+# Игра — чистая статика: nginx отдаёт файлы, сборки нет. Это контейнер web
+# из docker-compose.yml; /api он проксирует в контейнер api
+# (server/Dockerfile), без него /api отвечает 502, а сама игра работает.
 #   docker build -t worms .
 #   docker run -d -p 8080:80 -e TELEGRAM_BOT=имя_бота worms
+# env.js пишется при старте из переменных (deploy/40-worms-env.sh).
 FROM nginx:1.27-alpine
 
 COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf

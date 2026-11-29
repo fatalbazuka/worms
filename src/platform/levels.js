@@ -1,12 +1,14 @@
 /**
- * Уровень игрока: на устройстве и копией в облаке (Telegram и сервер игры).
- * Правила, кривая и таблица подарков — core/levels.js; монеты — в
- * platform/daily.js, коробки — в platform/skins.js, украшения — в
- * platform/cosmetics.js. Подарок за уровень выдаётся сразу, как уровень взят.
+ * Уровень игрока (worms.level.v1): на устройстве и копией в облаке
+ * (Telegram и сервер игры, см. store.js). Правила, кривая и таблица
+ * подарков — core/levels.js; монеты — в platform/daily.js, коробки — в
+ * platform/skins.js, украшения — в platform/cosmetics.js. Подарок за
+ * уровень выдаётся сразу, как уровень взят; украшение, которое уже есть, —
+ * его ценой в монетах. Сведение — mergeLevel: побеждает больший опыт.
  */
 import { normalizeLevel, mergeLevel, addXp, levelOf, rewardFor } from '../core/levels.js';
 import { item } from '../core/cosmetics.js';
-import { cloudReady, cloudLoad, cloudSave } from './cloud.js';
+import { readJson, writeJson, syncCloud } from './store.js';
 import { grantCoins } from './daily.js';
 import { grantBoxes } from './skins.js';
 import { grantCosmetic } from './cosmetics.js';
@@ -16,25 +18,12 @@ const STORE_KEY = 'worms.level.v1';
 /** Уровни, о которых стоит знать воронке: дошёл ли новичок до второго, пятого… */
 const TRACKED = new Set([2, 5, 10, 20]);
 
-function load() {
-  try { return normalizeLevel(JSON.parse(localStorage.getItem(STORE_KEY) ?? 'null')); } catch { return normalizeLevel(null); }
-}
-
-function save(st) {
-  const raw = JSON.stringify(st);
-  try { localStorage.setItem(STORE_KEY, raw); } catch { /* инкогнито */ }
-  cloudSave(STORE_KEY, raw);
-  return st;
-}
+function load() { return readJson(STORE_KEY, normalizeLevel); }
+function save(st) { return writeJson(STORE_KEY, st); }
 
 /** Подтянуть облачную копию и свести с местной: опыт — больший. */
-export async function syncLevelCloud() {
-  if (!cloudReady()) return;
-  let st = load();
-  for (const raw of await cloudLoad(STORE_KEY)) {
-    try { st = mergeLevel(st, JSON.parse(raw)); } catch { /* битая копия — мимо */ }
-  }
-  save(st);
+export function syncLevelCloud() {
+  return syncCloud(STORE_KEY, { load, merge: mergeLevel, save });
 }
 
 /** Где игрок: { xp, level, into, need, progress }. */

@@ -1,4 +1,27 @@
-// Глобальные константы прототипа. Всё в пикселях и секундах.
+/**
+ * Настройки игры: CFG (мир, физика, боец, ход, камера, ввод), размеры
+ * мира под форму карты (applyWorld), логический экран и безопасная рамка
+ * (fitViewToScreen, canvasSize), слои отрисовки DEPTH, цвета и имена команд.
+ *
+ * Единицы: пиксели мира (px), секунды (с), скорости — px/с, ускорения —
+ * px/с², углы — радианы; где иначе (мс, экранные px), сказано рядом.
+ *
+ * CFG — не только константы: часть полей переписывается на каждую партию.
+ *   applyWorld (GameScene, до постройки чего-либо): WORLD_W/H, GROUND_BASE,
+ *     WATER_Y, DROWN_Y, WORLD_FOCUS_Y, AIM_MAX_POWER, FALL_SAFE;
+ *   GameScene: TEAMS (число команд — до создания TurnManager), GRAVITY и
+ *     HOOK_RANGE (правила места, аффикс гравитации), WATER_Y и DROWN_Y
+ *     (подъём воды и лавы);
+ *   fitViewToScreen (main.js): VIEW_W/H, FRAME, CORNER.
+ * Поэтому CFG читают в момент расчёта, а не копируют при импорте (нарочно
+ * копирует только GameScene: BASE_GRAVITY/BASE_HOOK_RANGE — «до правил»).
+ *
+ * Числа физики (GRAVITY, SUBSTEPS, WORM_*, STEP_UP, JUMP_*, FALL_*,
+ * *_FRICTION, HOOK_*, MINE_*) — это сам бой: их же читают ai/ballistics.js
+ * и tools/passability.mjs (проходимость башен), поменять — значит
+ * изменить игру и проверенные карты. TEAM_NAMES — русские строки
+ * интерфейса (перевод в src/i18n/en.js по точному совпадению).
+ */
 export const CFG = {
   // --- Экран / мир ---
   // VIEW_W подгоняется под пропорции экрана в fitViewToScreen(); высота
@@ -19,10 +42,13 @@ export const CFG = {
   WORLD_W: 3200,           // карта ~2.5x шире экрана, камера следит
   WORLD_H: 720,
 
-  // Базовая линия ландшафта и уровень воды
+  // Базовая линия ландшафта и уровень воды. Эти поля и WORLD_W/H,
+  // WORLD_FOCUS_Y, AIM_MAX_POWER, FALL_SAFE — значения по умолчанию для
+  // applyWorld (WORLD_DEFAULT ниже берёт их отсюда)
   GROUND_BASE: 675,        // y, от которого отсчитывается высота холмов вверх
   WATER_Y: 630,            // всё ниже — вода
-  DROWN_Y: 645,            // персонаж ниже этой линии тонет
+  DROWN_Y: 645,            // персонаж ниже этой линии тонет: WATER_Y + DROWN_DEPTH
+  DROWN_DEPTH: 15,         // на сколько px под водой тонут (applyWorld, подъём воды)
 
   // --- Физика ---
   GRAVITY: 800,            // px/s^2
@@ -32,21 +58,23 @@ export const CFG = {
   MAX_DT: 1 / 30,          // защита от больших кадров
 
   // --- Персонаж ---
+  // Ширина мишени для снарядов; корпус для ходьбы на 2 px уже с каждой
+  // стороны (Worm.js — три прямоугольника бойца)
   WORM_W: 24,
   WORM_H: 32,
-  STEP_UP: 6,              // максимальный перепад высот за шаг
+  STEP_UP: 6,              // максимальный перепад высот за шаг, px
   WALK_SPEED: 72,          // px/s
-  JUMP_VY: -330,
-  JUMP_VX: 130,
+  JUMP_VY: -330,           // px/s, вверх — отрицательная
+  JUMP_VX: 130,            // px/s
   MAX_HEALTH: 100,
-  FALL_SAFE: 100,          // падение выше этого — урон
-  FALL_DMG_PER_PX: 0.35,
-  FALL_DMG_MAX: 55,
-  AIR_FRICTION: 0.06,      // затухание горизонтальной скорости в полёте
-  GROUND_FRICTION: 6,      // затухание после приземления
+  FALL_SAFE: 100,          // падение выше этого (px) — урон
+  FALL_DMG_PER_PX: 0.35,   // hp за каждый px сверх FALL_SAFE
+  FALL_DMG_MAX: 55,        // hp
+  AIR_FRICTION: 0.06,      // затухание горизонтальной скорости в полёте, 1/с
+  GROUND_FRICTION: 6,      // затухание скольжения по земле, 1/с (лёд — rules.groundFriction)
 
   // --- Ход ---
-  TEAMS: 2,
+  TEAMS: 2,                // переписывает GameScene под партию (2–4)
   WORMS_PER_TEAM: 2,
   TURN_TIME: 30,           // сек
   // Слабый телефон: игровое время отстаёт от системного (шаг физики зажат
@@ -66,14 +94,14 @@ export const CFG = {
   NET_GONE: 120,
 
   // --- Мина ---
-  // Сек на отход после того, как что-то положили под ноги. Без этого окна
-  // мина и динамит бесполезны: ход кончается сразу после установки, уйти
-  // некогда, и подрывается тот, кто ставил. Стрелять в это время уже
-  // нельзя — только ноги.
+  // Сек на отход после того, как что-то положили под ноги (динамит,
+  // батут: weapon.retreat в weapons/index.js). Без этого окна ход
+  // кончается сразу после установки, уйти некогда, и подрывается тот, кто
+  // ставил. Стрелять в это время уже нельзя — только ноги.
   RETREAT_TIME: 5,
   MINE_ARM: 1.6,           // сек до взвода: поставивший должен успеть уйти
   MINE_FUSE: 1.0,          // сек от срабатывания до взрыва — шанс отскочить
-  MINE_TRIGGER: 34,        // на каком расстоянии замечает бойца
+  MINE_TRIGGER: 34,        // на каком расстоянии (px) замечает бойца
 
   // --- Бот ---
   // Пауза «на подумать» перед доворотом ствола. Нужна не боту, а игроку:
@@ -198,20 +226,27 @@ export const CFG = {
  * помещаться в вертикальный экран телефона. Сцена зовёт applyWorld до
  * постройки чего бы то ни было; значения по умолчанию возвращаются каждый
  * раз, поэтому одна партия не протекает в другую.
+ *
+ * По умолчанию — значения из литерала CFG выше (снимок при загрузке
+ * модуля, до любой партии): одно место, где их менять.
  */
 const WORLD_DEFAULT = {
-  w: 3200, h: 720, ground: 675, water: 630, focus: 520,
-  power: 1200,     // AIM_MAX_POWER: дальность при 45° = power²/g
-  fallSafe: 100,
+  w: CFG.WORLD_W, h: CFG.WORLD_H, ground: CFG.GROUND_BASE, water: CFG.WATER_Y, focus: CFG.WORLD_FOCUS_Y,
+  power: CFG.AIM_MAX_POWER,     // дальность при 45° = power²/g
+  fallSafe: CFG.FALL_SAFE,
 };
 
+/**
+ * Размеры мира под форму карты (shape.world: {w, h, ground, water, focus,
+ * power, fallSafe}, недостающее — по умолчанию). null — обычная карта.
+ */
 export function applyWorld(world = null) {
   const v = { ...WORLD_DEFAULT, ...(world ?? {}) };
   CFG.WORLD_W = v.w;
   CFG.WORLD_H = v.h;
   CFG.GROUND_BASE = v.ground;
   CFG.WATER_Y = v.water;
-  CFG.DROWN_Y = v.water + 15;
+  CFG.DROWN_Y = v.water + CFG.DROWN_DEPTH;
   CFG.WORLD_FOCUS_Y = v.focus;
   CFG.AIM_MAX_POWER = v.power;
   CFG.FALL_SAFE = v.fallSafe;
@@ -278,6 +313,7 @@ export function canvasSize() {
   return [CFG.VIEW_W + f.left + f.right, CFG.VIEW_H + f.top + f.bottom];
 }
 
+/** Слои отрисовки (Phaser depth): больше — выше. */
 export const DEPTH = {
   SKY: 0,
   PARALLAX: 5,
@@ -290,5 +326,6 @@ export const DEPTH = {
   HUD: 100,
 };
 
+/** Цвета и имена команд по индексу команды (имена — строки интерфейса). */
 export const TEAM_COLORS = [0xff5a5a, 0x5aa9ff, 0x6ee36e, 0xffd45a];
 export const TEAM_NAMES = ['Красные', 'Синие', 'Зелёные', 'Жёлтые'];

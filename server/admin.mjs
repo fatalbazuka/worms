@@ -10,6 +10,15 @@
  * Что умеет: сводка с графиками по дням, поиск и карточка игрока, бан,
  * подарок (монеты, коробки, скин — игра заберёт при следующем входе),
  * турниры, рассылка от бота (с превью и подтверждением) и копия базы.
+ * Маршруты — server/routes/admin.mjs; команды /admin, /newweb — бот.
+ *
+ * Ошибки — {ok:false, error} (маршрут сам выбирает код). Одноразовые ключи
+ * входа живут в памяти процесса: перезапуск сервера их гасит.
+ *
+ * Известные расхождения: пароль здесь 6–64 знака, а на сайте 6–100
+ * (lib/accounts.js checkPassword); имя аккаунта режется до 24 знаков без
+ * чистки cleanName. Подарок пишет игроку через api.call напрямую, мимо
+ * bot.notify (без кнопки «Играть»); рассылка идёт всем, кто не отписался.
  */
 import { randomBytes } from 'node:crypto';
 import { hashPassword, newPassword } from './lib/accounts.js';
@@ -36,10 +45,11 @@ export function createAdmin({ db, players, analytics, tournaments, shop, saves, 
     refs: db.prepare('select count(*) as n from player where referred_by = ?'),
     recipients: db.prepare(`select id, tg_id from player
                             where tg_id is not null and banned_at is null and remind = 1`),
+    recipientsCount: db.prepare(`select count(*) as n from player
+                                 where tg_id is not null and banned_at is null and remind = 1`),
     bcAdd: db.prepare('insert into broadcast (text, total, created_at) values (?, ?, ?)'),
     bcStep: db.prepare('update broadcast set sent = ?, failed = ? where id = ?'),
     bcDone: db.prepare('update broadcast set done_at = ? where id = ?'),
-    bc: db.prepare('select * from broadcast where id = ?'),
     bcList: db.prepare('select * from broadcast order by id desc limit 10'),
   };
 
@@ -174,9 +184,14 @@ export function createAdmin({ db, players, analytics, tournaments, shop, saves, 
 
   // ----------------------------------------------------------- рассылка
 
-  /** Сколько человек получит рассылку: с Telegram, не в бане, не отписались. */
+  /** Кто получит рассылку: с Telegram, не в бане, не отписались. */
   function audience() {
     return q.recipients.all();
+  }
+
+  /** Сколько человек получит рассылку — для превью, без выборки всех строк. */
+  function audienceSize() {
+    return q.recipientsCount.get().n;
   }
 
   /** Запустить рассылку в фоне. @returns id записи */
@@ -208,15 +223,20 @@ export function createAdmin({ db, players, analytics, tournaments, shop, saves, 
   /** Снимок базы во временный файл: { path, size, cleanup }. */
   function snapshot() {
     const dir = mkdtempSync(join(tmpdir(), 'worms-admin-'));
+    const cleanup = () => rmSync(dir, { recursive: true, force: true });
     const path = join(dir, `smiles-${new Date(now()).toISOString().slice(0, 19).replace(/[:T]/g, '-')}.db`);
-    db.exec(`vacuum into '${path.replace(/'/g, "''")}'`);
-    return { path, size: statSync(path).size, stream: () => createReadStream(path), cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+    try {
+      db.exec(`vacuum into '${path.replace(/'/g, "''")}'`);
+      return { path, size: statSync(path).size, stream: () => createReadStream(path), cleanup };
+    } catch (e) {
+      cleanup();          // не вышло (например, кончился диск) — недописанную копию не оставляем
+      throw e;
+    }
   }
 
   return {
-    newKey, useKey, overview, search, card, setBan, gift, audience, broadcast, createAccount, setPassword,
+    newKey, useKey, overview, search, card, setBan, gift, audienceSize, broadcast, createAccount, setPassword,
     broadcasts: () => q.bcList.all().map((r) => ({ ...r })),
-    broadcastStatus: (id) => q.bc.get(Number(id)) ?? null,
     tours: () => tournaments.list(null),
     snapshot,
   };

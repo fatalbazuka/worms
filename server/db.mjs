@@ -2,9 +2,44 @@
  * База — один файл SQLite (встроенный в Node модуль node:sqlite, без
  * зависимостей). Для игры на сотни и тысячи игроков этого с запасом:
  * запись — пара строк на бой, чтение — одна выборка таблицы лидеров.
+ * openDb(path) — открыть (WAL, foreign_keys, busy_timeout) и догнать схему;
+ * tx(db, fn) — транзакция «всё или ничего».
  *
  * Схема версионируется через PRAGMA user_version: новая версия схемы —
- * новый шаг в MIGRATIONS, старые шаги не трогаем.
+ * новый шаг в MIGRATIONS, старые шаги (и текст их SQL) не трогаем никогда:
+ * у выкаченных баз они уже применены.
+ *
+ * Текущая схема — сумма всех шагов (ключ отмечен *):
+ *   player       id* (tg<id> — Telegram, u<hex> — сайт или бот), name,
+ *                name_key (логин для сайта; исторически «ник в нижнем
+ *                регистре»), pass_hash (scrypt), email, tg_id, photo,
+ *                rating/wins/losses/streak/best_streak/season_games,
+ *                tourney_wins, titles (JSON), remind (0 — /mute, общий
+ *                выключатель всех сообщений бота), last_streak, reminded_day,
+ *                referred_by, app_at (впервые открыл игру), banned_at,
+ *                code (код игрока, 5 знаков), sim/sim_day/sim_games (боты)
+ *   session      token_hash* (SHA-256 токена), player_id, created_at, seen_at
+ *   match        бой по сети на рейтинг: room+seed, p1/p2, p1_claim/p2_claim,
+ *                status pending|confirmed|disputed, delta
+ *   tournament, tournament_player (tid*, player_id*, charge_id взноса),
+ *   tournament_match (round, slot, room T…, claims, winner, status, deadline)
+ *   payment      charge_id* — платёж звёздами: purpose donate|tour|shop, ref, refunded_at
+ *   bonus        подарки (коробки, монеты, скин): reason ref-host|ref-guest|admin|promo|league|season
+ *   event        статистика (open, battle, step) по дням; daily_tower — «Башня дня»
+ *   save_kv      player_id*+key* — прогресс игры строкой JSON (server/saves.mjs)
+ *   promo, promo_use (code*, player_id*) — промокоды
+ *   duel, duel_turn (duel_id*, n*) — дуэли по переписке (server/duels.mjs)
+ *   friend_ping  журнал сообщений бота с лимитами: kind overtake|duel|duel_turn|rival
+ *   room_owner   кто позвал в комнату башни (server/bot/rooms.mjs)
+ *   boot_log     журнал запусков страницы; broadcast — рассылки админа
+ *   setting      key* → value; сейчас только simbots = on|off|hide
+ *   sim_challenge — когда бот вызывал человека; season, season_result, league_reward, feed
+ * Посмотреть вживую: sqlite3 data/worms.db .schema
+ *
+ * Подводные камни node:sqlite: undefined к параметру не привязать (бросает
+ * исключение; null и NaN проходят) — аргументы приводить заранее; строки
+ * выборки — с null-прототипом, отсюда повсюду .map((r) => ({ ...r })).
+ * Миграция 9 заводит промокод skipper77, миграция 13 заполняет notified_turn.
  */
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
@@ -410,7 +445,12 @@ export function openDb(path) {
   return db;
 }
 
-/** Выполнить fn в транзакции: всё или ничего. */
+/**
+ * Выполнить fn в транзакции (begin immediate): всё или ничего; результат
+ * fn — наружу, исключение — откат и наружу. Не вкладывается: tx внутри tx
+ * (или db.exec('begin')) упадёт с «cannot start a transaction within a
+ * transaction».
+ */
 export function tx(db, fn) {
   db.exec('begin immediate');
   try {

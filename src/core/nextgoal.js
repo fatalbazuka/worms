@@ -1,5 +1,6 @@
 import { TASK_BY_ID, BOX_PRICE } from './daily.js';
-import { rewardFor, COS_LABEL } from './levels.js';
+import { XP, rewardFor } from './levels.js';
+import { COS_LABEL } from './cosmetics.js';
 
 /**
  * «Что дальше»: одна ближайшая цель после боя и на главном.
@@ -15,13 +16,19 @@ import { rewardFor, COS_LABEL } from './levels.js';
  *   6. иначе — уровень, сколько бы ни оставалось.
  *
  * Чистая функция: состояние снаружи (platform/*), проверяется в tests/match.mjs.
+ * Зовут: GameScene (экран итога; оттуда же берёт plural), MenuScene (главный).
  *
  * action — куда ведёт тап: tasks (задания), skins (коробки), road (дорога
- * наград), achievements, battle (просто сыграть ещё).
+ * наград), achievements, battle (просто сыграть ещё) — маршрутизирует меню.
+ *
+ * ИНВАРИАНТЫ: taskLeftText знает каждый stat из daily.TASKS (иначе —
+ * безликое «Ещё N»); все строки — ключи или шаблоны перевода (en.js).
+ * Подводный камень: plural(n, [one, few, many]) — не то же, что
+ * MenuScene.plural(n, one, few, many): подпись другая.
  */
 
-/** Сколько опыта приносит обычный бой — для «ещё N боёв до уровня». */
-export const XP_PER_BATTLE = 40;
+/** Сколько опыта приносит обычный бой (победа) — для «ещё N боёв до уровня». */
+export const XP_PER_BATTLE = XP.battle + XP.win;
 /** Уровень показываем раньше коробки и достижений, если до него столько боёв. */
 const LEVEL_SOON = 2;
 

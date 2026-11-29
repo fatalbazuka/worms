@@ -7,7 +7,10 @@
  * (/api/shop → owned).
  *
  * Код хранится в нижнем регистре: «SKIPPER77» и «skipper77» — одно и то же.
+ * Активируют в игре (POST /api/promo, лимит promo) и боту (/promo КОД);
+ * заводят админ (/newpromo, админка). Ошибки — {ok:false, status, error}.
  */
+import { tx } from './db.mjs';
 import { SKIN_IDS } from './shop.mjs';
 
 const CODE_RE = /^[a-z0-9_-]{3,32}$/;
@@ -63,14 +66,13 @@ export function createPromos({ db, now = () => Date.now() }) {
     if (p.expires_at && now() > p.expires_at) return { ok: false, status: 410, error: 'срок промокода истёк' };
     if (p.max_uses && p.uses >= p.max_uses) return { ok: false, status: 410, error: 'промокод закончился' };
     if (q.used.get(c, playerId)) return { ok: false, status: 409, error: 'ты уже активировал этот промокод' };
-    db.exec('begin');
     try {
-      q.use.run(c, playerId, now());
-      q.bump.run(c);
-      q.bonus.run(playerId, p.boxes, p.coins, p.skin, c, now());
-      db.exec('commit');
+      tx(db, () => {
+        q.use.run(c, playerId, now());
+        q.bump.run(c);
+        q.bonus.run(playerId, p.boxes, p.coins, p.skin, c, now());
+      });
     } catch (e) {
-      db.exec('rollback');
       // Два нажатия разом: второе упрётся в первичный ключ promo_use
       if (/UNIQUE|PRIMARY/i.test(String(e?.message))) return { ok: false, status: 409, error: 'ты уже активировал этот промокод' };
       throw e;

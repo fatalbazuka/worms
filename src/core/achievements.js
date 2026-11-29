@@ -18,12 +18,23 @@
  * сводится в итог выстрела (shotStats), конец боя — в battleEndStats. Здесь
  * только правила: что из этого засчитывается.
  *
- * Все функции чистые.
+ * Все функции чистые. Чистый модуль: без Phaser, DOM и хранилища.
+ *
+ * Зовут: platform/achievements.js (хранилище worms.ach.v1 и облако:
+ * addStats, progressOf, progressStats, merge), GameScene (shotStats,
+ * battleEndStats, isLongShot), MenuScene (GROUPS витрины), tests/match.mjs.
+ *
+ * ИНВАРИАНТЫ: id достижений хранятся (got) — не переименовывать; icon —
+ * имя из assets.EMOJI (сверяет tests/match.mjs); title и desc — ключи
+ * перевода. Пороги «собрать всё» берутся из размеров контента (CHAPTERS,
+ * CHALLENGES, SKINS, COSMETICS): новый контент поднимает порог, открытое
+ * остаётся открытым.
+ * Подводный камень: STATS здесь — счётчики достижений, не daily.STATS.
  */
 import { SKINS } from './skins.js';
-import { COSMETICS, KINDS } from './cosmetics.js';
+import { COSMETICS, KINDS, item } from './cosmetics.js';
 import { CHALLENGES } from '../campaign/challenges.js';
-import { ASCENT, CHAPTERS } from '../campaign/ascent.js';
+import { CHAPTERS, chapterCleared } from '../campaign/ascent.js';
 
 /** Группы витрины — в этом порядке. */
 export const GROUPS = [
@@ -118,6 +129,7 @@ export const ACH_BY_ID = Object.fromEntries(ACHIEVEMENTS.map((a) => [a.id, a]));
 /** Все счётчики, какие бывают: остальное из хранилища выбрасывается. */
 export const STATS = [...new Set(ACHIEVEMENTS.map((a) => a.stat))];
 
+/** Пустое состояние: got — открытые { id: когда }, n — счётчики { stat: число }. */
 export function emptyAch() {
   return { got: {}, n: {} };
 }
@@ -252,13 +264,13 @@ export function battleEndStats({ won = false, mode = '', myTurns = 0, hurt = tru
  */
 export function progressStats({ level = 1, streak = 0, skins = [], cos = {}, ascent = [], stars = {} } = {}) {
   const done = new Set(ascent);
-  const chapters = CHAPTERS.filter((ch) => ASCENT.filter((m) => m.chapter === ch.id).every((m) => done.has(m.id)));
+  const chapters = CHAPTERS.filter((ch) => chapterCleared(ch.id, done));
   const known = new Set(SKINS.map((s) => s.id));
   return {
     level: int(level),
     streak: int(streak),
     skins: new Set(skins.filter((id) => known.has(id))).size,
-    cos: KINDS.reduce((a, k) => a + new Set((cos[k] ?? []).filter((id) => COSMETICS[k].some((x) => x.id === id))).size, 0),
+    cos: KINDS.reduce((a, k) => a + new Set((cos[k] ?? []).filter((id) => item(k, id))).size, 0),
     ascent: chapters.length,
     stars3: CHALLENGES.filter((c) => (stars[c.id] ?? 0) >= 3).length,
   };

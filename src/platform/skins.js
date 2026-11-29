@@ -1,16 +1,20 @@
 /**
- * Скины и коробки игрока: где лежат и как меняются.
+ * Скины и коробки игрока (worms.skins.v1): открыть, купить, надеть, выдать.
  *
- * Правила — в core/skins.js, здесь только хранилище. Пока это память
- * браузера на устройстве: сервер про скины ничего не знает. Когда скины
- * начнут продаваться, владение переедет на сервер, а эти функции
- * останутся теми же снаружи.
+ * Правила — в core/skins.js, здесь только хранилище: на устройстве и копией
+ * в облаке (Telegram и сервер игры, см. cloud.js и store.js). Сведение —
+ * mergeSkins: собранное объединяется, коробок — больше из двух.
+ *
+ * Форму JSON читает сервер, поля не переименовывать: players.mjs (skinSql)
+ * берёт json_extract($.equipped) — чей скин показать сопернику и в топе,
+ * admin.mjs — owned, equipped и boxes, simbots.mjs пишет этот ключ сам.
+ * Покупки за звёзды и подарки приходят с сервера (applyServerOwned).
  */
 import {
-  SKINS, SKIN_BY_ID, DEFAULT_SKIN, BOX_SKINS, normalize, claimBoxes, openBox, equip, mergeSkins, applyOwned,
+  SKIN_BY_ID, DEFAULT_SKIN, BOX_SKINS, normalize, claimBoxes, openBox, equip, mergeSkins, applyOwned,
   addSkin, skinPrice,
 } from '../core/skins.js';
-import { cloudReady, cloudLoad, cloudSave } from './cloud.js';
+import { readJson, writeJson, syncCloud } from './store.js';
 // Кошелёк — в daily.js (он сам импортирует отсюда коробки: цикл безопасен,
 // функции вызываются только по ходу игры, не при загрузке модулей)
 import { grantCoins, payCoins } from './daily.js';
@@ -20,31 +24,19 @@ import { ascentDone } from './ascent.js';
 
 const STORE_KEY = 'worms.skins.v1';
 
-function load() {
-  try { return normalize(JSON.parse(localStorage.getItem(STORE_KEY) ?? 'null')); } catch { return normalize(null); }
-}
+function load() { return readJson(STORE_KEY, normalize); }
+function save(state) { return writeJson(STORE_KEY, state); }
 
-function save(state) {
-  const raw = JSON.stringify(state);
-  try { localStorage.setItem(STORE_KEY, raw); } catch { /* инкогнито */ }
-  // Копия в облаке Telegram: сменил телефон — скины с тобой
-  cloudSave(STORE_KEY, raw);
-  return state;
-}
-
-/** Подтянуть облачную копию и свести с местной. Зовётся при запуске. */
-export async function syncSkinsCloud() {
-  if (!cloudReady()) return;
-  let st = load();
-  for (const raw of await cloudLoad(STORE_KEY)) {
-    try { st = mergeSkins(st, JSON.parse(raw)); } catch { /* битая копия — мимо */ }
-  }
-  save(st);
+/** Подтянуть облачную копию и свести с местной. Зовётся при запуске (sync.js). */
+export function syncSkinsCloud() {
+  return syncCloud(STORE_KEY, { load, merge: mergeSkins, save });
 }
 
 /**
  * Применить то, что положено с сервера (покупки за звёзды, подарки).
- * @returns {{boxes:number, skins:string[]}} что прибавилось
+ * Повторный вызов ничего не добавляет: выданное помнится в paidSeen.
+ * Монеты из подарка — сразу в кошелёк.
+ * @returns {{boxes:number, coins:number, skins:string[]}} что прибавилось
  */
 export function applyServerOwned(owned) {
   const before = load();
@@ -95,7 +87,8 @@ export function grantBoxes(n = 1) {
 
 /** Собраны ли все скины — тогда коробку покупать незачем. */
 export function allSkinsOwned() {
-  return BOX_SKINS.every((s) => load().owned.includes(s.id));
+  const { owned } = load();
+  return BOX_SKINS.every((s) => owned.includes(s.id));
 }
 
 /**

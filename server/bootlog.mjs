@@ -14,6 +14,9 @@
  *
  * Этапы по порядку: html → tg_sdk → phaser → modules → tg_ready → save →
  * clouds → game → boot_scene → menu (menu — первый экран, меню или бой).
+ * Отметки ставят index.html, src/platform/telegram.js, src/main.js и
+ * BootScene.js (__BOOT.mark); теста сверки нет: незнакомый этап молча
+ * отбрасывается.
  * В stage — последний пройденный, значит, застряли на следующем:
  * после html — не грузится telegram.org; после tg_sdk — Phaser; после
  * phaser — не доехал один из файлов src/ (Telegram держит заглушку, ready()

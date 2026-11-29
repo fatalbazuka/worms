@@ -1,16 +1,23 @@
 /**
- * Достижения игрока: на устройстве и копией в облаке (Telegram и сервер игры).
- * Таблица и правила — core/achievements.js; монеты — platform/daily.js,
- * коробки — platform/skins.js. Награда выдаётся сразу, как достижение
- * открыто, и один раз: открытое помнится навсегда.
+ * Достижения игрока (worms.ach.v1): на устройстве и копией в облаке
+ * (Telegram и сервер игры, см. cloud.js и store.js). Таблица и правила —
+ * core/achievements.js; монеты — platform/daily.js, коробки —
+ * platform/skins.js. Награда выдаётся сразу, как достижение открыто, и
+ * один раз: состояние с открытым сохраняется раньше, чем выдаются монеты
+ * и коробки, а открытое помнится навсегда. Сведение — mergeAch: открытое
+ * объединяется, счётчики — больше из двух.
  *
  * Кто хочет показать открытое (плашка в бою, в меню) — подписывается
  * onAchievement; бой ещё и сам забирает список открытого для экрана итога.
+ * bumpAch зовут тесты (tests/single.mjs) и сверяют с ключом (.got).
+ *
+ * achState() каждый раз читает хранилище и считает прогресс по всей
+ * таблице — не звать его в update() сцены.
  */
 import {
   ACHIEVEMENTS, ACH_BY_ID, normalizeAch, mergeAch, addStats, progressOf, progressStats,
 } from '../core/achievements.js';
-import { cloudReady, cloudLoad, cloudSave } from './cloud.js';
+import { readJson, writeJson, syncCloud } from './store.js';
 import { grantCoins, dailyState } from './daily.js';
 import { grantBoxes, skinState } from './skins.js';
 import { cosState } from './cosmetics.js';
@@ -22,25 +29,12 @@ import { trackStep } from '../net/server.js';
 const STORE_KEY = 'worms.ach.v1';
 const listeners = new Set();
 
-function load() {
-  try { return normalizeAch(JSON.parse(localStorage.getItem(STORE_KEY) ?? 'null')); } catch { return normalizeAch(null); }
-}
-
-function save(st) {
-  const raw = JSON.stringify(st);
-  try { localStorage.setItem(STORE_KEY, raw); } catch { /* инкогнито */ }
-  cloudSave(STORE_KEY, raw);
-  return st;
-}
+function load() { return readJson(STORE_KEY, normalizeAch); }
+function save(st) { return writeJson(STORE_KEY, st); }
 
 /** Подтянуть облачную копию и свести с местной: открытое — объединение. */
-export async function syncAchCloud() {
-  if (!cloudReady()) return;
-  let st = load();
-  for (const raw of await cloudLoad(STORE_KEY)) {
-    try { st = mergeAch(st, JSON.parse(raw)); } catch { /* битая копия — мимо */ }
-  }
-  save(st);
+export function syncAchCloud() {
+  return syncCloud(STORE_KEY, { load, merge: mergeAch, save });
 }
 
 /** Подписка на открытые достижения: fn(список описаний). @returns отписка */

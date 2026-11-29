@@ -12,7 +12,8 @@
  *   id           — совпадает с именем папки в assets/terrain/
  *   name         — подпись в HUD
  *   fallback     — цвета на случай, если спрайты темы не загрузились
- *   water        — цвет и прозрачность воды
+ *   water        — цвет воды (GameScene), waterAlpha — её прозрачность
+ *   scorch       — цвет опалённой кромки воронки (Terrain)
  *   rimH         — сколько пикселей верхнего слоя рисовать (0 = вся высота grass)
  *   gen          — генерация рельефа:
  *       octaves  — [[частота, амплитуда], ...] — 3-4 синусоиды
@@ -21,6 +22,14 @@
  *       baseH    — средняя высота острова над базовой линией
  *       edge     — доля ширины, на которой остров уходит под воду
  *       caves    — сколько пещер вырезать (0 = без пещер)
+ *
+ * Зовут: GameScene._chooseBiome (pickBiome), core/assets.js (текстуры тем),
+ * Terrain (поля выбранной темы), tools/passability.mjs.
+ *
+ * ИНВАРИАНТ ДЕТЕРМИНИЗМА: порядок и число BIOMES — часть отображения
+ * зерно → биом (pickBiome: rng.int(0, len − 1); GameScene ещё и
+ * BIOMES.indexOf % variant.biomes.length). Дописать или переставить тему —
+ * значит сменить биом у всех зёрен, в том числе в онлайне и повторах дуэлей.
  */
 export const BIOMES = [
   {
@@ -97,6 +106,7 @@ export const BIOMES = [
   },
 ];
 
+/** Тема по ГПСЧ партии — один вызов rng.int (порядок вызовов ГПСЧ важен). */
 export function pickBiome(rng) {
   return BIOMES[rng.int(0, BIOMES.length - 1)];
 }

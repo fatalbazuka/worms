@@ -1,10 +1,15 @@
 /**
- * «Башня дня» игрока: серия побед по дням и монеты за первую победу дня —
- * на устройстве и копией в облаке. Правила — core/dailytower.js.
+ * «Башня дня» игрока (worms.dailytower.v1): серия побед по дням и монеты за
+ * первую победу дня — на устройстве и копией в облаке (Telegram и сервер
+ * игры, см. store.js). Правила — core/dailytower.js. Сведение — mergeDT:
+ * серия — по более поздней победе. Состояние сохраняется только при победе.
+ *
+ * Прежний ключ 'worms.dailyTower.v1' (с заглавной T) читается как источник
+ * поля rewarded, пока нового ключа нет: не удалять.
  */
 import { normalizeDT, recordDailyRun, mergeDT, streakNow } from '../core/dailytower.js';
 import { dayKey } from '../core/daily.js';
-import { cloudReady, cloudLoad, cloudSave } from './cloud.js';
+import { writeJson, syncCloud } from './store.js';
 import { grantCoins } from './daily.js';
 
 const STORE_KEY = 'worms.dailytower.v1';
@@ -20,12 +25,7 @@ function load() {
   return normalizeDT(st);
 }
 
-function save(st) {
-  const raw = JSON.stringify(st);
-  try { localStorage.setItem(STORE_KEY, raw); } catch { /* инкогнито */ }
-  cloudSave(STORE_KEY, raw);
-  return st;
-}
+function save(st) { return writeJson(STORE_KEY, st); }
 
 /** Серия на сегодня (0 — прервана или не начиналась). */
 export function dailyTowerStreak(day = dayKey()) { return streakNow(load(), day); }
@@ -46,11 +46,6 @@ export function recordDailyTower(won, day = dayKey()) {
 }
 
 /** Облачная копия: серия — по более поздней победе. */
-export async function syncDailyTowerCloud() {
-  if (!cloudReady()) return;
-  let st = load();
-  for (const raw of await cloudLoad(STORE_KEY)) {
-    try { st = mergeDT(st, JSON.parse(raw)); } catch { /* битая копия — мимо */ }
-  }
-  save(st);
+export function syncDailyTowerCloud() {
+  return syncCloud(STORE_KEY, { load, merge: mergeDT, save });
 }

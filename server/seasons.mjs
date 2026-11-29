@@ -15,9 +15,21 @@
  *     800 → 900. Новичок догоняет, но верх остаётся верхом.
  *
  * Лиги — те же, что в игре (src/platform/league.js); их границы здесь
- * повторены, потому что сервер собирается без кода игры.
+ * повторены, потому что сервер собирается без кода игры (теста сверки нет —
+ * правя LEAGUES, сверь руками).
+ *
+ * Главное: createSeasons({db, notify, post, tz, now}) → current, tick (раз в
+ * 30 с из ticker.mjs), finish (/season end), info (GET /api/season), report.
+ * Чистые: leagueOf(rating), rewardFor(rank, rating, n); LEAGUES, PLACES.
+ *
+ * Известное расхождение: при /simbots hide место на экране (info, запрос
+ * above) ботов не считает, а finish() ранжирует всех, включая ботов
+ * («места занимают, награды — нет»). Игрок мог видеть «место 1», а в итоге
+ * получить 2-е. Какое правило верное — решение продукта; пока не трогаем.
  */
 import { tx } from './db.mjs';
+import { tzParts, zonedTime } from './lib/tz.js';
+import { SIMBOTS_HIDDEN_SQL } from './simbots.mjs';
 
 export const SEASON_DAYS = 14;
 export const MIN_GAMES = 3;
@@ -78,31 +90,19 @@ export function createSeasons({ db, notify = async () => null, post = () => {}, 
     resetGames: db.prepare('update player set season_games = 0'),
     myResult: db.prepare('select * from season_result where player_id = ? order by season_id desc limit 1'),
     me: db.prepare('select season_games, rating from player where id = ?'),
+    // Место на экране не считает ботов, спрятанных /simbots hide (как общий
+    // топ), а finish() ранжирует всех: см. «подводные камни» в шапке
     above: db.prepare(`select count(*) as n from player where season_games >= ? and banned_at is null and rating > ?
-                         and (sim is null or not exists (select 1 from setting where key = 'simbots' and value = 'hide'))`),
+                         and (sim is null or not ${SIMBOTS_HIDDEN_SQL})`),
   };
 
   // ------------------------------------------------------------ время
 
-  function parts(ms) {
-    const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
-      timeZone: tz, hourCycle: 'h23', weekday: 'short', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit',
-    }).formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
-    return { y: +p.year, m: +p.month, d: +p.day, h: +p.hour, wd: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(p.weekday) };
-  }
-
-  /** Полночь дня y-m-d в поясе бота, мс. */
-  function midnight(y, m, d) {
-    const guess = Date.UTC(y, m - 1, d);
-    const p = parts(guess);
-    return guess - (Date.UTC(p.y, p.m - 1, p.d, p.h) - guess);
-  }
-
-  /** Ближайший понедельник 00:00 не раньше, чем через minDays дней. */
+  /** Ближайший понедельник 00:00 (в поясе бота) не раньше, чем через minDays дней. */
   function mondayAfter(ms, minDays) {
-    const p = parts(ms + minDays * 86400_000);
+    const p = tzParts(ms + minDays * 86400_000, tz);
     const ahead = (8 - p.wd) % 7 || 7;
-    return midnight(p.y, p.m, p.d + ahead);
+    return zonedTime(tz, p.y, p.m, p.d + ahead);
   }
 
   // ------------------------------------------------------------ сезоны

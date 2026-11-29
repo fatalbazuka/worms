@@ -1,4 +1,37 @@
 /**
+ * Общие хелперы наборов тестов (и tools/sim/*, которым нужен тот же Chromium).
+ *
+ * Экспорты:
+ *   checker()        — check(name, ok, detail) и массив failures; есть в каждом наборе;
+ *   launchOptions()  — опции chromium.launch(): путь к браузеру и флаги против
+ *                      «фонового» режима;
+ *   chromiumPath()   — где лежит Chromium (или null — пусть решает playwright);
+ *   watchErrors()    — копить исключения страницы и ошибки консоли;
+ *   waitMenu(), waitGame() — дождаться готового меню / боя.
+ *
+ * Сам файл playwright не импортирует: его берут и наборы без браузера
+ * (match, server, terrain, api) — ради checker().
+ *
+ * Функции для page.waitForFunction уходят в страницу текстом, поэтому
+ * внутри них — только window.*, без переменных отсюда.
+ */
+
+import { existsSync } from 'node:fs';
+
+/**
+ * Проверки набора: check() печатает «ok»/«FAIL» с подробностью и копит
+ * имена проваленных в failures — по длине failures набор выбирает код выхода.
+ */
+export function checker() {
+  const failures = [];
+  const check = (name, ok, detail = '') => {
+    console.log(`${ok ? '  ok  ' : ' FAIL '} ${name}${detail ? ` — ${detail}` : ''}`);
+    if (!ok) failures.push(name);
+  };
+  return { check, failures };
+}
+
+/*
  * Где взять Chromium.
  *
  * Playwright ищет браузер по ревизии, зашитой в свою версию, и если в
@@ -7,9 +40,6 @@
  * CHROMIUM_PATH, потом типовые места предустановленных браузеров, и только
  * если ничего не нашли — отдаём пустые опции и пусть playwright решает сам.
  */
-
-import { existsSync } from 'node:fs';
-
 const CANDIDATES = [
   '/opt/pw-browsers/chromium',
   '/usr/bin/chromium',
@@ -48,3 +78,35 @@ export function launchOptions(extra = {}) {
     args: [...NO_THROTTLE, ...(extra.args ?? [])],
   };
 }
+
+/**
+ * Копить в errors исключения страницы («pageerror: …») и ошибки консоли
+ * («console: …»), с меткой tag впереди — у двух браузеров это «[0] », «[1] ».
+ *
+ * Сбои загрузки внешних ресурсов не считаем: недостающие спрайты игра
+ * штатно заменяет плейсхолдерами, а CDN может быть недоступен (у Phaser
+ * есть локальный фолбэк). Настоящие поломки — исключения и прочие ошибки
+ * консоли. Свои фильтры (предупреждения, «[net] состояние разошлось») набор
+ * вешает рядом отдельным page.on('console').
+ */
+export function watchErrors(page, errors, tag = '') {
+  page.on('pageerror', (e) => errors.push(`${tag}pageerror: ${e.message}`));
+  page.on('console', (m) => {
+    const t = m.text();
+    if (m.type() === 'error' && !t.includes('Failed to load resource')) errors.push(`${tag}console: ${t}`);
+  });
+}
+
+/** Меню поднялось и кнопки уже нарисованы. */
+export const waitMenu = (page, timeout = 40000) => page.waitForFunction(
+  () => window.__WORMS__?.scene.isActive('Menu')
+    && Object.keys(window.__WORMS__.scene.getScene('Menu').buttons).length > 0,
+  null, { timeout },
+);
+
+/** Бой идёт: ход начался, есть активный боец, десант бойцов закончился. */
+export const waitGame = (page, timeout = 40000) => page.waitForFunction(
+  () => window.__WORMS__?.scene.isActive('Game')
+    && window.__WORMS__.scene.getScene('Game').turn?.activeWorm && !window.__WORMS__.scene.getScene('Game').landing(),
+  null, { timeout },
+);

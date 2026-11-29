@@ -1,5 +1,3 @@
-import { CFG, canvasSize } from '../config.js';
-
 /**
  * Три камеры вместо одной.
  *
@@ -25,7 +23,20 @@ import { CFG, canvasSize } from '../config.js';
  * же под кнопками не нужен, поэтому uiCam получает вьюпорт, сдвинутый
  * внутрь на рамку CFG.FRAME, а его собственные координаты остаются
  * (0,0)…(VIEW_W,VIEW_H) — HUD ничего про рамку не знает.
+ *
+ * Экспорт: CameraRig (GameScene: this.rig; им пользуются весь src/ui,
+ * сущности и оружие — world()/ui()/bg(), пересчёт координат, punch/shake).
+ *
+ * Подводные камни:
+ * - Каждый объект — ровно одной камере: rig.world()/ui()/bg().
+ * - worldCam.scrollX/Y — не левый верхний угол вида (зум вокруг центра):
+ *   только viewLeft/viewTop и setViewLeft/setViewTop.
+ * - При смене размера канваса — resize(): сама подстраивается только
+ *   главная камера.
+ * - punch() меняет только зум камеры; логический масштаб — this.zoom.
  */
+import { CFG, canvasSize } from '../config.js';
+
 export class CameraRig {
   constructor(scene) {
     this.scene = scene;
@@ -140,11 +151,23 @@ export class CameraRig {
     this.worldCam.scrollY = top + (this.visibleH - this.H) / 2;
   }
 
+  // --- Пересчёт координат ---
+  // Три системы: мир (worldPoint), канвас (pointer.x/y, screenX/Y) и
+  // интерфейс — канвас минус рамка CFG.FRAME (uiX/uiY/uiPoint), в нём живёт
+  // весь HUD. Забытая рамка — классическая ошибка: в Telegram она ненулевая.
+
   /** Координата мировой точки на канвасе — нужна указателям у краёв. */
   screenX(worldX) { return (worldX - this.viewLeft) * this.zoom; }
 
+  screenY(worldY) { return (worldY - this.viewTop) * this.zoom; }
+
   /** То же в координатах интерфейса: канвас минус рамка. */
   uiX(worldX) { return this.screenX(worldX) - CFG.FRAME.left; }
+
+  uiY(worldY) { return this.screenY(worldY) - CFG.FRAME.top; }
+
+  /** Указатель (координаты канваса) → координаты интерфейса. */
+  uiPoint(pointer) { return { x: pointer.x - CFG.FRAME.left, y: pointer.y - CFG.FRAME.top }; }
 
   setZoom(z, anchorX = null, anchorY = null) {
     const next = Phaser.Math.Clamp(z, CFG.ZOOM_MIN, CFG.ZOOM_MAX);

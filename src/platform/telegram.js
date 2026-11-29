@@ -1,30 +1,59 @@
 /**
- * Интеграция с Telegram Mini App. В обычном браузере всё здесь — no-op.
+ * Интеграция с Telegram Mini App. В обычном браузере почти всё здесь
+ * ничего не делает; исключения — ссылки (ведут на сайт с ?room= и
+ * ?duelcode=) и cloudGet/cloudSet (работают с localStorage под тем же ключом).
  *
- * Что живёт в этом файле:
- *   • запуск: ready/expand, полный экран, блокировка свайпов;
- *   • безопасная область: под кнопками Telegram и под «чёлкой» игру
- *     не рисуем, игровое поле сжимается на эти отступы;
- *   • ссылка-приглашение вида t.me/бот?startapp=КОД и «позвать друга»
- *     родным выбором чата;
+ * Что живёт в этом файле, по разделам:
+ *   • признание «мы в Telegram»: tgApi, inTelegram, tgSupports, tgCan;
+ *   • запуск: ready/expand, цвета, полный экран (не на ПК), запрет свайпов;
+ *     ориентация держится только в бою (setBattle);
+ *   • безопасная область: под кнопками Telegram и под «чёлкой» интерфейс
+ *     не рисуем — main.js пересчитывает рамку по сигналам worms-safearea
+ *     и worms-viewport;
+ *   • ссылки и коды: приглашение в комнату, дуэль по коду, рефералка,
+ *     поделиться в чат;
  *   • «На экран Домой»: Telegram сам ставит иконку, которая открывает
  *     игру внутри клиента сразу в полный экран;
- *   • CloudStorage — хранилище, привязанное к аккаунту, а не к устройству.
+ *   • CloudStorage — хранилище, привязанное к аккаунту, а не к устройству;
+ *   • вибрация, оплата звёздами, разрешение писать в личку.
+ *
+ * Версии Bot API, с которых метод можно звать (проверять tgCan/tgSupports):
+ *   6.1 — HapticFeedback, openInvoice, setHeaderColor/setBackgroundColor;
+ *   6.9 — CloudStorage, requestWriteAccess;   7.7 — disableVerticalSwipes;
+ *   7.8 — shareToStory (story.js);            7.10 — setBottomBarColor;
+ *   8.0 — requestFullscreen, lock/unlockOrientation, checkHomeScreenStatus,
+ *         addToHomeScreen, shareMessage, downloadFile (clip.js).
+ * Каждый новый вызов SDK — под проверкой версии и в try/catch: старые
+ * клиенты бросают исключение или сыплют ошибками в консоль.
+ *
+ * Форматы ссылок — публичный контракт: старые сообщения бота живут вечно,
+ * сервер бота разбирает ref_. В Telegram: startapp=<КОД 4–10 [A-Z0-9]>
+ * (комната), startapp=duel_<КОД> (дуэль), startapp=ref_<tgId>
+ * (рефералка); на сайте: ?room=<КОД>, ?duelcode=<КОД>.
+ *
+ * Подводные камни:
+ *   — tgApi() и inTelegram() — разные предикаты: tgApi не null уже при
+ *     известной платформе, inTelegram требует initData или пользователя
+ *     (device.js смотрит на tgApi, cloud.js — на inTelegram);
+ *   — имя этапа __BOOT 'tg_ready' — из server/bootlog.mjs STAGES;
+ *   — этот файл импортирует tr из i18n, поэтому i18n/index.js читает
+ *     globalThis.Telegram напрямую (иначе цикл); audio/Music.js тоже
+ *     подписывается на activated/deactivated сам, мимо этого файла.
  */
+import { tr } from '../i18n/index.js';
 
 /**
  * Имя бота из BotFather (без @). Из него собирается ссылка-приглашение.
  * Пусто — ссылка ведёт на сайт, как вне Telegram. Можно навязать из
- * index.html через window.WORMS_TG = { bot: 'имя', app: 'короткое_имя' }:
+ * env.js через window.WORMS_TG = { bot: 'имя', app: 'короткое_имя' }:
  * app нужен, только если Mini App заведён через /newapp, а не как главный.
  */
-import { tr } from '../i18n/index.js';
-
 export const TELEGRAM = {
   bot: 'Cybercouch77bot',
   app: '',
 };
 
+/** Имя бота и Mini App: TELEGRAM, перекрытый window.WORMS_TG из env.js. */
 export function telegramConfig() {
   return { ...TELEGRAM, ...(globalThis.WORMS_TG ?? {}) };
 }
@@ -44,6 +73,7 @@ export function tgApi() {
   return tg;
 }
 
+/** Открыты в Telegram под аккаунтом: есть подпись initData или пользователь. */
 export function inTelegram() {
   return Boolean(tgApi()?.initData || tgApi()?.initDataUnsafe?.user);
 }
@@ -69,9 +99,15 @@ function can(tg, method, version) {
   return typeof tg?.[method] === 'function' && tgSupports(version);
 }
 
+/** can() для текущего клиента: метод tgApi()[method] есть и версия не младше. */
+export function tgCan(method, version) {
+  return can(tgApi(), method, version);
+}
+
 /**
- * Клиент Telegram на компьютере: Desktop, macOS, веб-версия. Там игра
- * получает интерфейс для мыши и клавиатуры, как в обычном браузере.
+ * Клиент Telegram на компьютере: Desktop, macOS, веб-версия. Нужно только
+ * чтобы не просить там полный экран. Интерфейс во всех клиентах Telegram
+ * один — для пальцев (device.js).
  */
 export function isDesktopClient(tg = tgApi()) {
   return ['tdesktop', 'macos', 'web', 'weba', 'webk', 'unigram'].includes(tg?.platform);
@@ -221,16 +257,21 @@ export function applySafeArea() {
 
 // ------------------------------------------------------------- приглашение
 
+// Код из start_param уже отыгран (forgetStartRoom): флаг на всё время жизни страницы
+let startParamUsed = false;
+
+/** База ссылки на Mini App: t.me/бот или t.me/бот/игра (если app задан). */
+function appBase({ bot, app }) {
+  return app ? `https://t.me/${bot}/${app}` : `https://t.me/${bot}`;
+}
+
 /**
- * Комната из ссылки-приглашения.
+ * Комната из ссылки-приглашения — или null.
  *
  * В Telegram ссылка выглядит как t.me/бот?startapp=КОД, и код приезжает в
  * start_param — адресной строки, куда можно дописать ?room=, внутри
  * клиента просто нет. Снаружи работает обычный ?room=.
- */
-let startParamUsed = false;
-
-/**
+ *
  * Код из start_param живёт в Telegram всю сессию, поэтому брать его можно
  * только для первой партии — той, ради которой открыли ссылку. Раньше он
  * побеждал всегда: открыл игру по приглашению — и потом и своя игра, и
@@ -258,11 +299,8 @@ export function forgetStartRoom() {
  * адрес сайта с ?duelcode=.
  */
 export function duelLink(code) {
-  const { bot, app } = telegramConfig();
-  if (bot && inTelegram()) {
-    const base = app ? `https://t.me/${bot}/${app}` : `https://t.me/${bot}`;
-    return `${base}?startapp=duel_${encodeURIComponent(code)}`;
-  }
+  const cfg = telegramConfig();
+  if (cfg.bot && inTelegram()) return `${appBase(cfg)}?startapp=duel_${encodeURIComponent(code)}`;
   const url = new URL(location.href);
   url.search = '';
   url.searchParams.set('duelcode', code);
@@ -285,14 +323,56 @@ export function startDuelCode() {
  * с ?room=, как и раньше.
  */
 export function inviteLink(room) {
-  const { bot, app } = telegramConfig();
-  if (bot && inTelegram()) {
-    const base = app ? `https://t.me/${bot}/${app}` : `https://t.me/${bot}`;
-    return `${base}?startapp=${encodeURIComponent(room)}`;
-  }
+  const cfg = telegramConfig();
+  if (cfg.bot && inTelegram()) return `${appBase(cfg)}?startapp=${encodeURIComponent(room)}`;
+  // Свои параметры адреса другу не нужны: ?duelcode= увёл бы его после
+  // партии в чужую дуэль, ?ui= и ?lang= навязали бы ему чужие настройки
   const url = new URL(location.href);
+  url.search = '';
   url.searchParams.set('room', room);
   return url.toString();
+}
+
+/**
+ * Ссылка «приходи в игру» с меткой пригласившего: новичку и другу — по
+ * коробке со скином (сервер, shop.referral). null — нет бота или не в Telegram.
+ */
+export function refLink() {
+  const cfg = telegramConfig();
+  const id = tgApi()?.initDataUnsafe?.user?.id;
+  if (!cfg.bot || !id) return null;
+  return `${appBase(cfg)}?startapp=ref_${id}`;
+}
+
+/**
+ * Поделиться ссылкой в чат родным окном Telegram. text — русская строка:
+ * переводится здесь (tr), поэтому она же — ключ в en.js.
+ * @returns {boolean} false — не в Telegram (вызывающий копирует ссылку сам)
+ */
+export function shareLink(link, text) {
+  const tg = tgApi();
+  if (!tg?.openTelegramLink) return false;
+  try {
+    tg.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(tr(text))}`);
+    return true;
+  } catch (e) {
+    console.warn('[telegram] поделиться не вышло', e);
+    return false;
+  }
+}
+
+/**
+ * Отправить подготовленное сервером сообщение (карточку с кнопкой) в
+ * выбранный чат — родным окном Telegram 8.0+. @returns {boolean} показано ли
+ */
+export function shareMessage(id) {
+  if (!id || !tgCan('shareMessage', '8.0')) return false;
+  try {
+    tgApi().shareMessage(id);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -304,58 +384,8 @@ export function inviteLink(room) {
  * сервер бота, а его нет. Снаружи Telegram возвращаем false, и вызывающий
  * копирует ссылку сам.
  */
-/**
- * Ссылка «приходи в игру» с меткой пригласившего: новичку и другу — по
- * коробке со скином (сервер, shop.referral). null — нет бота или не в Telegram.
- */
-export function refLink() {
-  const { bot, app } = telegramConfig();
-  const id = tgApi()?.initDataUnsafe?.user?.id;
-  if (!bot || !id) return null;
-  const base = app ? `https://t.me/${bot}/${app}` : `https://t.me/${bot}`;
-  return `${base}?startapp=ref_${id}`;
-}
-
-/** Поделиться ссылкой в чат родным окном Telegram. */
-export function shareLink(link, text) {
-  const tg = tgApi();
-  if (!tg?.openTelegramLink) return false;
-  try {
-    tg.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(tr(text))}`);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Отправить подготовленное сервером сообщение (карточку с кнопкой) в
- * выбранный чат — родным окном Telegram 8.0+. @returns {boolean} показано ли
- */
-export function shareMessage(id) {
-  const tg = tgApi();
-  if (!id || !tg?.shareMessage || !tgSupports('8.0')) return false;
-  try {
-    tg.shareMessage(id);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 export function shareRoom(room, link = inviteLink(room)) {
-  const tg = tgApi();
-  if (!tg?.openTelegramLink) return false;
-  const text = tr(`Го в Smiles! Комната ${room}`);
-  try {
-    const url = `https://t.me/share/url?url=${encodeURIComponent(link)}`
-      + `&text=${encodeURIComponent(text)}`;
-    tg.openTelegramLink(url);
-    return true;
-  } catch (e) {
-    console.warn('[telegram] поделиться не вышло', e);
-    return false;
-  }
+  return shareLink(link, `Го в Smiles! Комната ${room}`);
 }
 
 // --------------------------------------------------------- на экран Домой
@@ -370,8 +400,7 @@ export function shareRoom(room, link = inviteLink(room)) {
 let homeState = 'unsupported';
 const homeListeners = new Set();
 
-export function homeScreenState() { return homeState; }
-
+/** Подписка на смену homeState: fn(state). @returns отписка */
 export function onHomeScreenChange(fn) {
   homeListeners.add(fn);
   return () => homeListeners.delete(fn);
@@ -419,8 +448,18 @@ export function addToHomeScreen() {
 
 /**
  * Хранилище Telegram, привязанное к аккаунту: рейтинг едет за человеком
- * на другой телефон и в веб-клиент. Вне Telegram — localStorage под тем
- * же ключом, чтобы вызывающему было всё равно, где он.
+ * на другой телефон и в веб-клиент. Вне Telegram и на клиентах младше 6.9 —
+ * localStorage под тем же ключом, чтобы вызывающему было всё равно, где он.
+ *
+ * cloudGet/cloudSet никогда не отклоняются: не ответил клиент за 1.5 с или
+ * вернул ошибку — null/false. На этом держится запуск (main.js ждёт облака).
+ *
+ * Не проверено на живом клиенте: по документации ключ CloudStorage — только
+ * [A-Za-z0-9_-] до 128 символов, значение — до 4096 символов, а ключи у нас
+ * вида 'worms.skins.v1'. SDK (telegram-web-app.js, ноябрь 2026) ни ключ, ни
+ * длину не проверяет и отдаёт их клиенту как есть; что делает сервер
+ * Telegram — неизвестно. Если ключи с точкой там отвергаются, ошибка
+ * приходит в колбэк и здесь тихо становится null/false.
  */
 function cloud() {
   const tg = tgApi();
@@ -503,10 +542,9 @@ export function haptic(kind = 'tap') {
  * paid | cancelled | failed | pending | unsupported.
  */
 export function openInvoice(link) {
-  const tg = tgApi();
-  if (!tg?.openInvoice || !tgSupports('6.1')) return Promise.resolve('unsupported');
+  if (!tgCan('openInvoice', '6.1')) return Promise.resolve('unsupported');
   return new Promise((resolve) => {
-    try { tg.openInvoice(link, (status) => resolve(status || 'failed')); } catch { resolve('failed'); }
+    try { tgApi().openInvoice(link, (status) => resolve(status || 'failed')); } catch { resolve('failed'); }
   });
 }
 
@@ -516,14 +554,16 @@ export function openInvoice(link) {
  * спросит; повторно не спрашивает, если уже разрешено.
  */
 export function requestWriteAccess() {
-  const tg = tgApi();
-  if (!tg?.requestWriteAccess || !tgSupports('6.9')) return Promise.resolve(false);
+  if (!tgCan('requestWriteAccess', '6.9')) return Promise.resolve(false);
   return new Promise((resolve) => {
-    try { tg.requestWriteAccess((ok) => resolve(Boolean(ok))); } catch { resolve(false); }
+    try { tgApi().requestWriteAccess((ok) => resolve(Boolean(ok))); } catch { resolve(false); }
   });
 }
 
-/** Ссылка на Telegram-профиль бота: t.me/<бот>. */
+/**
+ * Ссылка на бота: t.me/<бот>, со startParam — t.me/<бот>?startapp=…
+ * (без имени Mini App, в отличие от appBase). null — бот не назван.
+ */
 export function botLink(startParam = '') {
   const { bot } = telegramConfig();
   if (!bot) return null;

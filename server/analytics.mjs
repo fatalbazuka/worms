@@ -11,18 +11,25 @@
  * сколько новых, сколько боёв, где новички отваливаются, возвращаются ли
  * через день, три и семь. Отчёт — команда бота /metrics, только админу.
  *
- * Напоминание. Вечером (REMIND_HOUR по часовому поясу бота) бот пишет тем,
- * кто вчера заходил, а сегодня ещё нет: серия сгорит в полночь. Не чаще
- * раза в день, только с серией и только тем, кто не отписался (/mute).
- * Кроме него бот сам пишет только «друг тебя обогнал» (server/friends.mjs,
- * с теми же /mute и тишиной ночью) и «твой ход» в дуэлях по переписке
- * (server/duels.mjs); прочий шум — нет.
+ * Напоминание. Вечером (с REMIND_HOUR до DAY_TO по часовому поясу бота)
+ * бот пишет тем, кто вчера заходил, а сегодня ещё нет: серия сгорит в
+ * полночь. Не чаще раза в день, только с серией и только тем, кто не
+ * отписался (/mute). Что ещё бот пишет сам — перечень в шапке server/bot.mjs.
  *
  * День — строка YYYY-MM-DD в поясе бота: «сегодня» у сервера и в отчёте
- * одно и то же для всех игроков.
+ * одно и то же для всех игроков. Отсюда же hourOf() и isDaytime() — «день»
+ * для сообщений бота (DAY_FROM–DAY_TO); расчёт пояса — server/lib/tz.js.
  */
 
+import { tzParts, zonedTime, dayKey } from './lib/tz.js';
+
 export const REMIND_HOUR = 19;
+/**
+ * «День» для сообщений бота, в поясе бота: с DAY_FROM до DAY_TO бот пишет
+ * сам (друзья, соперники, дуэли), ночью — молчит или шлёт без звука.
+ */
+export const DAY_FROM = 9;
+export const DAY_TO = 23;
 const EVENTS_PER_DAY = 300;           // больше от одного игрока за сутки не пишем
 const MODES = new Set(['quick', 'campaign', 'ascent', 'daily', 'challenge', 'online', 'duel', 'fallback', 'hotseat']);
 
@@ -64,17 +71,8 @@ export function createAnalytics({ db, now = () => Date.now(), tz = 'Europe/Mosco
                            and player_id in (select id from player where created_at >= ? and created_at < ?)`),
   };
 
-  /** Части даты в поясе бота. */
-  function parts(ms) {
-    return Object.fromEntries(new Intl.DateTimeFormat('en-US', {
-      timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit',
-    }).formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
-  }
-
-  function dayOf(ms = now()) {
-    const p = parts(ms);
-    return `${p.year}-${p.month}-${p.day}`;
-  }
+  /** День «YYYY-MM-DD» в поясе бота. */
+  function dayOf(ms = now()) { return dayKey(ms, tz); }
 
   function shiftDay(day, delta) {
     const [y, m, d] = day.split('-').map(Number);
@@ -85,11 +83,7 @@ export function createAnalytics({ db, now = () => Date.now(), tz = 'Europe/Mosco
   /** Начало дня day в поясе бота, мс. */
   function dayStart(day) {
     const [y, m, d] = day.split('-').map(Number);
-    const guess = Date.UTC(y, m - 1, d);
-    const p = parts(guess);
-    // Сколько часов пояс опережает UTC в полночь этого дня
-    const shift = (Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour) - guess) / 3600_000;
-    return guess - shift * 3600_000;
+    return zonedTime(tz, y, m, d);
   }
 
   /** Почистить то, что прислал клиент: только известные поля и типы. */
@@ -168,14 +162,17 @@ export function createAnalytics({ db, now = () => Date.now(), tz = 'Europe/Mosco
    * ночью не пишем.
    */
   function remindDue() {
-    const hour = Number(parts(now()).hour);
-    if (hour < REMIND_HOUR || hour >= 23) return [];
+    const hour = hourOf();
+    if (hour < REMIND_HOUR || hour >= DAY_TO) return [];
     const today = dayOf();
     return q.due.all(today, shiftDay(today, -1), today);
   }
 
   /** Час (0–23) в поясе бота: ночью бот сам не пишет. */
-  function hourOf(ms = now()) { return Number(parts(ms).hour); }
+  function hourOf(ms = now()) { return tzParts(ms, tz).h; }
+
+  /** День ли сейчас (DAY_FROM–DAY_TO в поясе бота): ночью бот пишет без звука или молчит. */
+  function isDaytime(ms = now()) { const h = hourOf(ms); return h >= DAY_FROM && h < DAY_TO; }
 
   function markReminded(playerId) { q.reminded.run(dayOf(), playerId); }
   function setRemind(playerId, on) { q.mute.run(on ? 1 : 0, playerId); }
@@ -217,5 +214,5 @@ export function createAnalytics({ db, now = () => Date.now(), tz = 'Europe/Mosco
     };
   }
 
-  return { record, report, stats, remindDue, markReminded, setRemind, dayOf, hourOf };
+  return { record, report, stats, remindDue, markReminded, setRemind, dayOf, hourOf, isDaytime };
 }

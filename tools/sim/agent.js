@@ -1,5 +1,18 @@
 /**
- * Агент симуляции внутри страницы игры (грузится из tools/sim/run.mjs).
+ * Агент симуляции внутри страницы игры. Грузится в страницу через
+ * import('/tools/sim/agent.js') (tools/sim/harness.mjs openSimPage, bench-bot),
+ * поэтому файл обычный браузерный модуль: только пути от корня сайта.
+ *
+ * window.__sim:
+ *   start(cfg)            — собрать бой {kind: tower|classic|ascent|challenge|
+ *                           campaign|daily, id, level0, level1, variant, shape,
+ *                           seed, rand} и обвесить сцену счётчиками;
+ *   run(кадров, {fps})    — прокрутить кадры виртуального времени; ответ
+ *                           {done, over, stuck, limit, lost, …};
+ *   result()              — сводка боя (урон по стволам, аномалии, время решений);
+ *   toMenu(), counts()    — в меню; сколько висит текстур, слушателей, узлов.
+ * window.__simRealNow — настоящие часы (performance.now подменён).
+ * window.__simRenderEvery (до загрузки) — рисовать каждый N-й кадр, 0 — никакой.
  *
  * Время виртуальное: цикл Phaser усыплён, performance.now подменён, кадры
  * шагаем сами (game.headlessStep, раз в RENDER_EVERY кадров — с отрисовкой,
@@ -36,7 +49,7 @@ const [{ Bot, BOT_LEVELS }, { Worm }, { WEAPONS, BOMBLET, AIR_MISSILE, SPLITLET 
 BOT_LEVELS.sim_all = { ...BOT_LEVELS.sniper, id: 'sim_all', name: 'Все стволы' };
 
 // Сколько кадров на один отрисованный (0 — не рисовать вовсе)
-let RENDER_EVERY = window.__simRenderEvery ?? 8;
+const RENDER_EVERY = window.__simRenderEvery ?? 8;
 
 /**
  * Бот за сторону человека. Человек бьёт и монстров: в бою с боссом врагов-

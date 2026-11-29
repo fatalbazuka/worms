@@ -4,7 +4,9 @@ import { prevDay } from './daily.js';
  * «Башня дня» как ежедневный ритуал: своя серия — дни подряд, в которые
  * башня взята хоть раз, — и бонус монетами на 3-й и каждый 7-й день.
  *
- * Чистые функции; хранилище — platform/dailytower.js. День — YYYY-MM-DD.
+ * Чистые функции; хранилище — platform/dailytower.js (worms.dailytower.v1
+ * и облако). День — YYYY-MM-DD, как в daily.js. Зовут: platform/dailytower.js,
+ * MenuScene (streakBonus), tests/match.mjs.
  * Состояние: { rewarded: день первой победы с монетами, lastWin: последний
  * день победы, streak: серия на lastWin }.
  */
@@ -21,6 +23,7 @@ export function streakBonus(streak) {
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const day = (v) => (typeof v === 'string' && DAY.test(v) ? v : null);
 
+/** Привести что угодно из хранилища к правильному состоянию. */
 export function normalizeDT(raw) {
   const r = raw && typeof raw === 'object' ? raw : {};
   return {

@@ -13,10 +13,23 @@
  * Испытание — данные: зерно (одна и та же башня у всех), вид башни,
  * стороны, правила партии (match.js) и порог ходов для звёзд.
  * rules.only — какое оружие оставить игроку, остальное убрать.
+ *
+ * ЭКСПОРТЫ: CHALLENGES, CHALLENGE_BY_ID, STAR_COINS, starsFor,
+ * challengeOpen, recordStars, totalStars. Зовут: core/match.js
+ * (challengeMatch, tutorialMatch — это испытание 'first'),
+ * platform/challenges.js (хранилище), platform/ascent.js (STAR_COINS — те же
+ * монеты за звёзды «Подъёма»), core/achievements.js (CHALLENGES.length —
+ * порог «Звездочёта»), MenuScene, GameScene, tests.
+ *
+ * ИНВАРИАНТЫ: id хранятся (worms.challenges.v1) — не переименовывать;
+ * зёрна проверены tests/terrain.mjs; title и brief — ключи перевода.
+ * Третья звезда здесь — «ни одного очка здоровья», у «Подъёма»
+ * (ascentStarsFor) — «ни одного бойца»: разница нарочная.
  */
 
 export const STAR_COINS = 40;
 
+// Физика — как у towerMatch (core/match.js); значения свои нарочно, см. ascent.js
 const base = { turnTime: 30, hook: 3, crateChance: 0, bounce: 0.5, roll: 0.7 };
 
 export const CHALLENGES = [
@@ -100,6 +113,7 @@ export function recordStars(best, id, stars) {
   return { best: { ...best, [id]: stars }, gained: stars - was, coins: (stars - was) * STAR_COINS };
 }
 
+/** Сумма лучших звёзд по всем испытаниям. */
 export function totalStars(best) {
   return CHALLENGES.reduce((a, c) => a + (best[c.id] ?? 0), 0);
 }

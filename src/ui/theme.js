@@ -1,13 +1,27 @@
 /**
- * Оформление интерфейса: палитра, кнопки и иконки.
+ * Оформление интерфейса Phaser: палитра, шрифт, текстуры кнопок и панелей.
+ *
+ * Экспорт: UI (палитра), font(), setTextColor(), cssColor(), drawHintCard(),
+ * roundRect(), ART/hasArt/drawNine/ensureArt (рисованные детали assets/ui
+ * «девяткой»), ensureButton/ensureRoundButton (плашки), ensureIcon (иконки,
+ * живут в icons.js). Зовут: весь src/ui, MenuScene, GameScene.
  *
  * Всё рисуется в canvas-текстуры один раз и дальше используется как обычные
  * картинки. Через Phaser.Graphics так не сделать: нужны градиенты, скругления
- * и тени, а Graphics их не умеет.
+ * и тени, а Graphics их не умеет. Phaser здесь не импортируется и других
+ * зависимостей нет — модуль можно подключать откуда угодно.
  *
  * Стиль — под оригинал: тёплая тёмная плашка с фаской, светлая кромка сверху,
- * тень снизу, янтарный акцент. Юникодные значки заменены на рисованные
- * иконки одной толщины: системный шрифт давал разный вес и размер.
+ * тень снизу, янтарный акцент. Есть картинки assets/ui — кнопки из них.
+ *
+ * Правило кэша текстур: TextureManager один на всю игру (все сцены), а
+ * ensure* возвращают готовый ключ, НЕ проверяя его размер. Поэтому в ключе
+ * должно быть всё, что меняет пиксели: ширина, высота, вид, радиус
+ * (`ui-sq-${size}`, `ui-help-${w}x${h}`). Ключ без размера — только у
+ * текстур, чей размер в коде постоянный.
+ *
+ * HTML-окна (Overlay.js, SiteAuth.js) повторяют палитру и «девятку» ART в
+ * CSS вручную: поменял вставки ART или цвет — проверь и их.
  */
 
 export const UI = {
@@ -28,6 +42,11 @@ export const UI = {
   textDim: '#a9b0c0',
   accent: '#ffc247',
   bar: '#161a22',
+
+  // Жёлтая карточка подсказки с тёмными чернилами: Tips, Coach, строка
+  // подсказки HUD, «коснись» у точек троса (drawHintCard — то же числами)
+  hint: '#ffe27a',
+  ink: '#1a1408',
 
   radius: 12,
   fontFamily: '"Worms UI", "Trebuchet MS", system-ui, sans-serif',
@@ -56,7 +75,26 @@ export function setTextColor(text, color) {
   return text;
 }
 
-function roundRect(ctx, x, y, w, h, r) {
+/** Цвет числом (0xRRGGBB, как в Phaser.Graphics) → CSS-строка '#rrggbb'. */
+export function cssColor(n) {
+  return `#${n.toString(16).padStart(6, '0')}`;
+}
+
+/**
+ * Жёлтая карточка подсказки на Graphics: заливка UI.hint, обводка UI.ink.
+ * alpha — прозрачность заливки (Coach приглушает её в чужой ход).
+ */
+export function drawHintCard(g, x, y, w, h, r, alpha = 0.97) {
+  g.fillStyle(0xffe27a, alpha).fillRoundedRect(x, y, w, h, r);
+  g.lineStyle(3, 0x1a1408, 0.9).strokeRoundedRect(x, y, w, h, r);
+  return g;
+}
+
+/**
+ * Путь прямоугольника со скруглёнными углами (beginPath…closePath, без
+ * заливки). Свой, а не ctx.roundRect: того нет в Safari < 16.
+ */
+export function roundRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
   ctx.arcTo(x + w, y, x + w, y + h, r);
@@ -69,7 +107,9 @@ function roundRect(ctx, x, y, w, h, r) {
 /**
  * Рисованные детали (assets/ui, docs/ui-art-prompts.md) и их «девятка»:
  * сколько пикселей картинки слева, сверху, справа и снизу — неизменяемые
- * углы и края; середина тянется.
+ * углы и края; середина тянется. Числа должны совпадать с PNG; для panel и
+ * btn_* они же вручную стоят в CSS border-image (Overlay.js ART_CSS,
+ * SiteAuth.js) — там в порядке CSS: сверху, справа, снизу, слева.
  */
 export const ART = {
   wood: ['ui_btn_wood', [46, 40, 46, 44]],
@@ -88,8 +128,9 @@ export const ART = {
 };
 
 /**
- * Старые названия вида кнопки — на цвет дощечки. 'flat' — без картинки:
- * тёмная плашка под крупные панели в бою (арсенал), где дерево
+ * Старые названия вида кнопки — на цвет дощечки: на это соответствие
+ * полагаются MenuScene, GameScene (_overButton) и Hud. 'flat' — без
+ * картинки: тёмная плашка под крупные панели в бою (арсенал), где дерево
  * во весь экран спорит с полем боя.
  */
 const VARIANT_ART = { normal: 'wood', active: 'orange', primary: 'red' };
@@ -140,6 +181,9 @@ export function ensureArt(scene, key, w, h, variant, maxK = 0.6) {
  * Текстура кнопки: нарисованная дощечка (дерево, оранжевая, синяя, красная,
  * зелёная). Пока картинок нет — прежняя плашка с градиентом, тёмной
  * обводкой, светлой кромкой сверху и падающей тенью.
+ *
+ * Текстура на 12 px больше кнопки (поле 6 px под тень), центр картинки —
+ * центр кнопки. Ключ уже есть — вернётся как есть, без проверки размера.
  */
 export function ensureButton(scene, key, w, h, variant = 'normal') {
   if (scene.textures.exists(key)) return key;
@@ -184,7 +228,7 @@ export function ensureButton(scene, key, w, h, variant = 'normal') {
   return key;
 }
 
-/** Круглая кнопка — под «Огонь». */
+/** Круглая кнопка — под «Огонь». Текстура r·2 + 16 (поле 8 px под тень). */
 export function ensureRoundButton(scene, key, r, variant = 'primary') {
   if (scene.textures.exists(key)) return key;
 
@@ -222,313 +266,5 @@ export function ensureRoundButton(scene, key, r, variant = 'primary') {
   return key;
 }
 
-/** Иконки одной толщины: юникодные значки давали разный вес и размер. */
-const ICONS = {
-  left: (ctx, s) => tri(ctx, s, Math.PI),
-  right: (ctx, s) => tri(ctx, s, 0),
-  up: (ctx, s) => chevron(ctx, s, 1),
-  down: (ctx, s) => chevron(ctx, s, -1),
-  jump: (ctx, s) => {
-    stroke(ctx, s);
-    const c = s / 2;
-    ctx.beginPath();
-    ctx.moveTo(c, s * 0.72); ctx.lineTo(c, s * 0.26);
-    ctx.moveTo(c - s * 0.17, s * 0.43); ctx.lineTo(c, s * 0.26);
-    ctx.lineTo(c + s * 0.17, s * 0.43);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(c - s * 0.22, s * 0.82); ctx.lineTo(c + s * 0.22, s * 0.82);
-    ctx.stroke();
-  },
-  focus: (ctx, s) => {
-    stroke(ctx, s);
-    const c = s / 2, r = s * 0.22;
-    ctx.beginPath(); ctx.arc(c, c, r, 0, Math.PI * 2); ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(c, c - r - s * 0.14); ctx.lineTo(c, c - r + s * 0.02);
-    ctx.moveTo(c, c + r - s * 0.02); ctx.lineTo(c, c + r + s * 0.14);
-    ctx.moveTo(c - r - s * 0.14, c); ctx.lineTo(c - r + s * 0.02, c);
-    ctx.moveTo(c + r - s * 0.02, c); ctx.lineTo(c + r + s * 0.14, c);
-    ctx.stroke();
-  },
-  overview: (ctx, s) => corners(ctx, s, true),
-  fullscreen: (ctx, s) => corners(ctx, s, false),
-  // Домик: выход в меню
-  home: (ctx, s) => {
-    stroke(ctx, s);
-    const c = s / 2, w = s * 0.26, h = s * 0.2;
-    ctx.beginPath();
-    ctx.moveTo(c - w - s * 0.05, c - h * 0.1);
-    ctx.lineTo(c, c - h - s * 0.14);
-    ctx.lineTo(c + w + s * 0.05, c - h * 0.1);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(c - w, c - h * 0.05);
-    ctx.lineTo(c - w, c + h + s * 0.06);
-    ctx.lineTo(c + w, c + h + s * 0.06);
-    ctx.lineTo(c + w, c - h * 0.05);
-    ctx.stroke();
-  },
-
-  // Два звена цепи: приглашение по ссылке
-  link: (ctx, s) => {
-    stroke(ctx, s);
-    const c = s / 2, r = s * 0.15, d = s * 0.17;
-    for (const k of [-1, 1]) {
-      ctx.beginPath();
-      ctx.arc(c + d * k, c - d * k, r, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    ctx.beginPath();
-    ctx.moveTo(c - d * 0.55, c + d * 0.55);
-    ctx.lineTo(c + d * 0.55, c - d * 0.55);
-    ctx.stroke();
-  },
-  // Динамик с волнами — звук включён; с крестом — выключен
-  // --- вкладки меню ---
-  // Скрещённые клинки: бой
-  battle: (ctx, s) => {
-    stroke(ctx, s);
-    ctx.beginPath();
-    ctx.moveTo(s * 0.24, s * 0.76); ctx.lineTo(s * 0.76, s * 0.24);
-    ctx.moveTo(s * 0.76, s * 0.76); ctx.lineTo(s * 0.24, s * 0.24);
-    ctx.moveTo(s * 0.24, s * 0.58); ctx.lineTo(s * 0.42, s * 0.76);
-    ctx.moveTo(s * 0.76, s * 0.58); ctx.lineTo(s * 0.58, s * 0.76);
-    ctx.stroke();
-  },
-  // Кубок: турниры
-  trophy: (ctx, s) => {
-    stroke(ctx, s);
-    ctx.beginPath();
-    ctx.moveTo(s * 0.32, s * 0.22); ctx.lineTo(s * 0.68, s * 0.22);
-    ctx.lineTo(s * 0.66, s * 0.4);
-    ctx.quadraticCurveTo(s * 0.62, s * 0.58, s * 0.5, s * 0.58);
-    ctx.quadraticCurveTo(s * 0.38, s * 0.58, s * 0.34, s * 0.4);
-    ctx.closePath();
-    ctx.moveTo(s * 0.5, s * 0.58); ctx.lineTo(s * 0.5, s * 0.72);
-    ctx.moveTo(s * 0.36, s * 0.78); ctx.lineTo(s * 0.64, s * 0.78);
-    ctx.moveTo(s * 0.32, s * 0.28); ctx.quadraticCurveTo(s * 0.18, s * 0.3, s * 0.3, s * 0.44);
-    ctx.moveTo(s * 0.68, s * 0.28); ctx.quadraticCurveTo(s * 0.82, s * 0.3, s * 0.7, s * 0.44);
-    ctx.stroke();
-  },
-  // Список с галочкой: задания
-  tasks: (ctx, s) => {
-    stroke(ctx, s);
-    ctx.beginPath();
-    ctx.moveTo(s * 0.2, s * 0.32); ctx.lineTo(s * 0.28, s * 0.4); ctx.lineTo(s * 0.4, s * 0.24);
-    ctx.moveTo(s * 0.5, s * 0.32); ctx.lineTo(s * 0.8, s * 0.32);
-    ctx.moveTo(s * 0.2, s * 0.68); ctx.lineTo(s * 0.4, s * 0.68);
-    ctx.moveTo(s * 0.5, s * 0.68); ctx.lineTo(s * 0.8, s * 0.68);
-    ctx.stroke();
-  },
-  // Пьедестал: рейтинг
-  podium: (ctx, s) => {
-    ctx.fillStyle = UI.text;
-    ctx.fillRect(s * 0.4, s * 0.24, s * 0.2, s * 0.54);
-    ctx.fillRect(s * 0.18, s * 0.42, s * 0.2, s * 0.36);
-    ctx.fillRect(s * 0.62, s * 0.52, s * 0.2, s * 0.26);
-  },
-  // Сумка с ручкой: магазин
-  shop: (ctx, s) => {
-    stroke(ctx, s);
-    ctx.beginPath();
-    ctx.moveTo(s * 0.22, s * 0.38); ctx.lineTo(s * 0.78, s * 0.38);
-    ctx.lineTo(s * 0.72, s * 0.82); ctx.lineTo(s * 0.28, s * 0.82); ctx.closePath();
-    ctx.moveTo(s * 0.37, s * 0.38); ctx.lineTo(s * 0.37, s * 0.3);
-    ctx.quadraticCurveTo(s * 0.37, s * 0.16, s * 0.5, s * 0.16);
-    ctx.quadraticCurveTo(s * 0.63, s * 0.16, s * 0.63, s * 0.3);
-    ctx.lineTo(s * 0.63, s * 0.38);
-    ctx.stroke();
-  },
-  // Свиток: дуэли по переписке
-  scroll: (ctx, s) => {
-    stroke(ctx, s);
-    ctx.beginPath();
-    ctx.moveTo(s * 0.3, s * 0.2); ctx.lineTo(s * 0.74, s * 0.2);
-    ctx.quadraticCurveTo(s * 0.84, s * 0.2, s * 0.84, s * 0.3);
-    ctx.quadraticCurveTo(s * 0.84, s * 0.38, s * 0.74, s * 0.38);
-    ctx.moveTo(s * 0.3, s * 0.2); ctx.quadraticCurveTo(s * 0.22, s * 0.2, s * 0.22, s * 0.3);
-    ctx.lineTo(s * 0.22, s * 0.72);
-    ctx.quadraticCurveTo(s * 0.22, s * 0.82, s * 0.32, s * 0.82); ctx.lineTo(s * 0.74, s * 0.82);
-    ctx.moveTo(s * 0.74, s * 0.2); ctx.lineTo(s * 0.74, s * 0.82);
-    ctx.moveTo(s * 0.34, s * 0.44); ctx.lineTo(s * 0.62, s * 0.44);
-    ctx.moveTo(s * 0.34, s * 0.58); ctx.lineTo(s * 0.62, s * 0.58);
-    ctx.moveTo(s * 0.34, s * 0.7); ctx.lineTo(s * 0.52, s * 0.7);
-    ctx.stroke();
-  },
-  // Футболка: скины
-  shirt: (ctx, s) => {
-    stroke(ctx, s);
-    ctx.beginPath();
-    ctx.moveTo(s * 0.38, s * 0.2); ctx.quadraticCurveTo(s * 0.5, s * 0.3, s * 0.62, s * 0.2);
-    ctx.lineTo(s * 0.84, s * 0.32); ctx.lineTo(s * 0.76, s * 0.46); ctx.lineTo(s * 0.68, s * 0.42);
-    ctx.lineTo(s * 0.68, s * 0.82); ctx.lineTo(s * 0.32, s * 0.82); ctx.lineTo(s * 0.32, s * 0.42);
-    ctx.lineTo(s * 0.24, s * 0.46); ctx.lineTo(s * 0.16, s * 0.32); ctx.closePath();
-    ctx.stroke();
-  },
-  // Голова и плечи: профиль
-  profile: (ctx, s) => {
-    stroke(ctx, s);
-    ctx.beginPath();
-    ctx.arc(s * 0.5, s * 0.36, s * 0.14, 0, Math.PI * 2);
-    ctx.moveTo(s * 0.24, s * 0.8);
-    ctx.quadraticCurveTo(s * 0.26, s * 0.56, s * 0.5, s * 0.56);
-    ctx.quadraticCurveTo(s * 0.74, s * 0.56, s * 0.76, s * 0.8);
-    ctx.stroke();
-  },
-  // Смайлик: эмоции в бою
-  emote: (ctx, s) => {
-    stroke(ctx, s);
-    const c = s / 2;
-    ctx.beginPath(); ctx.arc(c, c, s * 0.3, 0, Math.PI * 2); ctx.stroke();
-    ctx.fillStyle = UI.text;
-    ctx.beginPath(); ctx.arc(c - s * 0.1, c - s * 0.07, s * 0.035, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(c + s * 0.1, c - s * 0.07, s * 0.035, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(c, c + s * 0.02, s * 0.15, 0.2 * Math.PI, 0.8 * Math.PI); ctx.stroke();
-  },
-  // Три точки: редкие кнопки спрятаны под одной
-  arsenal: (ctx, s) => {
-    const c = s * 0.18, w = s * 0.26, g = s * 0.1;
-    ctx.fillStyle = '#ffffff';
-    for (const [x, y] of [[c, c], [c + w + g, c], [c, c + w + g], [c + w + g, c + w + g]]) {
-      ctx.beginPath(); ctx.roundRect(x, y, w, w, s * 0.05); ctx.fill();
-    }
-  },
-  more: (ctx, s) => {
-    ctx.fillStyle = '#ffffff';
-    for (const k of [0.28, 0.5, 0.72]) {
-      ctx.beginPath(); ctx.arc(s * k, s / 2, s * 0.075, 0, Math.PI * 2); ctx.fill();
-    }
-  },
-  sound: (ctx, s) => speaker(ctx, s, false),
-  mute: (ctx, s) => speaker(ctx, s, true),
-  music: (ctx, s) => note(ctx, s, false),
-  'music-off': (ctx, s) => note(ctx, s, true),
-  help: (ctx, s) => {
-    stroke(ctx, s);
-    ctx.lineCap = 'round';
-    const c = s / 2;
-    ctx.beginPath();
-    ctx.arc(c, c - s * 0.09, s * 0.16, Math.PI * 0.9, Math.PI * 2.25);
-    ctx.lineTo(c, c + s * 0.16);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(c, c + s * 0.32, s * 0.045, 0, Math.PI * 2);
-    ctx.fillStyle = UI.text;
-    ctx.fill();
-  },
-};
-
-function speaker(ctx, s, muted) {
-  stroke(ctx, s);
-  const c = s / 2;
-  ctx.fillStyle = UI.text;
-  ctx.beginPath();
-  ctx.moveTo(s * 0.2, c - s * 0.09);
-  ctx.lineTo(s * 0.32, c - s * 0.09);
-  ctx.lineTo(s * 0.47, c - s * 0.23);
-  ctx.lineTo(s * 0.47, c + s * 0.23);
-  ctx.lineTo(s * 0.32, c + s * 0.09);
-  ctx.lineTo(s * 0.2, c + s * 0.09);
-  ctx.closePath();
-  ctx.fill();
-  ctx.beginPath();
-  if (muted) {
-    ctx.moveTo(s * 0.58, c - s * 0.12); ctx.lineTo(s * 0.8, c + s * 0.12);
-    ctx.moveTo(s * 0.8, c - s * 0.12); ctx.lineTo(s * 0.58, c + s * 0.12);
-  } else {
-    ctx.arc(s * 0.5, c, s * 0.14, -Math.PI / 4, Math.PI / 4);
-    ctx.moveTo(s * 0.5 + Math.cos(-Math.PI / 4) * s * 0.27, c + Math.sin(-Math.PI / 4) * s * 0.27);
-    ctx.arc(s * 0.5, c, s * 0.27, -Math.PI / 4, Math.PI / 4);
-  }
-  ctx.stroke();
-}
-
-/** Две восьмые под ребром — значок музыки; off — перечёркнут. */
-function note(ctx, s, off) {
-  stroke(ctx, s);
-  ctx.fillStyle = UI.text;
-  const r = s * 0.1;
-  const heads = [[s * 0.32, s * 0.7], [s * 0.7, s * 0.62]];
-  for (const [x, y] of heads) {
-    ctx.beginPath();
-    ctx.ellipse(x, y, r * 1.25, r, -0.35, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.beginPath();
-  ctx.moveTo(heads[0][0] + r * 1.1, heads[0][1]);
-  ctx.lineTo(heads[0][0] + r * 1.1, s * 0.26);
-  ctx.lineTo(heads[1][0] + r * 1.1, s * 0.18);
-  ctx.lineTo(heads[1][0] + r * 1.1, heads[1][1]);
-  ctx.stroke();
-  if (off) {
-    ctx.beginPath();
-    ctx.moveTo(s * 0.18, s * 0.18);
-    ctx.lineTo(s * 0.82, s * 0.82);
-    ctx.stroke();
-  }
-}
-
-function stroke(ctx, s) {
-  ctx.strokeStyle = UI.text;
-  ctx.lineWidth = Math.max(2, s * 0.09);
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-}
-
-function tri(ctx, s, rot) {
-  const c = s / 2, r = s * 0.28;
-  ctx.save();
-  ctx.translate(c, c);
-  ctx.rotate(rot);
-  ctx.fillStyle = UI.text;
-  ctx.beginPath();
-  ctx.moveTo(r, 0);
-  ctx.lineTo(-r * 0.75, -r * 0.95);
-  ctx.lineTo(-r * 0.75, r * 0.95);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-}
-
-/** dir = 1 — «крышей» вверх, dir = -1 — вниз. */
-function chevron(ctx, s, dir) {
-  stroke(ctx, s);
-  const c = s / 2, w = s * 0.26, h = s * 0.15;
-  ctx.beginPath();
-  ctx.moveTo(c - w, c + h * dir);
-  ctx.lineTo(c, c - h * dir);
-  ctx.lineTo(c + w, c + h * dir);
-  ctx.stroke();
-}
-
-function corners(ctx, s, inward) {
-  stroke(ctx, s);
-  const a = s * 0.24, b = s * 0.76, k = s * 0.16;
-  const seg = (x, y, dx, dy) => {
-    ctx.beginPath();
-    ctx.moveTo(x + dx * k, y); ctx.lineTo(x, y); ctx.lineTo(x, y + dy * k);
-    ctx.stroke();
-  };
-  if (inward) {
-    seg(a, a, 1, 1); seg(b, a, -1, 1); seg(a, b, 1, -1); seg(b, b, -1, -1);
-  } else {
-    seg(a, a, 1, 1); seg(b, a, -1, 1); seg(a, b, 1, -1); seg(b, b, -1, -1);
-    ctx.beginPath();
-    ctx.moveTo(a + k, a + k); ctx.lineTo(b - k, b - k);
-    ctx.moveTo(b - k, a + k); ctx.lineTo(a + k, b - k);
-    ctx.stroke();
-  }
-}
-
-export function ensureIcon(scene, name, size) {
-  const key = `icon-${name}-${size}`;
-  if (scene.textures.exists(key)) return key;
-  const draw = ICONS[name];
-  if (!draw) return null;
-  const tex = scene.textures.createCanvas(key, size, size);
-  const ctx = tex.getContext();
-  draw(ctx, size);
-  tex.refresh();
-  return key;
-}
+// Иконки — в icons.js; путь импорта для всех остальных — этот файл
+export { ensureIcon } from './icons.js';

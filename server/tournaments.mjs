@@ -20,7 +20,19 @@
  * не проходит никто. Спор решает админ (/settle).
  *
  * Матчи турнира рейтинг Эло не меняют: иначе турнир стал бы фермой очков.
- * Чемпиону — титул в профиле, счётчик побед в турнирах и +25 к рейтингу.
+ * Чемпиону — титул в профиле, счётчик побед в турнирах и +CHAMPION_BONUS к
+ * рейтингу (турниру недели ещё коробки — server/weekly.mjs, onFinish).
+ *
+ * Кто зовёт: маршруты (routes/tournaments.mjs, routes/admin.mjs), бот
+ * (/newtour, /starttour, /canceltour, /settle, оплата взноса), matches.mjs
+ * (report — отчёт о бое в комнате T…: null значит «не турнирная комната»,
+ * и тогда бой идёт на рейтинг — поэтому report не фильтрует по статусу
+ * турнира), weekly.mjs, тикер (tick).
+ *
+ * Подводные камни: create() бросает Error (текст — в ответ админу), прочие
+ * действия возвращают {ok:false, error}. Сообщения игрокам уходят без
+ * ожидания (tell): сетка не ждёт Telegram. У отменённого турнира матчи
+ * остаются pending — tick их не трогает (mExpired — только running).
  */
 import { randomInt } from 'node:crypto';
 import { tx } from './db.mjs';
@@ -30,8 +42,14 @@ export const MATCH_WINDOW = 20 * 60_000;
 export const CHAMPION_BONUS = 25;
 const ROOM_ABC = 'ABCDEFGHJKLMNPQRSTUVWXY23456789';   // без Z: Z — бои без рейтинга
 
+/**
+ * @param {object} o
+ * @param {(playerId: string, text: string, opts?: {tour?: number}) => Promise<any>} o.notify сообщение игроку (бот)
+ * @param {(chargeId: string, playerId: string) => Promise<boolean>} o.refund вернуть взнос звёздами
+ * @param {(t: object, winnerId: string|null) => void} o.onFinish турнир окончен (турнир недели — приз)
+ */
 export function createTournaments({ db, now = () => Date.now(), notify = async () => {}, refund = async () => false,
-  notifyAdmins = async () => {}, matchWindow = MATCH_WINDOW, onFinish = () => {} }) {
+  notifyAdmins = async () => {}, matchWindow = MATCH_WINDOW, onFinish = () => {}, log = console }) {
   const q = {
     t: db.prepare('select * from tournament where id = ?'),
     tAdd: db.prepare(`insert into tournament (name, size, fee, starts_at, created_at)
@@ -61,7 +79,11 @@ export function createTournaments({ db, now = () => Date.now(), notify = async (
     mClaim2: db.prepare('update tournament_match set p2_claim = ? where id = ?'),
     mDone: db.prepare("update tournament_match set status = 'done', winner = ?, settled_at = ? where id = ?"),
     mDispute: db.prepare("update tournament_match set status = 'disputed', settled_at = ? where id = ?"),
-    mExpired: db.prepare("select * from tournament_match where status = 'pending' and deadline is not null and deadline <= ?"),
+    // Только матчи идущего турнира: у отменённого матчи остаются pending,
+    // но «время вышло» по ним писать уже не о чем
+    mExpired: db.prepare(`select m.* from tournament_match m join tournament t on t.id = m.tid
+                          where m.status = 'pending' and t.status = 'running'
+                            and m.deadline is not null and m.deadline <= ?`),
     mMine: db.prepare(`select * from tournament_match where tid = ? and status in ('pending', 'disputed')
                          and (p1 = ? or p2 = ?) order by round desc limit 1`),
     mLost: db.prepare(`select round from tournament_match where tid = ? and status = 'done'
@@ -74,6 +96,12 @@ export function createTournaments({ db, now = () => Date.now(), notify = async (
                          where m.status = 'done' and m.p2 is not null and (m.p1 = ? or m.p2 = ?)
                          order by m.settled_at desc limit ?`),
   };
+
+  // Сообщения уходят без ожидания: их сбой не должен ронять процесс
+  // необработанным отказом промиса и не должен мешать сетке
+  const quiet = (e) => { log.warn?.('[tournaments]', e?.message ?? e); return null; };
+  const tell = (...a) => { try { return Promise.resolve(notify(...a)).catch(quiet); } catch (e) { return Promise.resolve(quiet(e)); } };
+  const tellAdmins = (text) => { try { return Promise.resolve(notifyAdmins(text)).catch(quiet); } catch (e) { return Promise.resolve(quiet(e)); } };
 
   const name = (id) => (id ? q.player.get(id)?.name ?? 'игрок' : null);
   const playerView = (id) => {
@@ -184,7 +212,7 @@ export function createTournaments({ db, now = () => Date.now(), notify = async (
 
   function announceMatch(t, m) {
     for (const [me, foe] of [[m.p1, m.p2], [m.p2, m.p1]]) {
-      notify(me, `⚔️ Турнир «${t.name}», раунд ${m.round}: твой соперник — ${name(foe)}.\n`
+      tell(me, `⚔️ Турнир «${t.name}», раунд ${m.round}: твой соперник — ${name(foe)}.\n`
         + `На матч ${Math.round(matchWindow / 60_000)} минут. Открой игру → Турниры → «Играть матч».`, { tour: t.id });
     }
   }
@@ -230,7 +258,7 @@ export function createTournaments({ db, now = () => Date.now(), notify = async (
       ? `🏆 Турнир «${t.name}» окончен. Победитель — ${name(winnerId)}!`
       : `Турнир «${t.name}» окончен без победителя: финал не сыгран.`;
     for (const p of q.players.all(t.id)) {
-      notify(p.id, p.id === winnerId
+      tell(p.id, p.id === winnerId
         ? `🏆 Ты выиграл турнир «${t.name}»! Титул в профиле и +${CHAMPION_BONUS} к рейтингу.`
         : text, { tour: t.id });
     }
@@ -242,14 +270,12 @@ export function createTournaments({ db, now = () => Date.now(), notify = async (
     q.tStatus.run('cancelled', tid);
     for (const p of q.players.all(tid)) {
       if (p.charge_id) await refund(p.charge_id, p.id);
-      notify(p.id, `Турнир «${t.name}» отменён.${p.charge_id ? ' Взнос вернётся на твой счёт звёзд.' : ''}`);
+      tell(p.id, `Турнир «${t.name}» отменён.${p.charge_id ? ' Взнос вернётся на твой счёт звёзд.' : ''}`);
     }
     return { ok: true };
   }
 
   // ----------------------------------------------------------------- матчи
-
-  const isTournamentRoom = (room) => Boolean(q.mByRoom.get(String(room ?? '').toUpperCase()));
 
   /** Отчёт игрока о матче турнира. null — это не турнирная комната. */
   function report(playerId, room, won) {
@@ -264,7 +290,7 @@ export function createTournaments({ db, now = () => Date.now(), notify = async (
     if (cur.p1_claim === cur.p2_claim) {
       q.mDispute.run(now(), m.id);
       const t = q.t.get(m.tid);
-      notifyAdmins(`⚠️ Спор в турнире «${t.name}», матч ${m.id}: ${name(m.p1)} и ${name(m.p2)} `
+      tellAdmins(`⚠️ Спор в турнире «${t.name}», матч ${m.id}: ${name(m.p1)} и ${name(m.p2)} `
         + `оба заявили «${cur.p1_claim === 'win' ? 'победил' : 'проиграл'}». `
         + `Реши: /settle ${m.id} 1 — победил ${name(m.p1)}, /settle ${m.id} 2 — ${name(m.p2)}.`);
       return { status: 'tournament', match: 'disputed' };
@@ -291,7 +317,7 @@ export function createTournaments({ db, now = () => Date.now(), notify = async (
     const t0 = now();
     for (const t of q.tDue.all(t0)) {
       if (q.count.get(t.id).n >= 2) start(t.id);
-      else cancel(t.id);
+      else cancel(t.id).catch(quiet);
     }
     for (const m of q.mExpired.all(t0)) {
       let winner = null;
@@ -302,7 +328,7 @@ export function createTournaments({ db, now = () => Date.now(), notify = async (
       q.mDone.run(winner, t0, m.id);
       const t = q.t.get(m.tid);
       for (const p of [m.p1, m.p2]) {
-        notify(p, `⏱ Время матча в турнире «${t.name}» вышло. `
+        tell(p, `⏱ Время матча в турнире «${t.name}» вышло. `
           + (winner ? `Дальше проходит ${name(winner)}.` : 'Никто не отчитался — дальше не проходит никто.'), { tour: t.id });
       }
       advance(q.m.get(m.id));
@@ -365,6 +391,6 @@ export function createTournaments({ db, now = () => Date.now(), notify = async (
 
   return {
     create, join, addPaid, joinProblem, leave, start, cancel, report, settle, tick,
-    list, get, historyFor, isTournamentRoom, byId: (id) => q.t.get(id),
+    list, get, historyFor, byId: (id) => q.t.get(id),
   };
 }

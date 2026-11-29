@@ -1,3 +1,17 @@
+/**
+ * Баллистика для обучения (Coach): готовый жест рогатки и место для мишени.
+ *
+ * Экспорт: solveShot(scene, worm, foe, weapon), placeTarget(scene, worm, foe,
+ * weapon). Считают той же симуляцией, что у бота (ai/ballistics.js).
+ *
+ * Подводные камни:
+ * - Перевод силы в длину натяжки — обратный к AimController.computeShot:
+ *   поменял формулу рогатки там — поменяй и здесь.
+ * - solveShot перебирает ~1150 выстрелов: не звать каждый кадр (Coach
+ *   кэширует ответ на ход, место бойца и оружие).
+ * - placeTarget двигает бойца-мишень (x, y, vx, vy, grounded, facing) — это
+ *   допустимо только в офлайн-тренировке, никогда в сетевой игре.
+ */
 import { CFG } from '../config.js';
 import { simulateShot, muzzle } from '../ai/ballistics.js';
 
@@ -9,8 +23,8 @@ import { simulateShot, muzzle } from '../ai/ballistics.js';
  * вообще, а ровно тот, что попадёт. Слепые тестеры без этого бросали по
  * 16–25 раз подряд мимо и не понимали, куда тянуть.
  *
- * @returns {{dx:number, dy:number, frac:number}|null} направление выстрела
- *   и доля полной натяжки рогатки (0..1)
+ * @returns {{dx:number, dy:number, frac:number, pf:number}|null} направление
+ *   выстрела, доля полной натяжки рогатки (0..1) и доля полной силы (pf)
  */
 export function solveShot(scene, worm, foe, weapon) {
   if (!worm || !foe || !weapon?.projectile) return null;

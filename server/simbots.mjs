@@ -15,10 +15,25 @@
  *
  * Выключатель — команда /simbots у админа: off — боты больше не играют и не
  * вызывают (идущие дуэли доигрываются), hide — ещё и прячутся из таблицы.
+ * Настройка лежит в setting (key 'simbots'); читают её mode() здесь,
+ * duels.random() (боты в подборе) и SQL-условие SIMBOTS_HIDDEN_SQL (топ и
+ * место — players.mjs, место в сезоне — seasons.mjs, лента — social.mjs).
+ *
+ * Подводные камни: партии бот-бот зовут только social.onRated (не friends);
+ * dayStartMs() и подсчёт минут дня верны только для поясов с целым числом
+ * часов. Боты заводятся при запуске сервера (SIM_BOTS=0 — нет).
  */
 import { createHash } from 'node:crypto';
 import { settle } from './lib/elo.js';
 import { SKIN_IDS } from './shop.mjs';
+import { DAY_FROM, DAY_TO } from './analytics.mjs';
+
+/**
+ * SQL-условие «боты спрятаны» (/simbots hide, setting simbots = 'hide'):
+ * общий топ, место в таблице и в сезоне, лента. Пишется как
+ * `(sim is null or not ${SIMBOTS_HIDDEN_SQL})`.
+ */
+export const SIMBOTS_HIDDEN_SQL = "exists (select 1 from setting where key = 'simbots' and value = 'hide')";
 
 /** Сила уровня для партий бот-бот и уровень ИИ в игре (src/ai/Bot.js). */
 export const SIM_LEVELS = {
@@ -39,7 +54,8 @@ const START = {
   strong: { rating: [1150, 1240], wins: [15, 25], losses: [5, 10] },
 };
 
-const PLAY_FROM = 9, PLAY_TO = 23;
+/** Когда боты играют: днём, как бот пишет людям (analytics.DAY_FROM–DAY_TO). */
+const PLAY_FROM = DAY_FROM, PLAY_TO = DAY_TO;
 /** Доля партий-вызовов людям среди партий бота. */
 const HUMAN_SHARE = 0.4;
 /** Не больше стольких вызовов людям в день на всех ботов. */

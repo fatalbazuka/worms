@@ -1,10 +1,17 @@
 /**
- * Пройденные бои «Подъёма»: на устройстве и копией в облаке Telegram.
- * Правила и сами бои — campaign/ascent.js.
+ * Кампания «Подъём» игрока — два хранилища в одном файле, оба на
+ * устройстве и копией в облаке (Telegram и сервер игры, см. store.js):
+ *   worms.ascent.v1      — пройденные бои, МАССИВ id. Навсегда массив: так
+ *                          его читают старые клиенты и server/admin.mjs
+ *                          (ascent.length). Сведение — объединение;
+ *   worms.ascentstars.v1 — звёзды боёв и главы, за которые выдана коробка.
+ *                          Сведение — максимум звёзд, главы объединяются.
+ * Правила и сами бои — campaign/ascent.js, монеты за звёзды — STAR_COINS
+ * из campaign/challenges.js (начисляет вызывающий).
  */
 import { ASCENT_BY_ID, CHAPTERS, chapterCleared } from '../campaign/ascent.js';
 import { STAR_COINS } from '../campaign/challenges.js';
-import { cloudReady, cloudLoad, cloudSave } from './cloud.js';
+import { readJson, writeJson, syncCloud } from './store.js';
 
 const STORE_KEY = 'worms.ascent.v1';
 
@@ -12,16 +19,11 @@ function clean(raw) {
   return new Set(Array.isArray(raw) ? raw.filter((id) => ASCENT_BY_ID[id]) : []);
 }
 
-function save(done) {
-  const raw = JSON.stringify([...done]);
-  try { localStorage.setItem(STORE_KEY, raw); } catch { /* инкогнито */ }
-  cloudSave(STORE_KEY, raw);
-}
+/** На устройство и в облака — массивом (см. заголовок). */
+function save(done) { writeJson(STORE_KEY, [...done]); }
 
-/** @returns {Set<string>} id пройденных боёв */
-export function ascentDone() {
-  try { return clean(JSON.parse(localStorage.getItem(STORE_KEY) ?? 'null')); } catch { return new Set(); }
-}
+/** @returns {Set<string>} id пройденных боёв (новый Set на каждый вызов) */
+export function ascentDone() { return readJson(STORE_KEY, clean); }
 
 export function markAscentDone(id) {
   const done = ascentDone();
@@ -32,13 +34,12 @@ export function markAscentDone(id) {
 }
 
 /** Облачная копия: объединение пройденного. */
-export async function syncAscentCloud() {
-  if (!cloudReady()) return;
-  const done = ascentDone();
-  for (const raw of await cloudLoad(STORE_KEY)) {
-    try { for (const id of clean(JSON.parse(raw))) done.add(id); } catch { /* битая копия — мимо */ }
-  }
-  save(done);
+export function syncAscentCloud() {
+  return syncCloud(STORE_KEY, {
+    load: ascentDone,
+    merge: (done, raw) => { for (const id of clean(raw)) done.add(id); return done; },
+    save,
+  });
 }
 
 // ------------------------------------------------- звёзды и главы
@@ -61,16 +62,8 @@ function cleanStars(raw) {
   return { stars, chapters };
 }
 
-function loadStars() {
-  try { return cleanStars(JSON.parse(localStorage.getItem(STARS_KEY) ?? 'null')); } catch { return cleanStars(null); }
-}
-
-function saveStars(st) {
-  const raw = JSON.stringify(st);
-  try { localStorage.setItem(STARS_KEY, raw); } catch { /* инкогнито */ }
-  cloudSave(STARS_KEY, raw);
-  return st;
-}
+function loadStars() { return readJson(STARS_KEY, cleanStars); }
+function saveStars(st) { return writeJson(STARS_KEY, st); }
 
 /** @returns {Record<string, number>} лучшие звёзды по боям */
 export function ascentStars() { return loadStars().stars; }
@@ -103,14 +96,13 @@ export function claimChapterBoxes() {
 }
 
 /** Облачная копия звёзд: лучшее из двух, главы — объединение. */
-export async function syncAscentStarsCloud() {
-  if (!cloudReady()) return;
-  const st = loadStars();
-  for (const raw of await cloudLoad(STARS_KEY)) {
-    let c = null;
-    try { c = cleanStars(JSON.parse(raw)); } catch { continue; }
-    for (const [id, n] of Object.entries(c.stars)) st.stars[id] = Math.max(st.stars[id] ?? 0, n);
-    st.chapters = [...new Set([...st.chapters, ...c.chapters])];
-  }
-  saveStars(st);
+export function syncAscentStarsCloud() {
+  return syncCloud(STARS_KEY, { load: loadStars, merge: mergeStars, save: saveStars });
+}
+
+function mergeStars(st, raw) {
+  const c = cleanStars(raw);
+  for (const [id, n] of Object.entries(c.stars)) st.stars[id] = Math.max(st.stars[id] ?? 0, n);
+  st.chapters = [...new Set([...st.chapters, ...c.chapters])];
+  return st;
 }

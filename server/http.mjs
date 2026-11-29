@@ -1,10 +1,23 @@
 /**
  * Мелочи HTTP для сервера: ошибки, JSON, адрес клиента, ограничитель,
- * раздача статики.
+ * раздача статики. Без состояния, кроме счётчиков limiter.
+ *
+ *   HttpError(status, message, extra) — ошибка ответа: handle (index.mjs)
+ *     шлёт {error: message, ...extra} с этим кодом. message — ключ перевода
+ *     в src/i18n/en.js;
+ *   send(res, status, data) — JSON с no-store и nosniff;
+ *   readJson(req, limit = BODY_LIMIT) — тело как объект: пустое или не
+ *     объект — {} (массив пройдёт как объект), больше limit — 413, не JSON — 400;
+ *   clientIp(req, trustProxy) — X-Real-IP / X-Forwarded-For только при
+ *     trustProxy (в Docker TRUST_PROXY=1: впереди nginx, он переписывает X-Real-IP);
+ *   limiter(n, windowMs) — счётчик частоты (лимиты — server/router.mjs);
+ *   serveStatic(root, url, req, res) — файлы игры при STATIC_DIR: не выше
+ *     root, без дотфайлов, без data/ и файлов базы.
  */
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
 
+/** Предел тела по умолчанию; у ходов дуэли, сохранений, вебхука — свои (в маршрутах). */
 export const BODY_LIMIT = 16 * 1024;
 
 export class HttpError extends Error {
@@ -14,8 +27,11 @@ export class HttpError extends Error {
 // ------------------------------------------------------------ ограничитель
 
 /**
- * Не больше n событий за окно с одного адреса. allow() только спрашивает,
- * hit() засчитывает. В памяти процесса: сервер один, этого достаточно.
+ * Не больше n событий за окно windowMs на ключ (адрес или id игрока):
+ * hit(key) засчитывает событие и отвечает, укладывается ли оно в лимит.
+ * Окно фиксированное — от первого события. В памяти процесса: сервер один,
+ * этого достаточно. Часы — настоящие (Date.now), а не внедряемый now:
+ * тесты с подкрученным временем обходят лимит входа опцией loginLimit.
  */
 export function limiter(n, windowMs) {
   const hits = new Map();
@@ -24,7 +40,6 @@ export function limiter(n, windowMs) {
     return h && now - h.start <= windowMs ? h : null;
   };
   return {
-    allow(key) { return (fresh(key, Date.now())?.count ?? 0) < n; },
     hit(key) {
       const now = Date.now();
       const h = fresh(key, now);
@@ -106,6 +121,9 @@ export async function serveStatic(root, url, req, res) {
   const path = normalize(join(root, rel));
   if (path !== root && !path.startsWith(root + sep)) { res.writeHead(403).end(); return; }
   if (/[\\/]\./.test(path.slice(root.length))) { res.writeHead(404).end(); return; }
+  // npm run dev раздаёт корень репозитория (STATIC_DIR=.) всей сети: база
+  // (data/, *.db и журналы WAL) — не статика, её не отдаём
+  if (/^[\\/]data(?:[\\/]|$)|\.(?:db|db-wal|db-shm|sqlite)$/i.test(path.slice(root.length))) { res.writeHead(404).end(); return; }
   try {
     const st = await stat(path);
     if (!st.isFile()) throw new Error('not a file');

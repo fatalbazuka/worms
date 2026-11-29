@@ -1,6 +1,13 @@
 #!/bin/sh
-# Пишет env.js из переменных окружения при каждом старте контейнера.
+# Пишет env.js из переменных окружения при каждом старте контейнера web
+# (nginx сам запускает скрипты из /docker-entrypoint.d, см. Dockerfile).
 # Пустая переменная — значение по умолчанию из кода игры.
+#
+# Переменные: SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_LEGACY_KEY →
+# window.WORMS_NET; TELEGRAM_BOT, TELEGRAM_APP → window.WORMS_TG; WORMS_API,
+# WORMS_UI (desktop|touch); TELEGRAM_ONLY (1 по умолчанию) →
+# window.WORMS_TELEGRAM_ONLY. WORMS_ENV_FILE — куда писать (для проверки
+# вне контейнера). Сборка без Docker пишет тот же env.js в tools/build.mjs.
 set -eu
 
 OUT="${WORMS_ENV_FILE:-/usr/share/nginx/html/env.js}"

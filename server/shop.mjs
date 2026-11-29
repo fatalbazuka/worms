@@ -12,7 +12,12 @@
  *
  * Подарки (таблица bonus): коробка обоим за приглашённого друга. Друг
  * должен быть новым — прийти в игру впервые по ссылке t.me/бот?startapp=
- * ref_<tg id>. С одного пригласившего — не больше REF_LIMIT подарков.
+ * ref_<tg id> (или по ссылке на дуэль duel_<КОД> — подарок её создателю).
+ * С одного пригласившего — не больше REF_LIMIT подарков. Туда же пишут
+ * админ, промокоды, лиги и сезоны — owned() суммирует всё.
+ *
+ * SKIN_NAMES/SKIN_IDS — зеркало src/core/skins.js (tests/match.mjs сверяет).
+ * Счёт оплачивается в bot/payments.mjs: ref товара — shopItem().id.
  */
 
 /** Скины, которые можно купить напрямую. Тот же список — в src/core/skins.js. */
@@ -25,6 +30,12 @@ export const SKIN_NAMES = {
   knight: 'Рыцарь', bomb: 'Бомба', beardo: 'Бородач', poophead: 'Какашка',
 };
 export const SKIN_IDS = Object.keys(SKIN_NAMES);
+
+/**
+ * Скин для показа другим (топ, друзья, дуэли): только из известных, иначе
+ * 'classic'. Надетый скин сервер берёт из копии прогресса, а её пишет клиент.
+ */
+export const safeSkin = (id) => (SKIN_IDS.includes(id) ? id : 'classic');
 
 export const SHOP = [
   { id: 'box1', title: 'Коробка со скином', stars: 25, boxes: 1 },

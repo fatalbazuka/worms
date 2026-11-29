@@ -5,10 +5,20 @@
  * connect/send/close. Благодаря этому весь сетевой слой проверяется без
  * интернета: ChannelTransport гоняет сообщения между вкладками одного
  * браузера, а рабочий транспорт (Supabase Realtime) подставляется потом
- * той же парой методов.
+ * той же парой методов. Выбирает транспорт net/connect.js; тесты
+ * подставляют свой через window.WORMS_TRANSPORT.
  *
- * Формат сообщения: { type, from, ... }. Поле from проставляет транспорт,
- * своё же сообщение он игроку не возвращает.
+ * Контракт: async connect(room, onMessage) — канал 'worms:<room>' (лобби —
+ * room 'lobby'), ошибка — исключением; send(msg); close(); необязательный
+ * reconnect() — подтолкнуть сокет после фона (NetSession.resume).
+ *
+ * Формат сообщения: { type, from, ... }. Поле from проставляет транспорт —
+ * случайный id самого транспорта, а не игрока: своё поле from в сообщении
+ * затрётся. Своё же сообщение транспорт игроку не возвращает.
+ *
+ * Здесь же две мелочи без своего дома: randomId (id транспорта и сессии)
+ * и copyText (буфер обмена для ссылок — GameScene, MenuScene, invite.js);
+ * randomRoom — реэкспорт из rooms.js под старым путём.
  */
 
 /**
@@ -50,7 +60,11 @@ export class ChannelTransport {
  *
  * Важное: используется ТОЛЬКО broadcast — сообщения проходят через сервис
  * и нигде не сохраняются. Ни одной таблицы не читается и не создаётся,
- * SQL не выполняется, миграций нет. Ключ нужен публичный (anon).
+ * SQL не выполняется, миграций нет, presence нет. Ключ нужен публичный
+ * (publishable или anon). Событие broadcast — 'msg', payload — само
+ * сообщение с from: так слушают все выпущенные клиенты.
+ *
+ * Каждый транспорт — свой клиент и свой сокет (лобби и партия — два).
  */
 export class SupabaseTransport {
   constructor({ url, keys, createClient }) {
@@ -61,6 +75,7 @@ export class SupabaseTransport {
   }
 
   async connect(room, onMessage) {
+    this.closed = false;
     // Ключей может быть два: новый publishable и старый anon. Проекты
     // разного возраста принимают на Realtime разные, поэтому пробуем по
     // очереди — иначе «онлайн не работает» без единого внятного признака.
@@ -68,11 +83,15 @@ export class SupabaseTransport {
     for (const key of this.keys) {
       try {
         await this._connectWith(key, room, onMessage);
-        return this;
+        if (!this.closed) return this;
+        last = new Error('Realtime: CLOSED');
       } catch (e) {
         last = e;
-        this.close();
       }
+      this._teardown();
+      // Закрыли посреди рукопожатия (ушли в меню): следующий ключ не
+      // пробуем — иначе транспорт ожил бы после close() на свежем сокете
+      if (this.closed) break;
     }
     throw last ?? new Error('нет ключей для Realtime');
   }
@@ -94,7 +113,8 @@ export class SupabaseTransport {
       const timer = setTimeout(() => reject(new Error('нет ответа от Realtime')), 10000);
       this.channel.subscribe((status) => {
         if (status === 'SUBSCRIBED') { clearTimeout(timer); resolve(); }
-        else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        // CLOSED приходит и на наш собственный close() — тогда таймер не ждём
+        else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || (status === 'CLOSED' && this.closed)) {
           clearTimeout(timer);
           reject(new Error(`Realtime: ${status}`));
         }
@@ -123,8 +143,12 @@ export class SupabaseTransport {
   }
 
   close() {
-    // Без этого клиент продолжает долбиться в сокет вечно, даже когда мы
-    // уже сдались и играем локально
+    this.closed = true;
+    this._teardown();
+  }
+
+  /** Погасить канал и сокет. Без этого клиент долбится в сокет вечно, даже когда мы уже сдались и играем локально. */
+  _teardown() {
     this.channel?.unsubscribe();
     this.client?.removeAllChannels();
     this.client?.realtime?.disconnect();
@@ -133,6 +157,9 @@ export class SupabaseTransport {
   }
 }
 
+// ------------------------------------------------------------- мелочи
+
+/** Случайный идентификатор, до 12 знаков [0-9a-z]. */
 export function randomId() {
   return Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6);
 }
@@ -143,22 +170,31 @@ export function randomId() {
  */
 export function copyText(text) {
   try {
-    navigator.clipboard?.writeText(text);
+    const clip = globalThis.navigator?.clipboard;
+    if (clip?.writeText) {
+      // Отказ приходит не исключением, а отвергнутым обещанием (нет
+      // разрешения, вкладка не в фокусе) — тогда старым способом
+      clip.writeText(text).catch(() => legacyCopy(text));
+      return true;
+    }
+  } catch { /* ниже — старый способ */ }
+  // Буфера нет совсем (страница по http, старый WebView)
+  return legacyCopy(text);
+}
+
+function legacyCopy(text) {
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
     return true;
   } catch {
-    try {
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      ta.remove();
-      return true;
-    } catch {
-      return false;
-    }
+    return false;
   }
 }
 

@@ -11,9 +11,20 @@
  * переводится по строкам и по кускам между « · ». Не нашлось совсем —
  * остаётся по-русски: лучше русская строка, чем пустое место.
  *
- * Язык: выбранный вручную (worms.lang.v1), иначе язык Telegram. Русский —
- * для ru и соседних языков, где русский понятнее английского, и вне
- * Telegram; остальным — английский.
+ * Язык (LANG, считается один раз при импорте): выбранный вручную
+ * (worms.lang.v1) → ?lang=ru|en в адресе → язык Telegram. Русский — для ru
+ * и соседних языков, где русский понятнее английского, и вне Telegram;
+ * остальным — английский. Сохранённый выбор главнее ?lang= (у ?ui= и ?aim=
+ * в device.js наоборот): скриншоты tools/* с ?lang=en рассчитаны на чистый
+ * профиль. setLang запоминает выбор и перезагружает страницу.
+ *
+ * Подводные камни:
+ *   — ключи en.js — ТОЧНЫЕ русские строки из кода: поменял текст в коде, не
+ *     поправив en.js, — перевод молча пропал;
+ *   — installI18n зовётся до первого Phaser.Text и до экрана входа (main.js);
+ *   — Telegram читаем напрямую (globalThis.Telegram), а не через
+ *     platform/telegram.js: тот импортирует tr отсюда, был бы цикл;
+ *   — кеш tr очищается целиком на 5000 записях.
  */
 import { EN } from './en.js';
 
@@ -39,7 +50,6 @@ function detect() {
 }
 
 export const LANG = detect();
-export const isEn = () => LANG === 'en';
 
 /** Сменить язык: запоминаем и перезапускаем страницу — тексты уже нарисованы. */
 export function setLang(lang) {
@@ -113,7 +123,8 @@ function translate(s, depth) {
   if (exact !== undefined) return exact;
   // Пробелы по краям — часть склейки («  и коробка!»): ищем без них
   const t = s.trim();
-  if (t !== s && EN[t] !== undefined) return s.replace(t, EN[t]);
+  // Подстановка функцией: строкой '$&', '$1' и '$$' из en.js значили бы шаблон
+  if (t !== s && EN[t] !== undefined) return s.replace(t, () => EN[t]);
   // ЗАГЛАВНЫМИ — значит, код сам поднял регистр: ищем строчными
   if (s === s.toUpperCase()) {
     const low = s.toLowerCase();
@@ -155,7 +166,7 @@ function translateNode(node) {
     if (CYR.test(v)) {
       const t = v.trim();
       const out = tr(t);
-      if (out !== t) node.data = v.replace(t, out);
+      if (out !== t) node.data = v.replace(t, () => out);
     }
     return;
   }

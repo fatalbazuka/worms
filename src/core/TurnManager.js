@@ -1,3 +1,34 @@
+/**
+ * Очередь ходов: AIM (ходит и целится) → FLYING (снаряд в воздухе) →
+ * RESOLVE (всё успокаивается: газ, монстры) → следующая команда; в конце
+ * — OVER. Здесь же патроны команд, выбранное каждой командой оружие,
+ * курсоры бойцов, выстрелы хода (у дробовика два), окна отхода и часы.
+ *
+ * Кто зовёт: GameScene (создаёт после CFG.TEAMS, update каждый кадр,
+ * onFired после выстрела, endTurn), HUD и арсенал (setWeaponIndex),
+ * бот, net/protocol (forceTurn — очередь по сети, ammo в снимке).
+ *
+ * Сеть: очередь считает не каждый клиент сам. Ходивший сам передаёт ход
+ * (next → _activate: поток случайности хода, ящик, ветер) и шлёт снимок;
+ * второй принимает её через forceTurn — только поток случайности, ящики и
+ * ветер приходят снимком. Пока ждём соперника (scene.awaitingPeer),
+ * очередь не двигаем сами.
+ *
+ * Сцена, на которую опирается очередь: checkVictory, teamAlive, worms,
+ * clearGuard, beginTurnRandom, maybeDropCrate, rollWind, resetAim,
+ * onTurnBegin, frameTurn, followTarget, hud.setWeaponIndex, fx (sound,
+ * banner, turnPlate), haptic, isBotTurn, isLocalTeam, bots, net,
+ * fastForward, landing, awaitingPeer, holdForPeer, tickHazards,
+ * runMonsters, monstersBusy, barrelsPending, projectiles, tactics,
+ * onRetreat, onTurnResolved, cancelCharge, aim.cancel, onGameOver, turnTime.
+ *
+ * Подводные камни:
+ *   • строки STATE ('aim', 'flying', …) сравнивают как литералы
+ *     net/protocol.js и WormView._syncHeld;
+ *   • ammo — [команда][индекс оружия] в порядке WEAPONS (null — бесконечно),
+ *     едет в снимке и в свёртке (protocol.mixAmmo);
+ *   • массивы по командам размером CFG.TEAMS — на момент создания.
+ */
 import { CFG, TEAM_COLORS, TEAM_NAMES } from '../config.js';
 import { WEAPONS } from '../weapons/index.js';
 
@@ -11,14 +42,14 @@ export const STATE = {
   OVER: 'over',       // игра окончена
 };
 
-/** Очередь ходов: 2 команды по 2 бойца, таймер 30 сек, ветер на каждый ход. */
+/** Очередь ходов: команды по кругу, свой таймер хода (scene.turnTime, с) и ветер на каждый ход. */
 export class TurnManager {
   constructor(scene) {
     this.scene = scene;
     this.state = STATE.RESOLVE;
     this.currentTeam = 0;
     this.activeWorm = null;
-    this.timeLeft = this.scene.turnTime ?? CFG.TURN_TIME;
+    this.timeLeft = this.scene.turnTime ?? CFG.TURN_TIME;   // секунд до конца хода
     this.resolveTimer = 0;
     this.flyTimer = 0;
     this.holdTimer = 0;     // сколько ждём ход соперника
@@ -45,7 +76,7 @@ export class TurnManager {
     this.ammo[team][index] += count;
   }
 
-  /** Индекс случайного оружия с конечным запасом — для ящика. */
+  /** Индекс случайного оружия с конечным запасом — для ящика (старые ящики без weaponIndex). */
   randomCrateWeapon(rng) {
     const limited = WEAPONS.map((w, i) => (w.startAmmo === null ? -1 : i))
       .filter((i) => i >= 0);
@@ -54,9 +85,14 @@ export class TurnManager {
 
   get weapon() { return WEAPONS[this.weaponIndex]; }
 
+  /** Выбрать оружие текущей команды (HUD, арсенал, клавиши, бот). */
   setWeaponIndex(i) {
     if (i < 0 || i >= WEAPONS.length) return;
     if (this.ammoOf(i) <= 0) return;      // пустое оружие не выбирается
+    // Дробовик выстрелил первый раз — ствол до конца хода не меняется:
+    // выбор заново взводил выстрелы хода, и за тот же ход уходило второе
+    // оружие (или ещё два выстрела дробовика)
+    if (this.shotsLeft > 0 && this.shotsLeft < this.weapon.shots) return;
     this.weaponIndex = i;
     this.teamWeapon[this.currentTeam] = i;
     this.shotsLeft = WEAPONS[i].shots;
@@ -65,7 +101,7 @@ export class TurnManager {
     this.scene.hud.setWeaponIndex(i);
   }
 
-  /** Списать выстрел и, если запас кончился, вернуться к базуке. */
+  /** Списать патрон текущего оружия (бесконечное не тратится). */
   spendAmmo() {
     const i = this.weaponIndex;
     if (this.ammo[this.currentTeam][i] === null) return;
@@ -86,6 +122,7 @@ export class TurnManager {
     this._activate(this.currentTeam, /* advanceTeam */ true);
   }
 
+  /** Начать ход сам: следующая живая команда, её боец по кругу, поток хода, ящик, ветер. */
   _activate(fromTeam, advanceTeam) {
     let team = fromTeam;
     if (advanceTeam) {
@@ -105,21 +142,10 @@ export class TurnManager {
     this.activeWorm = worm;
     this.turnNumber++;
     this.monstersActed = false;
-    this.hazardsActed = false;
-    this.retreated = false;
-    this.scene.clearGuard?.(team);
-    this.timeLeft = this.scene.turnTime ?? CFG.TURN_TIME;
-    this.state = STATE.AIM;
-    this.retreating = false;
+    this._resetTurn(team);
 
     // У команды — её оружие; могло кончиться — откатываемся на доступное
-    this.weaponIndex = this.teamWeapon[team] ?? 0;
-    if (this.ammoOf(this.weaponIndex) <= 0) {
-      const ok = WEAPONS.findIndex((w, i) => this.ammoOf(i) > 0);
-      this.weaponIndex = ok >= 0 ? ok : 0;
-    }
-    this.shotsLeft = this.weapon.shots;
-    this.scene.hud.setWeaponIndex(this.weaponIndex);
+    this._takeWeapon(this.teamWeapon[team] ?? 0);
 
     // Случайность хода — функция от (зерно, номер хода), а не общий поток:
     // лишний вызов генератора у одного из игроков разъехал бы всю партию.
@@ -130,6 +156,36 @@ export class TurnManager {
     this.scene.resetAim();
     this.scene.onTurnBegin?.();
 
+    this._focus(worm, team);
+  }
+
+  /**
+   * Сбросить часы и флаги нового хода (общая часть _activate и forceTurn).
+   * monstersActed сбрасывает только _activate, holdTimer — только forceTurn:
+   * монстры бывают лишь без сети, а ждать соперника в свой ход некого.
+   */
+  _resetTurn(team) {
+    this.hazardsActed = false;
+    this.retreated = false;
+    this.scene.clearGuard?.(team);
+    this.timeLeft = this.scene.turnTime ?? CFG.TURN_TIME;
+    this.state = STATE.AIM;
+    this.retreating = false;
+  }
+
+  /** Взять в руки оружие index; патронов нет — первое, где они есть. */
+  _takeWeapon(index) {
+    this.weaponIndex = index;
+    if (this.ammoOf(this.weaponIndex) <= 0) {
+      const ok = WEAPONS.findIndex((w, i) => this.ammoOf(i) > 0);
+      this.weaponIndex = ok >= 0 ? ok : 0;
+    }
+    this.shotsLeft = this.weapon.shots;
+    this.scene.hud.setWeaponIndex(this.weaponIndex);
+  }
+
+  /** Стрелка над бойцом хода, камера к нему, плашка хода. */
+  _focus(worm, team) {
     for (const w of this.scene.worms) w.setActiveMarker(w === worm);
     this.scene.followTarget = worm;
     this.scene.frameTurn(worm);
@@ -149,11 +205,13 @@ export class TurnManager {
 
   /**
    * Навязать ход снаружи — так очередь передаётся в сетевой партии.
+   * info: { worm (индекс в scene.worms), team, turn, cursors?, weapon? }.
    *
    * Очередь считает не каждый клиент сам по себе: на смертях и досрочных
    * концах хода два счёта неизбежно разъезжаются, а от номера хода зависит
    * и ветер, и ящики. Поэтому ходивший передаёт очередь, а второй её просто
    * принимает.
+   * @returns {boolean} false — такого живого бойца нет, ход не принят
    */
   forceTurn(info) {
     const worm = this.scene.worms[info.worm];
@@ -163,31 +221,17 @@ export class TurnManager {
     this.activeWorm = worm;
     this.turnNumber = info.turn;
     this.teamCursor = info.cursors ? info.cursors.slice() : this.teamCursor;
-    this.timeLeft = this.scene.turnTime ?? CFG.TURN_TIME;
     this.holdTimer = 0;
-    this.hazardsActed = false;
-    this.retreated = false;
-    this.scene.clearGuard?.(info.team);
-    this.state = STATE.AIM;
-    this.retreating = false;
+    this._resetTurn(info.team);
 
     // Своё оружие этой команды, а не то, с которым ходил передавший очередь
-    this.weaponIndex = this.teamWeapon[info.team] ?? info.weapon ?? this.weaponIndex;
-    if (this.ammoOf(this.weaponIndex) <= 0) {
-      const ok = WEAPONS.findIndex((w, i) => this.ammoOf(i) > 0);
-      this.weaponIndex = ok >= 0 ? ok : 0;
-    }
-    this.shotsLeft = this.weapon.shots;
-    this.scene.hud.setWeaponIndex(this.weaponIndex);
+    this._takeWeapon(this.teamWeapon[info.team] ?? info.weapon ?? this.weaponIndex);
 
     // Ящики и ветер приходят снимком, поэтому здесь только поток случайности
     this.scene.beginTurnRandom(this.turnNumber);
     this.scene.resetAim();
 
-    for (const w of this.scene.worms) w.setActiveMarker(w === worm);
-    this.scene.followTarget = worm;
-    this.scene.frameTurn(worm);
-    this._announce(worm, info.team);
+    this._focus(worm, info.team);
     return true;
   }
 
@@ -271,7 +315,7 @@ export class TurnManager {
   }
 
   /**
-   * Три часа, и у каждого своё дело:
+   * Три часа, и у каждого своё дело (все — секунды кадра):
    *   dt      — системные: ожидание соперника по сети;
    *   clockDt — часы хода (таймер, отход от заряда), их выбирает сцена;
    *   gameDt  — игровое время, по которому летят снаряды, горят фитили и
@@ -364,6 +408,7 @@ export class TurnManager {
   }
 }
 
+/** 0xff5a5a → '#ff5a5a' (цвет команды для плашки хода). */
 function hex(n) {
   return `#${n.toString(16).padStart(6, '0')}`;
 }

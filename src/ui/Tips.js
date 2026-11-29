@@ -1,18 +1,29 @@
-import { CFG, DEPTH } from '../config.js';
-import { font } from './theme.js';
-import { haptic } from '../platform/telegram.js';
-
 /**
  * Подсказки «один раз»: жёлтая карточка под верхней панелью боя.
  *
+ * Экспорт: Tips (класс, один на бой: GameScene.tips), markTipsSeen(ids),
+ * tipSeen(id). Зовут: GameScene (первая дуэль: повтор, свой ход, ход
+ * отправлен, итог; новые правила боя: трос и шаги, взвод ракеты, «Окопаться»)
+ * и Coach (отмечает правила, которые тренировка уже показала).
+ *
  * Каждая подсказка показывается игроку один раз на устройстве (id в
  * localStorage). Несколько сразу — по очереди. Карточка уходит по тапу
- * («Понятно») или сама через несколько секунд. Касание карточки не
- * стреляет и не двигает камеру: она в списке зон интерфейса HUD.
+ * («Понятно») или сама через 7 с + 25 мс на букву. Показанной считается
+ * при показе, а не при закрытии.
  *
- * Где какие: первая дуэль (повтор, свой ход, ход отправлен, итог) и новые
- * правила боя (трос и шаги, взвод ракеты, «Окопаться») — GameScene.
+ * Подводные камни:
+ * - Ключ 'worms.tips.v1' — техническое имя (как все worms.*): не менять,
+ *   иначе всем покажутся заново все подсказки.
+ * - Прямоугольник карточки кладётся в hud.uiRects (касание мимо поля), но
+ *   GameScene.relayout() собирает новый HUD — там его уже нет, а карточка
+ *   остаётся на прежнем месте. Касание самой карточки всё равно не уходит
+ *   в поле: её зона удаляет себя в своём pointerdown, и Phaser после этого
+ *   общий pointerdown сцены не шлёт.
  */
+import { CFG, DEPTH } from '../config.js';
+import { font, drawHintCard, UI } from './theme.js';
+import { haptic } from '../platform/telegram.js';
+
 const KEY = 'worms.tips.v1';
 const SHOW_MS = 7000;
 
@@ -42,7 +53,7 @@ export class Tips {
     this.asked = new Set();
   }
 
-  /** Показать один раз: уже видел или уже в очереди — ничего. */
+  /** Показать один раз: уже видел или уже в очереди — ничего. text — русский (ключ en.js). */
   show(id, text) {
     if (this.asked.has(id) || tipSeen(id)) return;
     this.asked.add(id);
@@ -60,15 +71,14 @@ export class Tips {
     markSeen(t.id);
     const W = CFG.VIEW_W;
     const hud = s.hud;
-    const top = (hud?.strip ? hud.strip.y + hud.strip.r + 14 : 120);
+    const top = (hud?.strip ? hud.stripBottom + 14 : 120);
     const w = Math.min(W - 40, 640), x = (W - w) / 2;
     const fix = (o, d) => s.rig.ui(o.setScrollFactor(0).setDepth(d));
-    const body = fix(s.add.text(x + 20, top + 16, t.text, font(22, 800, '#1a1408'))
+    const body = fix(s.add.text(x + 20, top + 16, t.text, font(22, 800, UI.ink))
       .setWordWrapWidth(w - 150), DEPTH.HUD + 13);
     const h = Math.max(70, body.height + 32);
     const g = fix(s.add.graphics(), DEPTH.HUD + 12);
-    g.fillStyle(0xffe27a, 0.97).fillRoundedRect(x, top, w, h, 16);
-    g.lineStyle(3, 0x1a1408, 0.9).strokeRoundedRect(x, top, w, h, 16);
+    drawHintCard(g, x, top, w, h, 16);
     const ok = fix(s.add.text(x + w - 18, top + h / 2, 'Понятно', font(20, 900, '#3a7a1e')).setOrigin(1, 0.5), DEPTH.HUD + 13);
     const zone = fix(s.add.zone(x, top, w, h).setOrigin(0, 0).setInteractive({ useHandCursor: true }), DEPTH.HUD + 14);
     zone.on('pointerdown', () => { haptic('tap'); this._next(); });

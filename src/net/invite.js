@@ -6,6 +6,9 @@ import { inTelegram, shareMessage, shareLink, duelLink } from '../platform/teleg
  * Одно приглашение на всё: шахматная партия. Позвал — и ушёл: друг
  * открывает карточку когда угодно и ходит первым, бот пишет «твой ход».
  * Новичку по такой ссылке — коробка, как по реферальной (server/shop.mjs).
+ *
+ * Экспорты: CHESS_SHARE_TEXT (ключ перевода в src/i18n/en.js — ни символа не
+ * менять), shareChessInvite (MenuScene), inviteToChess (GameScene).
  */
 export const CHESS_SHARE_TEXT = 'Зову на дуэль в Smiles ⚔️ Ходим по очереди, когда удобно — твой ход первый';
 
@@ -23,7 +26,8 @@ export async function shareChessInvite(code) {
 
 /**
  * Позвать на шахматную партию: незанятый вызов (у игрока он один) и
- * карточка в выбор чата. Без входа партии нет — вернёт null.
+ * карточка в выбор чата. Без входа партии нет — вернёт null; отказ сервера
+ * (createDuel) — исключением ApiError.
  * @returns {Promise<{duel: object, shared: boolean} | null>}
  */
 export async function inviteToChess() {

@@ -9,12 +9,17 @@
  * WebM из Android-браузера Telegram в сторис не возьмёт — если на сервере
  * есть ffmpeg, клип перекодируется в MP4 (H.264). Нет ffmpeg — остаётся как
  * есть: сохранить его можно, в сторис — нет (клиент это видит по ext).
+ *
+ * upload(req) — из POST /api/media (лимит media в маршруте); serve() — из
+ * handle (index.mjs), без входа: адрес — 24 случайных hex-знака. Отдача
+ * понимает Range (видео в WebView просит кусками) и CORS для Telegram Web.
  */
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readdirSync, statSync, unlinkSync, createReadStream, existsSync } from 'node:fs';
 import { writeFile, rename } from 'node:fs/promises';
 import { join } from 'node:path';
+import { pipeline } from 'node:stream';
 import { HttpError } from './http.mjs';
 
 export const MEDIA_LIMIT = 8 * 1024 * 1024;
@@ -26,6 +31,10 @@ const TYPES = {
   'video/mp4': 'mp4',
 };
 const MIME = { jpg: 'image/jpeg', png: 'image/png', webm: 'video/webm', mp4: 'video/mp4' };
+// Отдача файла через pipeline: файл стёрли между проверкой и чтением или
+// клиент оборвал загрузку (перемотка видео) — поток закрывается, без
+// необработанного 'error' и без открытого дескриптора
+const noop = () => {};
 
 /** Тело запроса как есть, не больше limit байт. */
 function readBody(req, limit) {
@@ -133,12 +142,12 @@ export function createMedia({ dir, now = () => Date.now() }) {
       if (start > end) { res.writeHead(416, { 'Content-Range': `bytes */${size}` }).end(); return true; }
       res.writeHead(206, { ...head, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1 });
       if (req.method === 'HEAD') { res.end(); return true; }
-      createReadStream(file, { start, end }).pipe(res);
+      pipeline(createReadStream(file, { start, end }), res, noop);
       return true;
     }
     res.writeHead(200, { ...head, 'Content-Length': size });
     if (req.method === 'HEAD') { res.end(); return true; }
-    createReadStream(file).pipe(res);
+    pipeline(createReadStream(file), res, noop);
     return true;
   }
 

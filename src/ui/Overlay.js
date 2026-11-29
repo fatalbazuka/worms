@@ -1,12 +1,26 @@
 /**
- * HTML-окна поверх игры: общая основа для окна аккаунта и полей ввода.
+ * HTML-окна поверх игры: общая основа для кабинета, турниров, полей ввода.
  *
  * Обычный HTML, а не Phaser: настоящие поля — это экранная клавиатура на
  * телефоне, вставка из буфера, менеджер паролей и автозаполнение. Окно
- * одно на всю игру: открытие нового закрывает предыдущее.
+ * одно на всю игру: открытие нового закрывает предыдущее (и зовёт его closed).
  *
- * Пока окно открыто, ввод игры спит, события окна наружу не уходят, Esc и
- * клик мимо окна его закрывают.
+ * Пока окно открыто, ввод игры спит (window.__WORMS__.input), события окна
+ * наружу не уходят, Esc и клик мимо окна его закрывают. Обе сцены зовут
+ * closeOverlay() при выходе.
+ *
+ * Экспорт: openOverlay, closeOverlay, closeButton, askText (замена
+ * window.prompt), el (сборщик DOM — им пользуются и SiteAuth, MenuScene),
+ * isOverlayOpen, ART_CSS. Зовут: AccountDialog, Tournaments, MenuScene,
+ * GameScene.
+ *
+ * CSS: классы acc-* (родом из окна аккаунта) — у всех окон, ov-* — списки,
+ * сетка турнира, карточки. Тесты выбирают .acc-box, .acc-btn, .acc-btn.primary,
+ * .acc-name, .acc-stat span, .acc-err, .ov-row, .ov-empty — не переименовывать.
+ * Два слоя стилей: тёмная основа (CSS) и рисованный вид поверх (ART_CSS),
+ * который перекрывает почти все её цвета. Запасного вида на случай, если
+ * картинки assets/ui не загрузились, нет. Цвета и вставки border-image —
+ * ручные копии палитры и ART из theme.js (и уже разошлись с ними в оттенках).
  */
 
 const CSS = `
@@ -121,6 +135,11 @@ function onEsc(e) {
   if (e.key === 'Escape' && open) { e.stopPropagation(); closeOverlay(); }
 }
 
+/**
+ * Элемент DOM: el('button', { class: 'acc-btn', onclick: fn, hidden: true }, 'текст', узел…).
+ * Атрибуты on* — слушатели; false и null/undefined — атрибута нет; true — пустой.
+ * Дети null/undefined пропускаются.
+ */
 export function el(tag, attrs = {}, ...children) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -147,6 +166,7 @@ function gameInput(on) {
 const SWALLOW = ['pointerdown', 'pointerup', 'pointermove', 'mousedown', 'mouseup', 'mousemove',
   'touchstart', 'touchmove', 'touchend', 'wheel', 'keydown', 'keyup'];
 
+/** Открыто ли сейчас какое-нибудь окно. */
 export function isOverlayOpen() { return Boolean(open); }
 
 export function closeOverlay() {
@@ -184,7 +204,7 @@ export function openOverlay({ closed = null } = {}) {
   return { box, shade, isOpen: () => open === shade };
 }
 
-/** Крестик в углу окна. */
+/** Крестик в углу окна (класс acc-close). */
 export function closeButton() {
   return el('button', { class: 'acc-close', 'aria-label': 'Закрыть', onclick: closeOverlay }, '×');
 }

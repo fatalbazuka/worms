@@ -1,4 +1,19 @@
 <!doctype html>
+<!--
+  Админка Smiles: одна страница без сборки и зависимостей, открывается по
+  адресу игры + /admin/ (в Docker её отдаёт nginx вместе с игрой).
+
+  Вход: одноразовая ссылка из бота (/admin → ?key=…, POST api/admin/enter)
+  или логин и пароль (POST api/login) — дальше токен в localStorage
+  (smiles.admin.token) и заголовок Authorization: Bearer. API ищется рядом:
+  /worms/admin/ → /worms/api/. Сервер пускает только админов (ADMIN_TG_IDS).
+
+  Вызовы: api/admin/{me, overview, players, player, ban, gift, accounts,
+  password, tours, promos, promos/disable, broadcast} и api/admin/backup
+  (файл копии базы). Маршруты и ответы — server/routes/admin.mjs, данные —
+  server/admin.mjs. Всё, что пришло от игроков, выводится только текстом
+  (функция h без innerHTML) — так и держать.
+-->
 <html lang="ru">
 <head>
 <meta charset="utf-8">

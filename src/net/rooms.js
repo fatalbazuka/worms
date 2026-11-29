@@ -6,8 +6,16 @@
  * руками, — и сервер рейтинга, который такой бой не засчитает, что бы ни
  * прислал клиент. Договариваться о режиме отдельным сообщением не нужно.
  *
+ *   Z… — без рейтинга;  ZW… — башня (без рейтинга);  T… — турнирный матч
+ *   (коды выдаёт сервер);  всё остальное — на рейтинг (M… — быстрый подбор).
+ *
  * То же правило — в server/lib/rooms.js (сервер не видит src/); тест
- * tests/match.mjs сверяет, что они согласны.
+ * tests/match.mjs сверяет, что они согласны. Меняются только вместе.
+ *
+ * Экспорты: CASUAL_PREFIX, TOWER_PREFIX, isTournamentRoom, isCasualRoom,
+ * isTowerRoom, queueOf (только tests/match.mjs), randomRoom (ссылки
+ * приглашений; реэкспорт и из transport.js), roomFor (подбор в лобби;
+ * реэкспорт из lobby.js).
  */
 
 export const CASUAL_PREFIX = 'Z';
@@ -50,5 +58,28 @@ export function randomRoom(casual = false, tower = false) {
   // Обычная комната без рейтинга не должна случайно оказаться башней
   if (casual && !tower) out += pick(ABC.replace('W', ''));
   while (out.length < 6) out += pick(ABC);
+  return out;
+}
+
+/**
+ * Комната быстрого подбора из пары идентификаторов игроков: оба клиента
+ * считают её сами, ни о чём не договариваясь (порядок пары не важен —
+ * сортируем). Рейтинговая — «M» и пять знаков, без рейтинга — «Z» и пять.
+ *
+ * ФОРМАТ ЗАМОРОЖЕН: у двух клиентов разных версий комнаты не совпали бы, и
+ * подбор разводил бы пару по разным комнатам. Поэтому известная странность
+ * остаётся как есть: код без рейтинга может выйти «ZW…», и isTowerRoom
+ * примет его за башню (randomRoom такого не допускает).
+ */
+export function roomFor(a, b, casual = false) {
+  const key = [a, b].sort().join('|');
+  let h = 2166136261;
+  for (let i = 0; i < key.length; i++) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  let out = casual ? CASUAL_PREFIX : 'M';
+  let n = h >>> 0;
+  for (let i = 0; i < 5; i++) { out += ABC[n % ABC.length]; n = Math.floor(n / ABC.length); }
   return out;
 }

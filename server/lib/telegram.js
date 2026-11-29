@@ -8,7 +8,11 @@
  * отсортированные и склеенные через перевод строки.
  *
  * Файл чистый: только WebCrypto, никаких импортов, — его гоняет и
- * сервер (server/index.mjs), и тест (tests/server.mjs).
+ * сервер (server/auth.mjs, server/players.mjs), и тесты (tests/server.mjs,
+ * tests/api.mjs подписывают initData и виджет через sign*).
+ *
+ * Подпись сверяется с hash, а возраст — по auth_date (maxAgeSec, сутки):
+ * старую подпись не принять. Ослаблять эти проверки нельзя: это весь вход.
  */
 
 const enc = new TextEncoder();

@@ -1,22 +1,48 @@
+/**
+ * Сцена 'Boot': загрузка картинок, эмодзи (SVG) и спрайтшитов, анимации,
+ * потом старт Menu — или сразу Game, если открыли по ссылке на комнату
+ * (?room= или startapp=КОД, platform/telegram.js startRoom).
+ *
+ * Отсутствие любого файла не ломает игру: ключ попадает в общий Set
+ * missing (core/assets.js), и вместо спрайта рисуется плейсхолдер. Что не
+ * догрузилось, грузится второй раз; не догрузились даже так бойцы —
+ * экран с причиной и кнопками «Повторить» и «играть без них».
+ *
+ * Размеры кадров спрайтшитов берутся из sprite-meta.js, который
+ * генерирует tools/build_assets.py вместе с самими картинками.
+ *
+ * Подводные камни: create() вызывается повторно (после догрузки и по
+ * «играть без них») — флаги retried и shownFail не дают зациклиться;
+ * этап журнала запуска 'boot_scene' — из server/bootlog.mjs STAGES.
+ */
 import { IMAGES, SHEETS, EMOJI, meta, missing } from '../core/assets.js';
 import { onlineMatch } from '../core/match.js';
 import { startRoom } from '../platform/telegram.js';
 
-/**
- * Загрузка спрайтов. Отсутствие любого файла не ломает игру:
- * ключ помечается как missing, и вместо спрайта рисуется плейсхолдер.
- *
- * Размеры кадров спрайтшитов берутся из sprite-meta.js, который
- * генерирует tools/build_assets.py вместе с самими картинками.
- */
+// Шрифт экрана загрузки. Не UI.fontFamily: там запасной "Trebuchet MS", и
+// без приехавшего «Worms UI» экран загрузки выглядел бы иначе, чем всегда
+const FONT = '"Worms UI", system-ui, sans-serif';
+
 export default class BootScene extends Phaser.Scene {
   constructor() { super('Boot'); }
+
+  /** Поставить файл в очередь загрузчика по его ключу: картинка, эмодзи или лист. */
+  _queue(key) {
+    if (IMAGES[key]) {
+      this.load.image(key, IMAGES[key]);
+    } else if (key.startsWith('emoji_')) {
+      this.load.svg(key, `assets/emoji/${key.slice(6)}.svg`, { width: 128, height: 128 });
+    } else if (SHEETS[key] && meta(key)) {
+      const m = meta(key);
+      this.load.spritesheet(key, `assets/${key}.png`, { frameWidth: m.frameWidth, frameHeight: m.frameHeight });
+    }
+  }
 
   preload() {
     const W = this.scale.width, H = this.scale.height;
     this.add.rectangle(0, 0, W, H, 0x0b1021).setOrigin(0, 0);
     const label = this.add.text(W / 2, H / 2, 'Загрузка…', {
-      fontFamily: '"Worms UI", system-ui, sans-serif', fontSize: '22px',
+      fontFamily: FONT, fontSize: '22px',
       fontStyle: '800', color: '#93a4bd',
     }).setOrigin(0.5);
 
@@ -30,19 +56,11 @@ export default class BootScene extends Phaser.Scene {
     this.load.on('progress', (p) => label.setText(`Загрузка… ${Math.round(p * 100)}%`));
     this.label = label;
 
-    for (const [key, path] of Object.entries(IMAGES)) {
-      this.load.image(key, path);
-    }
-    for (const name of EMOJI) {
-      this.load.svg(`emoji_${name}`, `assets/emoji/${name}.svg`, { width: 128, height: 128 });
-    }
+    for (const key of Object.keys(IMAGES)) this._queue(key);
+    for (const name of EMOJI) this._queue(`emoji_${name}`);
     for (const key of Object.keys(SHEETS)) {
-      const m = meta(key);
-      if (!m) { console.warn(`[assets] нет размеров кадра для ${key}`); continue; }
-      this.load.spritesheet(key, `assets/${key}.png`, {
-        frameWidth: m.frameWidth,
-        frameHeight: m.frameHeight,
-      });
+      if (!meta(key)) { console.warn(`[assets] нет размеров кадра для ${key}`); continue; }
+      this._queue(key);
     }
   }
 
@@ -58,14 +76,7 @@ export default class BootScene extends Phaser.Scene {
       this.retried = true;
       const again = [...missing];
       missing.clear();
-      for (const key of again) {
-        if (IMAGES[key]) this.load.image(key, IMAGES[key]);
-        else if (key.startsWith('emoji_')) this.load.svg(key, `assets/emoji/${key.slice(6)}.svg`, { width: 128, height: 128 });
-        else if (SHEETS[key] && meta(key)) {
-          const m = meta(key);
-          this.load.spritesheet(key, `assets/${key}.png`, { frameWidth: m.frameWidth, frameHeight: m.frameHeight });
-        }
-      }
+      for (const key of again) this._queue(key);
       this.label?.setText('Догружаю…');
       this.load.once('complete', () => this.create());
       this.load.start();
@@ -103,12 +114,12 @@ export default class BootScene extends Phaser.Scene {
       this.label?.setText(`Не загрузились картинки бойцов: ${fighters.length}\n${why}`).setFontSize(20).setAlign('center')
         .setWordWrapWidth(W - 40);
       const btn = this.add.text(W / 2, H / 2 + 90, 'Повторить', {
-        fontFamily: '"Worms UI", system-ui, sans-serif', fontSize: '24px', fontStyle: '800', color: '#1a1408',
+        fontFamily: FONT, fontSize: '24px', fontStyle: '800', color: '#1a1408',
         backgroundColor: '#ffd166', padding: { x: 22, y: 12 },
       }).setOrigin(0.5).setInteractive();
       btn.on('pointerup', () => location.reload());
       const go = this.add.text(W / 2, H / 2 + 160, 'играть без них', {
-        fontFamily: '"Worms UI", system-ui, sans-serif', fontSize: '18px', color: '#93a4bd',
+        fontFamily: FONT, fontSize: '18px', color: '#93a4bd',
       }).setOrigin(0.5).setInteractive();
       go.on('pointerup', () => this.create());
       return;

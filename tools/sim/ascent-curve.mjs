@@ -8,24 +8,16 @@
  *   node tools/sim/ascent-curve.mjs --runs 10 --only up-3,up-4 --workers 2
  *   node tools/sim/ascent-curve.mjs --player sniper     # кто играет за игрока
  *
- * Те же сервер, страница и агент, что у run.mjs (tools/sim/agent.js), только
- * набор боёв свой. Результаты дописываются в tools/sim/ascent-curve.json по
+ * Те же сервер, страница и агент, что у run.mjs (tools/sim/harness.mjs,
+ * tools/sim/agent.js), только набор боёв свой. Результаты дописываются в tools/sim/ascent-curve.json по
  * уровням: повторный прогон части уровней не стирает остальные.
  */
-import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { launchOptions } from '../../tests/browser.mjs';
 import { ASCENT, chapterOf } from '../../src/campaign/ascent.js';
+import { opt, openSimPage, startServer, withTimeout } from './harness.mjs';
 
-const ROOT = process.cwd();
-const argv = process.argv.slice(2);
-const opt = (name, def) => {
-  const i = argv.indexOf(`--${name}`);
-  return i >= 0 ? argv[i + 1] : def;
-};
 const PORT = Number(opt('port', 5664));
 const WORKERS = Number(opt('workers', 2));
 const RUNS = Number(opt('runs', 20));
@@ -43,40 +35,10 @@ for (let r = 0; r < RUNS; r++) {
 }
 
 // ------------------------------------------------------------------ сервер
-const tmp = mkdtempSync(join(tmpdir(), 'worms-curve-'));
-const server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/index.mjs'], {
-  env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', STATIC_DIR: ROOT, DB_PATH: join(tmp, 'x.db') },
-  stdio: ['ignore', 'pipe', 'inherit'],
-});
-await new Promise((resolve, reject) => {
-  let out = '';
-  server.stdout.on('data', (c) => { out += c; if (/порт \d+/.test(out)) resolve(); });
-  server.on('exit', (code) => reject(new Error(`сервер не запустился (код ${code})`)));
-});
-server.stdout.resume();
-const BASE = `http://127.0.0.1:${PORT}`;
-const stop = () => { server.kill(); rmSync(tmp, { recursive: true, force: true }); };
-process.on('exit', () => server.kill());
-for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { stop(); process.exit(130); });
+const { base: BASE, stop } = await startServer(PORT, 'curve');
 
 const browser = await chromium.launch(launchOptions());
-async function openPage() {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-  const page = await ctx.newPage();
-  await page.addInitScript(() => {
-    localStorage.setItem('worms.play.v1', JSON.stringify({ level: 'fighter' }));
-  });
-  await page.goto(`${BASE}/?lang=ru`, { waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => window.__WORMS__?.scene.isActive('Menu')
-    && Object.keys(window.__WORMS__.scene.getScene('Menu').buttons ?? {}).length > 0, null, { timeout: 180000 });
-  await page.evaluate(async () => {
-    window.__WORMS__.scene.getScene('Menu').streakShown = true;
-    window.__simRenderEvery = 0;
-    await import('/tools/sim/agent.js');
-  });
-  return { ctx, page };
-}
-const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+const openPage = () => openSimPage(browser, BASE);
 
 const results = [];
 let done = 0;

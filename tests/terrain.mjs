@@ -10,18 +10,17 @@
  * tools/passability.mjs — нет ли щели уже бойца и не стоит ли старт в
  * закрытом кармане. Полный разбор с сотнями зёрен, ходьбой, прыжками и
  * тросом — node tools/passability.mjs.
+ *
+ *   node tests/terrain.mjs   (или node tests/run.mjs terrain)
  */
 import { buildMap, analyze } from '../tools/passability.mjs';
 import { towerMatch, ascentMatch, challengeMatch } from '../src/core/match.js';
 import { ASCENT } from '../src/campaign/ascent.js';
 import { CHALLENGES } from '../src/campaign/challenges.js';
 import { TOWER_VARIANTS } from '../src/core/shapes.js';
+import { checker } from './browser.mjs';
 
-const failures = [];
-function check(name, ok, detail = '') {
-  console.log(`${ok ? '  ok  ' : ' FAIL '} ${name}${detail ? ` — ${detail}` : ''}`);
-  if (!ok) failures.push(name);
-}
+const { check, failures } = checker();
 
 const maps = [
   ...ASCENT.map((a) => [`«Подъём» ${a.id}`, ascentMatch(a.id), a.seed]),

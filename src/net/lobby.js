@@ -1,7 +1,9 @@
 import { player } from '../platform/player.js';
 import { findMatch, searchStatus, BAND_OPEN_AFTER } from './matchmaker.js';
 import { makeTransport } from './connect.js';
-import { isCasualRoom, CASUAL_PREFIX } from './rooms.js';
+import { isCasualRoom, roomFor } from './rooms.js';
+
+export { roomFor } from './rooms.js';
 
 /**
  * Лобби: кто сейчас онлайн и с кем свести.
@@ -31,6 +33,17 @@ import { isCasualRoom, CASUAL_PREFIX } from './rooms.js';
  * и бой ни на что не влияет. Режим едет в heartbeat (queue), а у стола он
  * зашит в код комнаты (rooms.js). Старый клиент без queue считается
  * рейтинговым.
+ *
+ * Сообщения канала 'lobby' (общие с выпущенными клиентами):
+ *   here{id, name, rating, state, queue, waited, room?} — раз в HEARTBEAT;
+ *   join{room, name, rating} — вхожу в твой стол (трижды, см. sendRepeated).
+ * Поле from в сообщениях — транспортное (случайный id транспорта, не игрока),
+ * поэтому кто вошёл, хозяин знает только по name и rating из самого join.
+ *
+ * Lobby — одна на вкладку (registry 'lobby', MenuScene создаёт и никогда не
+ * гасит). GameScene зовёт busy() и unhost(), меню и тесты читают state,
+ * room, me, matched, list(), tables(), searchingCount(). Экспорты: Lobby,
+ * knock (GameScene — пришедший по ссылке), roomFor (реэкспорт из rooms.js).
  */
 
 const HEARTBEAT = 1500;   // мс между «я здесь»
@@ -40,7 +53,7 @@ export class Lobby {
   constructor(transport) {
     this.transport = transport;
     this.me = player();
-    this.peers = new Map();      // id -> { id, name, rating, state, waited, room, seen }
+    this.peers = new Map();      // id игрока -> { id, name, rating, state, queue, waited, room, seen }
     this.state = 'idle';         // idle | searching | hosting | playing
     this.queue = 'rated';        // rated | casual — режим поиска или стола
     this.room = null;            // код своей открытой игры, пока hosting
@@ -50,6 +63,7 @@ export class Lobby {
     this.matched = null;
   }
 
+  /** Подключиться к каналу 'lobby' и начать heartbeat. Ошибку транспорта отдаёт наверх (меню: «сеть недоступна»). */
   async start() {
     await this.transport.connect('lobby', (msg) => this._onMessage(msg));
     this._beat();
@@ -104,6 +118,7 @@ export class Lobby {
     if (changed) this.onChange?.(this.list());
   }
 
+  /** onChange зовётся на каждый чужой heartbeat — меню перерисовывает список столов. */
   _onMessage(msg) {
     if (msg.type === 'here' && msg.id && msg.id !== this.me.id) {
       this.peers.set(msg.id, {
@@ -117,8 +132,7 @@ export class Lobby {
     }
     // Кто-то вошёл в мою открытую игру — иду в комнату
     if (msg.type === 'join' && this.state === 'hosting' && msg.room === this.room) {
-      const peer = this.peers.get(msg.from) ?? (msg.name ? { name: msg.name, rating: msg.rating } : null);
-      this._enter(this.room, peer);
+      this._enter(this.room, msg.name ? { name: msg.name, rating: msg.rating } : null);
     }
   }
 
@@ -170,20 +184,11 @@ export class Lobby {
     this.matched = null;
   }
 
-  /**
-   * Войти в чужую открытую игру. Сообщение шлётся трижды: одно может
-   * потеряться, а хозяин, не услышав его, так и останется ждать.
-   */
+  /** Войти в чужую открытую игру (стол игрока peerId). @returns {string|null} код комнаты */
   join(peerId) {
     const t = this.peers.get(peerId);
     if (!t?.room || t.state !== 'hosting') return null;
-    const msg = {
-      type: 'join', room: t.room, from: this.me.id,
-      name: this.me.name, rating: this.me.rating,
-    };
-    this.transport.send(msg);
-    setTimeout(() => this.transport.send(msg), 1000);
-    setTimeout(() => this.transport.send(msg), 2500);
+    sendRepeated(this.transport, joinMsg(t.room, this.me));
     this.matched = null;
     this._enter(t.room, t);
     return t.room;
@@ -214,6 +219,7 @@ export class Lobby {
     const others = this.searching().map((p) => ({ ...p, waited: waited(p), ref: p }));
     const found = findMatch(me, others);
     if (!found) return;
+    // found.peer — элемент others, его ref — сама запись из peers
     const peer = found.peer.ref ?? found.peer;
     this._enter(roomFor(this.me.id, peer.id, casual), peer);
   }
@@ -227,6 +233,7 @@ export class Lobby {
     this.onMatch?.(room, opponent ?? null);
   }
 
+  /** Закрыть лобби. Сейчас никто не зовёт: лобби живёт, пока открыта вкладка. */
   destroy() {
     clearInterval(this.timer);
     this.transport.close();
@@ -240,35 +247,28 @@ export class Lobby {
  * секунд и закрывается.
  */
 export async function knock(room) {
-  const me = player();
-  const msg = { type: 'join', room, from: me.id, name: me.name, rating: me.rating };
+  const msg = joinMsg(room, player());
   try {
     const transport = await makeTransport();
     await transport.connect('lobby', () => {});
-    transport.send(msg);
-    setTimeout(() => transport.send(msg), 1000);
-    setTimeout(() => transport.send(msg), 2500);
+    sendRepeated(transport, msg);
     setTimeout(() => transport.close(), 4000);
   } catch (e) {
     console.warn('[лобби] постучаться не вышло', e);
   }
 }
 
+/** Сообщение «вхожу в стол room». */
+function joinMsg(room, me) {
+  return { type: 'join', room, name: me.name, rating: me.rating };
+}
+
 /**
- * Код комнаты из пары идентификаторов. Порядок не важен — сортируем,
- * чтобы обе стороны получили одно и то же, не договариваясь.
+ * join шлётся трижды (сразу, через 1 и 2,5 с): одно сообщение может
+ * потеряться, а хозяин, не услышав его, так и останется ждать за столом.
  */
-export function roomFor(a, b, casual = false) {
-  const key = [a, b].sort().join('|');
-  let h = 2166136261;
-  for (let i = 0; i < key.length; i++) {
-    h ^= key.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  // Рейтинговый подбор — «M…», без рейтинга — «Z…» (см. rooms.js)
-  let out = casual ? CASUAL_PREFIX : 'M';
-  let n = h >>> 0;
-  for (let i = 0; i < 5; i++) { out += abc[n % abc.length]; n = Math.floor(n / abc.length); }
-  return out;
+function sendRepeated(transport, msg) {
+  transport.send(msg);
+  setTimeout(() => transport.send(msg), 1000);
+  setTimeout(() => transport.send(msg), 2500);
 }

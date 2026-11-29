@@ -1,7 +1,7 @@
 /**
  * Сервер целиком: HTTP, база в памяти, бот — против поддельного Telegram.
  *
- *   node tests/api.mjs
+ *   node tests/api.mjs     (свой сервер в процессе; или node tests/run.mjs api)
  *
  * Проверяется то, что ломать нельзя: вход только по подписи Telegram,
  * рейтинг по подтверждённым дуэлям, турнир от создания до чемпиона (с
@@ -11,12 +11,9 @@ import { createServer } from 'node:http';
 import { openDb } from '../server/db.mjs';
 import { createApp } from '../server/index.mjs';
 import { signInitData, signLoginWidget } from '../server/lib/telegram.js';
+import { checker } from './browser.mjs';
 
-const failures = [];
-function check(name, ok, detail = '') {
-  console.log(`${ok ? '  ok  ' : ' FAIL '} ${name}${detail ? ` — ${detail}` : ''}`);
-  if (!ok) failures.push(name);
-}
+const { check, failures } = checker();
 
 // --- поддельный Telegram: запоминает вызовы, отвечает как настоящий ---
 const tgCalls = [];

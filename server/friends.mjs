@@ -15,7 +15,7 @@
  *   поднялся выше друга, который до боя был выше него. Пишем обогнанному,
  *   не чаще раза в день на пару, не больше OVERTAKE_PER_DAY таких сообщений
  *   одному игроку за день, только тем, кто играл на рейтинг, не отписался
- *   (/mute) и только днём (DAY_FROM–DAY_TO). Соперника по этому самому бою
+ *   (/mute) и только днём (analytics.isDaytime). Соперника по этому самому бою
  *   не трогаем: он и так видел, что проиграл. Отметка ставится до отправки
  *   — одна попытка, как у напоминаний.
  *
@@ -27,7 +27,7 @@
  *   зовёт обычной карточкой через выбор чата.
  */
 import { skinSql } from './players.mjs';
-import { SKIN_IDS } from './shop.mjs';
+import { safeSkin } from './shop.mjs';
 
 export const FRIENDS_MAX = 100;          // столько друзей в списке, сам игрок — всегда
 export const KNOWN_MAX = 30;            // знакомых (друзей друзей) в списке
@@ -35,7 +35,6 @@ export const OVERTAKE_PER_DAY = 3;
 export const DUEL_GAP = 10 * 60_000;
 export const DUEL_PAIR_PER_DAY = 3;
 export const DUEL_PER_DAY = 20;
-const DAY_FROM = 9, DAY_TO = 23;
 
 /** Друзья игрока $me — общая часть запросов. */
 const FRIENDS_CTE = `f(id) as (
@@ -92,7 +91,7 @@ export function createFriends({ db, players, analytics, notify, invite, now = ()
   };
 
   const isFriend = (a, b) => a !== b && Boolean(q.isFriend.get({ a, b }).yes);
-  const daytime = () => { const h = analytics.hourOf(); return h >= DAY_FROM && h < DAY_TO; };
+  const daytime = () => analytics.isDaytime();
 
   /**
    * Топ друзей: друзья и сам игрок по рейтингу, с местом.
@@ -104,14 +103,14 @@ export function createFriends({ db, players, analytics, notify, invite, now = ()
     return {
       friends: rows.map((r) => ({
         id: r.id, name: r.name, photo: r.photo ?? null, rating: r.rating, wins: r.wins, losses: r.losses,
-        tourney_wins: r.tourney_wins, skin: SKIN_IDS.includes(r.skin) ? r.skin : 'classic',
+        tourney_wins: r.tourney_wins, skin: safeSkin(r.skin),
         seenAt: r.seen_at, place: r.place, ...(r.id === meId ? { me: true } : {}),
       })),
       place: me?.place ?? null,
       total: rows[0]?.total ?? 0,
       known: q.known.all({ me: meId, max: KNOWN_MAX }).map((r) => ({
         id: r.id, name: r.name, photo: r.photo ?? null, rating: r.rating, wins: r.wins, losses: r.losses,
-        skin: SKIN_IDS.includes(r.skin) ? r.skin : 'classic', seenAt: r.seen_at, via: r.via,
+        skin: safeSkin(r.skin), seenAt: r.seen_at, via: r.via,
       })),
     };
   }

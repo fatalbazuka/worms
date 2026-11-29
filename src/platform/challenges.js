@@ -1,9 +1,14 @@
 /**
- * Звёзды испытаний игрока: на устройстве и копией в облаке Telegram.
- * Правила — в campaign/challenges.js.
+ * Звёзды испытаний игрока (worms.challenges.v1): лучшее по каждому id, на
+ * устройстве и копией в облаке (Telegram и сервер игры, см. store.js).
+ * Правила — в campaign/challenges.js; монеты за новые звёзды начисляет
+ * вызывающий. Сведение — максимум по каждому id.
+ *
+ * challengeStars().first (испытание «Первый выстрел») — признак «прошёл
+ * обучение» для onboard.js и path.js.
  */
 import { CHALLENGE_BY_ID, recordStars } from '../campaign/challenges.js';
-import { cloudReady, cloudLoad, cloudSave } from './cloud.js';
+import { readJson, writeJson, syncCloud } from './store.js';
 
 const STORE_KEY = 'worms.challenges.v1';
 
@@ -17,16 +22,8 @@ function clean(raw) {
   return out;
 }
 
-function load() {
-  try { return clean(JSON.parse(localStorage.getItem(STORE_KEY) ?? 'null')); } catch { return {}; }
-}
-
-function save(best) {
-  const raw = JSON.stringify(best);
-  try { localStorage.setItem(STORE_KEY, raw); } catch { /* инкогнито */ }
-  cloudSave(STORE_KEY, raw);
-  return best;
-}
+function load() { return readJson(STORE_KEY, clean); }
+function save(best) { return writeJson(STORE_KEY, best); }
 
 export function challengeStars() { return load(); }
 
@@ -38,13 +35,13 @@ export function saveChallenge(id, stars) {
 }
 
 /** Облачная копия: лучшее из двух. */
-export async function syncChallengesCloud() {
-  if (!cloudReady()) return;
-  const best = load();
-  for (const raw of await cloudLoad(STORE_KEY)) {
-    let cloud = null;
-    try { cloud = clean(JSON.parse(raw)); } catch { continue; }
-    for (const [id, n] of Object.entries(cloud)) best[id] = Math.max(best[id] ?? 0, n);
-  }
-  save(best);
+export function syncChallengesCloud() {
+  return syncCloud(STORE_KEY, {
+    load,
+    merge: (best, raw) => {
+      for (const [id, n] of Object.entries(clean(raw))) best[id] = Math.max(best[id] ?? 0, n);
+      return best;
+    },
+    save,
+  });
 }

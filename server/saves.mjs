@@ -6,9 +6,13 @@
  * был тот же аккаунт, что в Telegram, она кладёт их и сюда — как есть,
  * строкой JSON по ключу. Сводит копии сама игра (merge* в core/*): сервер
  * ничего не разбирает, только хранит последнюю запись.
+ *
+ * Читают копию и на сервере: надетый скин для топа и дуэлей (players.mjs
+ * skinSql) и прогресс в карточке админки (admin.mjs). Маршрут PUT /api/save
+ * пропускает тело до 80 КБ — чтобы значение до MAX_VALUE дошло сюда.
  */
 
-/** Какие ключи можно хранить — те же, что в localStorage игры. */
+/** Какие ключи можно хранить — те же, что в localStorage игры (переименовывать нельзя). */
 export const SAVE_KEYS = new Set([
   'worms.skins.v1', 'worms.daily.v1', 'worms.challenges.v1', 'worms.ascent.v1', 'worms.cosmetics.v1',
   'worms.level.v1', 'worms.ach.v1', 'worms.dailytower.v1', 'worms.ascentstars.v1',

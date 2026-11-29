@@ -11,34 +11,25 @@
  * Ожидания заданы по смыслу оружия, а не по текущим числам: базука обязана
  * рыть, бита — толкать и не рыть, мина — не подрываться под тем, кто её
  * поставил. Числа в реестре можно менять, набор от этого не покраснеет.
+ *
+ *   node tests/run.mjs weapons
+ *   node tests/weapons.mjs http://127.0.0.1:5173   (против уже поднятого сервера)
  */
 import { chromium } from 'playwright';
-import { launchOptions } from './browser.mjs';
+import { checker, launchOptions, waitMenu, watchErrors } from './browser.mjs';
 
 const URL = process.argv[2] || 'http://127.0.0.1:5173';
 
-const failures = [];
-function check(name, ok, detail = '') {
-  console.log(`${ok ? '  ok  ' : ' FAIL '} ${name}${detail ? ` — ${detail}` : ''}`);
-  if (!ok) failures.push(name);
-}
+const { check, failures } = checker();
 
 const browser = await chromium.launch(launchOptions());
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 const errors = [];
-page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
-page.on('console', (m) => {
-  const t = m.text();
-  if (m.type() === 'error' && !t.includes('Failed to load resource')) errors.push(`console: ${t}`);
-});
+watchErrors(page, errors);
 
 await page.goto(`${URL}/?biome=forest&seed=777`, { waitUntil: 'domcontentloaded' });
 
-const menuReady = () => page.waitForFunction(
-  () => window.__WORMS__?.scene.isActive('Menu')
-    && Object.keys(window.__WORMS__.scene.getScene('Menu').buttons).length > 0,
-  null, { timeout: 40000 },
-);
+const menuReady = () => waitMenu(page);
 await menuReady();
 
 // Хотсит: боты не должны вмешиваться в измерение

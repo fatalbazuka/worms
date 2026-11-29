@@ -1,0 +1,405 @@
+/**
+ * Конец боя: onGameOver (запись результата: рейтинг Эло, кампания,
+ * «Подъём», испытания, дуэль, турнир; награды и экран итога), кнопки
+ * итога («Дальше», «Заново», «Позвать», «В меню») и выход в меню (toMenu).
+ *
+ * Кто зовёт: core/TurnManager.js — scene.onGameOver(winner). Тексты наград собирает Rewards (rewards.js), карточки
+ * сторис — Share (share.js). Русские строки — ключи перевода (i18n/en.js).
+ */
+import { CFG, DEPTH, TEAM_COLORS, TEAM_NAMES } from '../../config.js';
+import { music } from '../../audio/Music.js';
+import { voice } from '../../audio/Voice.js';
+import { ASCENT, ASCENT_BY_ID } from '../../campaign/ascent.js';
+import { CHALLENGES } from '../../campaign/challenges.js';
+import { loadProgress, markDone } from '../../campaign/missions.js';
+import { FIRST_CLEAR_COINS, TASK_BY_ID } from '../../core/daily.js';
+import { battleXp } from '../../core/levels.js';
+import { ascentMatch, challengeMatch, rookieMatch } from '../../core/match.js';
+import { inviteToChess } from '../../net/invite.js';
+import { isCasualRoom, isTournamentRoom } from '../../net/rooms.js';
+import { createDuel, loggedIn, track, trackStep } from '../../net/server.js';
+import { claimChapterBoxes, markAscentDone } from '../../platform/ascent.js';
+import { grantCoins } from '../../platform/daily.js';
+import { isDesktop } from '../../platform/device.js';
+import { leagueOf, nextLeague, toNextLeague } from '../../platform/league.js';
+import { gainXp } from '../../platform/levels.js';
+import { markWon } from '../../platform/onboard.js';
+import { eloDelta, player, recordResult } from '../../platform/player.js';
+import { grantBoxes, syncCampaignBoxes } from '../../platform/skins.js';
+import { canStory } from '../../platform/story.js';
+import { forgetStartRoom, haptic, refLink, shareLink } from '../../platform/telegram.js';
+import { ensureButton, font, UI } from '../../ui/theme.js';
+
+export const Result = {
+  onGameOver(winner) {
+    if (this.gameOverUi) return;
+    this.tips?.destroy();
+    if (this.net?.isDuel && !this.fastForward) {
+      this.time.delayedCall(1800, () => this.tips?.show('duel_rating',
+        '🏆 За победы в дуэлях растёт рейтинг: лига и место в топе — в разделе «Рейтинг»'));
+    }
+    // Выжившие радуются или плачут — у кого есть чем
+    for (const w of this.worms) if (w.alive) w.mood = w.team === winner ? 'worm_win' : 'worm_cry';
+
+    // Где есть бот или сеть, «победа красных» ничего не говорит: важно,
+    // выиграл ли ты. В хотсите наоборот — команды равноправны.
+    const solo = this._vsOpponent;
+    const mine = this.myTeamIndex;
+    let text;
+    if (winner < 0) text = 'Ничья';
+    // Вечеринка: команд много, и людей может быть несколько — победителя
+    // называем по цвету (и честно говорим, если это бот)
+    else if (this.match.party) text = `Победа: ${TEAM_NAMES[winner]}${this.match.teams[winner]?.control === 'bot' ? ' (бот)' : ''}!`;
+    else if (solo) text = winner === mine ? 'Победа!' : 'Поражение';
+    else text = `Победа: ${TEAM_NAMES[winner]}!`;
+    const color = winner >= 0 ? TEAM_COLORS[winner] : 0xffffff;
+
+    let box = 0;
+    // Первое прохождение — монеты сверх обычных за бой (и опыт: 1 — бой, 2 — босс)
+    let firstCoins = 0;
+    let firstClear = 0;
+    if (this.match.mode === 'campaign' && winner === mine) {
+      if (!loadProgress().has(this.match.missionId)) { firstCoins = FIRST_CLEAR_COINS.mission; firstClear = 1; }
+      markDone(this.match.missionId);
+      // За первую, каждую вторую и последнюю миссию — коробка со скином
+      box = syncCampaignBoxes();
+    }
+    if (this.match.mode === 'ascent' && winner === mine) {
+      if (markAscentDone(this.match.ascentId)) {
+        const boss = ASCENT_BY_ID[this.match.ascentId]?.boss;
+        firstCoins = boss ? FIRST_CLEAR_COINS.boss : FIRST_CLEAR_COINS.ascent;
+        firstClear = boss ? 2 : 1;
+      }
+      box = syncCampaignBoxes();
+      // Глава пройдена целиком — ещё коробка, один раз
+      const chapters = claimChapterBoxes();
+      if (chapters.length) { grantBoxes(chapters.length); box += chapters.length; }
+    }
+    grantCoins(firstCoins);
+    // Партия доиграна: запись сессии больше не нужна
+    this.net?.forget();
+    this.fx.sound(winner === mine ? 'victory' : 'defeat');
+    // Тема боя уходит, следом — короткая заставка. В хотсите победил
+    // кто-то из своих, это праздник; ничья и проигрыш — грустное «ва-ва»
+    music.sting(winner >= 0 && (winner === mine || !solo) ? 'victory' : 'defeat');
+    // Первая настоящая победа (не испытание): дальше «Играть» — с «Бойцом»
+    if (solo && winner >= 0 && winner === mine && this.match.mode !== 'challenge') {
+      markWon();
+      trackStep('first_win', { once: true });
+    }
+    // Итог — голосом, поверх всего: в хотсите кричит победитель, иначе — ты
+    if (winner >= 0 && !solo) voice.say('win', { team: winner, force: true });
+    else if (winner >= 0) voice.say(winner === mine ? 'win' : 'lose', { team: mine, force: true });
+    if (winner >= 0 && (winner === mine || !solo)) this.fx.confetti();
+    haptic(winner === mine ? 'win' : 'lose');
+    // Иконку на экран Домой сами не предлагаем: только кнопкой в меню и
+    // в профиле, когда игрок захотел
+
+    // Рейтинг двигается только в сетевом бою: против бота и в хотсите
+    // очков не бывает, иначе их можно было бы «нафармить» о самого себя.
+    let ratingLine = '';
+    let leagueLine = '';
+    // Бой без рейтинга: рейтинг не трогаем ни здесь, ни на сервере
+    const casual = isCasualRoom(this.room);
+    const tourney = isTournamentRoom(this.room);
+    // Шахматная партия — на рейтинг (его считает сервер, строка ниже из
+    // _duelRatingText), монеты, опыт и задания как за бой с человеком.
+    // Открыть доигранную партию можно не раз — награда одна
+    const duel = Boolean(this.net?.isDuel);
+    const reward = !duel || this.net.claimReward();
+    if (duel) {
+      ratingLine = 'дуэль · на рейтинг';
+    } else if (this.net?.connected && winner >= 0 && casual) {
+      ratingLine = 'бой без рейтинга';
+    } else if (this.net?.connected && winner >= 0 && tourney) {
+      ratingLine = 'турнирный матч';
+    } else if (this.net?.connected && winner >= 0 && this.net.opponent) {
+      const me = player();
+      const before = leagueOf(me.rating);
+      const delta = eloDelta(me.rating, this.net.opponent.rating, winner === mine);
+      const after = recordResult(winner === mine, delta);
+      ratingLine = `рейтинг ${after.rating} (${delta >= 0 ? '+' : ''}${delta})`;
+
+      // Смена лиги — главное событие боя, ради него и играют: её показываем
+      // отдельной строкой, а не оставляем считать в уме по числу рейтинга.
+      const now = leagueOf(after.rating);
+      if (now.id !== before.id) {
+        leagueLine = delta > 0
+          ? `Новая лига: ${now.name}`
+          : `Лига потеряна: теперь ${now.name}`;
+      } else {
+        const left = toNextLeague(after.rating);
+        leagueLine = left === null
+          ? `${now.name} — выше некуда`
+          : `${now.name} · до «${nextLeague(after.rating).name}» ещё ${left}`;
+      }
+    }
+
+    const shade = this.rig.ui(this.add.rectangle(0, 0, CFG.VIEW_W, CFG.VIEW_H, 0x070b14, 0.55)
+      .setOrigin(0, 0).setScrollFactor(0).setDepth(DEPTH.HUD + 10));
+    const title = this.add.text(CFG.VIEW_W / 2, CFG.VIEW_H / 2 - 28, text,
+      font(46, 800, `#${color.toString(16).padStart(6, '0')}`))
+      .setOrigin(0.5).setScrollFactor(0).setDepth(DEPTH.HUD + 11);
+    this.rig.ui(title);
+    // В сети рестарт врозь развалил бы синхронность, поэтому там оба
+    // возвращаются в лобби; в кампании — к списку миссий.
+    const backToMenu = this.match.mode !== 'quick';
+    if (ratingLine) {
+      const ratingText = this.rig.ui(this.add.text(CFG.VIEW_W / 2, CFG.VIEW_H / 2 + 12, ratingLine,
+        font(20, 800, UI.accent)).setOrigin(0.5).setScrollFactor(0)
+        .setDepth(DEPTH.HUD + 11));
+      const leagueText = this.rig.ui(this.add.text(CFG.VIEW_W / 2, CFG.VIEW_H / 2 + 38, leagueLine,
+        font(14, 800, leagueOf(player().rating).text)).setOrigin(0.5).setScrollFactor(0)
+        .setDepth(DEPTH.HUD + 11));
+      if (!casual && !duel) this._reportToServer(winner === mine, ratingText, leagueText, tourney);
+    }
+    const sub = this.add.text(CFG.VIEW_W / 2, CFG.VIEW_H / 2 + (ratingLine ? 68 : 32),
+      // На ПК — «клик»: «тап» там читается как опечатка
+      `${isDesktop() ? 'клик' : 'тап'}${backToMenu ? ' — в меню' : ' или R — новая карта'}`,
+      font(18, 700, UI.textDim))
+      .setOrigin(0.5).setScrollFactor(0).setDepth(DEPTH.HUD + 11);
+    this.rig.ui(sub);
+
+    this.gameOverUi = [shade, title, sub];
+    this.koLog?.clear();
+    // За что победа или поражение — одной строкой под заголовком (с
+    // рейтингом под заголовком тесно — тогда над ним)
+    this._koResult(winner, CFG.VIEW_H / 2 + (ratingLine ? -70 : 6));
+
+    // Испытание: звёзды и монеты за новые звёзды — строкой над заголовком
+    const newStars = this.match.mode === 'challenge' ? this._challengeResult(winner >= 0 && winner === mine)
+      : this.match.mode === 'ascent' ? this._ascentResult(winner >= 0 && winner === mine) : 0;
+    // Башня дня: итог — в таблицу дня, за первую победу дня монеты
+    if (this.match.mode === 'daily') this._dailyResult(winner >= 0 && winner === mine);
+
+    // Бой — в статистику: режим, итог, сколько ходов
+    if (reward) track('battle', {
+      mode: this.match.fallback ? 'fallback' : duel ? 'duel' : this.net?.connected ? 'online'
+        : ['campaign', 'challenge'].includes(this.match.mode) ? this.match.mode : solo ? 'quick' : 'hotseat',
+      won: winner >= 0 && winner === mine, turns: this.turn.turnNumber,
+    });
+
+    // Монеты за бой и выполненные этим боем задания — над заголовком
+    const daily = reward ? this._recordDaily(winner >= 0 && winner === mine) : null;
+    const earned = (daily?.coins ?? 0) + firstCoins;
+    if (earned || daily?.done.length) {
+      const parts = [];
+      if (earned) parts.push(`+${earned} монет${firstCoins ? ' (первое прохождение)' : ''}`);
+      if (daily?.done.length) {
+        parts.push(daily.done.length === 1
+          ? `задание выполнено: ${TASK_BY_ID[daily.done[0]].text.toLowerCase()}`
+          : `выполнено заданий: ${daily.done.length}`);
+      }
+      const line = this.rig.ui(this.add.text(CFG.VIEW_W / 2, CFG.VIEW_H / 2 - 96, parts.join(' · '),
+        font(22, 800, '#ffe27a')).setOrigin(0.5).setScrollFactor(0).setDepth(DEPTH.HUD + 11)
+        .setStroke('#10131a', 5).setScale(0.4));
+      this.tweens.add({ targets: line, scale: 1, duration: 380, delay: 250, ease: 'Back.easeOut' });
+      this.gameOverUi.push(line);
+    }
+
+    // Опыт — за любой доигранный бой, и за проигрыш тоже: полоса уровня
+    // внизу экрана итога, подарок за новый уровень — сразу
+    this.xpGain = reward ? gainXp(battleXp({
+      won: winner >= 0 && winner === mine, hotseat: !solo, online: Boolean(this.net?.connected),
+      damage: this.battleStats.damage, firstClear, stars: newStars,
+    }).total) : null;
+    this._xpResult(this.xpGain);
+    // Достижения: итог боя и вехи по прогрессу — после опыта, звёзд и глав:
+    // они уже записаны. Открытое за бой — списком на экране итога, без плашек
+    this.achToasts.clear();
+    this._achBattleEnd(winner);
+    this._achResult();
+
+    // Дуэль: реванш — новая дуэль с тем же соперником, или к списку дуэлей
+    if (duel) {
+      for (const o of this.duelUi ?? []) o.destroy();
+      this.duelUi = null;
+      // Дуэли — на рейтинг: сдвиг считает сервер, когда примет последний ход
+      this._duelSub = sub;
+      sub.setText(this._duelRatingText());
+      const foe = this.net.opponent;
+      this.gameOverUi.push(this._overButton(-140, 'Реванш', () => {
+        sub.setText('создаю дуэль…');
+        createDuel({ opponent: foe.id }).then((d) => {
+          // С ним уже идёт другая дуэль — она в списке
+          if (d.existing) { this.toMenu('duels'); return; }
+          this.registry.set('duel', { ...d, turns: [] });
+          this.registry.set('seed', d.seed);
+          this.scene.restart();
+        }).catch((e) => sub.setText(e.message));
+      }, 'rematch'));
+      this.gameOverUi.push(this._overButton(140, 'Мои дуэли', () => this.toMenu('duels'), 'duels'));
+      // Чем кончилось — посмотреть ещё раз
+      if (this.net?.isDuel && (this.net.duel.turns ?? []).length) {
+        this.gameOverUi.push(this._overButton(0, '↺ Пересмотреть ход', () => this.rewatchDuel(), 'rewatch', 96));
+      }
+      return;
+    }
+
+    // В сетевом бою тапом никуда не уходим: там есть выбор — реванш или
+    // меню, — и случайное касание не должно решать за игрока.
+    if (this.net?.connected) {
+      sub.setText('реванш начнётся, когда согласятся оба');
+      this.gameOverUi.push(this._overButton(-120, 'Реванш', () => {
+        this.net.wantRematch();
+        sub.setText('ждём соперника…');
+      }));
+      this.gameOverUi.push(this._overButton(120, 'В меню', () => this.toMenu()));
+      return;
+    }
+
+    // Две кнопки вместо «тап куда угодно»: случайное касание после взрыва
+    // раньше тут же уносило с экрана итога
+    title.setScale(0.3);
+    this.tweens.add({ targets: title, scale: 1, duration: 420, ease: 'Back.easeOut' });
+    sub.setText(box
+      ? 'Получена коробка со скином! Открой её в меню'
+      : `бой занял ходов: ${this.turn.turnNumber}`);
+    if (box) sub.setColor(UI.accent);
+    this.time.delayedCall(500, () => {
+      if (!this.gameOverUi) return;
+      const next = this._nextAction(winner >= 0 && winner === mine);
+      this.gameOverUi.push(next
+        ? this._overButton(-140, next.label, () => this._startNext(next.match), 'next')
+        : this._overButton(-140, this.match.mode === 'daily' ? 'Ещё попытка' : 'Ещё раз', () => this.scene.restart(), 'again'));
+      this.gameOverUi.push(this._overButton(140, 'В меню', () => this.toMenu(), 'menu'));
+      // Позвать друга — прямо отсюда: после боя хочется, а до вкладки
+      // «Задания» никто не доходит. По ссылке — обоим по коробке
+      const link = refLink();
+      const won = winner >= 0 && winner === mine;
+      // Победа — в сторис: самая заметная реклама, ссылка ведёт по рефералке
+      const story = won && canStory() && solo;
+      if (story) {
+        this.gameOverUi.push(this._overButton(-140, 'В сторис', () => this._shareStory(sub), 'story', 92));
+      }
+      // Клип лучшего выстрела: дописывается чуть позже экрана итога
+      this.clip?.finish();
+      this.time.delayedCall(1300, () => {
+        if (!this.gameOverUi || !this.clip?.best) return;
+        this.gameOverUi.push(this._overButton(0, '🎬 Клип', () => this._clipMenu(sub), 'clip', 184));
+      });
+      if (link && this.match.mode === 'daily') {
+        // Башня дня одна на всех: делимся местом — друг идёт её побить
+        this.gameOverUi.push(this._overButton(story ? 140 : 0, 'Поделиться', () => {
+          trackStep('invite');
+          shareLink(link, this._dailyShareText());
+        }, 'share', 92));
+      } else if (link && solo) {
+        this.gameOverUi.push(this._overButton(story ? 140 : 0, '⚔️ Позвать друга', () => {
+          // Приглашение — всегда на шахматную партию; без входа — ссылка в игру
+          if (loggedIn()) {
+            inviteToChess().then((r) => { if (r && !r.shared) this.fx.banner('ссылка на дуэль скопирована', '#ffd166', 1800); })
+              .catch((e) => this.fx.banner(e.message, '#ff9a9a', 2200));
+            return;
+          }
+          trackStep('invite');
+          shareLink(link, won
+            ? 'Только что победил в «Башне» 💥 Залетай — по этой ссылке нам обоим по коробке со скином!'
+            : 'Залетай в бой на башне! По этой ссылке нам обоим дадут коробку со скином 🎁');
+        }, 'invite', 92));
+      }
+    });
+  },
+
+  /**
+   * Куда вести после боя, кроме «ещё раз»: из обучения — в первый
+   * настоящий бой с «Новичком», из пройденного испытания — в следующее.
+   */
+  _nextAction(won) {
+    if (!won) return null;
+    if (this.match.tutorial) return { label: 'В бой!', match: rookieMatch() };
+    if (this.match.mode === 'challenge') {
+      const i = CHALLENGES.findIndex((c) => c.id === this.match.challengeId);
+      const c = CHALLENGES[i + 1];
+      if (c) return { label: 'Дальше', match: challengeMatch(c.id) };
+    }
+    if (this.match.mode === 'ascent') {
+      const i = ASCENT.findIndex((m) => m.id === this.match.ascentId);
+      const m = ASCENT[i + 1];
+      if (m) return { label: 'Дальше', match: ascentMatch(m.id) };
+    }
+    return null;
+  },
+
+  _startNext(match) {
+    this.net?.forget();
+    this.registry.set('match', match);
+    this.registry.set('seed', match.seed ?? null);
+    this.registry.set('forceBiome', match.biome ?? null);
+    this.scene.restart();
+  },
+
+  /**
+   * Надпись плашки поверх боя (ожидание соперника, дуэль): по центру точки,
+   * в слое интерфейса — без зума и тряски, над затемнением (DEPTH.HUD + 11).
+   */
+  _hudText(x, y, text, style) {
+    return this.rig.ui(this.add.text(x, y, text, style)
+      .setOrigin(0.5).setScrollFactor(0).setDepth(DEPTH.HUD + 11));
+  },
+
+  /** Кнопка на затемнении итога. */
+  _overButton(dx, label, onTap, key = null, dy = 0) {
+    const w = 250, h = 76;
+    const x = CFG.VIEW_W / 2 + dx, y = CFG.VIEW_H / 2 + 118 + dy;
+    // Центры кнопок наружу — тестам, чтобы не считать раскладку у себя
+    if (key) (this.overButtons ??= {})[key] = { x, y };
+    // Главная кнопка — красная, вторая — спокойная: у каждой своя текстура
+    const variant = dx < 0 ? 'primary' : 'normal';
+    ensureButton(this, `ui-over-${w}x${h}-${variant}`, w, h, variant);
+    const img = this.rig.ui(this.add.image(x, y, `ui-over-${w}x${h}-${variant}`)
+      .setScrollFactor(0).setDepth(DEPTH.HUD + 12));
+    this._tapButton(img, onTap);
+    const text = this.rig.ui(this.add.text(x, y, label, font(26, 800))
+      .setOrigin(0.5).setScrollFactor(0).setDepth(DEPTH.HUD + 13));
+    this.gameOverUi?.push(text);
+    // Кнопку убрали — и надпись с ней (плашка дуэли живёт без gameOverUi)
+    img.once('destroy', () => text.destroy());
+    return img;
+  },
+
+  /**
+   * Кнопка поверх поля, которая слушается только настоящего тапа: палец и
+   * опустили, и подняли на ней. Раньше хватало отпускания: рычаг прицела
+   * тянут вниз, отпускают над кнопкой — и вместо выстрела она нажималась.
+   */
+  _tapButton(obj, onTap) {
+    obj.setInteractive({ useHandCursor: true });
+    let downTime = null;
+    obj.on('pointerdown', (pointer) => { downTime = pointer.downTime; });
+    obj.on('pointerup', (pointer) => {
+      const mine = downTime !== null && pointer.downTime === downTime;
+      downTime = null;
+      if (mine && pointer.getDistance() < 24) onTap();
+    });
+    return obj;
+  },
+
+  /** Выход в меню: сетевую сессию рвём, иначе она переживёт партию. */
+  toMenu(returnTo = null) {
+    // Вышли сами — возвращаться в эту партию не предложим
+    this.net?.forget();
+    this.net?.destroy();
+    this.registry.set('net', null);
+    this.registry.set('seed', null);
+    // Из дуэли по переписке — к списку дуэлей (или куда попросили)
+    if (this.match.mode === 'duel') {
+      this.registry.set('duel', null);
+      this.registry.set('returnTo', returnTo ?? 'duels');
+    }
+    forgetStartRoom();
+    // «Что дальше» ведёт в свой раздел меню — это важнее списка режима
+    const goal = ['tasks', 'skins', 'road', 'achievements'].includes(returnTo) && this.match.mode !== 'duel';
+    if (goal) this.registry.set('returnTo', returnTo);
+    // Из испытания — обратно к списку испытаний
+    else if (this.match.mode === 'challenge' && !this.match.tutorial) this.registry.set('returnTo', 'challenges');
+    else if (this.match.mode === 'ascent') this.registry.set('returnTo', 'ascent');
+    else if (this.match.mode === 'daily') this.registry.set('returnTo', 'daily');
+    if (new URLSearchParams(location.search).has('room')) {
+      const url = new URL(location.href);
+      url.searchParams.delete('room');
+      history.replaceState(null, '', url);
+    }
+    this.scene.start('Menu');
+  },
+};

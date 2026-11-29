@@ -36,9 +36,27 @@
  * objective (проверяет objectives.js, поле необязательное):
  *   { kind: 'eliminate' }              — выбить всех (по умолчанию)
  *   { kind: 'survive',  turns: N }     — продержаться N ходов
- *   { kind: 'noLosses' }               — победить без потерь
+ *   { kind: 'noLosses', allow?: N }    — победить, потеряв не больше N бойцов (0)
  *   { kind: 'underPar', turns: N }     — победить за N ходов
  *   text — как задача звучит в брифинге
+ *
+ * teams[].level — id из BOT_LEVELS (ai/levels.js).
+ *
+ * ЭКСПОРТЫ: MISSIONS, MISSION_BY_ID, loadProgress, markDone, isUnlocked.
+ * Зовут: core/match.js campaignMatch, GameScene (missionOutcome, итог
+ * боя: markDone и первое прохождение), MenuScene (список миссий),
+ * platform/skins.js (коробки за пройденные миссии, core/skins.rewardMissions).
+ *
+ * ИНВАРИАНТЫ: id миссий хранятся (worms.campaign.v1 и skins.claimed) — не
+ * переименовывать; порядок массива — порядок открытия и расписание коробок;
+ * title, subtitle, brief, objective.text — ключи перевода (en.js).
+ *
+ * ПОДВОДНЫЕ КАМНИ. Единственная кампания, чей прогресс хранит сам модуль
+ * данных (localStorage, ниже), а не platform/*. Он только на устройстве: в
+ * облака (src/main.js) и в сохранение на сервере (server/saves.mjs
+ * SAVE_KEYS) не попадает. На новом устройстве или на сайте миссии снова
+ * закрыты, и монеты и опыт за «первое прохождение» (GameScene, по
+ * loadProgress) выдаются заново; коробки защищены skins.claimed.
  */
 
 export const MISSIONS = [
@@ -304,11 +322,6 @@ export const MISSIONS = [
 
 export const MISSION_BY_ID = Object.fromEntries(MISSIONS.map((m) => [m.id, m]));
 
-/** Цель миссии по её id. Нет миссии или цели — значит обычное выбивание. */
-export function missionObjective(id) {
-  return MISSION_BY_ID[id]?.objective ?? null;
-}
-
 const STORE_KEY = 'worms.campaign.v1';
 
 /** Пройденные миссии. Хранилище может быть недоступно — это не повод падать. */
@@ -322,6 +335,7 @@ export function loadProgress() {
   }
 }
 
+/** Отметить миссию пройденной (сохраняется сразу). */
 export function markDone(id) {
   try {
     const done = loadProgress();

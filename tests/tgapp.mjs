@@ -1,7 +1,7 @@
 /**
  * Мини-приложение целиком, как его увидят игроки в Telegram.
  *
- *   node tests/tgapp.mjs
+ *   node tests/tgapp.mjs     (свой сервер в процессе; или node tests/run.mjs tgapp)
  *
  * Свой сервер с базой в памяти и токеном бота, свой поддельный Telegram
  * для бота, два браузера с поддельным Telegram.WebApp, у которого initData
@@ -14,17 +14,13 @@
  */
 import { createServer } from 'node:http';
 import { chromium } from 'playwright';
-import { launchOptions } from './browser.mjs';
+import { checker, launchOptions } from './browser.mjs';
 import { openDb } from '../server/db.mjs';
 import { createApp } from '../server/index.mjs';
 import { signInitData } from '../server/lib/telegram.js';
 import { hashPassword } from '../server/lib/accounts.js';
 
-const failures = [];
-function check(name, ok, detail = '') {
-  console.log(`${ok ? '  ok  ' : ' FAIL '} ${name}${detail ? ` — ${detail}` : ''}`);
-  if (!ok) failures.push(name);
-}
+const { check, failures } = checker();
 
 // --- поддельный Telegram для бота ---
 const tgCalls = [];

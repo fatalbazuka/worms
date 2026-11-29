@@ -10,7 +10,7 @@
  * OUT/<lang>/1.jpg … 5.jpg. Сырые кадры — OUT/raw (их в репозиторий не кладём).
  */
 import { chromium } from 'playwright';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const URL = process.argv[2] || 'http://127.0.0.1:5199';
@@ -117,7 +117,8 @@ async function shoot(lang) {
       c._land?.();
       s.crates.push(c);
     });
-    s.fx.banner(document.documentElement.lang === 'en' ? 'Оружейный дождь!' : 'Оружейный дождь!', '#8cc8ff', 3000);
+    // Строка русская и в английском прогоне: перевод — по словарю src/i18n/en.js
+    s.fx.banner('Оружейный дождь!', '#8cc8ff', 3000);
   });
   await page.waitForTimeout(700);
   await shot('4-crates');
@@ -131,14 +132,12 @@ async function shoot(lang) {
       lines: ['Урон за бой: 212 · добито: 2', 'Ходов: 7'], cta: 'Сыграй со мной!', handle: '@Fatalgame' });
     return c.toDataURL('image/png');
   });
-  const { writeFileSync } = await import('node:fs');
   writeFileSync(join(OUT, `${lang}-5-story.png`), Buffer.from(card.split(',')[1], 'base64'));
   await page.close();
 }
 
 /** Рамка: фон, подпись сверху, экран со скруглёнными углами. */
 async function frame(lang) {
-  const { readFileSync, writeFileSync } = await import('node:fs');
   const page = await browser.newPage({ viewport: { width: 400, height: 400 } });
   await page.goto(`${URL}/?lang=${lang}`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.__WORMS__?.scene.isActive('Menu'), null, { timeout: 40000 });

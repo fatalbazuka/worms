@@ -1,20 +1,20 @@
-import { captureState, applyState, applyCommand, applyMove, mixAmmo, smoothable } from './protocol.js';
+import { captureState, applyState, applyCommand, smoothable } from './protocol.js';
+import { turnHashOf } from './hash.js';
+import { movesBudget, thin } from './duelRecord.js';
+import { setPending, refused, markRewarded, loadStats, saveStats } from './duelStore.js';
 import { towerMatch } from '../core/match.js';
 import { STATE } from '../core/TurnManager.js';
 import { CFG } from '../config.js';
 import { fetchDuel, sendDuelTurn, sendDuelBotTurn, ApiError } from './server.js';
 import { Bot } from '../ai/Bot.js';
 
-/** Уровень ИИ для хода соперника-бота (server/simbots.mjs SIM_LEVELS). */
-const SIM_AI = { weak: 'rookie', mid: 'fighter', strong: 'sniper' };
-
 /**
  * Дуэль по переписке на стороне игры (сервер — server/duels.mjs).
  *
- * Сессия притворяется сетевой (те же поля, что у NetSession), поэтому вся
- * сетевая логика сцены работает как есть: в чужой ход ходить нельзя,
- * очередь двигает тот, кто ходил, чужой выстрел показывается приказом, а
- * итог берётся из снимка.
+ * Сессия притворяется сетевой (те же поля, что у NetSession, — контракт
+ * BattleNet в net/session.js), поэтому вся сетевая логика сцены работает
+ * как есть: в чужой ход ходить нельзя, очередь двигает тот, кто ходил,
+ * чужой выстрел показывается приказом, а итог берётся из снимка.
  *
  * Открыли дуэль — партия собирается с нуля:
  *   1. сцена строится с зерна дуэли — карта, бойцы, первый ход у всех одни;
@@ -26,6 +26,9 @@ const SIM_AI = { weak: 'rookie', mid: 'fighter', strong: 'sniper' };
  *      выстрел), пишется со временем от начала хода — это те же сообщения,
  *      что онлайн шлёт сопернику, — а когда ход затих, на сервер уходят
  *      приказы и снимок итога.
+ * Соперник-бот (server/simbots.mjs): его ход разыгрывает здесь тот же ИИ,
+ * что в бою с ботом, — для игрока это повтор, — и он уходит на сервер
+ * раньше своего (/botturn).
  *
  * Почему не одни приказы: физика идёт по кадровой дельте, и на другом
  * телефоне тот же выстрел ляжет чуть иначе (так же и в онлайне,
@@ -36,15 +39,36 @@ const SIM_AI = { weak: 'rookie', mid: 'fighter', strong: 'sniper' };
  * консоль и на сервер (prevHash со следующим ходом) и играем дальше по
  * истории сервера: она одна на двоих, и земля каждый раз собирается из неё
  * заново, так что расхождение не копится от хода к ходу.
+ *
+ * Экспорты: DUEL_TURN_TIME, duelMatch (MenuScene), DuelSession (GameScene._setupDuel),
+ * turnHash; реэкспорт flushPendingTurns (MenuScene), movesBudget и thin.
+ *
+ * Инварианты:
+ *   • тело хода на сервер — {turn, cmds, state(+frozen[]), hash, prevHash,
+ *     prevTurn, over, winner?}; сервер требует state.turn === turn+1 и
+ *     state.team === turn % 2 (если не конец), cmds ≤ 600, тело ≤ 96 КБ;
+ *   • записи cmds — duelRecord.js; server/bot.mjs (/duellog) читает shot и boom;
+ *   • duelMatch: правила по версии дуэли (rules ≥ 2 — арсенал, ≥ 3 —
+ *     тактика); начатая по старым правилам доигрывается по ним же;
+ *   • сессия живёт одну сцену: GameScene._shutdown её гасит, пересмотр и
+ *     ход соперника перезапускают сцену с новой дуэлью в registry 'duel'.
+ *     После destroy() ожидания (_wait) не кончаются, а сцену больше не зовут;
+ *   • поля, которые читают сцена и тесты: isDuel, phase, ready, started,
+ *     showing, skip, canRewatch, recTeam, duel, opponent, checks, forceShow,
+ *     uploaded, dead (tests/duel.mjs); методы attach, begin, skipShow, noteBoom,
+ *     claimReward и send* — как у NetSession.
  */
 
-/** Описание партии для сцены: башня, как в онлайне, своё зерно. */
+/** Уровень ИИ для хода соперника-бота (server/simbots.mjs SIM_LEVELS). */
+const SIM_AI = { weak: 'rookie', mid: 'fighter', strong: 'sniper' };
+
 /**
  * Дуэль — та же башня, но ход длиннее: никто не ждёт за экраном, а
  * открывают её между делом — осмотреться, пройти, прицелиться.
  */
 export const DUEL_TURN_TIME = 60;
 
+/** Описание партии для сцены: башня, как в онлайне, своё зерно и правила версии дуэли. */
 export function duelMatch(duel) {
   const m = towerMatch(null);
   // Арсенал боя — в дуэлях по новым правилам (сервер: duel.rules >= 2):
@@ -63,87 +87,28 @@ export function duelMatch(duel) {
 const MAX_GAP = 1200;
 /** Дорога до выстрела в повторе — не дольше этого, мс. */
 const SHOW_MAX = 8000;
-/** Шагов в записи хода не больше — иначе ход не влезет в запрос. */
-const MAX_MOVES = 160;
 const POLL_MS = 10_000;
-
-// ------------------------------------------------------------- свёртка
-
-/**
- * Свёртка итога хода: очередь, ветер, бойцы (координаты и здоровье по
- * целым), патроны, ящики, мины, батуты и земля. Земля — не только верхняя
- * кромка (terrain.hash), но и этажи: по каждому восьмому столбцу — где
- * твердь сменяется пустотой, первые восемь раз сверху.
- */
-export function turnHash(scene) {
-  const s = captureState(scene);
-  let h = 2166136261;
-  const mix = (n) => { h ^= n | 0; h = Math.imul(h, 16777619); };
-  mix(s.turn); mix(s.team); mix(s.worm); mix(s.wind); mix(s.over ? 1 : 0);
-  for (const w of s.worms) { mix(w.x); mix(w.y); mix(w.hp); mix(w.alive ? 1 : 0); if (w.guard) mix(7); }
-  for (const row of s.ammo) mixAmmo(mix, row);
-  for (const c of s.crates) { mix(c.x); mix(c.y); mix(c.weapon ?? -1); }
-  for (const m of s.mines) { mix(m.x); mix(m.y); mix(m.armed ? 1 : 0); }
-  for (const sp of s.springs) { mix(sp.x); mix(sp.y); mix(sp.uses ?? -1); }
-  for (const g of s.gas ?? []) { mix(g.x); mix(g.y); mix(g.turns); }
-  const t = scene.terrain;
-  for (let x = 4; x < t.width; x += 8) {
-    let was = 0, flips = 0;
-    for (let y = 0; y < t.height && flips < 8; y++) {
-      const v = t.solid[y * t.width + x];
-      if (v !== was) { mix(y); was = v; flips++; }
-    }
-  }
-  return (h >>> 0).toString(16);
-}
-
-// ------------------------------------------------------- память устройства
-
-const KEY = 'worms.duels.v1';
-
-function readStore() {
-  try {
-    const v = JSON.parse(localStorage.getItem(KEY) ?? 'null');
-    return v && typeof v === 'object' ? { rewarded: [], stats: {}, pending: {}, ...v } : { rewarded: [], stats: {}, pending: {} };
-  } catch { return { rewarded: [], stats: {}, pending: {} }; }
-}
-
-function writeStore(st) {
-  st.rewarded = st.rewarded.slice(-100);
-  try { localStorage.setItem(KEY, JSON.stringify(st)); } catch { /* инкогнито */ }
-}
-
-/** Ход, который не дошёл до сервера: отправим при следующем открытии. */
-export function pendingTurn(id) { return readStore().pending[id] ?? null; }
-
-function setPending(id, payload) {
-  const st = readStore();
-  if (payload) st.pending[id] = payload; else delete st.pending[id];
-  writeStore(st);
-}
+/** Ход не ушёл и после всех попыток — лежит на устройстве (flushPendingTurns). */
+const OFFLINE = 'нет связи — ход отправится, когда откроешь игру снова';
 
 /**
- * Сервер ход рассмотрел и отказал — слать его снова незачем. Сюда не
- * входят 401 (сессия истекла — после входа уйдёт), 408 и 429 (подождать):
- * раньше на них ход выбрасывался, как будто его отвергли.
+ * Свёртка итога хода по живой сцене (формат заморожен — net/hash.js).
+ * state — уже снятый captureState(scene), чтобы не снимать дважды.
  */
-function refused(e) {
-  return e instanceof ApiError && e.status >= 400 && e.status < 500 && ![401, 408, 429].includes(e.status);
+export function turnHash(scene, state = captureState(scene)) {
+  return turnHashOf(state, scene.terrain);
 }
 
-/** Дослать ходы, которые не дошли (оборвалась сеть, закрыли игру). */
-export async function flushPendingTurns() {
-  const st = readStore();
-  for (const [id, payload] of Object.entries(st.pending)) {
-    try {
-      await sendDuelTurn(id, payload);
-      setPending(id, null);
-    } catch (e) {
-      // Сервер ход знает и не примет (не тот ход, дуэль окончена) — забываем
-      if (refused(e)) setPending(id, null);
-    }
-  }
-}
+export { flushPendingTurns } from './duelStore.js';
+export { movesBudget, thin } from './duelRecord.js';
+
+/** Пустая запись хода n: шаги со временем от t0 (begin() его сдвигает). */
+const newRec = (n) => ({ n, t0: performance.now(), cmds: [], lastMove: 0 });
+
+/** Ход в своей копии истории — в том же виде, в каком его отдаёт сервер. */
+const historyEntry = (payload, team) => ({
+  n: payload.turn, team, kind: 'move', cmds: payload.cmds, state: payload.state, hash: payload.hash,
+});
 
 // --------------------------------------------------------------- сессия
 
@@ -151,25 +116,33 @@ export class DuelSession {
   constructor(duel) {
     this.duel = duel;
     this.isDuel = true;
+    this.scene = null;         // attach()
     this.myTeam = duel.me;
     const o = duel.opponent;
     this.opponent = { id: o?.id ?? null, name: o?.name ?? 'Соперник', rating: 1000, skin: o?.skin ?? null, cos: null };
+    // Поля NetSession: «соперник на связи и состояние сверено» — всегда
     this.paired = true;
     this.synced = true;
     this.sceneReady = true;
     this.ready = false;        // история ещё не восстановлена — ходить нельзя
     this.phase = 'replay';     // replay | botplay | play | sent | wait | over
-    this.rec = null;           // запись своего хода
+    this.rec = null;           // запись хода, который сейчас пишется (свой или бота)
     this.started = false;      // игрок начал ход — до этого часы хода стоят
     this.showing = false;      // идёт показ хода — его можно пропустить
     this.skip = false;
+    // «Пропустить» — обещание на одну сессию (сцену): разрешается один раз
     this._skipped = new Promise((resolve) => { this._skipNow = resolve; });
     this.prevHash = null;      // свёртка после последнего восстановленного хода
     this.prevTurn = null;      // и какой это был ход
     this.checks = [];          // [{n, mine, theirs}] — для тестов и отладки
-    this.onPhase = null;       // сцена подписывается: показать «ход отправлен»
     // «Пересмотреть ход»: последний ход показывается заново, даже если он свой
     this.forceShow = Boolean(duel.replayLast);
+    this.botTeam = null;       // команда соперника-бота, пока разыгрываем его ход
+    this._botPayload = null;   // ход бота, ещё не принятый сервером
+    this._botUpload = null;    // первая попытка его отправить (Promise<boolean>)
+    this.polling = false;
+    this.uploaded = false;     // свой ход принят сервером (tests/duel.mjs ждёт его)
+    this.dead = false;         // destroy(): сцена ушла, ожидания и колбэки — всё
   }
 
   /** Есть что пересмотреть, и это не сотрёт начатый ход. */
@@ -185,11 +158,11 @@ export class DuelSession {
   get connected() { return true; }
   get peerLost() { return false; }
   get peerSilence() { return 0; }
-  get myTurn() { return this.scene?.turn.currentTeam === this.myTeam; }
   /** Чей ход сейчас пишется: свой, а пока разыгрывается ход соперника-бота — его. */
   get recTeam() { return this.phase === 'botplay' ? this.botTeam : this.myTeam; }
   get recording() { return (this.phase === 'play' || this.phase === 'botplay') && Boolean(this.rec); }
 
+  // Заглушки NetSession: соперника на связи нет, договариваться не с кем
   requestSync() { return false; }
   sendEmote() {}
   wantRematch() {}
@@ -235,7 +208,6 @@ export class DuelSession {
 
   _setPhase(p) {
     this.phase = p;
-    this.onPhase?.(p);
   }
 
   // ---------------------------------------------------------- восстановление
@@ -249,7 +221,7 @@ export class DuelSession {
     this.botTeam = bt.team;
     s.bots = s.bots ?? [];
     s.bots[bt.team] = new Bot(s, SIM_AI[bt.level] ?? 'fighter');
-    this.rec = { n: this.duel.turn, t0: performance.now(), cmds: [], lastMove: 0 };
+    this.rec = newRec(this.duel.turn);
     this.ready = true;
     this.started = true;
     s.turn.timeLeft = s.turnTime;
@@ -261,35 +233,23 @@ export class DuelSession {
   /** Бот сходил: ход — на сервер от его имени, а здесь — сразу свой ход. */
   _botDone() {
     const s = this.scene;
-    this._flushMove();
-    const state = captureState(s);
-    state.frozen = s.worms.map((w) => (w.frozen ? 1 : 0));
-    const over = s.turn.state === STATE.OVER;
-    const payload = {
-      turn: this.rec.n, cmds: thin(this.rec.cmds, movesBudget(state)), state, hash: turnHash(s), prevHash: this.prevHash, prevTurn: this.prevTurn,
-      over, ...(over ? { winner: s.checkVictory() ?? -1 } : {}),
-    };
-    this.prevHash = payload.hash;
-    this.prevTurn = payload.turn;
+    const payload = this._turnPayload();
     if (s.bots) s.bots[this.botTeam] = null;
     this.duel = { ...this.duel, turn: payload.turn + 1, botTurn: null,
-      turns: [...(this.duel.turns ?? []), { n: payload.turn, team: this.botTeam, kind: 'move', cmds: payload.cmds, state, hash: payload.hash }] };
-    this._botUpload = sendDuelBotTurn(this.duel.id, payload)
-      .then((r) => { if (r?.duel) this.duel = { ...this.duel, ...r.duel, turns: this.duel.turns }; })
-      .catch((e) => { console.warn('[duel] ход соперника не записан', e.message); });
+      turns: [...(this.duel.turns ?? []), historyEntry(payload, this.botTeam)] };
+    // Ход бота лежит на устройстве, пока сервер его не принял: без него
+    // сервер не примет и следующий свой ход (см. _upload, flushPendingTurns)
+    this._botPayload = payload;
+    setPending(this.duel.id, payload, 'pendingBot');
+    this._botUpload = this._sendBot(payload);
     this.rec = null;
-    if (over) {
-      this._botUpload.then(() => this.scene?.onDuelSent?.(true));
+    if (payload.over) {
+      this._botUpload.then((ok) => { if (!this.dead) this.scene?.onDuelSent?.(ok, ok ? '' : OFFLINE); });
       this._setPhase('over');
       return;
     }
     // Свой ход — как после повтора: часы стоят, пока не начал
-    this.rec = { n: payload.turn + 1, t0: performance.now(), cmds: [], lastMove: 0 };
-    s.turn.timeLeft = s.turnTime;
-    this.started = false;
-    this.ready = true;
-    this._setPhase('play');
-    s.onTurnBegin?.();
+    this._startOwnTurn(payload.turn + 1, true);
   }
 
   async replay() {
@@ -341,6 +301,7 @@ export class DuelSession {
     s.explosionLog = [];
   }
 
+  /** Сверить свёртку восстановленного хода с записанной на сервере. */
   _check(t) {
     if (!t.hash) return;
     const mine = turnHash(this.scene);
@@ -364,7 +325,6 @@ export class DuelSession {
     await this._pause(t.kind === 'skip' ? 1400 : 700);
     if (t.kind === 'skip') { this.showing = false; this._pass(); return; }
     const cmds = (t.cmds ?? []).slice().sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
-    let at = cmds[0]?.at ?? 0;
     let shot = false;
     // Соперник мог ходить минуту — смотреть это минуту незачем: дорога до
     // выстрела сжимается до SHOW_MAX, сам выстрел идёт в обычном темпе
@@ -377,7 +337,6 @@ export class DuelSession {
       if (this.dead) return;
       if (this.skip) break;
       const gap = gaps[i] * (firstShot < 0 || i <= firstShot ? speed : 1);
-      at = c.at ?? at;
       if (c.k === 'move' && last && gap > 40 && smoothable(last, c.m)) {
         // Шаги записаны раз в 100 мс: показывать их как есть — боец прыгал
         // рывками. Ведёт его сцена — каждый кадр, по настоящим часам
@@ -427,15 +386,9 @@ export class DuelSession {
         console.warn('[duel] очередь не сошлась с сервером', s.turn.turnNumber, d.turn, s.turn.currentTeam);
         s.turn.turnNumber = d.turn;
       }
-      this.rec = { n: d.turn, t0: performance.now(), cmds: [], lastMove: 0 };
-      // Часы хода — полные и стоят, пока игрок не начал (begin): дуэль
-      // открывают между делом, и ход не должен уходить, пока смотришь на поле
-      s.turn.timeLeft = s.turnTime;
-      this.started = false;
-      this.ready = true;
-      this._setPhase('play');
-      // Начало своего хода: заморозка, подсказка «твой ход», вибрация
-      if ((d.turns ?? []).length) s.onTurnBegin?.();
+      // Начало своего хода (заморозка, подсказка «твой ход», вибрация) — если
+      // это не первый ход дуэли
+      this._startOwnTurn(d.turn, (d.turns ?? []).length > 0);
       return;
     }
     this._setPhase('wait');
@@ -443,6 +396,21 @@ export class DuelSession {
   }
 
   // ------------------------------------------------------------- свой ход
+
+  /**
+   * Свой ход n: часы хода — полные и стоят, пока игрок не начал (begin):
+   * дуэль открывают между делом, и ход не должен уходить, пока смотришь на
+   * поле. notify — позвать сцену onTurnBegin.
+   */
+  _startOwnTurn(n, notify) {
+    const s = this.scene;
+    this.rec = newRec(n);
+    s.turn.timeLeft = s.turnTime;
+    this.started = false;
+    this.ready = true;
+    this._setPhase('play');
+    if (notify) s.onTurnBegin?.();
+  }
 
   _at() { return Math.round(performance.now() - this.rec.t0); }
 
@@ -471,7 +439,7 @@ export class DuelSession {
     r.cmds.push({ k: 'move', at: t, m });
   }
 
-  /** Отложенный шаг — в запись: перед выстрелом и в конце хода. */
+  /** Отложенный шаг — в запись: перед выстрелом, делением и в конце хода. */
   _flushMove() {
     const r = this.rec;
     if (!r?.pending) return;
@@ -504,51 +472,86 @@ export class DuelSession {
     this.rec.cmds.push({ k: 'split', at: this._at(), turn: m.turn, t: m.t });
   }
 
-  /** Ход отыгран и очередь передана — на сервер. */
+  /** Ход отыгран и очередь передана — на сервер (ход бота — от его имени). */
   sendState(actedTeam) {
     if (this.phase === 'botplay' && actedTeam === this.botTeam && this.rec) { this._botDone(); return; }
     if (this.phase !== 'play' || actedTeam !== this.myTeam || !this.rec) return;
-    const s = this.scene;
-    this._flushMove();
-    const state = captureState(s);
-    state.frozen = s.worms.map((w) => (w.frozen ? 1 : 0));
-    const over = s.turn.state === STATE.OVER;
-    const payload = {
-      turn: this.rec.n, cmds: thin(this.rec.cmds, movesBudget(state)), state, hash: turnHash(s), prevHash: this.prevHash, prevTurn: this.prevTurn,
-      over, ...(over ? { winner: s.checkVictory() ?? -1 } : {}),
-    };
-    this.prevHash = payload.hash;
-    this.prevTurn = payload.turn;
+    const payload = this._turnPayload();
     this.ready = false;
     this.rec = null;
     this._saveStats();
     setPending(this.duel.id, payload);
-    this._setPhase(over ? 'over' : 'sent');
+    this._setPhase(payload.over ? 'over' : 'sent');
     this._upload(payload);
   }
 
+  /**
+   * Тело хода для сервера из текущей записи и сцены: приказы (прорежены
+   * под размер запроса), снимок итога с заморозкой, свёртка хода и свёртка
+   * последнего восстановленного (prevHash, prevTurn — по ним сервер видит
+   * расхождение). Сдвигает prevHash/prevTurn на этот ход.
+   */
+  _turnPayload() {
+    const s = this.scene;
+    this._flushMove();
+    const state = captureState(s);
+    state.frozen = s.worms.map((w) => (w.frozen ? 1 : 0));
+    const isOver = s.turn.state === STATE.OVER;
+    const payload = {
+      turn: this.rec.n, cmds: thin(this.rec.cmds, movesBudget(state)), state, hash: turnHash(s, state),
+      prevHash: this.prevHash, prevTurn: this.prevTurn,
+      over: isOver, ...(isOver ? { winner: s.checkVictory() ?? -1 } : {}),
+    };
+    this.prevHash = payload.hash;
+    this.prevTurn = payload.turn;
+    return payload;
+  }
+
+  /**
+   * Ход соперника-бота — на сервер.
+   * @returns {Promise<boolean>} true — сервер его принял (или отверг насовсем);
+   *   false — нет сети, ход остался на устройстве
+   */
+  _sendBot(payload) {
+    const id = this.duel.id;
+    const done = () => { setPending(id, null, 'pendingBot'); this._botPayload = null; return true; };
+    return sendDuelBotTurn(id, payload)
+      .then((r) => { if (r?.duel) this.duel = { ...this.duel, ...r.duel, turns: this.duel.turns }; return done(); })
+      .catch((e) => {
+        console.warn('[duel] ход соперника не записан', e.message);
+        return refused(e) ? done() : false;
+      });
+  }
+
+  /** Свой ход — на сервер; сеть — ещё пять попыток, потом он ждёт на устройстве. */
   async _upload(payload, tries = 0) {
     try {
-      // Ход соперника-бота, разыгранный здесь, должен уйти первым
+      // Ход соперника-бота, разыгранный здесь, должен уйти первым. Не дошёл —
+      // ещё раз: без него сервер ответил бы «этот ход уже не твой», и свой
+      // ход пропал бы
       if (this._botUpload) { await this._botUpload; this._botUpload = null; }
+      if (this._botPayload && !(await this._sendBot(this._botPayload))) throw new ApiError('сервер недоступен', 0);
       const r = await sendDuelTurn(this.duel.id, payload);
       setPending(this.duel.id, null);
-      this.duel = { ...this.duel, ...r.duel, turns: [...(this.duel.turns ?? []), { n: payload.turn, team: this.myTeam, kind: 'move', cmds: payload.cmds, state: payload.state, hash: payload.hash }] };
+      this.duel = { ...this.duel, ...r.duel, turns: [...(this.duel.turns ?? []), historyEntry(payload, this.myTeam)] };
       this.uploaded = true;
+      // Сессию закрыли, пока ход летел (ушли в меню, открыли другую дуэль):
+      // сцена уже другая, ход на сервере — ей сообщать нечего
+      if (this.dead) return undefined;
       this.scene?.onDuelSent?.(true);
       if (!payload.over) this._poll();
     } catch (e) {
       if (refused(e)) {
         setPending(this.duel.id, null);
-        this.scene?.onDuelSent?.(false, e.message);
-        return;
+        if (!this.dead) this.scene?.onDuelSent?.(false, e.message);
+        return undefined;
       }
       // Сеть: пробуем ещё, ход лежит на устройстве и уйдёт при следующем открытии
       if (tries < 5 && !this.dead) {
         await new Promise((r) => setTimeout(r, 2000 * (tries + 1)));
         return this._upload(payload, tries + 1);
       }
-      this.scene?.onDuelSent?.(false, 'нет связи — ход отправится, когда откроешь игру снова');
+      if (!this.dead) this.scene?.onDuelSent?.(false, OFFLINE);
     }
     return undefined;
   }
@@ -557,6 +560,7 @@ export class DuelSession {
    * Ждём соперника, глядя в дуэль: раз в десять секунд спрашиваем сервер.
    * Сходил — сцена собирается заново и показывает его ход. Пока мы
    * спрашиваем, сервер знает, что мы смотрим, и бот нам не пишет.
+   * Ответ — дуэль целиком, с историей ходов (fetchDuel).
    */
   async _poll() {
     if (this.polling) return;
@@ -580,70 +584,17 @@ export class DuelSession {
 
   /** Монеты, опыт и задания за дуэль — один раз на устройстве. @returns {boolean} можно ли дать */
   claimReward() {
-    const st = readStore();
-    if (st.rewarded.includes(this.duel.id)) return false;
-    st.rewarded.push(this.duel.id);
-    delete st.stats[this.duel.id];
-    writeStore(st);
-    return true;
+    return markRewarded(this.duel.id);
   }
 
   /** Попадания и урон для заданий копятся через все свои ходы этой дуэли. */
   _loadStats() {
-    const saved = readStore().stats[this.duel.id];
+    const saved = loadStats(this.duel.id);
     if (saved && this.scene?.battleStats) Object.assign(this.scene.battleStats, saved);
   }
 
   _saveStats() {
-    const st = readStore();
-    st.stats[this.duel.id] = { ...this.scene.battleStats };
-    writeStore(st);
+    saveStats(this.duel.id, this.scene.battleStats);
   }
 }
 
-/**
- * Сколько шагов влезет в запрос: сервер берёт ход до 96 КБ, снимок
- * поля тоже там. Шаг в JSON — около 150 байт.
- */
-export function movesBudget(state) {
-  const room = 80_000 - JSON.stringify(state ?? {}).length;
-  return Math.max(MAX_MOVES, Math.min(400, Math.floor(room / 150)));
-}
-
-/**
- * Шагов слишком много — прореживаем, но так, чтобы движение не пропадало:
- * всегда остаются первый и последний шаг, смена троса, повиса, оружия и
- * бойца (раньше прореживание выкидывало их, и рывок по тросу в повторе
- * исчезал), шаг прямо перед выстрелом и делением ракеты. Из остальных —
- * сначала уходят те, где боец стоял и только вёл прицел, потом — через один.
- */
-export function thin(cmds, max = MAX_MOVES) {
-  const moves = cmds.filter((c) => c.k === 'move');
-  if (moves.length <= max) return cmds;
-  const keep = new Set();
-  const key = (m) => `${m.worm}|${m.zip}|${m.hang}|${m.weapon}`;
-  moves.forEach((c, i) => {
-    const prev = moves[i - 1], next = moves[i + 1];
-    if (!prev || !next || key(prev.m) !== key(c.m) || key(next.m) !== key(c.m)) keep.add(c);
-  });
-  cmds.forEach((c, i) => {
-    if (c.k === 'move' || i === 0) return;
-    const before = cmds.slice(0, i).findLast((x) => x.k === 'move');
-    if (before) keep.add(before);
-  });
-  // Остальные: сперва — где боец сдвинулся, потом — где только целился
-  const rest = moves.filter((c) => !keep.has(c));
-  const moved = rest.filter((c, i) => {
-    const p = moves[moves.indexOf(c) - 1]?.m;
-    return p && (p.x !== c.m.x || p.y !== c.m.y);
-  });
-  const still = rest.filter((c) => !moved.includes(c));
-  for (const group of [moved, still]) {
-    const room = max - keep.size;
-    if (room <= 0) break;
-    if (group.length <= room) { group.forEach((c) => keep.add(c)); continue; }
-    const step = group.length / room;
-    for (let j = 0; j < room; j++) keep.add(group[Math.floor(j * step)]);
-  }
-  return cmds.filter((c) => c.k !== 'move' || keep.has(c));
-}

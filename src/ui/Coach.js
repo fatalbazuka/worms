@@ -1,15 +1,8 @@
-import { CFG, DEPTH } from '../config.js';
-import { WEAPONS } from '../weapons/index.js';
-import { font } from './theme.js';
-import { haptic } from '../platform/telegram.js';
-import { solveShot, placeTarget } from './coachAim.js';
-import { markTipsSeen } from './Tips.js';
-import { ARM_DIST } from '../entities/Projectile.js';
-
 /**
  * Пошаговая тренировка новичка — в испытании «Первый выстрел» (match.tutorial).
- * Сначала самое весёлое — взрыв, потом остальное, по одному приёму за раз.
- * Правила — те же, что в бою на башне (тактика: GameScene.tactics):
+ * Создаёт GameScene только на телефоне с рогаткой (slingAim, раскладка
+ * compact у Hud). Сначала самое весёлое — взрыв, потом остальное, по одному
+ * приёму за раз. Правила — те же, что в бою на башне (тактика: GameScene.tactics):
  *
  *   1. shoot   — базука в руке (взрыв сразу, без запала): потянуть рычаг от мишени и отпустить;
  *   2. retreat — три секунды отхода после выстрела: увести бойца стиком;
@@ -18,16 +11,36 @@ import { ARM_DIST } from '../entities/Projectile.js';
  *   5. guard   — дважды тапнуть 🛡 на ленте: окопаться до своего хода;
  *   6. finish  — добить мишень; после промаха «палец» показывает точный жест.
  *
- * Мишень живучая (100 жизней, граната снимает 50), так что первый выстрел
- * её почти никогда не добивает, а если добьёт — тоже хорошо: урок короче,
- * ходьбе и тросу научат подсказки в следующих боях.
+ * Мишень живучая: первый выстрел базукой (до 45 урона) её почти никогда не
+ * добивает, а если добьёт — тоже хорошо: урок короче, ходьбе и тросу научат
+ * подсказки в следующих боях.
  *
  * Шаг засчитывается сам, как только игрок это сделал. Над шагом — панель с
  * номером и одной строкой, к нужному месту прыгает стрелка. Пока целишься,
- * ход не сгорает; на шагах ходьбы, прыжка и троса рычаг заперт — случайно
- * выстрелить посреди урока значит пропустить его. Звезда за испытание и
- * всё, что дальше, — как у обычного «Первого выстрела».
+ * ход не сгорает; на шагах без выстрела (отход, ходьба, трос, окоп) рычаг
+ * заперт — случайно выстрелить посреди урока значит пропустить его. Звезда
+ * за испытание и всё, что дальше, — как у обычного «Первого выстрела».
+ *
+ * Наружу: lockShot, wantsSlingHint, wantsHookHint (GameScene, Hud,
+ * AimController), aimSolution (AimController._drawSlingHint), panelBottom
+ * (Fx.turnPlate встаёт под панель), onShot() и update() — GameScene.
+ *
+ * Подводные камни:
+ * - Единственное место, где UI меняет игру, — и только потому, что тренировка
+ *   офлайн: update() держит turn.timeLeft ≥ 25 и даёт базуку, placeTarget
+ *   (coachAim.js) один раз переставляет мишень. Своя команда — всегда 0.
+ * - Раскладка считается один раз в _build() по геометрии Hud (лента,
+ *   арсенал, serviceLeft) и после GameScene.relayout() не пересчитывается.
+ * - Русские тексты шагов — ключи словаря src/i18n/en.js.
  */
+import { CFG, DEPTH } from '../config.js';
+import { WEAPONS } from '../weapons/index.js';
+import { font, drawHintCard, UI } from './theme.js';
+import { haptic } from '../platform/telegram.js';
+import { solveShot, placeTarget } from './coachAim.js';
+import { markTipsSeen } from './Tips.js';
+import { ARM_DIST } from '../entities/Projectile.js';
+
 const STEPS = [
   { id: 'shoot', title: 'Выстрел', text: 'Тяни жёлтый рычаг ОТ мишени и отпусти. Бей издалека: вплотную ракета не взводится' },
   { id: 'retreat', title: 'Отход', text: 'После выстрела — 3 секунды уйти в укрытие. Веди стик!' },
@@ -62,13 +75,13 @@ export class Coach {
     const s = this.scene;
     const W = CFG.VIEW_W;
     const hud = s.hud;
-    const topH = (hud.strip ? hud.strip.y + hud.strip.r + 10 : 110);
+    const topH = (hud.strip ? hud.stripBottom + 10 : 110);
     const L = this._layout(W, topH);
     const y = L.y;
     const fix = (o, d = DEPTH.HUD + 6) => { s.rig.ui(o.setScrollFactor(0).setDepth(d)); this.items.push(o); return o; };
     this.panel = fix(s.add.graphics());
     this.titleText = fix(s.add.text(L.cx, y + L.titleY, '', font(L.title, 800, '#5a4413')).setOrigin(0.5, 0), DEPTH.HUD + 7);
-    this.bodyText = fix(s.add.text(L.cx, y + L.bodyY, '', font(L.body, 800, '#1a1408'))
+    this.bodyText = fix(s.add.text(L.cx, y + L.bodyY, '', font(L.body, 800, UI.ink))
       .setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(L.w - L.pad * 2), DEPTH.HUD + 7);
     this.arrow = fix(s.add.graphics(), DEPTH.HUD + 8);
     this.cheer = fix(s.add.text(L.cx, L.cheerY, '', font(40, 800, '#8ef0a0')).setOrigin(0.5).setStroke('#10131a', 6).setAlpha(0), DEPTH.HUD + 8);
@@ -102,8 +115,9 @@ export class Coach {
     const port = { y: 214, x: 28, w: W - 56, title: 23, body: 28, titleY: 14, bodyY: 50, pad: 17, tail: 18 };
     if (W <= CFG.VIEW_H) return { ...port, cx: W / 2, cheerY: port.y + 190 };
     const st = hud.strip;
+    // Между кнопкой арсенала (плашка 60, buttons.arsenal — её центр) и «☺ ⋯»
     const left = (hud.buttons?.arsenal?.x ?? 0) + 30 + 16;
-    const right = W - 14 - 60 - 68 - 18;
+    const right = hud.serviceLeft - 18;
     const land = { title: 18, body: 24, titleY: 7, bodyY: 29, pad: 22, tail: 9 };
     // Полосы не хватает (узкий экран) — под ней, но тоже компактно
     const inStrip = st && right - left >= 520;
@@ -191,7 +205,7 @@ export class Coach {
   /** Мировая точка → координаты интерфейса. */
   _ui(x, y) {
     const r = this.scene.rig;
-    return [r.uiX(x), (y - r.viewTop) * r.zoom - CFG.FRAME.top];
+    return [r.uiX(x), r.uiY(y)];
   }
 
   update() {
@@ -305,8 +319,7 @@ export class Coach {
     g.clear();
     this.panelBottom = y + h;
     const r = L.title < 20 ? 14 : 18;
-    g.fillStyle(0xffe27a, mine ? 0.97 : 0.6).fillRoundedRect(L.x, y, L.w, h, r);
-    g.lineStyle(3, 0x1a1408, 0.9).strokeRoundedRect(L.x, y, L.w, h, r);
+    drawHintCard(g, L.x, y, L.w, h, r, mine ? 0.97 : 0.6);
     // Кружки шагов
     const right = L.x + L.w - (L.title < 20 ? 18 : 28);
     const dy = L.title < 20 ? 15 : 24;

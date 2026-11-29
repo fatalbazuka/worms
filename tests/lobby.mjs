@@ -1,7 +1,8 @@
 /**
  * Лобби и подбор соперника.
  *
- *   node tests/lobby.mjs http://127.0.0.1:5187
+ *   node tests/run.mjs lobby
+ *   node tests/lobby.mjs http://127.0.0.1:5173   (против уже поднятого сервера)
  *
  * Два браузера заходят в лобби, оба жмут «Быстрый бой» и обязаны сойтись
  * в одной комнате — без сервера, без арбитра и не договариваясь. Здесь же
@@ -12,18 +13,13 @@
  * проверяется логика лобби, а не транспорт.
  */
 import { chromium } from 'playwright';
-import { launchOptions } from './browser.mjs';
+import { checker, launchOptions, waitMenu, watchErrors } from './browser.mjs';
 
 const URL = process.argv[2] || 'http://127.0.0.1:5173';
 const LAG = 40;
 
-const failures = [];
+const { check, failures } = checker();
 const errors = [];
-
-function check(name, ok, detail = '') {
-  console.log(`${ok ? '  ok  ' : ' FAIL '} ${name}${detail ? ` — ${detail}` : ''}`);
-  if (!ok) failures.push(name);
-}
 
 const launch = () => chromium.launch(
   launchOptions(),
@@ -34,13 +30,7 @@ const pages = [];
 
 for (let i = 0; i < 2; i++) {
   const page = await browsers[i].newPage({ viewport: { width: 1280, height: 720 } });
-  page.on('pageerror', (e) => errors.push(`[${i}] pageerror: ${e.message}`));
-  page.on('console', (m) => {
-    const t = m.text();
-    if (m.type() === 'error' && !t.includes('Failed to load resource')) {
-      errors.push(`[${i}] console: ${t}`);
-    }
-  });
+  watchErrors(page, errors, `[${i}] `);
 
   // Транспорт общий на все каналы: лобби и партия разведены по комнате,
   // как и в настоящем сервисе.
@@ -79,14 +69,9 @@ for (let i = 0; i < 2; i++) {
 }
 const [A, B] = pages;
 
-const menuReady = (p) => p.waitForFunction(
-  () => window.__WORMS__?.scene.isActive('Menu')
-    && Object.keys(window.__WORMS__.scene.getScene('Menu').buttons).length > 0,
-  null, { timeout: 40000 },
-);
+const menuReady = (p) => waitMenu(p);
 await Promise.all(pages.map(menuReady));
 
-const menu = (p) => p.evaluate(() => window.__WORMS__.scene.getScene('Menu'));
 const call = (p, fn) => p.evaluate(fn);
 
 // --- лобби видит соседа ---
