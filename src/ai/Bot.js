@@ -1,10 +1,12 @@
 import { CFG } from '../config.js';
 import { WEAPONS } from '../weapons/index.js';
-import {
-  InstantWeapon, BatWeapon, PlacedWeapon, MineWeapon, AirstrikeWeapon, TeleportWeapon, ClusterWeapon,
-} from '../weapons/Weapon.js';
-import { simulateFlight, muzzle } from './ballistics.js';
-import { ARM_DIST } from '../entities/Projectile.js';
+import { ClusterWeapon } from '../weapons/Weapon.js';
+import { BOT_LEVELS, MOVE_WEAPONS, kindOf } from './levels.js';
+import { positionMethods } from './position.js';
+import { solverMethods } from './solvers.js';
+import { scoringMethods } from './scoring.js';
+
+export { BOT_LEVELS };
 
 /**
  * Бот.
@@ -49,54 +51,57 @@ import { ARM_DIST } from '../entities/Projectile.js';
  * выстрел оттуда. Трос тратится, только если с новой точки заметно лучше.
  * Не достать ниоткуда, а телепорт есть — бот переносится туда, откуда
  * следующим ходом будет хороший выстрел.
+ *
+ * УСТРОЙСТВО. Класс Bot собран из групп методов (все — на Bot.prototype):
+ *   Bot.js       — ход по фазам (update и _think/_walk/_zip/_aim/_charge/
+ *                  _giveUp), план хода (decide), выбор цели и ствола,
+ *                  промах по уровню (withError), случайности хода (mind);
+ *   levels.js    — BOT_LEVELS, цена патрона, kindOf (как обращаться со стволом);
+ *   position.js  — куда дойти ногами и подтянуться тросом;
+ *   solvers.js   — лучший выстрел одним стволом по одной цели (solve*);
+ *   scoring.js   — оценка исхода полёта (score*), шкала SCORE.
+ *
+ * КТО ЗОВЁТ. GameScene создаёт Bot(scene, level) на команду бота и каждый
+ * кадр его хода зовёт update(realDt, dt); в начале хода — reset().
+ * net/duel.js _botTurn — так же для хода соперника-бота в дуэли (его
+ * команды пишутся как ход человека). Снаружи читают и зовут как API:
+ * tests/single.mjs — solve(shooter, target, 0); tools/sim/agent.js —
+ * наследник SimBot переопределяет bestShot, зовёт targetScore,
+ * weaponChoices, solve, читает phase и level, оборачивает
+ * Bot.prototype.decide; tools/sim/bench-bot.mjs — decide, noHook, noWalk;
+ * tools/ads/* — solve. Имена методов и полей не менять; новые методы — на
+ * prototype (не стрелками в конструкторе), иначе подмены перестанут работать.
+ *
+ * ЧТО НУЖНО ОТ СЦЕНЫ: turn.{activeWorm, weaponIndex, setWeaponIndex, ammoOf,
+ * shotsLeft, state, retreating, weapon, endTurn, turnNumber}; aimAngle,
+ * charging, charge, beginCharge(), releaseCharge(), projectiles; tryHook,
+ * canHook, hookAnchor, hooksLeft; rules.flood, tactics, wind, worms;
+ * terrain.{raycast, surfaceYAt, solidAt, solid, width, height}; turnRng.
+ * От бойца — x, y, centerY, team, health, guard, alive, grounded, zip,
+ * facing, walk, footYAt, bodyClear, supported, zipEnd, containsPoint.
+ *
+ * ИНВАРИАНТЫ.
+ *   • Порядок и число вызовов scene.turnRng: mind() тянет лениво, по одному
+ *     на ствол в порядке weaponChoices; withError — угол, потом сила. От
+ *     этого зависят воспроизводимые симуляции (docs/ascent-curve.md,
+ *     docs/sim-report.md) — изменил порядок, перемеряй.
+ *   • Шкала оценки — в scoring.js; пороги здесь (12, 14, 30, 40, 60, 110,
+ *     150, here·0.6−10) рассчитаны на неё.
+ *   • weaponChoices ставит бесконечные стволы (startAmmo === null —
+ *     «базука») первыми: worthTrying отсекает остальное по её оценке.
+ *   • CFG.WATER_Y / DROWN_Y читаются живыми: потоп двигает их по ходу боя.
+ *
+ * ИЗВЕСТНЫЕ ПРОБЛЕМЫ (оставлены нарочно — исправление меняет выбор бота и
+ * замеры docs/ascent-curve.md):
+ *   • decide: точки троса и «ближе к цели» считаются от последней точки
+ *     ходьбы, а не от места бойца (позиция возвращается только после блока
+ *     троса). Исправление — вернуть worm.x/y сразу после цикла ходьбы.
+ *   • Бот тянет из scene.turnRng — того же потока, что разлёт кассеты и
+ *     ящики. При повторе хода бота в дуэли из команд (бота там нет) бомблеты
+ *     ложатся иначе, пока снимок не выровняет. Исправление — свой поток
+ *     бота (subRng от зерна и номера хода).
+ *   • Монстров бот не видит: foes() — только бойцы (SimBot добавляет их сам).
  */
-
-export const BOT_LEVELS = {
-  // Мишень для испытаний: стоит и пропускает ход
-  dummy: {
-    id: 'dummy', name: 'Мишень', passive: true,
-    angleErr: 0, powerErr: 0, coarse: 0, refine: 0, weapons: [], selfRisk: 0, moves: false,
-  },
-  // sense — с какой вероятностью за ход вспоминает про каждый не-базучный
-  // ствол; pickNoise — шум в оценке ствола: выбирает не всегда лучший
-  rookie: {
-    id: 'rookie', name: 'Новичок',
-    angleErr: 0.10, powerErr: 0.13, coarse: 7, refine: 0,
-    weapons: ['bazooka', 'grenade'], selfRisk: 90, moves: false,
-    sense: 0.3, pickNoise: 24,
-  },
-  fighter: {
-    id: 'fighter', name: 'Боец',
-    angleErr: 0.045, powerErr: 0.06, coarse: 11, refine: 1,
-    weapons: ['bazooka', 'grenade', 'cluster', 'shotgun', 'bat', 'banana', 'sticky', 'mortar',
-      'mine', 'dynamite', 'homing', 'boomerang', 'airstrike', 'weight', 'teleport'],
-    selfRisk: 70, moves: true, sense: 0.75, pickNoise: 9,
-  },
-  sniper: {
-    id: 'sniper', name: 'Снайпер',
-    angleErr: 0.015, powerErr: 0.02, coarse: 15, refine: 2,
-    weapons: ['bazooka', 'grenade', 'cluster', 'mole', 'shotgun', 'bat', 'banana', 'holy', 'sticky',
-      'mortar', 'mine', 'dynamite', 'homing', 'boomerang', 'airstrike', 'weight', 'teleport'],
-    selfRisk: 55, moves: true, sense: 1, pickNoise: 0,
-  },
-};
-
-/** Во что боту обходится патрон: бесконечная базука — даром, остальное по редкости. */
-const AMMO_COST = { common: 4, rare: 8, epic: 12, legendary: 18 };
-/** Чем прикидывать выстрел с чужой точки (ходьба, трос, телепорт): дешёвое в расчёте. */
-const MOVE_WEAPONS = ['bazooka'];
-
-/** Как бот обращается с этим стволом; null — никак. */
-function kindOf(w) {
-  if (w instanceof BatWeapon) return 'bat';
-  if (w instanceof InstantWeapon) return 'beam';
-  if (w instanceof AirstrikeWeapon) return 'air';
-  if (w instanceof TeleportWeapon) return 'teleport';
-  if (w instanceof PlacedWeapon) return 'placed';
-  if (w instanceof MineWeapon) return w.projectile.deploy === 'mine' ? 'mine' : null;
-  if (w.retreat > 0) return null;          // батут — не для бота
-  return 'ballistic';
-}
 
 export class Bot {
   constructor(scene, level = 'fighter') {
@@ -105,133 +110,147 @@ export class Bot {
     this.reset();
   }
 
+  /** Начало хода: чистый план, трос и ноги снова разрешены, случайности — заново. */
   reset() {
     this.plan = null;
     this.phase = 'idle';
     this.timer = 0;
     this.noHook = false;
     this.noWalk = false;
+    this.lastX = 0;           // где стоял кадр назад (фаза walk)
+    this.stuck = 0;           // сколько секунд не сдвинулся с места (фаза walk)
     this._mind = null;
   }
+
+  // ------------------------------------------------------------ ход по фазам
 
   /**
    * Ход бота по шагам, чтобы он не «телепортировал» выстрел: сначала пауза
    * на раздумье, потом видимый доворот прицела, потом сам выстрел.
    *
+   * Фазы (строки читает tools/sim/agent.js): idle → think → (walk | zip)* →
+   * aim → charge → done; give-up — стрелять некуда, ход отдаётся.
+   *
    * dt — системные часы (пауза, доворот, заряд), walkDt — игровые: ноги
    * идут той же физикой, что у игрока, и на медленном телефоне не бегут.
    */
   update(dt, walkDt = dt) {
-    const scene = this.scene;
-    const worm = scene.turn.activeWorm;
+    const worm = this.scene.turn.activeWorm;
     if (!worm || !worm.alive) return;
 
     this.timer += dt;
 
     switch (this.phase) {
-      case 'idle':
-        this.phase = 'think';
-        this.timer = 0;
-        break;
-
-      case 'think':
-        if (this.timer < CFG.BOT_THINK) break;
-        if (this.level.passive) { this.phase = 'give-up'; this.timer = 0; break; }
-        this.plan = this.decide(worm, { allowMove: this.level.moves });
-        if (!this.plan) { this.phase = 'give-up'; this.timer = 0; break; }
-        if (this.plan.hookTo) { this._startHook(); break; }
-        if (this.plan.moveTo != null) {
-          this.phase = 'walk';
-          this.timer = 0;
-          this.lastX = worm.x;
-          this.stuck = 0;
-          break;
-        }
-        this._toAim(worm);
-        break;
-
-      case 'walk': {
-        // Идём ногами, как игрок: теми же шагами по склону. Дошли, упёрлись
-        // или идём слишком долго — целимся заново уже с того места, где стоим
-        const dx = this.plan.moveTo - worm.x;
-        const moved = Math.abs(worm.x - this.lastX);
-        this.lastX = worm.x;
-        this.stuck = moved < 0.2 ? this.stuck + dt : 0;
-        if (Math.abs(dx) <= 3 || this.stuck > 0.5 || this.timer > 3.5 || !worm.grounded) {
-          if (!worm.grounded && this.timer < 4.5) break;     // докатимся — тогда целимся
-          this.plan = this.decide(worm, { allowMove: false });
-          if (!this.plan) { this.phase = 'give-up'; this.timer = 0; break; }
-          // Пока шли, подошла вода: план — только трос наверх (без ствола),
-          // целиться им нечем. Пускаем трос, как из раздумья
-          if (this.plan.hookTo) { this._startHook(); break; }
-          this._toAim(worm);
-          break;
-        }
-        worm.walk(dx > 0 ? 1 : -1, walkDt);
-        break;
-      }
-
-      case 'zip':
-        // Летим по тросу; долетели — короткая пауза и целимся с нового места
-        if (worm.zip || this.timer < 0.35) break;
-        // Крюки ещё есть — можно подтянуться и второй раз, ногами уже не идём
-        this.noWalk = true;
-        this.plan = this.decide(worm, { allowMove: scene.hooksLeft > 0 });
-        if (!this.plan) { this.phase = 'give-up'; this.timer = 0; break; }
-        if (this.plan.hookTo) {
-          const ok = scene.tryHook(this.plan.hookTo.x, this.plan.hookTo.y);
-          if (ok) { this.timer = 0; break; }
-          // Не зацепился — трос больше не пробуем: иначе у воды decide снова
-          // вернул бы план «только трос», а целиться им нечем
-          this.noHook = true;
-          this.plan = this.decide(worm, { allowMove: false });
-          if (!this.plan) { this.phase = 'give-up'; this.timer = 0; break; }
-        }
-        this._toAim(worm);
-        break;
-
-      case 'aim': {
-        // Доводим ствол с той же скоростью, с какой это делает игрок
-        const diff = this.plan.angle - scene.aimAngle;
-        const step = CFG.AIM_ANGLE_RATE * dt;
-        if (Math.abs(diff) <= step) {
-          scene.aimAngle = this.plan.angle;
-          this.phase = 'charge';
-          this.timer = 0;
-        } else {
-          scene.aimAngle += Math.sign(diff) * step;
-        }
-        break;
-      }
-
-      case 'charge':
-        // Заряд копится видимо, как у игрока на удержании кнопки
-        if (!scene.charging) scene.beginCharge();
-        if (scene.charge >= this.plan.power) {
-          scene.releaseCharge();
-          // Сплит-ракета: «тап» в нужный момент полёта — тем же полем,
-          // каким делит ракету соперник по сети
-          if (this.plan.splitAt != null) {
-            const p = scene.projectiles.find((x) => x.alive && x.weapon.projectile.split && x.owner === worm);
-            if (p) p.splitAt = this.plan.splitAt;
-          }
-          this.phase = 'done';
-          this.timer = 0;
-        }
-        break;
-
-      case 'give-up':
-        // Стрелять некуда — не зависаем, отдаём ход
-        if (this.timer > 0.6) { scene.turn.endTurn(); this.phase = 'done'; }
-        break;
-
-      case 'done':
-        this._afterShot(worm, walkDt);
-        break;
-
-      default:
-        break;
+      case 'idle': this.phase = 'think'; this.timer = 0; break;
+      case 'think': this._think(worm); break;
+      case 'walk': this._walk(worm, dt, walkDt); break;
+      case 'zip': this._zip(worm); break;
+      case 'aim': this._aim(dt); break;
+      case 'charge': this._charge(worm); break;
+      case 'give-up': this._giveUp(); break;
+      case 'done': this._afterShot(worm, walkDt); break;
+      default: break;
     }
+  }
+
+  /** Подумали — решаем: трос, ноги или сразу целиться. */
+  _think(worm) {
+    if (this.timer < CFG.BOT_THINK) return;
+    if (this.level.passive) { this._toGiveUp(); return; }
+    this.plan = this.decide(worm, { allowMove: this.level.moves });
+    if (!this.plan) { this._toGiveUp(); return; }
+    if (this.plan.hookTo) { this._startHook(); return; }
+    if (this.plan.moveTo != null) {
+      this.phase = 'walk';
+      this.timer = 0;
+      this.lastX = worm.x;
+      this.stuck = 0;
+      return;
+    }
+    this._toAim(worm);
+  }
+
+  /**
+   * Идём ногами, как игрок: теми же шагами по склону. Дошли, упёрлись
+   * или идём слишком долго — целимся заново уже с того места, где стоим.
+   */
+  _walk(worm, dt, walkDt) {
+    const dx = this.plan.moveTo - worm.x;
+    const moved = Math.abs(worm.x - this.lastX);
+    this.lastX = worm.x;
+    this.stuck = moved < 0.2 ? this.stuck + dt : 0;
+    if (Math.abs(dx) <= 3 || this.stuck > 0.5 || this.timer > 3.5 || !worm.grounded) {
+      if (!worm.grounded && this.timer < 4.5) return;     // докатимся — тогда целимся
+      this.plan = this.decide(worm, { allowMove: false });
+      if (!this.plan) { this._toGiveUp(); return; }
+      // Пока шли, подошла вода: план — только трос наверх (без ствола),
+      // целиться им нечем. Пускаем трос, как из раздумья
+      if (this.plan.hookTo) { this._startHook(); return; }
+      this._toAim(worm);
+      return;
+    }
+    worm.walk(dx > 0 ? 1 : -1, walkDt);
+  }
+
+  /** Летим по тросу; долетели — короткая пауза и целимся с нового места. */
+  _zip(worm) {
+    if (worm.zip || this.timer < 0.35) return;
+    const scene = this.scene;
+    // Крюки ещё есть — можно подтянуться и второй раз, ногами уже не идём
+    this.noWalk = true;
+    this.plan = this.decide(worm, { allowMove: scene.hooksLeft > 0 });
+    if (!this.plan) { this._toGiveUp(); return; }
+    if (this.plan.hookTo) {
+      const ok = scene.tryHook(this.plan.hookTo.x, this.plan.hookTo.y);
+      if (ok) { this.timer = 0; return; }
+      // Не зацепился — трос больше не пробуем: иначе у воды decide снова
+      // вернул бы план «только трос», а целиться им нечем
+      this.noHook = true;
+      this.plan = this.decide(worm, { allowMove: false });
+      if (!this.plan) { this._toGiveUp(); return; }
+    }
+    this._toAim(worm);
+  }
+
+  /** Доводим ствол с той же скоростью, с какой это делает игрок. */
+  _aim(dt) {
+    const scene = this.scene;
+    const diff = this.plan.angle - scene.aimAngle;
+    const step = CFG.AIM_ANGLE_RATE * dt;
+    if (Math.abs(diff) <= step) {
+      scene.aimAngle = this.plan.angle;
+      this.phase = 'charge';
+      this.timer = 0;
+    } else {
+      scene.aimAngle += Math.sign(diff) * step;
+    }
+  }
+
+  /** Заряд копится видимо, как у игрока на удержании кнопки. */
+  _charge(worm) {
+    const scene = this.scene;
+    if (!scene.charging) scene.beginCharge();
+    if (scene.charge >= this.plan.power) {
+      scene.releaseCharge();
+      // Сплит-ракета: «тап» в нужный момент полёта — тем же полем,
+      // каким делит ракету соперник по сети
+      if (this.plan.splitAt != null) {
+        const p = scene.projectiles.find((x) => x.alive && x.weapon.projectile.split && x.owner === worm);
+        if (p) p.splitAt = this.plan.splitAt;
+      }
+      this.phase = 'done';
+      this.timer = 0;
+    }
+  }
+
+  /** Стрелять некуда — не зависаем, отдаём ход. */
+  _giveUp() {
+    if (this.timer > 0.6) { this.scene.turn.endTurn(); this.phase = 'done'; }
+  }
+
+  _toGiveUp() {
+    this.phase = 'give-up';
+    this.timer = 0;
   }
 
   /**
@@ -245,6 +264,7 @@ export class Bot {
     if (!ok) this.noHook = true;
   }
 
+  /** Повернуться, взять ствол плана и перейти к доводке прицела. */
   _toAim(worm) {
     worm.facing = this.plan.facing;
     // Ствол уже в руках — не перевыбираем: выбор заново взводит выстрелы
@@ -285,9 +305,21 @@ export class Bot {
     return best;
   }
 
+  // ------------------------------------------------------------- план хода
+
   /**
+   * План хода: откуда и чем стрелять. allowMove — можно ли сначала дойти
+   * или подтянуться (уровень с moves, и только из think/zip).
+   *
+   * Бывает план «только трос» — { hookTo } без ствола: спасение от воды и
+   * «подобраться ближе». Его понимают _think, _walk и _zip; в _toAim он
+   * попадать не должен.
+   *
+   * На время прикидки боец стоит в чужих точках (worm.x/y), потом
+   * возвращается на место — см. «Известные проблемы» в шапке.
    * @returns {{angle:number, power:number, facing:number, weapon:number,
-   *            moveTo?:number, hookTo?:object, retreatTo?:number, splitAt?:number}|null}
+   *            moveTo?:number, hookTo?:object, retreatTo?:number, splitAt?:number}
+   *           |{hookTo:object}|null}
    */
   decide(worm, { allowMove = false } = {}) {
     // Вода подходит к ногам — сперва наверх, стрелять потом
@@ -310,12 +342,13 @@ export class Bot {
     const quick = { weapons: MOVE_WEAPONS };
     let move = null;
     const x0 = worm.x, y0 = worm.y;
-    for (const x of this.noWalk ? [] : this.walkableSpots(worm)) {
-      worm.x = x.x; worm.y = x.y;
+    for (const spot of this.noWalk ? [] : this.walkableSpots(worm)) {
+      worm.x = spot.x; worm.y = spot.y;
       const shot = this.bestShot(worm, 1, quick);
-      if (shot && (!move || shot.score < move.shot.score)) move = { x: x.x, shot };
+      if (shot && (!move || shot.score < move.shot.score)) move = { x: spot.x, shot };
     }
-    // И точки, куда подтянет трос
+    // И точки, куда подтянет трос. Известная проблема: боец всё ещё стоит
+    // в последней точке ходьбы — оттуда и считаются цель и лучи (см. шапку)
     let hook = null;
     let closer = null;      // точка, откуда до цели просто ближе
     if (!this.noHook && this.scene.hooksLeft > 0 && this.scene.canHook?.()) {
@@ -350,52 +383,6 @@ export class Bot {
     return this.withError(here);
   }
 
-  /**
-   * Куда можно подтянуться: лучи по кругу, сначала вверх. Близкие друг к
-   * другу конечные точки сливаются — считать выстрел дважды с одного места
-   * незачем. Не больше восьми: каждая точка — это полный перебор выстрелов.
-   */
-  hookSpots(worm, wide = false) {
-    const scene = this.scene;
-    const out = [];
-    for (let k = 0; k < (wide ? 32 : 20) && out.length < (wide ? 12 : 8); k++) {
-      // -90° (вверх), затем веером в обе стороны до горизонта и чуть ниже
-      const off = Math.ceil(k / 2) * (Math.PI / 16) * (k % 2 ? 1 : -1);
-      const a = -Math.PI / 2 + off;
-      const anchor = scene.hookAnchor(worm,
-        worm.x + Math.cos(a) * 200, worm.centerY + Math.sin(a) * 200);
-      if (!anchor) continue;
-      const end = worm.zipEnd(anchor.x, anchor.y);
-      if (!end.grounded && !end.hang) continue;                 // сорвётся
-      if (end.y > CFG.DROWN_Y - 30) continue;
-      if (Math.hypot(end.x - worm.x, end.y - worm.y) < 60) continue;
-      if (out.some((o) => Math.hypot(o.end.x - end.x, o.end.y - end.y) < 50)) continue;
-      out.push({ anchor, end });
-    }
-    return out;
-  }
-
-  /**
-   * Точки по обе стороны, куда реально дойти: идём по профилю так же, как
-   * ходит боец (подъём не круче шага, без обрывов и воды). marks — на
-   * каком расстоянии ставить точки.
-   */
-  walkableSpots(worm, reach = 120, marks = [45, 90, 120]) {
-    const out = [];
-    for (const dir of [-1, 1]) {
-      let x = worm.x, y = worm.y;
-      for (let d = 3; d <= reach; d += 3) {
-        const nx = worm.x + dir * d;
-        if (nx < 30 || nx > this.scene.terrain.width - 30) break;
-        const ny = worm.footYAt(nx, y);
-        if (ny === null || !worm.bodyClear(nx, ny) || ny > CFG.DROWN_Y - 30) break;
-        x = nx; y = ny;
-        if (marks.includes(d)) out.push({ x, y });
-      }
-    }
-    return out;
-  }
-
   /** Живые враги, ближние и раненые первыми. */
   foes(worm) {
     return this.scene.worms
@@ -406,6 +393,7 @@ export class Bot {
   /**
    * Лучший выстрел из текущей позиции бойца — без промаха.
    * opts.weapons — ограничить список стволов (прикидка с чужой точки).
+   * Переопределяет SimBot (tools/sim/agent.js): добавляет монстров в цели.
    */
   bestShot(worm, maxTargets = 2, opts = {}) {
     const targets = this.foes(worm);
@@ -484,11 +472,13 @@ export class Bot {
     }
   }
 
-  /** Промах по уровню поверх идеального решения. */
+  /**
+   * Промах по уровню поверх идеального решения. Врать в оценке нельзя —
+   * врём в исполнении, ровно как человек, у которого дрогнула рука.
+   * Тянет из scene.turnRng ровно два числа: угол, потом сила.
+   */
   withError(best) {
     if (!best) return null;
-    // Промах по уровню. Врать в оценке нельзя — врём в исполнении, ровно
-    // как человек, у которого дрогнула рука.
     const rng = this.scene.turnRng;
     const angle = best.angle + (rng() * 2 - 1) * this.level.angleErr;
     const power = Math.min(1, Math.max(CFG.CHARGE_MIN + 0.05,
@@ -510,6 +500,7 @@ export class Bot {
    * стволы слабый уровень «вспоминает» не каждый ход (level.sense), и
    * решение держится весь ход — иначе бот передумывал бы на каждом
    * пересчёте. only — ограничить список.
+   * @returns {number[]} индексы в WEAPONS
    */
   weaponChoices(only = null) {
     const mind = this.mind();
@@ -528,7 +519,11 @@ export class Bot {
     return out;
   }
 
-  /** Случайности решения на этот ход: что вспомнил и как путается. */
+  /**
+   * Случайности решения на этот ход: что вспомнил и как путается. Каждое
+   * число тянется лениво, при первом вопросе про ствол, и держится до
+   * конца хода (по turn.turnNumber). Без turnRng (не в бою) — Math.random.
+   */
   mind() {
     const turn = this.scene.turn?.turnNumber ?? 0;
     if (this._mind?.turn === turn) return this._mind;
@@ -549,426 +544,15 @@ export class Bot {
     };
     return this._mind;
   }
+}
 
-  /**
-   * Сколько стоит потратить патрон этого ствола: по редкости, и тем
-   * дешевле, чем больше их осталось, — последнюю гранату бот бережёт, а
-   * три подряд в сундуке не держит.
-   */
-  ammoCost(weapon) {
-    if (weapon.startAmmo === null) return 0;
-    const left = this.scene.turn.ammoOf(WEAPONS.indexOf(weapon));
-    return (AMMO_COST[weapon.rarity] ?? 6) / Math.max(1, Math.min(3, left));
-  }
-
-  /**
-   * Лучший выстрел этим стволом по цели (без промаха).
-   * @returns {{angle, power, facing, weapon, score, retreatTo?, splitAt?}|null}
-   */
-  solve(worm, target, weaponIndex) {
-    switch (kindOf(WEAPONS[weaponIndex])) {
-      case 'beam': return this.solveBeam(worm, target, weaponIndex);
-      case 'bat': return this.solveBat(worm, target, weaponIndex);
-      case 'air': return this.solveAir(worm, target, weaponIndex);
-      case 'placed': return this.solvePlaced(worm, target, weaponIndex);
-      case 'ballistic': case 'mine': return this.solveFlight(worm, target, weaponIndex);
-      default: return null;
-    }
-  }
-
-  /**
-   * Перебор углов и сил с уточнением вокруг лучшего — настоящей физикой
-   * ствола. Считается на одном ходу один раз, не в каждом кадре.
-   */
-  solveFlight(worm, target, weaponIndex) {
-    const weapon = WEAPONS[weaponIndex];
-    const facing = target.x >= worm.x ? 1 : -1;
-    const lo = -CFG.AIM_ANGLE_LIMIT, hi = CFG.AIM_ANGLE_LIMIT;
-    const cost = this.ammoCost(weapon);
-
-    let best = null;
-    const plain = !weapon.projectile.bounciness && !weapon.projectile.fuse;
-    const top = [];      // лучшие кандидаты — для проверки на дрожь руки
-    const fly = (angle, power, splitAt = null) => {
-      const dx = Math.cos(angle) * facing;
-      const dy = -Math.sin(angle);
-      const m = muzzle(this.scene, worm, dx, dy);
-      const speed = power * CFG.AIM_MAX_POWER;
-      return simulateFlight(this.scene, m.x, m.y, dx * speed, dy * speed, weapon, worm,
-        splitAt != null ? { splitAt } : undefined);
-    };
-    const tryShot = (angle, power) => {
-      const res = fly(angle, power);
-      const score = this.scoreShot(res, target, worm, weapon) + cost;
-      const shot = { angle, power, facing, weapon: weaponIndex, score, time: res.time };
-      if (!best || score < best.score) best = shot;
-      top.push(shot);
-      if (top.length > 6) { top.sort((a, b) => a.score - b.score); top.length = 3; }
-    };
-
-    // Отскоки и фитиль считать дороже прямого полёта, а точнее от мелкой
-    // сетки они не становятся: исход всё равно решает рельеф. Сетка реже
-    const n = plain ? this.level.coarse : Math.max(7, this.level.coarse - 4);
-    const refine = plain ? this.level.refine : Math.min(1, this.level.refine);
-    for (let i = 0; i < n; i++) {
-      const angle = lo + ((hi - lo) * i) / (n - 1);
-      for (let p = 0.35; p <= 1.001; p += 0.1625) tryShot(angle, p);
-    }
-    if (!best) return null;
-
-    let stepA = (hi - lo) / (n - 1) / 2;
-    let stepP = 0.08;
-    for (let r = 0; r < refine; r++) {
-      const { angle, power } = best;
-      for (const da of [-stepA, 0, stepA]) {
-        for (const dp of [-stepP, 0, stepP]) {
-          const a = Math.min(hi, Math.max(lo, angle + da));
-          const p = Math.min(1, Math.max(0.2, power + dp));
-          tryShot(a, p);
-        }
-      }
-      stepA /= 2; stepP /= 2;
-    }
-    // Идеальный бросок мало что значит, если чуть дрогнувшая рука уводит
-    // гранату в другую сторону бугра, а ракету — в край уступа. Лучшие
-    // кандидаты переоцениваем как среднее по броскам с промахом этого
-    // уровня — берём тот, что надёжен, а не тот, что красив. Так и стволы
-    // сравниваются честно: у прыгучих разброс исхода больше
-    if (top.length) {
-      top.sort((a, b) => a.score - b.score);
-      const da = Math.max(0.012, this.level.angleErr * 0.7);
-      const dp = Math.max(0.015, this.level.powerErr * 0.7);
-      let robust = null;
-      for (const c of top.slice(0, 3)) {
-        let sum = c.score;
-        for (const [ja, jp] of [[da, 0], [-da, 0], [0, dp], [0, -dp]]) {
-          const a = Math.min(hi, Math.max(lo, c.angle + ja));
-          const p = Math.min(1, Math.max(0.2, c.power * (1 + jp)));
-          sum += this.scoreShot(fly(a, p), target, worm, weapon) + cost;
-        }
-        const score = sum / 5;
-        if (!robust || score < robust.score) robust = { ...c, score };
-      }
-      best = robust;
-    }
-    // Сплит-ракета: пробуем разделить её незадолго до удара — веер из трёх
-    // накрывает того, кто прячется за бугром
-    if (weapon.projectile.split && best.time > 0.5) {
-      const base = best;
-      for (const before of [0.22, 0.38]) {
-        const at = base.time - before;
-        const score = this.scoreShot(fly(base.angle, base.power, at), target, worm, weapon) + cost;
-        if (score < best.score) best = { ...base, score, splitAt: at };
-      }
-    }
-    return best;
-  }
-
-  /**
-   * Дробовик: луч, ветра и дуги нет. Целимся в корпус, в голову и в ноги —
-   * что не перекрыто землёй. Два выстрела за ход: второй чаще всего тоже
-   * в цель, но толчок от первого может её сдвинуть.
-   */
-  solveBeam(worm, target, weaponIndex) {
-    const weapon = WEAPONS[weaponIndex];
-    const facing = target.x >= worm.x ? 1 : -1;
-    const turn = this.scene.turn;
-    const shots = turn.weaponIndex === weaponIndex && turn.shotsLeft < weapon.shots ? turn.shotsLeft : weapon.shots;
-    let best = null;
-    for (const oy of [0, -9, 9]) {
-      const ty = target.centerY + oy;
-      const ang = Math.atan2(-(ty - worm.centerY), Math.abs(target.x - worm.x));
-      if (Math.abs(ang) > CFG.AIM_ANGLE_LIMIT) continue;
-      const dx = Math.cos(ang) * facing, dy = -Math.sin(ang);
-      const m = muzzle(this.scene, worm, dx, dy);
-      const hit = this.beamHit(m.x, m.y, dx, dy, weapon.range, worm);
-      const res = { kind: hit.out ? 'out' : hit.worm ? 'worm' : 'terrain', x: hit.x, y: hit.y, worm: hit.worm };
-      const one = this.scoreShot(res, target, worm, weapon);
-      // Второй выстрел: ожидаемо ещё ~70% урона первого
-      const score = one - (shots > 1 ? Math.max(0, 50 - one) * 0.7 : 0) + this.ammoCost(weapon);
-      if (!best || score < best.score) best = { angle: ang, power: 0.35, facing, weapon: weaponIndex, score };
-    }
-    return best;
-  }
-
-  /** Куда упрётся луч дробовика — тем же шагом, что InstantWeapon.fire. */
-  beamHit(x, y, dx, dy, range, owner) {
-    const s = this.scene;
-    let hx = x, hy = y;
-    for (let d = 0; d <= range; d += 2) {
-      hx = x + dx * d; hy = y + dy * d;
-      if (hx < 0 || hx > s.terrain.width || hy > s.terrain.height) return { x: hx, y: hy, worm: null, out: true };
-      for (const w of s.worms) if (w.alive && w !== owner && w.containsPoint(hx, hy)) return { x: hx, y: hy, worm: w };
-      if (s.terrain.solidAt(hx, hy)) return { x: hx, y: hy, worm: null };
-    }
-    return { x: hx, y: hy, worm: null, out: true };
-  }
-
-  /**
-   * Бита: бьёт всех в секторе перед собой, урон мелкий — весь смысл в
-   * толчке. Прикидываем, куда улетит цель: в воду или за край — это
-   * добивание, с обрыва — урон от падения.
-   */
-  solveBat(worm, target, weaponIndex) {
-    const weapon = WEAPONS[weaponIndex];
-    const facing = target.x >= worm.x ? 1 : -1;
-    const gapX = (target.x - worm.x) * facing;
-    if (gapX < -6 || gapX > weapon.range || Math.abs(target.centerY - worm.centerY) > weapon.range * 0.8) return null;
-    const hp = target.health ?? 100;
-    // Своих рядом бита тоже задевает
-    let self = 0;
-    for (const w of this.scene.worms) {
-      if (!w.alive || w === worm || w.team !== worm.team) continue;
-      const gx = (w.x - worm.x) * facing;
-      if (gx >= -6 && gx <= weapon.range && Math.abs(w.centerY - worm.centerY) <= weapon.range * 0.8) self += this.level.selfRisk * 4;
-    }
-    let best = null;
-    for (const ang of [0.05, 0.35, 0.7]) {
-      const kx = Math.cos(ang) * facing * weapon.explosion.knockback;
-      const ky = -Math.abs(weapon.explosion.knockback) * 0.55;
-      // Цель летит точкой из своего центра; себя же она не задевает
-      const fly = simulateFlight(this.scene, target.x, target.centerY, kx, ky,
-        { projectile: { gravityScale: 1, windScale: 0 } }, target);
-      let value = weapon.explosion.damage;
-      const drop = fly.y - target.centerY;
-      if (fly.kind === 'water' || fly.kind === 'out' || fly.y > CFG.DROWN_Y) value = hp + 20;
-      else if (drop > CFG.FALL_SAFE) value += Math.min(CFG.FALL_DMG_MAX, (drop - CFG.FALL_SAFE) * CFG.FALL_DMG_PER_PX);
-      if (value >= hp) value = hp + 20;
-      const score = 50 - value + self + this.ammoCost(weapon);
-      if (!best || score < best.score) best = { angle: ang, power: 0.35, facing, weapon: weaponIndex, score };
-    }
-    return best;
-  }
-
-  /**
-   * Авиаудар: сторона — куда смотрит ствол, дальность — сила. Ракеты
-   * считаем по одной, из тех же точек, что AirstrikeWeapon.fire.
-   */
-  solveAir(worm, target, weaponIndex) {
-    const weapon = WEAPONS[weaponIndex];
-    // Башня: удар — в точку прицела; ракеты приходят на этаж под ней
-    if (weapon.tall(this.scene)) {
-      const reach = weapon.reachOf(this.scene);
-      let hit = null;
-      for (const off of [-24, 0, 24]) {
-        const dx = target.x + off - worm.x, dy = target.centerY - worm.centerY;
-        const power = Math.hypot(dx, dy) / reach;
-        if (power < CFG.CHARGE_MIN + 0.06 || power > 1) continue;
-        const facing = dx >= 0 ? 1 : -1;
-        const angle = Math.atan2(-dy, Math.abs(dx));
-        const speed = power * CFG.AIM_MAX_POWER;
-        const plan = weapon.plan(this.scene, worm, Math.cos(angle) * facing * speed, -Math.sin(angle) * speed);
-        const impacts = plan.missiles.map((m) => ({ kind: 'terrain', x: m.landX, y: plan.t.y }));
-        const score = this.scoreImpacts(impacts, target, worm, weapon.missileWeapon.explosion) + this.ammoCost(weapon);
-        if (!hit || score < hit.score) hit = { angle, power, facing, weapon: weaponIndex, score };
-      }
-      return hit;
-    }
-    const side = target.x >= worm.x ? 1 : -1;
-    const W = this.scene.terrain.width;
-    let best = null;
-    for (const off of [-36, -12, 12, 36]) {
-      const power = (Math.abs(target.x - worm.x) + off * side) / weapon.reach;
-      if (power < CFG.CHARGE_MIN + 0.06 || power > 1) continue;
-      const tx = Math.max(40, Math.min(W - 40, worm.x + side * power * weapon.reach));
-      const half = (weapon.missiles - 1) / 2;
-      const impacts = [];
-      for (let i = 0; i < weapon.missiles; i++) {
-        const mx = tx + (i - half) * weapon.spacing - side * 40;
-        impacts.push(simulateFlight(this.scene, mx, -40 - i * 26, side * 60, 420, weapon.missileWeapon, worm));
-      }
-      const score = this.scoreImpacts(impacts, target, worm, weapon.missileWeapon.explosion) + this.ammoCost(weapon);
-      if (!best || score < best.score) best = { angle: Math.PI / 4, power, facing: side, weapon: weaponIndex, score };
-    }
-    return best;
-  }
-
-  /**
-   * Динамит под ноги: враг рядом, и есть куда уйти ногами дальше радиуса
-   * взрыва, — иначе это самоподрыв.
-   */
-  solvePlaced(worm, target, weaponIndex) {
-    const weapon = WEAPONS[weaponIndex];
-    const R = weapon.explosion.damageRadius;
-    let away = null;
-    for (const spot of this.walkableSpots(worm, 240, [150, 180, 210, 240])) {
-      if (Math.abs(spot.x - worm.x) < R + 15) continue;
-      const fromFoe = Math.abs(spot.x - target.x);
-      if (!away || fromFoe > away.fromFoe) away = { x: spot.x, fromFoe };
-    }
-    if (!away) return null;
-    const score = this.scoreImpacts([{ kind: 'terrain', x: worm.x, y: worm.y - 6 }], target, null, weapon.explosion, worm)
-      + this.ammoCost(weapon);
-    return { angle: 0, power: 0.35, facing: away.x > worm.x ? 1 : -1, weapon: weaponIndex, score, retreatTo: away.x };
-  }
-
-  /**
-   * Телепорт: ход кончается переносом, так что выбираем точку, откуда
-   * следующим ходом будет хороший выстрел и где не стоишь у врага под
-   * носом (а если поднимается вода — повыше).
-   */
-  teleportShot(worm, here, drowning) {
-    const wi = WEAPONS.findIndex((w) => w instanceof TeleportWeapon);
-    if (wi < 0 || !this.level.weapons.includes(WEAPONS[wi].id) || this.scene.turn.ammoOf(wi) <= 0) return null;
-    const weapon = WEAPONS[wi];
-    const foes = this.foes(worm);
-    if (!foes.length) return null;
-    const x0 = worm.x, y0 = worm.y;
-    let best = null;
-    for (const facing of [-1, 1]) {
-      for (const angle of [0.2, 0.6, 1.0]) {
-        for (const power of [0.3, 0.55, 0.8]) {
-          const speed = power * CFG.AIM_MAX_POWER;
-          const t = weapon.targetPoint(this.scene, worm, Math.cos(angle) * facing * speed, -Math.sin(angle) * speed);
-          if (t.water || t.y > CFG.DROWN_Y - 40 || (drowning && t.y > worm.y - 60)) continue;
-          // Точка, где телепорт не нашёл места (в толще земли), — не годится
-          if (!worm.bodyClear(t.x, t.y) || !worm.supported(t.x, t.y)) continue;
-          const near = Math.min(...foes.map((f) => Math.hypot(f.x - t.x, f.y - t.y)));
-          if (near < 140) continue;
-          worm.x = t.x; worm.y = t.y;
-          const shot = this.bestShot(worm, 1, { weapons: ['bazooka'] });
-          worm.x = x0; worm.y = y0;
-          if (!shot) continue;
-          const score = shot.score + 25 + this.ammoCost(weapon);
-          if (!best || score < best.score) best = { angle, power, facing, weapon: wi, score };
-        }
-      }
-    }
-    // Переносимся, только если оттуда правда лучше, чем стрелять отсюда
-    if (!best || (here && !drowning && best.score > here.score - 30)) return null;
-    return best;
-  }
-
-  /**
-   * Оценка результата полёта: меньше — лучше. Около 50 — промах рядом,
-   * около нуля — прямое попадание базукой, ниже нуля — сильнее базуки или
-   * сразу по нескольким. На близких попаданиях шкала та же, что у прежней
-   * «дистанции до цели»: пороги в decide рассчитаны на неё.
-   */
-  scoreShot(res, target, self, weapon) {
-    if (res.kind === 'out') return 5000;
-    if (res.kind === 'worm' && res.worm.team === self.team) return 4000;
-    if (res.kind === 'split') return this.scoreImpacts(res.parts, target, self, weapon.projectile.split.explosion);
-    if (res.kind === 'boomerang') return this.scoreBoomerang(res, target, self, weapon);
-    if (res.kind === 'mine') return this.scoreMine(res, target, self, weapon);
-    let score = this.scoreImpacts([res], target, self, weapon.explosion);
-    // Кассета: бомблеты сыплются веером вокруг точки разрыва
-    if (weapon instanceof ClusterWeapon) {
-      const b = weapon.bombletWeapon.explosion;
-      for (const w of this.foesWith(self, target)) {
-        const d = Math.hypot(res.x - w.x, res.y - w.centerY);
-        score -= Math.min(w.health ?? 100, weapon.clusterCount * b.damage * 0.3) * Math.max(0, 1 - d / 120);
-      }
-      for (const w of this.scene.worms) {
-        if (!w.alive || w.team !== self.team) continue;
-        const d = Math.hypot(res.x - w.x, res.y - w.centerY);
-        if (d < 120) score += (1 - d / 120) * this.level.selfRisk * 4;
-      }
-    }
-    return score;
-  }
-
-  /** Враги плюс сама цель, если она не боец (монстр в бою с боссом). */
-  foesWith(self, target) {
-    const out = this.scene.worms.filter((w) => w.alive && (!self || w.team !== self.team));
-    if (target && !out.includes(target)) out.push(target);
-    return out;
-  }
-
-  /**
-   * Сумма по взрывам: ожидаемый урон чужим (не больше их здоровья, с
-   * премией за добивание) против урона своим. Ничего не задели — оценка
-   * растёт с расстоянием до цели, чтобы перебору было куда сходиться.
-   * placer — кто кладёт заряд под ноги: он уходит, его не считаем.
-   */
-  scoreImpacts(impacts, target, self, ex, placer = null) {
-    const me = self ?? placer;
-    const foes = this.foesWith(me, target);
-    const got = new Map();
-    let miss = Infinity;
-    let any = false;
-    for (const r of impacts) {
-      if (!r || r.kind === 'out') continue;
-      any = true;
-      for (const w of foes) {
-        const direct = r.kind === 'worm' && r.worm === w;
-        const d = direct ? 0 : Math.hypot(r.x - w.x, r.y - w.centerY);
-        if (w === target) miss = Math.min(miss, d + (r.kind === 'water' ? 300 : 0));
-        if (d >= ex.damageRadius) continue;
-        // Тактика: вплотную ракета не взводится, прямое — сильнее, окопавшемуся вдвое меньше
-        let mul = 1;
-        if (this.scene.tactics && me && !placer) {
-          if (Math.hypot(r.x - me.x, r.y - me.centerY) < ARM_DIST + 10) mul = 0.3;
-          else if (direct) mul = 1.4;
-        }
-        if (w.guard) mul *= 0.5;
-        got.set(w, (got.get(w) ?? 0) + ex.damage * (1 - d / ex.damageRadius) * mul);
-      }
-    }
-    if (!any) return 5000;
-    let gain = 0;
-    for (const [w, dmg] of got) {
-      const hp = Math.max(1, w.health ?? 100);
-      gain += Math.min(dmg, hp) + (dmg >= hp ? 20 : 0);
-    }
-    let score = 50 - gain;
-    if (!gain) score += Math.max(0, miss - ex.damageRadius);
-    // Самоподрыв: попадание рядом со своими хуже промаха
-    const R = ex.damageRadius;
-    const k = this.level.selfRisk * 10 * Math.max(0.5, ex.damage / 45);
-    for (const w of this.scene.worms) {
-      if (!w.alive || !me || w.team !== me.team || w === placer) continue;
-      for (const r of impacts) {
-        if (!r || r.kind === 'out') continue;
-        const d = Math.hypot(r.x - w.x, r.y - w.centerY);
-        if (d < R) score += (1 - d / R) * k;
-      }
-    }
-    return score;
-  }
-
-  /**
-   * Бумеранг: урон каждому, кого задел на пути туда и обратно. Обратный
-   * удар — в треть цены: первый удар отбрасывает цель, и на обратном пути
-   * бумеранг чаще всего проходит мимо.
-   */
-  scoreBoomerang(res, target, self, weapon) {
-    const dmg = weapon.projectile.hitDamage || 25;
-    const got = new Map();
-    const struck = new Set();
-    let selfPen = 0;
-    for (const h of res.hits) {
-      if (h.worm.team === self.team) { selfPen += this.level.selfRisk * 4; continue; }
-      const d = struck.has(h.worm) ? dmg / 3 : dmg;
-      struck.add(h.worm);
-      got.set(h.worm, (got.get(h.worm) ?? 0) + d);
-    }
-    let gain = 0;
-    for (const [w, d] of got) gain += Math.min(d, w.health) + (d >= w.health ? 20 : 0);
-    return 50 - gain + selfPen + (gain ? 0 : 60);
-  }
-
-  /**
-   * Магнитная мина: легла — взводится и ползёт к врагу, если тот ближе
-   * 190 px. Урон отложенный и не наверняка, поэтому ценится в полцены.
-   */
-  scoreMine(res, target, self, weapon) {
-    const ex = weapon.explosion;
-    let gain = 0;
-    let miss = Infinity;
-    for (const w of this.foesWith(self, target)) {
-      const dx = Math.abs(w.x - res.x), dy = Math.abs(w.y - res.y);
-      if (w === target) miss = Math.min(miss, Math.hypot(dx, dy));
-      if (dy > 40 || dx > 180) continue;
-      gain += Math.min(w.health ?? 100, ex.damage) * 0.6 * (1 - dx / 260);
-    }
-    let score = 50 - gain;
-    if (!gain) score += Math.max(0, miss - 60);
-    for (const w of this.scene.worms) {
-      if (!w.alive || w.team !== self.team) continue;
-      const d = Math.hypot(res.x - w.x, res.y - w.y);
-      if (d < 200) score += (1 - d / 200) * this.level.selfRisk * 6;
-    }
-    return score;
+// Группы методов — на Bot.prototype, как если бы они были в теле класса:
+// this, переопределения в наследниках (SimBot) и подмены на прототипе
+// (tools/sim/agent.js оборачивает decide) работают как прежде. Через
+// дескрипторы — чтобы геттеры, если появятся, не превратились в значения
+for (const group of [positionMethods, solverMethods, scoringMethods]) {
+  for (const [name, desc] of Object.entries(Object.getOwnPropertyDescriptors(group))) {
+    if (Object.hasOwn(Bot.prototype, name)) throw new Error(`Bot: метод ${name} объявлен дважды`);
+    Object.defineProperty(Bot.prototype, name, { ...desc, enumerable: false });
   }
 }

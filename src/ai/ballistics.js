@@ -13,6 +13,27 @@ import { CFG } from '../config.js';
  * гранаты, попрыгунчик, липучка, пролом гири, бурение крота, доворот
  * самонаводки, возврат бумеранга, мина, сплит-ракета. По нему бот и
  * выбирает ствол: граната за бугор, кассета в яму, самонаводка за угол.
+ *
+ * Экспорты: simulateShot, simulateFlight, muzzle. Зовут: ai/solvers.js
+ * (бот), ui/coachAim.js (подсказка прицела), tests/single.mjs и
+ * tests/duel.mjs (simulateShot + muzzle).
+ *
+ * Результат: { kind, x, y, worm, time, parts?, hits? } — kind 'terrain' |
+ * 'worm' | 'water' | 'out' | 'fuse' | 'mine' | 'boomerang' | 'split'.
+ *
+ * Инварианты:
+ *   • шаг — как у entities/Projectile.js: DT 1/60, до первого касания
+ *     крупный подшаг, после — CFG.SUBSTEPS; ownerGrace 0.12 с; боец на
+ *     отрезке — шагом 4 px; нормаль — радиус 5; самонаводка — радиус 700 px,
+ *     скорость не ниже 380; пролом гири — трубка ±13 px. Поменял Projectile —
+ *     поменяй и здесь (сверка есть только для базуки, tests/single.mjs);
+ *   • горячий код: тысячи полётов на решение — никаких объектов и замыканий
+ *     на подшаг; функции ниже simulateFlight зовутся раз на касание;
+ *   • земля и сцена не меняются; CFG.WATER_Y читается живым (потоп).
+ *
+ * Подводные камни: simulateShot не видит ignoreWorm вовсе, а simulateFlight
+ * задевает своего после ownerGrace; 'water' — и твердь ниже WATER_Y; у
+ * бумеранга time всегда 0.
  */
 
 const DT = 1 / 60;
@@ -34,11 +55,7 @@ export function simulateShot(scene, x0, y0, vx, vy, weapon, ignoreWorm = null) {
 
   // Бойцы за время полёта не двигаются: их прямоугольники считаем один
   // раз (как Worm.containsPoint), а не через геттеры на каждом подшаге
-  const boxes = [];
-  for (const w of scene.worms) {
-    if (!w.alive || w === ignoreWorm) continue;
-    boxes.push(w, w.left, w.right, w.top, w.y);
-  }
+  const boxes = wormBoxes(scene, ignoreWorm);
 
   let x = x0, y = y0;
   const sub = DT / SUBSTEPS;
@@ -111,9 +128,7 @@ export function muzzle(scene, worm, dx, dy) {
  */
 export function simulateFlight(scene, x0, y0, vx, vy, weapon, owner = null, opts = null) {
   const p = weapon.projectile;
-  const plain = !p.bounciness && !p.fuse && !p.homing && !p.sticky && !p.pierce && !p.digRadius
-    && !p.split && !p.boomerang && !p.deploy && !(p.drag > 0);
-  if (plain) return simulateShot(scene, x0, y0, vx, vy, weapon, owner);
+  if (isPlainProjectile(p)) return simulateShot(scene, x0, y0, vx, vy, weapon, owner);
   if (p.boomerang) return boomerangFlight(scene, x0, y0, vx, vy, p, owner);
 
   const terrain = scene.terrain;
@@ -152,11 +167,7 @@ export function simulateFlight(scene, x0, y0, vx, vy, weapon, owner = null, opts
     for (let s = 0; s < subs; s++) {
       const age = t + s * sub;
       if (splitAt !== null && age >= splitAt) {
-        const speed = Math.hypot(vx, vy) || 1;
-        const a0 = Math.atan2(vy, vx);
-        const parts = [-0.24, 0, 0.24].map((da) => simulateFlight(scene, x, y,
-          Math.cos(a0 + da) * speed, Math.sin(a0 + da) * speed, p.split, null));
-        return { kind: 'split', x, y, worm: null, time: age, parts };
+        return { kind: 'split', x, y, worm: null, time: age, parts: splitParts(scene, x, y, vx, vy, p) };
       }
       const locked = p.homing && age >= homeDelay;
       if (locked) {
@@ -230,57 +241,17 @@ export function simulateFlight(scene, x0, y0, vx, vy, weapon, owner = null, opts
         vy = Math.max(vy, 260);
         continue;
       }
-      if (p.digRadius > 0) {
-        // Крот бурит по курсу digTime секунд, не быстрее 6 px за подшаг игры
-        const speed = Math.hypot(vx, vy) || 1;
-        const len = Math.min(speed, 6 * 60 * CFG.SUBSTEPS) * (p.digTime || 0.5);
-        const ex = hx + (vx / speed) * len;
-        const ey = Math.min(H - 4, hy + (vy / speed) * len);
-        return { kind: ey >= CFG.WATER_Y ? 'water' : 'terrain', x: ex, y: ey, worm: null, time: age + (p.digTime || 0.5) };
-      }
+      if (p.digRadius > 0) return digEnd(hx, hy, vx, vy, p, H, age);
       if (bounce > 0) {
-        // Нормаль — как Terrain.normalAt(x, y, 5), только без вызова на пиксель
-        let mx = 0, my = 0;
-        const cx = hx, cy = hy;
-        for (let oy = -5; oy <= 5; oy++) {
-          const iy = (cy + oy) | 0;
-          if (iy < 0 || iy >= H) continue;
-          const row = iy * W;
-          for (let ox = -5; ox <= 5; ox++) {
-            if (!ox && !oy) continue;
-            const ix = (cx + ox) | 0;
-            if (ix >= 0 && ix < W && solid[row + ix] === 1) { mx -= ox; my -= oy; }
-          }
-        }
-        const len = Math.hypot(mx, my);
-        const nX = len < 1e-4 ? 0 : mx / len, nY = len < 1e-4 ? -1 : my / len;
-        const vn = vx * nX + vy * nY;
-        let rx = vx - (1 + bounce) * vn * nX;
-        let ry = vy - (1 + bounce) * vn * nY;
-        const tvn = rx * nX + ry * nY;
-        const tx = rx - tvn * nX, ty = ry - tvn * nY;
-        rx = tvn * nX + tx * friction;
-        ry = tvn * nY + ty * friction;
-        vx = rx; vy = ry;
+        const n = surfaceNormal(solid, W, H, hx, hy);
+        const v = bounceOff(vx, vy, n.nX, n.nY, bounce, friction);
+        vx = v.vx; vy = v.vy;
         touched = true;
         if (p.maxBounces > 0 && ++bounces >= p.maxBounces) return { kind: 'terrain', x: fx, y: fy, worm: null, time: age };
-        x = fx + nX * 1.5;
-        y = fy + nY * 1.5;
-        const speed = Math.hypot(vx, vy);
-        if (speed < 42) {
-          // Лёг: дальше ничего не случится — рванёт здесь, когда догорит
-          // фитиль, а без фитиля — по страховке времени жизни
-          return { kind: 'fuse', x, y, worm: null, time: fuse > 0 ? age + fuse : CFG.PROJECTILE_MAX_LIFE };
-        }
-        // Катится медленно и далеко от всех бойцов — до кого-то докатиться
-        // уже не успеет; где именно ляжет, для оценки неважно
-        if (speed < 140 && fuse > 0) {
-          let near = false;
-          for (let i = 0; i < boxes.length && !near; i += 5) {
-            near = Math.abs(boxes[i].x - x) < 230 && Math.abs(boxes[i].y - y) < 230;
-          }
-          if (!near) return { kind: 'fuse', x, y, worm: null, time: age + fuse };
-        }
+        x = fx + n.nX * 1.5;
+        y = fy + n.nY * 1.5;
+        const rest = restAfterBounce(boxes, x, y, Math.hypot(vx, vy), fuse, age);
+        if (rest) return rest;
         continue;
       }
       // Заряд с фитилём без отскока ложится и ждёт фитиля
@@ -289,6 +260,83 @@ export function simulateFlight(scene, x0, y0, vx, vy, weapon, owner = null, opts
     }
   }
   return { kind: fuse > 0 ? 'fuse' : 'out', x, y, worm: null, time: maxTime };
+}
+
+// ------------------------------------------- то, что случается раз на касание
+
+/**
+ * Снаряд без повадок — ему хватает короткого пути simulateShot. Здесь
+ * перечислено всё, что simulateFlight умеет сверх прямого полёта: отскок,
+ * фитиль, самонаводка, липучка, пролом, бурение, сплит, бумеранг, мина,
+ * сопротивление воздуха. Новая повадка снаряда в Projectile, не попавшая
+ * сюда и в simulateFlight, молча считалась бы прямым полётом.
+ */
+function isPlainProjectile(p) {
+  return !p.bounciness && !p.fuse && !p.homing && !p.sticky && !p.pierce && !p.digRadius
+    && !p.split && !p.boomerang && !p.deploy && !(p.drag > 0);
+}
+
+/** Сплит-ракета делится: три осколка веером ±0.24 рад от курса, каждый — своим полётом. */
+function splitParts(scene, x, y, vx, vy, p) {
+  const speed = Math.hypot(vx, vy) || 1;
+  const a0 = Math.atan2(vy, vx);
+  return [-0.24, 0, 0.24].map((da) => simulateFlight(scene, x, y,
+    Math.cos(a0 + da) * speed, Math.sin(a0 + da) * speed, p.split, null));
+}
+
+/** Крот бурит по курсу digTime секунд, не быстрее 6 px за подшаг игры: где он кончит. */
+function digEnd(hx, hy, vx, vy, p, H, age) {
+  const speed = Math.hypot(vx, vy) || 1;
+  const len = Math.min(speed, 6 * 60 * CFG.SUBSTEPS) * (p.digTime || 0.5);
+  const ex = hx + (vx / speed) * len;
+  const ey = Math.min(H - 4, hy + (vy / speed) * len);
+  return { kind: ey >= CFG.WATER_Y ? 'water' : 'terrain', x: ex, y: ey, worm: null, time: age + (p.digTime || 0.5) };
+}
+
+/** Нормаль к земле в (cx, cy) — как Terrain.normalAt(x, y, 5), только без вызова на пиксель. */
+function surfaceNormal(solid, W, H, cx, cy) {
+  let mx = 0, my = 0;
+  for (let oy = -5; oy <= 5; oy++) {
+    const iy = (cy + oy) | 0;
+    if (iy < 0 || iy >= H) continue;
+    const row = iy * W;
+    for (let ox = -5; ox <= 5; ox++) {
+      if (!ox && !oy) continue;
+      const ix = (cx + ox) | 0;
+      if (ix >= 0 && ix < W && solid[row + ix] === 1) { mx -= ox; my -= oy; }
+    }
+  }
+  const len = Math.hypot(mx, my);
+  return { nX: len < 1e-4 ? 0 : mx / len, nY: len < 1e-4 ? -1 : my / len };
+}
+
+/** Отскок от нормали (nX, nY): упругость bounce по нормали, трение friction вдоль. */
+function bounceOff(vx, vy, nX, nY, bounce, friction) {
+  const vn = vx * nX + vy * nY;
+  const rx = vx - (1 + bounce) * vn * nX;
+  const ry = vy - (1 + bounce) * vn * nY;
+  const tvn = rx * nX + ry * nY;
+  const tx = rx - tvn * nX, ty = ry - tvn * nY;
+  return { vx: tvn * nX + tx * friction, vy: tvn * nY + ty * friction };
+}
+
+/**
+ * После отскока со скоростью speed: дальше для оценки ничего не случится?
+ * Лёг — рванёт здесь, когда догорит фитиль, а без фитиля — по страховке
+ * времени жизни. Катится медленно и далеко от всех бойцов — до кого-то
+ * докатиться уже не успеет, где именно ляжет, для оценки неважно.
+ * @returns {object|null} итог полёта или null — летит дальше
+ */
+function restAfterBounce(boxes, x, y, speed, fuse, age) {
+  if (speed < 42) return { kind: 'fuse', x, y, worm: null, time: fuse > 0 ? age + fuse : CFG.PROJECTILE_MAX_LIFE };
+  if (speed < 140 && fuse > 0) {
+    let near = false;
+    for (let i = 0; i < boxes.length && !near; i += 5) {
+      near = Math.abs(boxes[i].x - x) < 230 && Math.abs(boxes[i].y - y) < 230;
+    }
+    if (!near) return { kind: 'fuse', x, y, worm: null, time: age + fuse };
+  }
+  return null;
 }
 
 /** Живые бойцы плоско: [боец, left, right, top, низ] — геттеры дороги в горячем цикле. */
