@@ -96,6 +96,22 @@ export default class GameScene extends Phaser.Scene {
     // ставится заново на каждую партию, чтобы одна не протекала в другую
     CFG.TEAMS = Math.max(2, Math.min(4, this.match.teams?.length ?? 2));
     this.overButtons = null;
+    // Сцена одна на вкладку: всё, что живёт одну партию, обнуляется здесь.
+    // Phaser на рестарте уничтожает все объекты сцены — ссылка на прошлую
+    // полоску шагов (walkGfx) вела бы на мёртвый объект, и полоска пропадала
+    this.walkGfx = null;
+    this._highlight = null;
+    this._turnShot = null;
+    this._moveTrack = null;
+    this._stop = 0;
+    this._slow = null;
+    this._jumpAt = 0;
+    this.rewatchBtn = null;
+    this.skipBtn = null;
+    this._duelSub = null;
+    this._daily = null;
+    this.netStatusText = '';
+    this.netStatusColor = undefined;
     this.myTurns = 0;            // своих ходов — для звёзд испытаний
     // Счётчики боя для ежедневных заданий: только за свою команду
     this.battleStats = { hits: 0, damage: 0, kills: 0, hooks: 0, crates: 0, grenadeHits: 0 };
@@ -292,7 +308,10 @@ export default class GameScene extends Phaser.Scene {
     this.hud = new Hud(this);
     this.hud.setHelp(help);
     this.hud.setWeaponIndex(this.turn.weaponIndex);
-    if (this.room) this._netStatus();
+    // Строка статуса — в новый HUD, с прежним цветом (в дуэли room нет, а
+    // строка есть). Плашку ожидания — заново под новый размер
+    if (this.room || this.net?.isDuel) this._netStatus(undefined, this.netStatusColor);
+    this.waitStage = null;
   }
 
   /**
@@ -423,8 +442,7 @@ export default class GameScene extends Phaser.Scene {
    * @returns {{coins:number, done:string[]}|null}
    */
   _recordDaily(won) {
-    const solo = this.bots?.some(Boolean) || this.net?.connected;
-    if (!solo) return null;
+    if (!this._vsOpponent) return null;
     return recordBattle({
       ...this.battleStats, battles: 1, wins: won ? 1 : 0, online: this.net?.connected ? 1 : 0,
     }, won);
@@ -438,7 +456,7 @@ export default class GameScene extends Phaser.Scene {
    * новичку там нужен один выстрел, а не плашки.
    */
   get _achSolo() {
-    return Boolean((this.bots?.some(Boolean) || this.net?.connected) && !this.match.tutorial);
+    return this._vsOpponent && !this.match.tutorial;
   }
 
   /** Где встать плашке достижения: под лентой оружия, сбоку от плашки хода. */
@@ -627,10 +645,7 @@ export default class GameScene extends Phaser.Scene {
   get slingHint() {
     if (this.coach) return this.coach.wantsSlingHint;
     if (!this.slingAim) return false;
-    if (this._slingUses == null) {
-      try { this._slingUses = Number(localStorage.getItem('worms.slingUses')) || 0; } catch { this._slingUses = 0; }
-    }
-    return this._slingUses < 2;
+    return this._uses('sling') < 2;
   }
 
   /**
@@ -639,8 +654,7 @@ export default class GameScene extends Phaser.Scene {
    */
   get cancelHint() {
     if (!this.slingAim) return false;
-    if (this._slingUses == null) void this.slingHint;
-    return (this._slingUses ?? 0) < 6;
+    return this._uses('sling') < 6;
   }
 
   get hookHint() {
@@ -648,16 +662,35 @@ export default class GameScene extends Phaser.Scene {
     if (!this.sling || this.slingHint) return false;
     // Только в первых двух своих ходах боя: дальше строка висела весь бой
     if (this.myTurns > 2) return false;
-    if (this._hookUses == null) {
-      try { this._hookUses = Number(localStorage.getItem('worms.hookUses')) || 0; } catch { this._hookUses = 0; }
-    }
-    return this._hookUses < 3;
+    return this._uses('hook') < 3;
   }
 
   _countHookUse() {
     trackStep('first_hook', { once: true });
-    this._hookUses = (this._hookUses ?? 0) + 1;
-    try { localStorage.setItem('worms.hookUses', String(this._hookUses)); } catch { /* инкогнито */ }
+    this._bumpUse('hook');
+  }
+
+  /**
+   * Сколько раз игрок пускал рогатку или трос (name: 'sling' | 'hook') —
+   * за все партии. Читается из localStorage один раз (worms.slingUses,
+   * worms.hookUses — ключи читает и platform/onboard.js) и дальше живёт в
+   * _slingUses/_hookUses, переживая рестарт сцены. Раньше счётчик читался
+   * только в подсказке, а та при обучении (Coach) молчала — и первый же
+   * выстрел записывал 1 поверх настоящего числа.
+   */
+  _uses(name) {
+    const f = `_${name}Uses`;
+    if (this[f] == null) {
+      try { this[f] = Number(localStorage.getItem(`worms.${name}Uses`)) || 0; } catch { this[f] = 0; }
+    }
+    return this[f];
+  }
+
+  /** +1 к счётчику _uses(name) — и сразу в localStorage. */
+  _bumpUse(name) {
+    const f = `_${name}Uses`;
+    this[f] = this._uses(name) + 1;
+    try { localStorage.setItem(`worms.${name}Uses`, String(this[f])); } catch { /* инкогнито */ }
   }
 
   // ------------------------------------------------------------------ боты
@@ -1085,7 +1118,7 @@ export default class GameScene extends Phaser.Scene {
   }
 
   _netStatus(text, color) {
-    if (text != null) this.netStatusText = text;
+    if (text != null) { this.netStatusText = text; this.netStatusColor = color; }
     const parts = [];
     if (this.room) parts.push(`комната ${this.room}${isCasualRoom(this.room) ? ' · без рейтинга' : ''}`);
     if (this.netStatusText) parts.push(this.netStatusText);
@@ -1512,7 +1545,8 @@ export default class GameScene extends Phaser.Scene {
       hud.setHelp(false);
     }
     if (key === 'r' || key === 'R' || key === 'к' || key === 'К') {
-      if (this.turn.state === STATE.OVER) this.scene.restart();
+      // Только без сети: по сети и в дуэли рестарт врозь ломает партию
+      if (this.turn.state === STATE.OVER && !this.net?.connected) this.scene.restart();
       return;
     }
     const code = e.code;
@@ -2129,10 +2163,7 @@ export default class GameScene extends Phaser.Scene {
     if (!this.replaying && !this.isBotTurn()) {
       haptic('shot');
       trackStep('first_shot', { once: true });
-      if (this.slingAim) {
-        this._slingUses = (this._slingUses ?? 0) + 1;
-        try { localStorage.setItem('worms.slingUses', String(this._slingUses)); } catch { /* инкогнито */ }
-      }
+      if (this.slingAim) this._bumpUse('sling');
     }
     const shots = this.turn.weapon.fire(this, sx, sy, vx, vy, w);
     // Тактика: откуда вылетел — ракета взводится не сразу (Projectile.detonate)
@@ -2646,8 +2677,7 @@ export default class GameScene extends Phaser.Scene {
 
   /** Кто задел — словами: свой игрок «ты», бот или человек — «соперник». */
   _whoLabel(team) {
-    const solo = this.bots?.some(Boolean) || this.net?.connected;
-    if (!solo) return TEAM_NAMES[team] ?? '';
+    if (!this._vsOpponent) return TEAM_NAMES[team] ?? '';
     return team === this.myTeamIndex ? 'ты' : 'соперник';
   }
 
@@ -2687,8 +2717,7 @@ export default class GameScene extends Phaser.Scene {
 
   /** Строка итога «Победа: 1 добил ты · 1 утонул» — под заголовком. */
   _koResult(winner, y) {
-    const solo = this.bots?.some(Boolean) || this.net?.connected;
-    if (!solo || winner < 0) return;
+    if (!this._vsOpponent || winner < 0) return;
     const text = koSummary(this.kos, { won: winner === this.myTeamIndex, myTeam: this.myTeamIndex, boss: Boolean(this.match.boss) });
     if (!text) return;
     const t = this.rig.ui(this.add.text(CFG.VIEW_W / 2, y, text, font(19, 800, '#e8f0ff'))
@@ -2754,6 +2783,16 @@ export default class GameScene extends Phaser.Scene {
     return this.match.teams.findIndex((t) => t.control !== 'bot');
   }
 
+  /**
+   * Бой против кого-то — бота, человека по сети или монстров; false —
+   * только когда двое и больше людей на одном телефоне (хотсит). Бой с
+   * боссом «Подъёма» — одна команда людей без ботов, но это не хотсит.
+   */
+  get _vsOpponent() {
+    if (this.net?.connected || this.bots?.some(Boolean)) return true;
+    return this.match.teams.filter((t) => t.control !== 'bot').length < 2;
+  }
+
   onGameOver(winner) {
     if (this.gameOverUi) return;
     this.tips?.destroy();
@@ -2766,7 +2805,7 @@ export default class GameScene extends Phaser.Scene {
 
     // Где есть бот или сеть, «победа красных» ничего не говорит: важно,
     // выиграл ли ты. В хотсите наоборот — команды равноправны.
-    const solo = this.bots?.some(Boolean) || this.net?.connected;
+    const solo = this._vsOpponent;
     const mine = this.myTeamIndex;
     let text;
     if (winner < 0) text = 'Ничья';
@@ -2991,7 +3030,7 @@ export default class GameScene extends Phaser.Scene {
       const link = refLink();
       const won = winner >= 0 && winner === mine;
       // Победа — в сторис: самая заметная реклама, ссылка ведёт по рефералке
-      const story = won && canStory() && this.match.mode !== 'hotseat';
+      const story = won && canStory() && solo;
       if (story) {
         this.gameOverUi.push(this._overButton(-140, 'В сторис', () => this._shareStory(sub), 'story', 92));
       }
@@ -3007,7 +3046,7 @@ export default class GameScene extends Phaser.Scene {
           trackStep('invite');
           shareLink(link, this._dailyShareText());
         }, 'share', 92));
-      } else if (link && this.match.mode !== 'hotseat' && solo) {
+      } else if (link && solo) {
         this.gameOverUi.push(this._overButton(story ? 140 : 0, '⚔️ Позвать друга', () => {
           // Приглашение — всегда на шахматную партию; без входа — ссылка в игру
           if (loggedIn()) {
