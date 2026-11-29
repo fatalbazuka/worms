@@ -261,7 +261,11 @@ export class NetSession {
    */
   _queueOrRun(item) {
     this.inbox ??= [];
-    if (item.k !== 'move' && !this.inbox.length && !this._moving()) { this._run(item); return; }
+    const idle = !this.inbox.length && !this._moving();
+    if (item.k !== 'move' && idle) { this._run(item); return; }
+    // Показ стоял — отсчёт времени заново: иначе первые шаги после паузы
+    // «догоняли» бы простой и пролетали
+    if (idle) { this._endAt = performance.now(); this._lastShownAt = null; }
     this.inbox.push(item);
     // Совсем отстали (вкладка спала): старое — сразу, хвост — показом
     if (this.inbox.length > 120) this._drain(this.inbox.length - 20);
@@ -275,23 +279,39 @@ export class NetSession {
     return Boolean(tr?.dur) && now - tr.t0 < tr.dur;
   }
 
-  _run(item) {
+  _run(item, spare = 0) {
     const s = this.scene;
-    if (!s) return;
+    if (!s) return 0;
     if (item.k === 'move') {
       const prevAt = this._lastShownAt;
       this._lastShownAt = item.at ?? null;
       // Сколько шёл этот шаг у соперника; без метки времени (старый клиент) — 100 мс
       let dur = prevAt != null && item.at != null ? item.at - prevAt : 100;
       dur = Math.min(250, Math.max(30, dur));
-      // Отстали больше чем на полсекунды — ускоряемся пропорционально
+      // Есть ещё шаги в очереди — этот проходим быстрее: запас держим не
+      // больше одного шага, иначе зритель видит соперника с опозданием
       const behind = this.inbox?.length ?? 0;
-      if (behind > 4) dur = Math.max(16, dur * (4 / behind));
+      if (behind >= 2) dur = Math.max(16, dur * (1.5 / behind));
+      else if (behind === 1) dur *= 0.75;
+      const now = performance.now();
+      // Шаг уже «прошёл» за длинный кадр (слабый телефон) — ставим сразу
+      // и идём к следующему: показ идёт по часам, а не по шагу на кадр
+      if (spare >= dur) {
+        s.followMove?.(null);
+        applyMove(s, item.m);
+        this._endAt = now - (spare - dur);
+        this._holdUntil = 0;
+        return spare - dur;
+      }
       if (s.followMove) s.followMove(item.m, dur);
       else applyMove(s, item.m);
+      // Начат с опозданием на spare — столько уже и прошло
+      if (s._moveTrack?.dur) s._moveTrack.t0 = now - spare;
+      this._endAt = now - spare + dur;
       // Шаг без плавного перехода (трос, повис, другой боец) встал сразу —
       // следующий всё равно ждёт своё время, иначе рывок пролетал за кадр
-      this._holdUntil = s._moveTrack?.dur ? 0 : performance.now() + dur;
+      this._holdUntil = s._moveTrack?.dur ? 0 : this._endAt;
+      return -1;
     } else if (item.k === 'shot') {
       s.followMove?.(null);
       this._holdUntil = 0;
@@ -300,15 +320,17 @@ export class NetSession {
     } else if (item.k === 'split') {
       s.remoteSplit?.(item.msg);
     }
+    return spare;
   }
 
   /** Раз в кадр (GameScene.update): следующий шаг, когда показан прошлый. */
   pump() {
-    if (!this.sceneReady || !this.inbox?.length) return;
-    while (this.inbox.length && !this._moving()) {
-      const item = this.inbox.shift();
-      this._run(item);
-      if (item.k === 'move') break;
+    if (!this.sceneReady || !this.inbox?.length || this._moving()) return;
+    // Сколько времени прошло сверх показа прошлого шага (не больше 0,5 с)
+    let spare = Math.min(500, Math.max(0, performance.now() - (this._endAt ?? performance.now())));
+    while (this.inbox.length) {
+      spare = this._run(this.inbox.shift(), spare);
+      if (spare < 0) break;          // начат плавный шаг — ждём его
     }
   }
 
