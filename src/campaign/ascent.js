@@ -16,9 +16,35 @@
  * monsters: { slime, cactus } — сколько каких рассадить по этажам (места
  * выбираются от зерна, у всех одинаково); boss — босс главы на вершине:
  * true (тролль-Великан), 'yeti', 'golem', 'slimeking' (entities/Monster.js).
- * rules.ammo — патроны нового оружия, чтобы бой учил ему.
+ * rules.ammo — патроны нового оружия, чтобы бой учил ему. stars.turns —
+ * порог ходов для второй звезды (ascentStarTurns). affixes — см.
+ * LEVEL_AFFIXES ниже. bossHp поддержан match.js и GameScene, но ни одним
+ * боем не задан.
+ *
+ * ЭКСПОРТЫ: CHAPTERS, ASCENT, ASCENT_BY_ID, chapterOf, bossName, ascentOpen,
+ * ascentStarTurns, ascentStarsFor, chapterCleared. Зовут: core/match.js
+ * ascentMatch, platform/ascent.js (прогресс, звёзды, коробки глав),
+ * platform/skins.js, core/achievements.js, MenuScene, GameScene,
+ * tools/sim/*, tests/terrain.mjs и match.mjs.
+ *
+ * ИНВАРИАНТЫ.
+ *   • id 'up-N' хранятся (worms.ascent.v1, worms.ascentstars.v1,
+ *     skins.claimed) — не переименовывать. Порядок массива — порядок
+ *     открытия и расписание коробок.
+ *   • Зёрна, составы и правила проверены tests/terrain.mjs (проходимость)
+ *     и подобраны tools/sim/ascent-curve.mjs (docs/ascent-curve.md):
+ *     менять — только с новым замером.
+ *   • title и brief — ключи перевода (en.js). Модуль без импортов: его
+ *     читают node-тесты и tools/sim.
+ *
+ * Подводный камень: при загрузке модуль дописывает каждому бою affixes
+ * (??=, ниже) — данные изменяемые, потребители копируют (ascentMatch).
  */
 
+// Правила бойцов «Подъёма» (PvE). Физика — как у towerMatch (core/match.js),
+// но значения нарочно свои: towerMatch — правила сетевого боя, «Башня дня»
+// (dailyMatch) — правила общей таблицы, и подкрутка кривой «Подъёма» не
+// должна менять ни то, ни другое
 const base = { turnTime: 35, hook: 3, crateChance: 0.25, bounce: 0.5, roll: 0.7 };
 
 const human = (n) => ({ worms: n, control: 'human' });
@@ -166,6 +192,9 @@ const LEVEL_AFFIXES = {
 };
 for (const m of ASCENT) m.affixes ??= LEVEL_AFFIXES[m.id] ?? (m.chapter === 'foot' ? [] : null);
 
+// Имена — копия KINDS[*].name из entities/Monster.js: импортировать оттуда
+// не стоит — здесь чистые данные без импортов, а Monster.js тянет за собой
+// снаряды, оружие и текстуры. Новый босс — допиши в оба места
 const BOSS_NAMES = { yeti: 'Йети', golem: 'Лавовый голем', slimeking: 'Король слизней' };
 /** Имя босса боя для меню; null — боя без босса. */
 export const bossName = (m) => (m.boss ? BOSS_NAMES[m.boss] ?? 'Великан' : null);

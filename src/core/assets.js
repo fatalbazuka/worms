@@ -11,6 +11,18 @@ import { SKINS } from './skins.js';
  *
  * Любого файла может не быть — тогда движок молча рисует цветной
  * плейсхолдер, и игра остаётся играбельной.
+ *
+ * Платформенный модуль: манифест (IMAGES, SHEETS, EMOJI, UI_ART, meta,
+ * rotFrame) чистый, а has, fitScale и weaponIcon требуют сцены Phaser
+ * (scene.textures), missing заполняет BootScene. В node-тестах импорт
+ * безопасен, звать помощники с текстурами — нет.
+ *
+ * Зовут: BootScene (загрузка по манифесту), сущности и UI (has, meta,
+ * fitScale, weaponIcon, rotFrame), tests/match.mjs (EMOJI).
+ *
+ * ИНВАРИАНТЫ: каждый ключ текстуры, который рисуют сущности и UI, объявлен
+ * здесь; значок достижения — имя из EMOJI (сверяет tests/match.mjs);
+ * ROT_FRAMES/ROT_ZERO_FRAME соответствуют нарезке поворотных листов.
  */
 
 /** Одиночные картинки. */
@@ -60,7 +72,8 @@ for (const id of ['boomerang', 'homing']) {
 }
 IMAGES.hand_banana = 'assets/items/hand_bouncer.png';
 IMAGES.shot_banana = 'assets/items/shot_bouncer.png';
-// Монстры «Подъёма» (tools/build_tower_sheet.py): слизень, кактус, тролль-Великан в трёх позах
+// Монстры «Подъёма» (tools/build_tower_sheet.py): слизень, кактус, боссы
+// (тролль-Великан, йети, голем) в трёх позах — и эффекты аффиксов
 for (const id of ['mon_slime', 'mon_cactus', 'mon_boss', 'mon_boss_throw', 'mon_boss_down',
   'mon_yeti', 'mon_yeti_throw', 'mon_yeti_down', 'mon_golem', 'mon_golem_throw', 'mon_golem_down',
   // эффекты аффиксов (лист affixes_sheet.png)
@@ -106,16 +119,9 @@ for (const b of BIOMES) {
 }
 
 /**
- * Спрайтшиты: горизонтальные ленты кадров. Размер кадра берётся из
- * sprite-meta.js, число кадров Phaser определяет сам.
- *
- * `anims` описывает анимации, которые надо создать при загрузке.
- * `rotational: true` означает, что кадры — это не анимация, а 32
- * предрассчитанных поворота (кадр выбирается по направлению полёта).
- */
-/**
  * Анимации листа бойца: у всех скинов одна раскладка кадров, отличается
- * только имя листа — оно же приставка к именам анимаций.
+ * только имя листа — оно же приставка к именам анимаций. Worm._setAnim
+ * превращает «worm_<суффикс>» (так же названы emotes.pose) в «<лист>_<суффикс>».
  */
 function fighterAnims(sheet) {
   return {
@@ -132,6 +138,14 @@ function fighterAnims(sheet) {
   };
 }
 
+/**
+ * Спрайтшиты: горизонтальные ленты кадров. Размер кадра берётся из
+ * sprite-meta.js, число кадров Phaser определяет сам.
+ *
+ * `anims` описывает анимации, которые надо создать при загрузке.
+ * `rotational: true` означает, что кадры — это не анимация, а 32
+ * предрассчитанных поворота (кадр выбирается по направлению полёта).
+ */
 export const SHEETS = {
   // Боец-смайлик и его скины: по листу на все позы (tools/build_smiley.py).
   // Если лист загрузился, бойцы рисуются им, а червяки ниже остаются
@@ -173,6 +187,7 @@ export const ROT_ZERO_FRAME = 7;
 /** Ключи, которые не удалось загрузить. Заполняется в BootScene. */
 export const missing = new Set();
 
+/** Загружена ли текстура key (нужна сцена Phaser). */
 export function has(scene, key) {
   return !missing.has(key) && scene.textures.exists(key);
 }
@@ -186,6 +201,7 @@ export function has(scene, key) {
 const FIGHTER_META = { frameWidth: 100, frameHeight: 100, frames: 16, originY: 0.92, scale: 0.52, ghost: 15 };
 const EXTRA_META = Object.fromEntries(SKINS.map((s) => [s.sheet, FIGHTER_META]));
 
+/** Размер кадра листа: из sprite-meta.js или FIGHTER_META для листов скинов; null — не лист. */
 export function meta(key) {
   return SPRITE_META[key] ?? EXTRA_META[key] ?? null;
 }

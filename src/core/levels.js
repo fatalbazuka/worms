@@ -16,6 +16,15 @@
  * показывает экран итога боя.
  *
  * Все функции чистые: берут опыт или состояние, возвращают новое.
+ * Чистый модуль: без Phaser, DOM и хранилища.
+ *
+ * Зовут: platform/levels.js (хранилище worms.level.v1 и облако), GameScene
+ * (battleXp, экран итога), MenuScene («Дорога наград»), core/nextgoal.js.
+ *
+ * ИНВАРИАНТЫ: состояние { xp, rewarded } — rewarded: последний уровень,
+ * за который подарок уже выдан. REWARDS[n].cos — существующие id из
+ * cosmetics.js. Подписи частей battleXp — ключи перевода. XP.battle + XP.win
+ * — это nextgoal.XP_PER_BATTLE («ещё N боёв до уровня»).
  */
 
 /** Опыт за бой: что сложить. Числа — в одном месте, чтобы легко крутить. */
@@ -124,8 +133,9 @@ export const REWARDS = {
 };
 export const TABLE_END = 30;
 
-/** Как назвать украшение в подарке: «трос «Неоновый»». */
-export const COS_LABEL = { rope: 'трос', trail: 'след снаряда', grave: 'надгробие' };
+// Подпись вида украшения живёт рядом с видами (cosmetics.js); отсюда её
+// импортируют GameScene и MenuScene
+export { COS_LABEL } from './cosmetics.js';
 
 /**
  * Подарок за уровень level (за первый — ничего: с него начинают).
@@ -141,6 +151,7 @@ export function rewardFor(level) {
   return { coins: 150 };
 }
 
+/** Новый игрок: ноль опыта, первый уровень «уже награждён». */
 export function emptyLevel() {
   return { xp: 0, rewarded: 1 };
 }

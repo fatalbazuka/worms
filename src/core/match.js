@@ -6,9 +6,43 @@ import { isTowerRoom } from '../net/rooms.js';
 /**
  * Описание партии: что именно строить сцене.
  *
- * Меню кладёт такой объект в registry, сцена его читает. Прямой заход по
- * адресу (или тест) описания не даёт — тогда берётся обычный хотсит, ровно
- * как было до всяких меню.
+ * Меню кладёт такой объект в registry ('match'), сцена его читает. Прямой
+ * заход по адресу (или тест) описания не даёт — тогда берётся обычный
+ * хотсит, ровно как было до всяких меню.
+ *
+ * ЭКСПОРТЫ — фабрики описаний: HOTSEAT, quickMatch, towerMatch, partyMatch,
+ * rookieMatch, tutorialMatch, campaignMatch, dailySeed/dailyMatch,
+ * ascentMatch, challengeMatch, onlineMatch, fallbackMatch; QUICK_OPTIONS.
+ * Зовут: MenuScene, BootScene (onlineMatch), GameScene (fallbackMatch,
+ * перезапуск), net/duel.js (duelMatch строится из towerMatch), tools/sim,
+ * tools/passability.mjs, tests (match, terrain, single).
+ *
+ * СХЕМА ОПИСАНИЯ (что читают GameScene, net/*, loadout, аналитика):
+ *   mode      — 'quick' | 'campaign' | 'ascent' | 'daily' | 'challenge' |
+ *               'online' | 'duel'; строки ходят в server/analytics.mjs
+ *               (MODES), core/loadout.js loadoutApplies и GameScene;
+ *   teams     — [{ worms, control: 'human' | 'bot', level? (id BOT_LEVELS) }];
+ *   rules     — { turnTime, hook (тросов за ход), walk (запас шагов),
+ *               tactics, crateChance, bounce, roll, flood: { after, step } |
+ *               null, wind, windRange, ammo, enemyAmmo, only, loadout,
+ *               gravity, hookRange, groundFriction, liquid } — часть полей
+ *               дописывает вид башни (shapes.js TOWER_VARIANTS);
+ *   seed, shape ('tower', 'island'…), variant (вид башни), biome;
+ *   monsters  — { slime, cactus } (только башня); boss (true | id босса |
+ *               false), bossHp; affixes (null — по виду башни, [] — нет);
+ *   missionId / challengeId / ascentId / day / duelId — откуда бой;
+ *   tutorial, party, fallback — флаги особых режимов.
+ * Вложенные объекты (flood, ammo) бывают общими с данными кампаний —
+ * описание не менять на месте, только копией.
+ *
+ * ИНВАРИАНТЫ.
+ *   • towerMatch().rules уходят в onlineMatch и в net/duel.js duelMatch:
+ *     их считают оба клиента (и старые, из кэша) — это протокол, а не
+ *     настройка. dailyMatch — правила общей таблицы дня: одинаковы у всех.
+ *   • dailySeed совпадает с server/dailytower.mjs (сверяет tests/api.mjs).
+ *
+ * Подводный камень: onlineMatch читает globalThis.location (?map=classic)
+ * и net/rooms.js — платформа внутри core.
  */
 
 export const HOTSEAT = {
@@ -58,6 +92,7 @@ export function towerMatch(botLevel = null) {
         ? { worms: 2, control: 'bot', level: botLevel }
         : { worms: 2, control: 'human' },
     ],
+    // Протокол сетевого боя: см. шапку, не менять без версии правил дуэли.
     // bounce и roll — граната на тесных этажах прыгает и катится вдвое слабее
     // flood — с 9-го хода вода каждый ход поднимается на 85 px: бой сам
     // сжимается к верхним этажам и кончается за несколько минут
@@ -132,7 +167,6 @@ export function campaignMatch(missionId) {
   };
 }
 
-/** Испытание на башне: его зерно, вид башни, стороны и правила. */
 /** Зерно «Башни дня» из строки YYYY-MM-DD. То же — dailySeed в server/dailytower.mjs. */
 export function dailySeed(day) {
   let h = 2166136261;
@@ -143,7 +177,8 @@ export function dailySeed(day) {
 /**
  * «Башня дня»: одна башня на всех на сутки — двое против двух «Бойцов», два
  * слизня и кактус. Вид башни — от зерна. Итог (ходы, здоровье) уходит в
- * таблицу дня на сервер.
+ * таблицу дня на сервер, поэтому правила здесь — свои и неизменные (не
+ * общие с «Подъёмом»): подкрутка кривой кампании не должна менять таблицу.
  */
 export function dailyMatch(day) {
   return {
@@ -178,6 +213,7 @@ export function ascentMatch(id) {
   };
 }
 
+/** Испытание на башне: его зерно, вид башни, стороны и правила (вода — с 9-го хода, если своей нет). */
 export function challengeMatch(id) {
   const c = CHALLENGE_BY_ID[id];
   if (!c) return towerMatch('rookie');
@@ -209,9 +245,4 @@ export function onlineMatch(room = null) {
  */
 export function fallbackMatch() {
   return { ...towerMatch('fighter'), fallback: true };
-}
-
-/** Есть ли в партии хоть один бот. */
-export function hasBots(match) {
-  return match.teams.some((t) => t.control === 'bot');
 }
