@@ -359,10 +359,17 @@ export class DuelSession {
       else if (c.k === 'shot') shot = applyCommand(s, c.cmd) || shot;
       else if (c.k === 'split') s.remoteSplit?.({ turn: c.turn, t: c.t });
     }
-    // Дождаться, пока у нас всё долетит и уляжется, — не дольше 15 секунд
+    // Дождаться, пока у нас всё долетит и уляжется, — не дольше 15 секунд.
+    // С тактикой после выстрела идёт отход (AIM, retreating): очередь в
+    // повторе держит история (awaitingPeer), и до RESOLVE ход здесь не
+    // доходит никогда — раньше каждый показ выстрела ждал все 15 секунд,
+    // и экран после взрыва стоял. Отход кончился (его часы идут и в
+    // повторе — GameScene._turnClock) — значит, ход затих
     if (shot) {
-      await this._until(() => s.turn.state === STATE.RESOLVE && s.projectiles.length === 0
-        && s.turn.resolveTimer >= CFG.RESOLVE_SETTLE && s.worms.every((w) => w.settled), 15000);
+      const t = s.turn;
+      await this._until(() => s.projectiles.length === 0 && s.worms.every((w) => w.settled)
+        && (t.state === STATE.RESOLVE ? t.resolveTimer >= CFG.RESOLVE_SETTLE
+          : t.state === STATE.AIM && t.retreating && t.timeLeft <= 0), 15000);
     }
     if (!this.skip) await this._wait(400);
     s.followMove(null);
