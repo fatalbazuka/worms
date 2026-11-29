@@ -15,6 +15,11 @@
  *
  *   import { voice } from '../audio/Voice.js';
  *   voice.say('laugh', { team: 1 });
+ *
+ * Ключи VOICE_LINES — имена файлов assets/voice/<ключ>.mp3; русский текст
+ * рядом — только подпись для людей, на экран он не выводится. voice.last
+ * и voice.buffers читают тесты (tests/single.mjs). «Голос» здесь — речь;
+ * рецепты эффектов — SOUNDS в Sfx.js, инструменты музыки — instruments.js.
  */
 import { sfx } from './Sfx.js';
 

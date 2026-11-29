@@ -5,11 +5,16 @@
  *             пробела, камера — правой кнопкой и колесом, горячие клавиши;
  *   touch   — крупные кнопки по краям экрана под большие пальцы.
  *
- * Порядок решения: ?ui=desktop|touch в адресе → выбор игрока в меню
- * (localStorage) → window.WORMS_UI из env.js → клиент Telegram (на ПК —
- * desktop) → само устройство: точный указатель с наведением и без
- * сенсорного экрана — desktop, всё остальное — touch. Ноутбук с сенсорным
- * экраном попадает в touch; переключиться можно в меню.
+ * Порядок решения (detectUiMode): ?ui=desktop|touch в адресе → в Telegram
+ * всегда touch, на ПК тоже (поэтому переключатель «Управление» в кабинете
+ * там скрыт: сохранённый выбор не действует) → выбор игрока в меню
+ * (worms.ui) → window.WORMS_UI из env.js (значение по умолчанию для сайта)
+ * → само устройство: точный указатель с наведением и без сенсорного экрана
+ * — desktop, всё остальное — touch. Ноутбук с сенсорным экраном попадает в
+ * touch; переключиться можно в меню.
+ *
+ * uiMode() считается один раз на сессию. ?ui= и ?aim= ставят тесты. Ключи
+ * 'worms.ui' и 'worms.aim' — без .v1 исторически, не переименовывать.
  */
 import { tgApi } from './telegram.js';
 
@@ -31,7 +36,6 @@ export function detectUiMode() {
   const saved = stored();
   if (MODES.includes(saved)) return saved;
   if (MODES.includes(globalThis.WORMS_UI)) return globalThis.WORMS_UI;
-
 
   const mm = (q) => Boolean(globalThis.matchMedia?.(q).matches);
   const touchscreen = (globalThis.navigator?.maxTouchPoints ?? 0) > 0;

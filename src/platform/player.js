@@ -11,9 +11,21 @@
  * (src/net/server.js), и бои идут в общую таблицу лидеров. Аноним играет
  * на локальном рейтинге этого устройства — честном ровно до того, пока
  * никто не захочет его подкрутить.
+ *
+ * Инварианты:
+ *   — player() отдаёт один и тот же закешированный объект; adoptAccount и
+ *     dropAccount правят его на месте (лобби и сетевая сессия держат
+ *     ссылку) — подменять объект нельзя;
+ *   — loadCloudProfile() — до первого player() при запуске (main.js): он
+ *     сбрасывает кеш;
+ *   — ключ worms.player.v1 и поле .account читают тесты (tgapp, telegram,
+ *     lobby, duel).
+ * После перезагрузки player() восстанавливает только id, name, rating,
+ * wins, losses, account, rank, telegram; поля кабинета (admin, code,
+ * titles, серия…) живут в памяти до следующего adoptAccount.
  */
 
-import { inTelegram, cloudGet, cloudSet } from './telegram.js';
+import { tgApi, inTelegram, cloudGet, cloudSet } from './telegram.js';
 
 const KEY = 'worms.player.v1';
 
@@ -37,7 +49,9 @@ function save(p) {
     localStorage.setItem(KEY, raw);
   } catch { /* инкогнито — играем без сохранения */ }
   // В облако — не дожидаясь: игре ответ не нужен, а хранилище может
-  // и промолчать
+  // и промолчать. Только в облако Telegram, мимо cloud.js: на сервер
+  // профиль не идёт (он такой ключ отвергает), у аккаунта источник
+  // правды — сам сервер (/me → adoptAccount)
   if (inTelegram()) cloudSet(KEY, raw);
 }
 
@@ -69,16 +83,19 @@ function randomId() {
   return `g${Math.random().toString(36).slice(2, 10)}`;
 }
 
+/** Имя анонима: «Боец NNNN». Шаблон — ключ перевода в en.js. */
+function randomName() {
+  return `Боец ${Math.floor(1000 + Math.random() * 9000)}`;
+}
+
 /** Данные Telegram, если игра открыта внутри клиента. */
 function telegramUser() {
-  const tg = globalThis.Telegram?.WebApp;
-  const u = tg?.initDataUnsafe?.user;
+  const u = tgApi()?.initDataUnsafe?.user;
   if (!u?.id) return null;
   const name = [u.first_name, u.last_name].filter(Boolean).join(' ')
     || u.username || `Игрок ${u.id}`;
   return { id: `tg${u.id}`, name, photo: u.photo_url ?? null, telegram: true };
 }
-
 
 /**
  * Профиль игрока. Telegram главнее сохранённого: если человек зашёл под
@@ -92,7 +109,7 @@ export function player() {
 
   cached = {
     id: tg?.id ?? stored.id ?? randomId(),
-    name: tg?.name ?? stored.name ?? `Боец ${Math.floor(1000 + Math.random() * 9000)}`,
+    name: tg?.name ?? stored.name ?? randomName(),
     photo: tg?.photo ?? null,
     telegram: Boolean(tg),
     rating: Number.isFinite(stored.rating) ? stored.rating : START_RATING,
@@ -154,7 +171,7 @@ export function dropAccount() {
   const p = player();
   const tg = telegramUser();
   p.id = tg?.id ?? randomId();
-  p.name = tg?.name ?? `Боец ${Math.floor(1000 + Math.random() * 9000)}`;
+  p.name = tg?.name ?? randomName();
   p.rating = START_RATING;
   p.wins = 0;
   p.losses = 0;
@@ -166,13 +183,6 @@ export function dropAccount() {
   for (const k of ['admin', 'streak', 'bestStreak', 'tourneyWins', 'winrate', 'titles', 'code']) delete p[k];
   p.photo = tg?.photo ?? null;
   p.telegram = Boolean(tg);
-  save(p);
-  return p;
-}
-
-export function setName(name) {
-  const p = player();
-  p.name = String(name).trim().slice(0, 20) || p.name;
   save(p);
   return p;
 }
@@ -194,13 +204,4 @@ export function recordResult(won, delta) {
 export function eloDelta(mine, theirs, won) {
   const expected = 1 / (1 + 10 ** ((theirs - mine) / 400));
   return Math.round(24 * ((won ? 1 : 0) - expected));
-}
-
-/** Звание по рейтингу — то, что видно в лобби рядом с именем. */
-export function rankName(rating) {
-  if (rating < 900) return 'новобранец';
-  if (rating < 1100) return 'боец';
-  if (rating < 1300) return 'ветеран';
-  if (rating < 1500) return 'снайпер';
-  return 'легенда';
 }

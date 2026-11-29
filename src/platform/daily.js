@@ -1,49 +1,36 @@
 /**
- * Кошелёк, задания и серия дней игрока: где лежат и как меняются.
+ * Кошелёк, задания и серия дней игрока (worms.daily.v1): где лежат и как
+ * меняются.
  *
- * Правила — в core/daily.js, здесь только хранилище и связка со скинами
- * (коробку за серию и купленную коробку кладём к остальным коробкам).
- * Пока всё в памяти браузера на устройстве, как и скины; когда монеты
- * станут чем-то покупаться за звёзды, кошелёк переедет на сервер.
+ * Правила — в core/daily.js, здесь только хранилище (на устройстве и копией
+ * в облаке: Telegram и сервер игры, см. cloud.js и store.js) и связка со
+ * скинами: коробку за серию и купленную коробку кладём к остальным
+ * коробкам (skins.js). load() всегда прокатывает день (rollDay): с утра
+ * задания новые, даже если со вчера ничего не сохраняли.
+ *
+ * Сведение — mergeDaily: побеждает более поздний день, монет — больше из
+ * двух. Поэтому монеты, потраченные на другом устройстве, при сведении
+ * могут «воскреснуть» — так задумано (core/daily.js). Поля coins и streak
+ * читает сервер (server/admin.mjs).
+ *
+ * Цикл импортов daily.js ↔ skins.js безопасен, пока ни один из них не
+ * вызывает функций другого при загрузке модуля.
  */
 import {
   normalize, rollDay, addBattle, claimTask, claimStreak, payForBox, hasReward, dayKey, mergeDaily,
   buyFreeze, spendCoins,
 } from '../core/daily.js';
-import { cloudReady, cloudLoad, cloudSave } from './cloud.js';
+import { readJson, writeJson, syncCloud } from './store.js';
 import { grantBoxes, allSkinsOwned } from './skins.js';
 
 const STORE_KEY = 'worms.daily.v1';
-const listeners = new Set();
 
-function load() {
-  let raw = null;
-  try { raw = JSON.parse(localStorage.getItem(STORE_KEY) ?? 'null'); } catch { raw = null; }
-  return rollDay(normalize(raw), dayKey());
-}
-
-function save(state) {
-  const raw = JSON.stringify(state);
-  try { localStorage.setItem(STORE_KEY, raw); } catch { /* инкогнито */ }
-  cloudSave(STORE_KEY, raw);
-  for (const fn of listeners) fn(state);
-  return state;
-}
+function load() { return rollDay(readJson(STORE_KEY, normalize), dayKey()); }
+function save(state) { return writeJson(STORE_KEY, state); }
 
 /** Подтянуть облачную копию кошелька и заданий и свести с местной. */
-export async function syncDailyCloud() {
-  if (!cloudReady()) return;
-  let st = load();
-  for (const raw of await cloudLoad(STORE_KEY)) {
-    try { st = mergeDaily(st, JSON.parse(raw)); } catch { /* битая копия — мимо */ }
-  }
-  save(rollDay(st, dayKey()));
-}
-
-/** Подписка на изменения кошелька — меню перерисовывает счётчик. */
-export function onDailyChange(fn) {
-  listeners.add(fn);
-  return () => listeners.delete(fn);
+export function syncDailyCloud() {
+  return syncCloud(STORE_KEY, { load, merge: mergeDaily, save: (st) => save(rollDay(st, dayKey())) });
 }
 
 /** Состояние на сегодня: монеты, задания дня, серия. */

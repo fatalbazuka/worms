@@ -1,21 +1,39 @@
+/**
+ * Точка входа: index.html грузит этот модуль после Phaser (и SDK Telegram,
+ * если игра открыта в нём). Всё здесь — побочные эффекты, по порядку:
+ *
+ *   1. initTelegram — ready/expand/полный экран, отступы (platform/telegram.js);
+ *      класс ui-desktop на body (device.js);
+ *   2. installI18n — до первого текста, экрана входа тоже;
+ *   3. экран входа (#gate) — только с WORMS_TELEGRAM_ONLY из env.js, вне
+ *      Telegram, без входа и без выбора «играть гостем»;
+ *   4. prefetchServerSave — серверная копия прогресса (до 2 с);
+ *   5. шрифт, профиль из облака Telegram и свод всех хранилищ (sync.js) —
+ *      параллельно, всё до первой сцены: читаются синхронно;
+ *   6. аккаунт (syncMe или вход по подписи Telegram) и событие open — фоном;
+ *   7. размер вида по окну и безопасной области → new Phaser.Game;
+ *   8. пересчёт размеров при resize, повороте и сигналах Telegram.
+ *
+ * Инварианты:
+ *   — имена этапов __BOOT.mark ('modules', 'save', 'clouds', 'game') —
+ *     из списка STAGES в server/bootlog.mjs (там и остальные этапы);
+ *   — window.__WORMS__ (игра) читают тесты и диагностика, имя не менять;
+ *     window.__WORMS_FRAME__ — рамка для диагностики экрана (index.html);
+ *   — событие игры 'worms-resize' слушают MenuScene и GameScene;
+ *   — сигналы 'worms-safearea' и 'worms-viewport' шлёт platform/telegram.js.
+ */
 import { CFG, fitViewToScreen, canvasSize } from './config.js';
 import BootScene from './scenes/BootScene.js';
 import MenuScene from './scenes/MenuScene.js';
 import GameScene from './scenes/GameScene.js';
 import { initTelegram, startRoom, screenInsets, inTelegram, botLink } from './platform/telegram.js';
-import { apiBase } from './net/server.js';
+import { apiBase, loggedIn, telegramLogin, syncMe, track, fetchShop } from './net/server.js';
 import { applyUiClass } from './platform/device.js';
-import { loggedIn, telegramLogin, syncMe, track, fetchShop } from './net/server.js';
 import { mountSiteAuth, siteAuthStyles } from './ui/SiteAuth.js';
 import { prefetchServerSave } from './platform/cloud.js';
-import { syncSkinsCloud, applyServerOwned } from './platform/skins.js';
-import { syncDailyCloud } from './platform/daily.js';
-import { syncAscentCloud, syncAscentStarsCloud } from './platform/ascent.js';
-import { syncCosmeticsCloud } from './platform/cosmetics.js';
-import { syncLevelCloud } from './platform/levels.js';
-import { syncAchCloud, noteInvited } from './platform/achievements.js';
-import { syncChallengesCloud } from './platform/challenges.js';
-import { syncDailyTowerCloud } from './platform/dailytower.js';
+import { syncAllClouds } from './platform/sync.js';
+import { applyServerOwned } from './platform/skins.js';
+import { noteInvited } from './platform/achievements.js';
 import { dailyState } from './platform/daily.js';
 import { dayKey, prevDay } from './core/daily.js';
 import { loadCloudProfile, player, dropAccount } from './platform/player.js';
@@ -48,6 +66,8 @@ async function showTelegramGate() {
     } catch { /* ссылки не будет — останется текст */ }
   }
   const gate = document.getElementById('gate');
+  // Без разметки экрана входа (index.html поломан) показать вход нечем, а
+  // пускать в игру мимо входа нельзя — запуск так и стоит
   if (!gate) { await new Promise(() => {}); return; }
   gate.style.display = 'flex';
   const a = gate.querySelector('a.gate-tg');
@@ -73,7 +93,7 @@ async function showTelegramGate() {
 // единственная, в Telegram — вторая к облаку Telegram
 await prefetchServerSave();
 globalThis.__BOOT?.mark('save');
-await Promise.all([loadUiFont(), loadCloudProfile(), syncSkinsCloud(), syncDailyCloud(), syncChallengesCloud(), syncAscentCloud(), syncCosmeticsCloud(), syncLevelCloud(), syncAchCloud(), syncDailyTowerCloud(), syncAscentStarsCloud()]);
+await Promise.all([loadUiFont(), loadCloudProfile(), syncAllClouds()]);
 globalThis.__BOOT?.mark('clouds');
 
 // Аккаунт. Профиль помнит, что вход был, а токена уже нет (вышли в другой
@@ -97,7 +117,6 @@ const openEvent = () => {
 };
 if (loggedIn()) { syncMe(); openEvent(); } else telegramLogin().then(openEvent);
 
-
 async function loadUiFont() {
   if (!document.fonts) return;
   try {
@@ -110,10 +129,6 @@ async function loadUiFont() {
   }
 }
 
-/**
- * Ни Arcade, ни Matter, ни Impact — блок `physics` в конфиге отсутствует
- * намеренно. Вся физика в src/entities и src/core написана вручную.
- */
 // В одиночной игре пауза при уходе со вкладки — то, что нужно. В сетевой
 // она вредна: соперник продолжает ходить, а у нас останавливается вообще
 // всё, включая показ его выстрела и отправку собственного итога хода.
@@ -121,7 +136,10 @@ const online = Boolean(startRoom());
 
 // Логический размер подгоняется под пропорции экрана ДО создания игры:
 // иначе на вытянутом телефоне 16:9 вписывается с чёрными полями по бокам
-// (на замере — 29% ширины впустую). Считаем здесь, а не сразу после
+// (на замере — 29% ширины впустую). Масштаб — от короткой стороны
+// безопасной области (config.js fitViewToScreen): в ландшафте растёт
+// ширина вида, в портрете — высота; мир от этого не меняется, камера
+// просто показывает больше. Считаем здесь, а не сразу после
 // initTelegram: пока ждали облака, Telegram успевает уйти в полный экран
 // и прислать отступы, а слушатели resize и worms-safearea ещё не висят —
 // игра создавалась бы по устаревшему окну и без рамки под кнопками.
@@ -130,6 +148,10 @@ fitViewToScreen(window.innerWidth, window.innerHeight, screenInsets());
 // Канвас на весь экран, включая безопасную область: мир и небо рисуются
 // до краёв, интерфейс — внутри рамки CFG.FRAME (см. CameraRig).
 const [canvasW, canvasH] = canvasSize();
+/*
+ * Ни Arcade, ни Matter, ни Impact — блок `physics` в конфиге отсутствует
+ * намеренно. Вся физика в src/entities и src/core написана вручную.
+ */
 const game = new Phaser.Game({
   type: Phaser.AUTO,
   parent: 'game',

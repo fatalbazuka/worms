@@ -9,8 +9,19 @@
  *
  * Сохранить в Telegram можно только по ссылке (downloadFile, Bot API 8.0),
  * поэтому клип уходит на сервер (/api/media), как и картинка для сторис.
+ *
+ * Экспорты: canClip, ClipRecorder (пишет GameScene: start на отпускании,
+ * mark на красивом моменте, finish в конце хода), saveClip, clipToStory.
+ * Только побочный вывод: на симуляцию не влияет.
+ *
+ * Подводные камни:
+ *   — finish() доигрывает хвост TAIL_MS асинхронно и потом чистит chunks:
+ *     start() раньше, чем отработал прошлый done(), перемешал бы куски
+ *     (сейчас между ходами времени заведомо больше);
+ *   — в Telegram без входа saveClip идёт в ветку браузера (<a download>),
+ *     а во встроенном WebView она обычно ничего не скачивает.
  */
-import { tgApi, tgSupports, haptic } from './telegram.js';
+import { tgApi, tgCan, haptic } from './telegram.js';
 import { uploadMedia, loggedIn, trackStep } from '../net/server.js';
 import { postStory, canStory } from './story.js';
 
@@ -106,7 +117,7 @@ export async function saveClip(clip) {
     const up = await uploadMedia(clip.blob);
     if (!up) return { ok: false };
     const name = `smiles-${Date.now().toString(36)}.${up.ext}`;
-    if (typeof tg.downloadFile === 'function' && tgSupports('8.0')) {
+    if (tgCan('downloadFile', '8.0')) {
       try {
         tg.downloadFile({ url: `${up.url}?dl=1`, file_name: name });
         haptic('win');

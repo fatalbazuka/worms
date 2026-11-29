@@ -1,23 +1,18 @@
 /**
- * Украшения игрока: на устройстве и копией в облаке Telegram.
- * Правила и каталог — core/cosmetics.js, монеты — platform/daily.js.
+ * Украшения игрока (worms.cosmetics.v1): что куплено и что надето (трос,
+ * след, могила) — на устройстве и копией в облаке (Telegram и сервер игры,
+ * см. store.js). Правила и каталог — core/cosmetics.js, монеты —
+ * platform/daily.js. Сведение — mergeCos (core/cosmetics.js): собранное
+ * объединяется.
  */
 import { normalizeCos, mergeCos, buyCos, equipCos, item } from '../core/cosmetics.js';
-import { cloudReady, cloudLoad, cloudSave } from './cloud.js';
+import { readJson, writeJson, syncCloud } from './store.js';
 import { coins, payCoins } from './daily.js';
 
 const STORE_KEY = 'worms.cosmetics.v1';
 
-function load() {
-  try { return normalizeCos(JSON.parse(localStorage.getItem(STORE_KEY) ?? 'null')); } catch { return normalizeCos(null); }
-}
-
-function save(st) {
-  const raw = JSON.stringify(st);
-  try { localStorage.setItem(STORE_KEY, raw); } catch { /* инкогнито */ }
-  cloudSave(STORE_KEY, raw);
-  return st;
-}
+function load() { return readJson(STORE_KEY, normalizeCos); }
+function save(st) { return writeJson(STORE_KEY, st); }
 
 export function cosState() { return load(); }
 
@@ -50,11 +45,7 @@ export function equipCosmetic(kind, id) {
   save(equipCos(load(), kind, id));
 }
 
-export async function syncCosmeticsCloud() {
-  if (!cloudReady()) return;
-  let st = load();
-  for (const raw of await cloudLoad(STORE_KEY)) {
-    try { st = mergeCos(st, JSON.parse(raw)); } catch { /* битая копия — мимо */ }
-  }
-  save(st);
+/** Подтянуть облачную копию и свести с местной. */
+export function syncCosmeticsCloud() {
+  return syncCloud(STORE_KEY, { load, merge: mergeCos, save });
 }
