@@ -57,6 +57,10 @@ export class TurnManager {
   setWeaponIndex(i) {
     if (i < 0 || i >= WEAPONS.length) return;
     if (this.ammoOf(i) <= 0) return;      // пустое оружие не выбирается
+    // Дробовик выстрелил первый раз — ствол до конца хода не меняется:
+    // выбор заново взводил выстрелы хода, и за тот же ход уходило второе
+    // оружие (или ещё два выстрела дробовика)
+    if (this.shotsLeft > 0 && this.shotsLeft < this.weapon.shots) return;
     this.weaponIndex = i;
     this.teamWeapon[this.currentTeam] = i;
     this.shotsLeft = WEAPONS[i].shots;

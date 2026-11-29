@@ -156,10 +156,12 @@ export class Props {
         if (this._roomFor(name, p.x, p.y + 2, size)) this._stamp(name, p.x, p.y + 2, size);
         continue;
       }
+      // Предмет есть, даже если эмодзи не загрузилось (img — null): иначе
+      // у такого клиента сдвигался ГПСЧ и счёт предметов, укрытия дальше
+      // впечатывались в другие места, и земля расходилась с соперником
+      const flip = r() < 0.5;
       const img = this._img(name, p.x, p.y + 3, size);
-      if (!img) continue;
-      img.setDepth(DEPTH.WORM - 2).setFlipX(r() < 0.5);
-      this.scene.rig.world(img);
+      if (img) this.scene.rig.world(img.setDepth(DEPTH.WORM - 2).setFlipX(flip));
       this.items.push({ name, x: p.x, y: p.y + 3, size, img, vy: 0, alive: true });
     }
   }
@@ -219,10 +221,12 @@ export class Props {
     const s = this.scene;
     const { img } = it;
     // Лопается: подскок, разворот, тает — и пара осколков-копий
-    s.tweens.add({
-      targets: img, y: img.y - 26, angle: img.flipX ? -40 : 40, scale: img.scale * 1.25, alpha: 0,
-      duration: 380, ease: 'Quad.easeOut', onComplete: () => img.destroy(),
-    });
+    if (img) {
+      s.tweens.add({
+        targets: img, y: img.y - 26, angle: img.flipX ? -40 : 40, scale: img.scale * 1.25, alpha: 0,
+        duration: 380, ease: 'Quad.easeOut', onComplete: () => img.destroy(),
+      });
+    }
     for (let k = 0; k < 3; k++) {
       const bit = this._img(it.name, it.x, it.y - it.size / 2, it.size * 0.35);
       if (!bit) break;
@@ -257,8 +261,8 @@ export class Props {
       const ny = it.y + it.vy * step;
       const ray = this.terrain.raycast(it.x, it.y - 1, it.x, ny);
       if (ray.hit) { it.y = ray.freeY + 1; it.vy = 0; } else it.y = ny;
-      it.img.setY(it.y);
-      if (it.y > CFG.DROWN_Y) { it.alive = false; it.img.destroy(); }
+      it.img?.setY(it.y);
+      if (it.y > CFG.DROWN_Y) { it.alive = false; it.img?.destroy(); }
     }
   }
 
@@ -266,7 +270,7 @@ export class Props {
   get count() { return this.items.filter((it) => it.alive).length; }
 
   destroy() {
-    for (const it of this.items) if (it.alive) it.img.destroy();
+    for (const it of this.items) if (it.alive) it.img?.destroy();
     for (const b of this.backs) b.destroy();
     this.items = [];
     this.backs = [];

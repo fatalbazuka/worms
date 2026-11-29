@@ -231,11 +231,7 @@ export class Projectile {
     if (p.pierce > 0 && (this.pierced ?? 0) < (p.pierceTimes ?? 1)) {
       this.pierced = (this.pierced ?? 0) + 1;
       const r = 13;
-      for (let d = 0; d <= p.pierce; d += 6) {
-        const cx = Math.round(ray.x), cy = Math.round(ray.y + d);
-        this.terrain.destroyCircle(cx, cy, r);
-        if (!this.scene.replaying) this.scene.explosionHistory?.push({ x: cx, y: cy, r });
-      }
+      for (let d = 0; d <= p.pierce; d += 6) this._carve(Math.round(ray.x), Math.round(ray.y + d), r);
       this.x = ray.x; this.y = ray.y;
       this.vx *= 0.25;
       this.vy = Math.max(this.vy, 260);
@@ -477,16 +473,28 @@ export class Projectile {
     this.x += (this.vx / speed) * step;
     this.y += (this.vy / speed) * step;
 
-    this.terrain.destroyCircle(this.x, this.y, p.digRadius);
-    // В историю — для вернувшегося после обрыва: его земля восстанавливается
-    // из журнала. Показ чужого хода не пишем: у него своя траектория
-    if (!this.scene.replaying) {
-      this.scene.explosionHistory?.push({ x: Math.round(this.x), y: Math.round(this.y), r: p.digRadius });
-    }
+    this._carve(Math.round(this.x), Math.round(this.y), p.digRadius);
 
     if (this.digLeft <= 0 || this.y > this.terrain.height - 4) {
       this.detonate(this.x, this.y);
     }
+  }
+
+  /**
+   * Вырезать круг мимо scene.explode: пролом гири и бура, ход крота. Центр
+   * целый, как у воронки взрыва: у соперника и в дуэли земля собирается
+   * заново из журнала, и дробный центр разъехался бы с ним на пиксель.
+   * В журнал хода (explosionLog — едет в снимке) и в полную историю пишет
+   * только ходивший; показ чужого хода режет землю лишь для картинки —
+   * итог всё равно приходит снимком. Раньше пролом и ход крота в снимок не
+   * попадали: дуэль, собранная из истории, теряла дыры, и свёртка хода
+   * расходилась.
+   */
+  _carve(x, y, r) {
+    this.terrain.destroyCircle(x, y, r);
+    if (this.scene.replaying) return;
+    this.scene.explosionLog?.push({ x, y, r });
+    this.scene.explosionHistory?.push({ x, y, r });
   }
 
   /** Есть ли земля вплотную — по восьми направлениям на расстоянии r. */
@@ -542,7 +550,8 @@ export class Projectile {
     if (this.walking) {
       // Бежит: смотрит по ходу (эмодзи 🐑 нарисована мордой влево) и
       // подпрыгивает на каждом шаге
-      this.view.setFlipX(this.dir > 0);
+      // Запасной круг (картинка не загрузилась) отражать не умеет
+      this.view.setFlipX?.(this.dir > 0);
       this.view.setRotation(this.air ? 0 : Math.sin(this.age * 18) * 0.12);
       this.view.y -= this.air ? 0 : Math.abs(Math.sin(this.age * 18)) * 2;
     } else if (this.own && !this.resting && !this.stuck && (this.vx || this.vy)) {
