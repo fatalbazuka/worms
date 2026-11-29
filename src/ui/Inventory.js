@@ -262,6 +262,9 @@ export class Inventory {
   _choose(index) {
     const cell = this.cells.find((c) => c.index === index);
     if (cell && !cell.enabled) return;    // пустое оружие не выбирается
+    // Ход ушёл, пока панель была открыта (таймер, бот, соперник по сети):
+    // чужой команде ствол не меняем — TurnManager правит того, чей ход
+    if (!this.scene.canPlayerAct?.()) { this.close(); return; }
     this.scene.turn?.setWeaponIndex(index);
     this.close();
   }

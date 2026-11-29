@@ -229,7 +229,11 @@ export class Hud {
     ensureButton(s, 'ui-weapon-slot', bw, bh, 'active');
     const plate = this.fix(s.add.image(bx + bw / 2, by + bh / 2, 'ui-weapon-slot'));
     plate.setInteractive({ useHandCursor: true });
-    this._register(plate, () => this.inventory?.toggle(), null);
+    // Как Tab в GameScene._hotkey: открыть — только в свой ход, закрыть — всегда.
+    // Иначе в ход бота выбранный ствол уходил ему в руки
+    this._register(plate, () => {
+      if (this.inventory?.isOpen || s.canPlayerAct()) this.inventory?.toggle();
+    }, null);
 
     this.slot = {
       plate,
@@ -963,9 +967,12 @@ export class Hud {
     const w = Math.min(W - 24, this.desktop ? 620 : this.compact ? 680 : 560), h = lines.length * lh + 96;
     const x = Math.round((W - w) / 2), y = Math.round((H - h) / 2);
 
-    ensureButton(s, 'ui-help', w, h, 'normal');
+    // Размер — в ключе: текстуры общие на всю игру, а высота памятки зависит
+    // от раскладки и режима (башня на ПК — 5 строк, обычная карта — 8)
+    const key = `ui-help-${w}x${h}`;
+    ensureButton(s, key, w, h, 'normal');
     this.helpPanel = [
-      this.fix(s.add.image(x + w / 2, y + h / 2, 'ui-help'), DEPTH.HUD + 20),
+      this.fix(s.add.image(x + w / 2, y + h / 2, key), DEPTH.HUD + 20),
       this.fix(s.add.text(x + w / 2, y + 18, 'УПРАВЛЕНИЕ', font(19, 800, UI.accent))
         .setOrigin(0.5, 0), DEPTH.HUD + 21),
       this.fix(s.add.text(x + w / 2, y + h - 24, this.desktop

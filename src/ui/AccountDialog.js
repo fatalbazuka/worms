@@ -10,6 +10,7 @@ import {
 import { el, openOverlay, closeOverlay, closeButton, isOverlayOpen } from './Overlay.js';
 import { music } from '../audio/Music.js';
 import { achState } from '../platform/achievements.js';
+import { LANG } from '../i18n/index.js';
 
 /**
  * Личный кабинет. Аккаунт — это Telegram: имя и аватар оттуда, входить
@@ -49,7 +50,9 @@ function musicButton() {
 
 const initial = (p) => (p?.name ?? '?').trim().charAt(0).toUpperCase() || '?';
 
-export const fmtDate = (ms) => (ms ? new Intl.DateTimeFormat('ru-RU', {
+// Дата — на языке интерфейса: словарь en.js переводит строки целиком, и
+// «29 нояб., 14:05» он не узнает (как в MenuScene, витрина достижений)
+export const fmtDate = (ms) => (ms ? new Intl.DateTimeFormat(LANG === 'en' ? 'en-GB' : 'ru-RU', {
   day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
 }).format(new Date(ms)) : '');
 
@@ -70,19 +73,40 @@ export function openAccountDialog({ onTop = null, onTours = null, onAch = null, 
   const { box } = ov;
   box.classList.add('wide');
   let history = null;
+  let view = null;      // блоки профиля на экране: { summary: Node[], history: Node }
 
   const render = () => {
     box.replaceChildren(closeButton());
+    view = null;
     if (!loggedIn()) { guestView(box, render, onAch); box.append(settingsRow(settings)); return; }
-    profileView(box, { onTop, onTours, onAch, history });
+    view = profileView(box, { onTop, onTours, onAch, history });
     box.append(settingsRow(settings));
   };
   render();
   if (loggedIn()) {
-    syncMe().then(() => { if (ov.isOpen()) render(); });
-    fetchHistory().then((items) => { history = items; if (ov.isOpen()) render(); })
-      .catch(() => { history = []; if (ov.isOpen()) render(); });
+    // Свежие данные заменяют только свой блок. Полная перерисовка заново
+    // создавала форму почты и выбор звёзд: набранное в форме пропадало,
+    // стоило истории боёв прийти на секунду позже
+    syncMe().then(() => {
+      if (!ov.isOpen()) return;
+      if (!view || !loggedIn()) { render(); return; }
+      view.summary = swapNodes(view.summary, profileSummary(player()));
+    });
+    const showHistory = () => {
+      if (!ov.isOpen()) return;
+      if (!view) { render(); return; }
+      [view.history] = swapNodes([view.history], [historyBlock(history)]);
+    };
+    fetchHistory().then((items) => { history = items; showHistory(); })
+      .catch(() => { history = []; showHistory(); });
   }
+}
+
+/** Поставить fresh на место old (подряд идущие узлы) и вернуть fresh. */
+function swapNodes(old, fresh) {
+  old[0].before(...fresh);
+  for (const n of old) n.remove();
+  return fresh;
 }
 
 /**
@@ -123,12 +147,11 @@ function guestView(box, render, onAch) {
   box.append(...children);
 }
 
-function profileView(box, { onTop, onTours, onAch, history }) {
-  const p = player();
+/** Шапка профиля: имя и лига, статистика, титулы. Список узлов подряд. */
+function profileSummary(p) {
   const stat = (value, label) => el('div', { class: 'acc-stat' }, el('b', {}, String(value)), el('span', {}, label));
   const winrate = p.wins + p.losses > 0 ? `${Math.round((p.wins / (p.wins + p.losses)) * 100)}%` : '—';
-
-  box.append(
+  const nodes = [
     el('div', { class: 'ov-head' }, avatar(p),
       el('div', {}, el('div', { class: 'acc-name' }, p.name),
         el('div', { class: 'acc-note', style: 'margin:0' }, leagueLabel(p.rating)))),
@@ -139,28 +162,39 @@ function profileView(box, { onTop, onTours, onAch, history }) {
       stat(winrate, 'процент побед'),
       stat(`${p.streak ?? 0}`, `серия · лучшая ${p.bestStreak ?? 0}`),
       stat(p.tourneyWins ?? 0, 'турниров выиграно')),
-  );
-
+  ];
   if (p.titles?.length) {
-    box.append(el('div', { class: 'ov-sec' }, 'Титулы'),
+    nodes.push(el('div', { class: 'ov-sec' }, 'Титулы'),
       el('div', { class: 'ov-list' }, ...p.titles.slice(0, 5).map((t) => el('div', { class: 'ov-row' },
         el('span', {}, '🏆'), el('span', { class: 'grow' }, t.title), el('span', { class: 'sub' }, fmtDate(t.at))))));
   }
+  return nodes;
+}
 
-  box.append(el('div', { class: 'ov-sec' }, 'Последние бои'));
-  if (history === null) box.append(el('div', { class: 'ov-empty' }, 'загружаю…'));
-  else if (!history.length) box.append(el('div', { class: 'ov-empty' }, 'Пока пусто — позови друга на дуэль.'));
-  else {
-    box.append(el('div', { class: 'ov-list' }, ...history.slice(0, 12).map((h) => {
-      const pill = h.won === true ? el('span', { class: 'ov-pill ok' }, h.delta != null ? `+${h.delta}` : 'победа')
-        : h.won === false ? el('span', { class: 'ov-pill bad' }, h.delta != null ? `${h.delta}` : 'поражение')
-          : el('span', { class: 'ov-pill' }, h.kind === 'chess' ? 'ничья' : 'спор');
-      return el('div', { class: 'ov-row' }, avatar(h.opponent, true),
-        el('span', { class: 'grow' }, h.opponent?.name ?? 'соперник',
-          el('span', { class: 'sub' }, `${h.kind === 'tournament' ? h.note : h.kind === 'chess' ? '⚔️ дуэль' : 'бой онлайн'} · ${fmtDate(h.at)}`)),
-        pill);
-    })));
-  }
+/** Последние бои одним узлом; history === null — ещё грузится. */
+function historyBlock(history) {
+  if (history === null) return el('div', { class: 'ov-empty' }, 'загружаю…');
+  if (!history.length) return el('div', { class: 'ov-empty' }, 'Пока пусто — позови друга на дуэль.');
+  return el('div', { class: 'ov-list' }, ...history.slice(0, 12).map((h) => {
+    const pill = h.won === true ? el('span', { class: 'ov-pill ok' }, h.delta != null ? `+${h.delta}` : 'победа')
+      : h.won === false ? el('span', { class: 'ov-pill bad' }, h.delta != null ? `${h.delta}` : 'поражение')
+        : el('span', { class: 'ov-pill' }, h.kind === 'chess' ? 'ничья' : 'спор');
+    return el('div', { class: 'ov-row' }, avatar(h.opponent, true),
+      el('span', { class: 'grow' }, h.opponent?.name ?? 'соперник',
+        el('span', { class: 'sub' }, `${h.kind === 'tournament' ? h.note : h.kind === 'chess' ? '⚔️ дуэль' : 'бой онлайн'} · ${fmtDate(h.at)}`)),
+      pill);
+  }));
+}
+
+/**
+ * Профиль вошедшего. Возвращает блоки, которые обновляются на месте, когда
+ * придут свежие данные (openAccountDialog): шапку и историю боёв.
+ */
+function profileView(box, { onTop, onTours, onAch, history }) {
+  const p = player();
+  const summary = profileSummary(p);
+  const hist = historyBlock(history);
+  box.append(...summary, el('div', { class: 'ov-sec' }, 'Последние бои'), hist);
 
   const err = el('div', { class: 'acc-err', role: 'alert' });
   const row = el('div', { class: 'acc-row' });
@@ -183,6 +217,7 @@ function profileView(box, { onTop, onTours, onAch, history }) {
       onclick: () => { forgetLogin(); location.reload(); } }, 'Выйти'));
   }
   box.append(err, row, row2, siteLoginSection(p));
+  return { summary, history: hist };
 }
 
 /**

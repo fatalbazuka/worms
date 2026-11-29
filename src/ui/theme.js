@@ -390,8 +390,10 @@ const ICONS = {
   arsenal: (ctx, s) => {
     const c = s * 0.18, w = s * 0.26, g = s * 0.1;
     ctx.fillStyle = '#ffffff';
+    // Свой roundRect, не ctx.roundRect: нативного нет в Safari < 16 (iOS 15),
+    // и HUD арены с крюком там не собирался вовсе
     for (const [x, y] of [[c, c], [c + w + g, c], [c, c + w + g], [c + w + g, c + w + g]]) {
-      ctx.beginPath(); ctx.roundRect(x, y, w, w, s * 0.05); ctx.fill();
+      roundRect(ctx, x, y, w, w, s * 0.05); ctx.fill();
     }
   },
   more: (ctx, s) => {
