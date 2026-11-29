@@ -43,6 +43,10 @@ import { WEAPONS, WEAPONS_BY_ID } from '../weapons/index.js';
  * дописываются в конец). Координаты всюду округляются до целых: воронки
  * должны совпасть у обоих. server/bot.mjs читает cmd.weapon.
  *
+ * Перенос бойца (applyCommand, applyMove, applyState) обязан сбросить
+ * fallStartY: иначе местная физика зрителя считает «падение» со старой
+ * высоты и снимает hp, которых соперник не терял, — вплоть до гибели.
+ *
  * Сцена дёргается по именам: fireActiveWorm, turn.forceTurn,
  * hud.setWeaponIndex, awaitingPeer, setWind, foldChute, crate._land.
  */
@@ -87,6 +91,8 @@ export function applyCommand(scene, cmd) {
   w.zip = null; w.vx = 0; w.vy = 0;
   if ('hang' in cmd) w.hang = cmd.hang;
   w.grounded = !w.hang && w.supported(w.x, w.y);
+  // Перенесли — падать отсюда (см. applyMove: фантомный урон от падения)
+  w.fallStartY = w.y;
   scene.turn.state = 'aim';
   scene.turn.currentTeam = w.team;
   scene.turn.activeWorm = w;
@@ -159,6 +165,14 @@ export function applyMove(scene, m) {
     }
   }
   w.grounded = w.supported(w.x, w.y);
+  // Высота, с которой считается урон от падения, — отсюда. Иначе она
+  // оставалась прежней (место появления, прошлое падение): шаг соперника,
+  // снятый в прыжке или на сходе с уступа, ставил бойца в воздух, местная
+  // физика роняла его на пару пикселей, а урон Worm._land считал со старой
+  // высоты — десятки hp у зрителя, а на исходе партии и гибель (необратима:
+  // воронка не там, свёртка хода у зрителей разная). Урон соперника приходит
+  // снимком (applyState), свой зритель не считает.
+  w.fallStartY = w.y;
   // Висит на стене или потолке — у нас тоже, иначе боец падал бы у зрителя
   if (m.zip) {
     w.hang = null;
@@ -306,6 +320,8 @@ export function applyState(scene, state) {
     w.health = s.hp;
     w.guard = Boolean(s.guard);
     w.grounded = w.supported(w.x, w.y);
+    // Снимок ставит бойца на место: падать отсюда, а не с прошлой высоты (applyMove)
+    w.fallStartY = w.y;
     w.zip = null;
     w.hang = s.hang ?? null;
     // У соперника десант уже приземлился, а у нас парашют ещё раскрыт
