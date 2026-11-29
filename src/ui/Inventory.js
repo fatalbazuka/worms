@@ -1,3 +1,30 @@
+/**
+ * Арсенал — всплывающая панель со всем оружием поверх боя (Phaser, камера
+ * интерфейса).
+ *
+ * В HUD видно одно оружие: плашка текущего ствола (ПК, обычный телефон)
+ * или лента из нескольких кружков (арена с крюком). Здесь же весь реестр
+ * разложен сеткой по категориям: патроны, полоска редкости, цифра горячей
+ * клавиши (на ПК), звезда у оружия из арсенала боя. Выбор — и панель
+ * закрывается; Esc или касание мимо — тоже.
+ *
+ * Экспорт: Inventory. Создаёт и уничтожает Hud (this.inventory, пересборка
+ * при повороте экрана); открывают плашка/лента HUD и Tab (GameScene).
+ * Наружу: isOpen (Hud.isOverUI: открытая панель перекрывает поле),
+ * toggle/open/close, buttons (id оружия → центр плашки, плюс close) — для
+ * тестов и tools/store_shots.mjs: раскладка зависит от пропорций экрана.
+ *
+ * Как и HUD, панель не пользуется Container: хит-тест интерактивных объектов
+ * внутри контейнера ведёт себя непредсказуемо, а объекты всё равно надо
+ * поимённо отдавать интерфейсной камере через rig.ui().
+ *
+ * Подводные камни:
+ * - Мерки (K, BW, BH…) — переменные модуля, их переписывает applyScale() в
+ *   каждом конструкторе: два арсенала с разным масштабом сразу не живут.
+ * - Ключ клетки ui-inv-cell-${BW}: BH считается от того же K, что и BW.
+ * - Выбор меняет ствол только в свой ход (_choose): TurnManager правит
+ *   оружие той команды, чей сейчас ход.
+ */
 import { CFG, DEPTH } from '../config.js';
 import { WEAPONS, WEAPON_RARITY } from '../weapons/index.js';
 import { weaponIcon, fitScale } from '../core/assets.js';
@@ -7,11 +34,10 @@ import { isDesktop } from '../platform/device.js';
 // Слой инвентаря: выше всего HUD, включая подсказку управления (HUD + 21).
 const D = DEPTH.HUD + 30;
 
-// Размеры плашки. Шире и выше, чем в нижнем ряду HUD: здесь под иконкой
-// помещается полное название, а не обрезок, и панель читается как список.
-// Размеры — под мышь. Под палец всё в полтора раза крупнее (applyScale):
-// на телефоне логический пиксель — около половины экранного, и клетка
-// 96x64 выходила с ноготь, а подпись в ней не читалась.
+// Размеры плашки: под иконкой помещается полное название, а не обрезок, и
+// панель читается как список. Размеры — под мышь. Под палец всё в полтора
+// раза крупнее (applyScale): на телефоне логический пиксель — около половины
+// экранного, и клетка 96x64 выходила с ноготь, а подпись в ней не читалась.
 let K = 1;
 let BW = 96;
 let BH = 64;
@@ -37,28 +63,11 @@ const fz = (n) => Math.round(n * K);
 const SCREEN_MARGIN = 24;      // минимальный отступ панели от краёв экрана
 const MAX_COLS_PREFERRED = 6;  // шире панель делать незачем: глаз теряет ряд
 
-/**
- * Инвентарь оружия — всплывающая панель поверх игры.
- *
- * Нижний ряд плашек в HUD рассчитан на четыре ствола: с десятком он вылезет
- * за края экрана. Здесь то же самое разложено сеткой по категориям, панель
- * открывается поверх поля и сразу закрывается после выбора — ряд внизу
- * остаётся быстрым доступом к нескольким последним, а полный список живёт тут.
- *
- * Как и HUD, панель не пользуется Container: хит-тест интерактивных объектов
- * внутри контейнера ведёт себя непредсказуемо, а объекты всё равно надо
- * поимённо отдавать интерфейсной камере через rig.ui().
- *
- * Наружу выставлены this.rects (прямоугольники плашек) и this.buttons
- * (id оружия -> центр плашки): раскладка зависит от пропорций экрана, и
- * ни HUD, ни тесты не должны повторять её вычисления у себя.
- */
 export class Inventory {
   constructor(scene) {
     this.scene = scene;
     this.items = [];        // всё созданное — для destroy() при повороте экрана
-    this.cells = [];        // {index, plate, name, ammo, icon, enabled}
-    this.rects = [];
+    this.cells = [];        // {index, weapon, plate, icon, name, ammo, enabled, x, y, tag?}
     this.buttons = {};
     this._open = false;
 
@@ -80,17 +89,14 @@ export class Inventory {
   /**
    * Категории в порядке первого появления: реестр оружия задаёт и порядок
    * разделов, отдельного списка категорий заводить не нужно — он бы разъезжался
-   * с реестром. Оружию без категории достаётся раздел «оружие», так что панель
-   * работает и на нынешнем реестре, где категорий ещё нет.
-   *
-   * Читается поле экземпляра: чтобы `category` из конфига до него доехал,
-   * конструктор Weapon должен его сохранять (`this.category = cfg.category`).
+   * с реестром (WEAPONS только дописывается в конец). Категория без явной —
+   * «взрывное» (умолчание Weapon).
    */
   _groups() {
     const order = [];
     const byName = new Map();
     WEAPONS.forEach((w, index) => {
-      const cat = w.category || 'оружие';
+      const cat = w.category;
       if (!byName.has(cat)) { byName.set(cat, []); order.push(cat); }
       byName.get(cat).push({ weapon: w, index });
     });
@@ -135,7 +141,6 @@ export class Inventory {
     const panelH = this._panelHeight(groups, cols);
     const px = Math.round((W - panelW) / 2);
     const py = Math.max(SCREEN_MARGIN, Math.round((H - panelH) / 2));
-    this.panelRect = { x: px, y: py, w: panelW, h: panelH };
 
     this._buildBackdrop(W, H);
 
@@ -207,7 +212,6 @@ export class Inventory {
     this.items.push(img);
     this.items.push(this.fix(s.add.text(cx, cy - 1, '✕', font(fz(15), 800)).setOrigin(0.5), D + 3));
     this.buttons.close = { x: cx, y: cy };
-    this.rects.push({ x: cx - r, y: cy - r, w: r * 2, h: r * 2 });
   }
 
   _buildCell({ weapon, index }, x, y) {
@@ -253,7 +257,6 @@ export class Inventory {
         .setOrigin(0.5), D + 2));
     }
     this.cells.push({ index, weapon, plate, icon, name, ammo, enabled: true, x, y });
-    this.rects.push({ x, y, w: BW, h: BH });
     this.buttons[weapon.id] = { x: cx, y: y + BH / 2 };
   }
 
@@ -271,14 +274,9 @@ export class Inventory {
 
   /** Сколько патронов у текущей команды. Infinity — безлимитное оружие. */
   _ammoOf(index) {
+    // HUD (а с ним и арсенал) создаётся раньше TurnManager
     const turn = this.scene.turn;
-    if (!turn) return Infinity;
-    if (turn.ammoOf) return turn.ammoOf(index);
-    const row = Array.isArray(turn.ammo?.[turn.currentTeam ?? 0])
-      ? turn.ammo[turn.currentTeam ?? 0]
-      : turn.ammo;
-    const n = row?.[index];
-    return n === null || n === undefined ? Infinity : n;
+    return turn ? turn.ammoOf(index) : Infinity;
   }
 
   /** Перечитать патроны и подсветить выбранное. Вызывается при каждом открытии. */
@@ -324,15 +322,11 @@ export class Inventory {
 
   toggle() { if (this._open) this.close(); else this.open(); }
 
-  /** Пока панель открыта, она перехватывает весь экран — это не прицеливание. */
-  isOverUI() { return this._open; }
-
   destroy() {
     this.scene.input.keyboard?.off('keydown-ESC', this._onEsc);
     for (const o of this.items) o.destroy();
     this.items = [];
     this.cells = [];
-    this.rects = [];
     this.buttons = {};
     this._open = false;
   }

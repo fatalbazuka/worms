@@ -1,3 +1,25 @@
+/**
+ * Личный кабинет (HTML-окно поверх игры, Overlay). Аккаунт — это Telegram:
+ * имя и аватар оттуда, входить отдельно не нужно; на сайте — вход по почте
+ * или виджетом Telegram (SiteAuth). Здесь статистика, титулы, история боёв,
+ * кнопки к турнирам, таблице лидеров, достижениям и настройкам, музыка,
+ * иконка на рабочий стол, поддержка игры звёздами (Telegram) или выход
+ * (сайт), почта и пароль для входа на сайте. Достижения живут на
+ * устройстве и без входа — кнопка к ним есть и у гостя.
+ *
+ * Экспорт: openAccountDialog (MenuScene.openAccount), closeAccountDialog,
+ * avatar и fmtDate (их же берёт Tournaments.js).
+ *
+ * Подводные камни:
+ * - Окно рисуется сразу из кэша player(), потом свежий профиль (syncMe) и
+ *   история боёв (fetchHistory) заменяют только свои блоки (swapNodes):
+ *   форма почты и выбор звёзд не пересоздаются, набранное не теряется.
+ * - Тесты (desktop, tgapp) читают тексты .acc-btn, .acc-name, .acc-stat
+ *   span, .ov-empty, .ov-row и .acc-err — классы и русские строки не менять
+ *   (строки — ключи src/i18n/en.js).
+ * - Даты — fmtDate с локалью по языку интерфейса: словарь переводит строки
+ *   целиком и «29 нояб.» не узнает.
+ */
 import {
   loggedIn, syncMe, fetchHistory, donateInvoice, telegramLogin, ApiError, forgetLogin, setEmailLogin,
 } from '../net/server.js';
@@ -7,22 +29,14 @@ import { leagueLabel } from '../platform/league.js';
 import {
   inTelegram, canOfferHomeScreen, addToHomeScreen, openInvoice, haptic,
 } from '../platform/telegram.js';
-import { el, openOverlay, closeOverlay, closeButton, isOverlayOpen } from './Overlay.js';
+import { el, openOverlay, closeOverlay, closeButton } from './Overlay.js';
 import { music } from '../audio/Music.js';
 import { achState } from '../platform/achievements.js';
 import { LANG } from '../i18n/index.js';
 
-/**
- * Личный кабинет. Аккаунт — это Telegram: имя и аватар оттуда, входить
- * отдельно не нужно. Здесь статистика, титулы, история боёв, иконка на
- * рабочий стол, музыка вкл/выкл и поддержка игры звёздами. Достижения
- * живут на устройстве и без входа — кнопка к ним есть и у гостя.
- */
+let current = null;      // открытое окно кабинета (Overlay) или null
 
-let current = null;
-
-export function isAccountDialogOpen() { return isOverlayOpen() && Boolean(current); }
-
+/** Закрыть кабинет, если открыт именно он (чужое окно Overlay не трогаем). */
 export function closeAccountDialog() {
   if (current) closeOverlay();
 }
@@ -65,7 +79,8 @@ function achButton(onAch) {
 
 /**
  * Открыть кабинет. onTop — таблица лидеров, onTours — турниры, onAch —
- * витрина достижений (их меню показывает само).
+ * витрина достижений (их меню показывает само); settings — кнопки настроек
+ * { aim, lang, ui: { label, go } } (settingsRow).
  */
 export function openAccountDialog({ onTop = null, onTours = null, onAch = null, settings = null } = {}) {
   const ov = openOverlay({ closed: () => { current = null; } });

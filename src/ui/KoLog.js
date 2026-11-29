@@ -1,12 +1,16 @@
-import { CFG, DEPTH, TEAM_COLORS } from '../config.js';
-import { TOP_H } from './Hud.js';
-import { font } from './theme.js';
-
 /**
- * Журнал хода: кто выбыл и почему — строкой в углу, пока свежо.
+ * Журнал хода: кто выбыл и почему — строкой в правом верхнем углу, пока свежо.
  * Выкрик над бойцом можно прозевать (камера ушла за снарядом), а строка
  * висит несколько секунд. Не больше четырёх строк: старые уходят первыми.
+ *
+ * Экспорт: KoLog (GameScene: add(team, text) при выбывании, clear() на итоге).
+ * Место считается от TOP_H на каждом add(): строки, уже показанные до
+ * поворота экрана, остаются где были.
  */
+import { CFG, DEPTH, TEAM_COLORS } from '../config.js';
+import { TOP_H } from './hud/layout.js';
+import { font, cssColor } from './theme.js';
+
 const LIFE = 5200;
 const MAX = 4;
 
@@ -23,9 +27,10 @@ export class KoLog {
     return { x: W - 16 - (CFG.CORNER || 0), y: top };
   }
 
+  /** Новая строка сверху; text — по-русски (переведёт Text.setText), «✖ » добавляется здесь. */
   add(team, text) {
     const s = this.scene;
-    const color = `#${(TEAM_COLORS[team] ?? 0xffffff).toString(16).padStart(6, '0')}`;
+    const color = cssColor(TEAM_COLORS[team] ?? 0xffffff);
     const t = s.rig.ui(s.add.text(0, 0, `✖ ${text}`, font(18, 800, color))
       .setOrigin(1, 0).setScrollFactor(0).setDepth(DEPTH.HUD + 4).setStroke('#10131a', 5).setAlpha(0));
     this.rows.unshift(t);

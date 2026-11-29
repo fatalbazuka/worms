@@ -1,6 +1,3 @@
-import { CFG, DEPTH, canvasSize } from '../config.js';
-import { subRng } from '../core/rng.js';
-
 /**
  * Атмосфера вида башни: дальний фон и частицы в воздухе — только для
  * красоты, у всех и везде (и в сетевой игре).
@@ -11,9 +8,25 @@ import { subRng } from '../core/rng.js';
  *   wind    — пыль несётся по ветру;
  *   space   — туманности и падающие звёзды.
  *
+ * Экспорт: Ambience (GameScene: update(dt) каждый кадр, gust(dir) для
+ * аффикса метели, destroy()). painted — у места есть нарисованный фон:
+ * холмы, пики и туманности уже на нём, свои не рисуем.
+ *
  * Правила, которые меняют бой (метель толкает, извержение, сосульки…), —
  * в entities/Affixes.js.
+ *
+ * Подводные камни:
+ * - Случайность — свои потоки subRng(seed, соль), а не ГСЧ симуляции: тот
+ *   общий для обоих устройств дуэли, и лишний вызов развёл бы их. Соли не
+ *   менять — у всех одинаковые птицы и звёзды.
+ * - Повторяемые (tileSprite) текстуры — со сторонами степени двойки;
+ *   amb-glow нарочно не степень двойки, чтобы не повторялась.
+ * - Размер канваса берётся один раз при сборке: после поворота экрана
+ *   частицы сыплются в прежних границах. Птицы и падающие звёзды
+ *   перезапускают себя delayedCall, пока сцена активна.
  */
+import { CFG, DEPTH, canvasSize } from '../config.js';
+import { subRng } from '../core/rng.js';
 
 export class Ambience {
   /** painted — у места есть нарисованный фон: холмы, пики и туманности уже на нём. */
@@ -47,34 +60,38 @@ export class Ambience {
     return img;
   }
 
+  /** Собрать атмосферу своего вида (BUILD). Неизвестный вид — пусто. */
   _build() {
-    const r = subRng(this.seed, 0xa7b1);
-    const [cw, ch] = canvasSize();
-    const ground = CFG.WATER_Y;
-    if (this.kind === 'classic') {
-      // Два ряда мягких холмов
-      // Повторяемые текстуры — со сторонами степени двойки: иначе WebGL не
-      // умеет их тайлить, и слой просто не рисуется
-      for (const [k, color, hgt, a] of this.painted ? [] : [['amb-hills-far', '#41617a', 220, 0.55], ['amb-hills-near', '#2f4b3f', 160, 0.6]]) {
-        this._tex(k, 1024, 256, (ctx, w, h) => {
-          ctx.fillStyle = color;
-          ctx.beginPath(); ctx.moveTo(0, h);
-          for (let x = 0; x <= w; x += 8) ctx.lineTo(x, h - hgt * 0.65 + Math.sin(x / 90 + hgt) * hgt * 0.18 + Math.sin(x / 37) * hgt * 0.06);
-          ctx.lineTo(w, h); ctx.closePath(); ctx.fill();
-        });
-        this._far(k, ground + 20, a, k.endsWith('far') ? 0.2 : 0.35);
-      }
-      this._particles('leaf', {
-        x: { min: 0, max: cw }, y: -10, lifespan: 9000, speedY: { min: 30, max: 60 }, speedX: { min: -30, max: 30 },
-        rotate: { start: 0, end: 360 }, scale: { min: 0.8, max: 1.4 }, frequency: 380, alpha: 0.9,
-      }, (ctx) => {
-        ctx.fillStyle = '#9ccc4a'; ctx.beginPath(); ctx.ellipse(12, 7, 11, 6, 0.4, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = '#5e8a2a'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(2, 9); ctx.lineTo(22, 5); ctx.stroke();
-      }, 24, 14);
-      this._birds(r);
-    } else if (this.kind === 'ice') {
-      // Сияние и пики — только без нарисованного фона: на нём они уже есть
-      if (!this.painted) {
+    BUILD[this.kind]?.call(this, CFG.WATER_Y, canvasSize());
+  }
+
+  /** classic: два ряда мягких холмов, листья, птицы. */
+  _classic(ground, [cw]) {
+    // Повторяемые текстуры — со сторонами степени двойки: иначе WebGL не
+    // умеет их тайлить, и слой просто не рисуется
+    for (const [k, color, hgt, a] of this.painted ? [] : [['amb-hills-far', '#41617a', 220, 0.55], ['amb-hills-near', '#2f4b3f', 160, 0.6]]) {
+      this._tex(k, 1024, 256, (ctx, w, h) => {
+        ctx.fillStyle = color;
+        ctx.beginPath(); ctx.moveTo(0, h);
+        for (let x = 0; x <= w; x += 8) ctx.lineTo(x, h - hgt * 0.65 + Math.sin(x / 90 + hgt) * hgt * 0.18 + Math.sin(x / 37) * hgt * 0.06);
+        ctx.lineTo(w, h); ctx.closePath(); ctx.fill();
+      });
+      this._far(k, ground + 20, a, k.endsWith('far') ? 0.2 : 0.35);
+    }
+    this._particles('leaf', {
+      x: { min: 0, max: cw }, y: -10, lifespan: 9000, speedY: { min: 30, max: 60 }, speedX: { min: -30, max: 30 },
+      rotate: { start: 0, end: 360 }, scale: { min: 0.8, max: 1.4 }, frequency: 380, alpha: 0.9,
+    }, (ctx) => {
+      ctx.fillStyle = '#9ccc4a'; ctx.beginPath(); ctx.ellipse(12, 7, 11, 6, 0.4, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#5e8a2a'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(2, 9); ctx.lineTo(22, 5); ctx.stroke();
+    }, 24, 14);
+    this._birds(subRng(this.seed, 0xa7b1));
+  }
+
+  /** ice: северное сияние и ледяные пики (без нарисованного фона), метель. */
+  _ice(ground, [cw]) {
+    // Сияние и пики — только без нарисованного фона: на нём они уже есть
+    if (!this.painted) {
       this._tex('amb-aurora', 1024, 256, (ctx, w, h) => {
         for (const [c, off] of [['rgba(80,255,180,0.7)', 0], ['rgba(90,200,255,0.6)', 40], ['rgba(170,120,255,0.45)', 80]]) {
           const g = ctx.createLinearGradient(0, 0, 0, h);
@@ -100,55 +117,63 @@ export class Ambience {
         ctx.lineTo(w, h); ctx.closePath(); ctx.fill();
       });
       this._far('amb-peaks', ground + 30, 0.35, 0.2);
-      }
-      this.snow = this._particles('snow', {
-        x: { min: -200, max: cw + 200 }, y: -10, lifespan: 9000, speedY: { min: 110, max: 220 },
-        speedX: { min: -20, max: 20 }, scale: { min: 0.5, max: 1.3 }, frequency: 35, alpha: { min: 0.6, max: 1 },
-      }, (ctx) => { ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(8, 8, 7, 0, Math.PI * 2); ctx.fill(); }, 16, 16);
-    } else if (this.kind === 'lava') {
-      // Сторона не степень двойки — WebGL не повторяет текстуру, и верхний
-      // край не смешивается с ярким нижним (иначе поперёк неба полоса)
-      this._tex('amb-glow', 6, 250, (ctx, w, h) => {
-        const g = ctx.createLinearGradient(0, 0, 0, h);
-        g.addColorStop(0, 'rgba(255,80,20,0)'); g.addColorStop(0.35, 'rgba(255,80,20,0.12)');
-        g.addColorStop(1, 'rgba(255,90,20,0.9)');
-        ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
-      });
-      const glow = this.scene.rig.world(this.scene.add.image(-400, ground + 40, 'amb-glow').setOrigin(0, 1)
-        .setDisplaySize(CFG.WORLD_W + 800, 1100).setDepth(DEPTH.PARALLAX + 0.5));
-      this.items.push(glow);
-      // На нарисованном фоне зарево уже есть — своё только подыгрывает
-      if (this.painted) glow.setAlpha(0.45);
-      this.scene.tweens.add({ targets: glow, alpha: this.painted ? 0.25 : 0.6, yoyo: true, repeat: -1, duration: 1400, ease: 'Sine.easeInOut' });
-      this._particles('smoke', {
-        x: { min: 0, max: CFG.WORLD_W }, y: ground, lifespan: 12000, speedY: { min: -70, max: -40 }, speedX: { min: -8, max: 8 },
-        scale: { start: 1.5, end: 6 }, alpha: { start: 0.35, end: 0 }, frequency: 500,
-      }, (ctx) => { ctx.fillStyle = '#2a1e1e'; ctx.beginPath(); ctx.arc(16, 16, 15, 0, Math.PI * 2); ctx.fill(); }, 32, 32, DEPTH.PARALLAX + 0.6, 'world');
-      this._particles('ember', {
-        x: { min: 0, max: cw }, y: ch + 10, lifespan: 6000, speedY: { min: -220, max: -110 }, speedX: { min: -25, max: 25 },
-        scale: { start: 1.2, end: 0.2 }, alpha: { start: 1, end: 0 }, frequency: 70, blendMode: 'ADD',
-      }, (ctx) => { ctx.fillStyle = '#ffb347'; ctx.beginPath(); ctx.arc(6, 6, 5.5, 0, Math.PI * 2); ctx.fill(); }, 12, 12);
-    } else if (this.kind === 'wind') {
-      this.dust = this._particles('dust', {
-        x: -20, y: { min: 0, max: ch }, lifespan: 4000, speedX: { min: 200, max: 380 }, speedY: { min: -10, max: 10 },
-        scale: { min: 0.8, max: 1.6 }, alpha: { min: 0.25, max: 0.55 }, frequency: 60,
-      }, (ctx) => { ctx.fillStyle = '#f3e0b5'; ctx.fillRect(0, 1, 28, 3); }, 28, 5);
-    } else if (this.kind === 'space') {
-      // Туманности: большие мягкие пятна цвета
-      this._tex('amb-nebula', 512, 512, (ctx, w, h) => {
-        for (const [x, y, rr, c] of [[150, 180, 200, '120,60,200'], [360, 300, 180, '40,120,220'], [260, 120, 140, '220,60,160']]) {
-          const g = ctx.createRadialGradient(x, y, 0, x, y, rr);
-          g.addColorStop(0, `rgba(${c},0.35)`); g.addColorStop(1, `rgba(${c},0)`);
-          ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
-        }
-      });
-      for (let i = 0; i < (this.painted ? 0 : 3); i++) {
-        const n = this.scene.rig.world(this.scene.add.image(CFG.WORLD_W * (0.15 + i * 0.4), 300 + i * 450, 'amb-nebula')
-          .setScale(2.2).setScrollFactor(0.25, 0.4).setDepth(DEPTH.PARALLAX + 0.5).setAngle(i * 70));
-        this.items.push(n);
-      }
-      this._shootingStars();
     }
+    this.snow = this._particles('snow', {
+      x: { min: -200, max: cw + 200 }, y: -10, lifespan: 9000, speedY: { min: 110, max: 220 },
+      speedX: { min: -20, max: 20 }, scale: { min: 0.5, max: 1.3 }, frequency: 35, alpha: { min: 0.6, max: 1 },
+    }, (ctx) => { ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(8, 8, 7, 0, Math.PI * 2); ctx.fill(); }, 16, 16);
+  }
+
+  /** lava: зарево снизу, дым над лавой (в мире), искры вверх. */
+  _lava(ground, [cw, ch]) {
+    // Сторона не степень двойки — WebGL не повторяет текстуру, и верхний
+    // край не смешивается с ярким нижним (иначе поперёк неба полоса)
+    this._tex('amb-glow', 6, 250, (ctx, w, h) => {
+      const g = ctx.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, 'rgba(255,80,20,0)'); g.addColorStop(0.35, 'rgba(255,80,20,0.12)');
+      g.addColorStop(1, 'rgba(255,90,20,0.9)');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    });
+    const glow = this.scene.rig.world(this.scene.add.image(-400, ground + 40, 'amb-glow').setOrigin(0, 1)
+      .setDisplaySize(CFG.WORLD_W + 800, 1100).setDepth(DEPTH.PARALLAX + 0.5));
+    this.items.push(glow);
+    // На нарисованном фоне зарево уже есть — своё только подыгрывает
+    if (this.painted) glow.setAlpha(0.45);
+    this.scene.tweens.add({ targets: glow, alpha: this.painted ? 0.25 : 0.6, yoyo: true, repeat: -1, duration: 1400, ease: 'Sine.easeInOut' });
+    this._particles('smoke', {
+      x: { min: 0, max: CFG.WORLD_W }, y: ground, lifespan: 12000, speedY: { min: -70, max: -40 }, speedX: { min: -8, max: 8 },
+      scale: { start: 1.5, end: 6 }, alpha: { start: 0.35, end: 0 }, frequency: 500,
+    }, (ctx) => { ctx.fillStyle = '#2a1e1e'; ctx.beginPath(); ctx.arc(16, 16, 15, 0, Math.PI * 2); ctx.fill(); }, 32, 32, DEPTH.PARALLAX + 0.6, 'world');
+    this._particles('ember', {
+      x: { min: 0, max: cw }, y: ch + 10, lifespan: 6000, speedY: { min: -220, max: -110 }, speedX: { min: -25, max: 25 },
+      scale: { start: 1.2, end: 0.2 }, alpha: { start: 1, end: 0 }, frequency: 70, blendMode: 'ADD',
+    }, (ctx) => { ctx.fillStyle = '#ffb347'; ctx.beginPath(); ctx.arc(6, 6, 5.5, 0, Math.PI * 2); ctx.fill(); }, 12, 12);
+  }
+
+  /** wind: пыль несётся по ветру (скорость — в update). */
+  _wind(ground, [, ch]) {
+    this.dust = this._particles('dust', {
+      x: -20, y: { min: 0, max: ch }, lifespan: 4000, speedX: { min: 200, max: 380 }, speedY: { min: -10, max: 10 },
+      scale: { min: 0.8, max: 1.6 }, alpha: { min: 0.25, max: 0.55 }, frequency: 60,
+    }, (ctx) => { ctx.fillStyle = '#f3e0b5'; ctx.fillRect(0, 1, 28, 3); }, 28, 5);
+  }
+
+  /** space: туманности (без нарисованного фона) и падающие звёзды. */
+  _space() {
+    // Туманности: большие мягкие пятна цвета
+    this._tex('amb-nebula', 512, 512, (ctx, w, h) => {
+      for (const [x, y, rr, c] of [[150, 180, 200, '120,60,200'], [360, 300, 180, '40,120,220'], [260, 120, 140, '220,60,160']]) {
+        const g = ctx.createRadialGradient(x, y, 0, x, y, rr);
+        g.addColorStop(0, `rgba(${c},0.35)`); g.addColorStop(1, `rgba(${c},0)`);
+        ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+      }
+    });
+    for (let i = 0; i < (this.painted ? 0 : 3); i++) {
+      const n = this.scene.rig.world(this.scene.add.image(CFG.WORLD_W * (0.15 + i * 0.4), 300 + i * 450, 'amb-nebula')
+        .setScale(2.2).setScrollFactor(0.25, 0.4).setDepth(DEPTH.PARALLAX + 0.5).setAngle(i * 70));
+      this.items.push(n);
+    }
+    this._shootingStars();
   }
 
   /** Эмиттер частиц поверх поля (под интерфейсом), координаты — экранные. */
@@ -223,3 +248,12 @@ export class Ambience {
     this.items = [];
   }
 }
+
+/** Вид атмосферы (variant.id башни) → сборщик; зовётся с this = Ambience. */
+const BUILD = {
+  classic: Ambience.prototype._classic,
+  ice: Ambience.prototype._ice,
+  lava: Ambience.prototype._lava,
+  wind: Ambience.prototype._wind,
+  space: Ambience.prototype._space,
+};

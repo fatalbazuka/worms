@@ -1,6 +1,3 @@
-import { CFG, DEPTH, TEAM_COLORS } from '../config.js';
-import { font, setTextColor } from './theme.js';
-
 /**
  * Указатели на бойцов, оказавшихся за краем экрана.
  *
@@ -8,7 +5,16 @@ import { font, setTextColor } from './theme.js';
  * знает, куда вести камеру. Стрелка прижимается к краю экрана в направлении
  * бойца, красится в цвет команды, рядом — расстояние в метрах (32 px = 1 м,
  * как в оригинале) и здоровье.
+ *
+ * Экспорт: OffscreenMarkers (GameScene: update() каждый кадр, destroy()).
+ * Обычная карта — столбики у левого и правого края; высокая арена
+ * (scene.sling, башня) — стрелка по всему периметру (_around).
+ * Подписи — пул по номеру: лишние прячутся каждый кадр.
  */
+import { CFG, DEPTH, TEAM_COLORS } from '../config.js';
+import { font, setTextColor, cssColor } from './theme.js';
+import { TOP_H } from './hud/layout.js';
+
 export class OffscreenMarkers {
   constructor(scene) {
     this.scene = scene;
@@ -81,13 +87,14 @@ export class OffscreenMarkers {
     const scene = this.scene;
     const rig = scene.rig;
     const W = CFG.VIEW_W, H = CFG.VIEW_H;
-    const x0 = 26, x1 = W - 26, y0 = 62 + 26, y1 = H - 150;
+    // Снизу — запас под кнопки и рычаг HUD, сверху — под верхнюю панель
+    const x0 = 26, x1 = W - 26, y0 = TOP_H + 26, y1 = H - 150;
     let used = 0;
     for (const w of scene.worms) {
       if (!w.alive) continue;
       const sx = rig.uiX(w.x);
-      const sy = (w.centerY - rig.viewTop) * rig.zoom - CFG.FRAME.top;
-      if (sx >= 0 && sx <= W && sy >= 62 && sy <= H) continue;
+      const sy = rig.uiY(w.centerY);
+      if (sx >= 0 && sx <= W && sy >= TOP_H && sy <= H) continue;
       const x = Phaser.Math.Clamp(sx, x0, x1), y = Phaser.Math.Clamp(sy, y0, y1);
       const a = Math.atan2(sy - y, sx - x);
       const color = TEAM_COLORS[w.team % TEAM_COLORS.length];
@@ -114,7 +121,7 @@ export class OffscreenMarkers {
     const l = this.labels[i];
     l.setOrigin(originX, 0.5);
     l.setVisible(true).setPosition(x, y).setText(text);
-    setTextColor(l, `#${color.toString(16).padStart(6, '0')}`);
+    setTextColor(l, cssColor(color));
   }
 
   destroy() {

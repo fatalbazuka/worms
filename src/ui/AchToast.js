@@ -1,7 +1,3 @@
-import { font } from './theme.js';
-import { sfx } from '../audio/Sfx.js';
-import { haptic } from '../platform/telegram.js';
-
 /**
  * Плашка «🏅 Достижение: …» — в бою и в меню.
  *
@@ -9,8 +5,16 @@ import { haptic } from '../platform/telegram.js';
  * прицел, ни плашку хода. Где ей стоять, говорит сцена (place): в
  * вертикальном экране — по центру под лентой оружия, в горизонтальном —
  * слева под ней (по центру там встаёт плашка «Твой ход»). Открылось сразу
- * несколько — показываются по очереди, а не стопкой.
+ * несколько — показываются по очереди, а не стопкой: 2,7 с, звук и вибрация.
+ *
+ * Экспорт: AchToasts (файл AchToast.js, класс во множественном числе) —
+ * GameScene и MenuScene: push(list) на открытые достижения, clear() перед
+ * экраном итога. Очередь чистится и при выходе из сцены.
  */
+import { font } from './theme.js';
+import { sfx } from '../audio/Sfx.js';
+import { haptic } from '../platform/telegram.js';
+
 export class AchToasts {
   /**
    * @param {Phaser.Scene} scene

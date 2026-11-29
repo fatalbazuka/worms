@@ -1,3 +1,20 @@
+/**
+ * Турниры в мини-приложении (HTML-окно Overlay): список, запись, сетка, свой матч.
+ *
+ * Создаёт турниры админ командой бота (/newtour), начинает — бот сам, когда
+ * набрались все или пришло время, либо админ кнопкой здесь. Матч играется
+ * обычной сетевой партией в комнате турнира: кнопка «Играть матч» уводит
+ * в бой, итог засчитывается, когда отчитались обе стороны.
+ *
+ * Экспорт: openTournaments({ onPlay, tour }) — зовёт MenuScene (и по ссылке
+ * на турнир). onPlay(room, tournamentId) — договор с MenuScene: уйти в бой.
+ * Окно водит tests/tgapp.mjs.
+ *
+ * Пока окно открыто, оно само обновляется раз в 8 секунд: соперник мог
+ * доиграть свой матч, сетка — сдвинуться. Таймер гасит closed() окна; новый
+ * вид — только через go()/refresh(). Каждое обновление пересобирает окно
+ * целиком: прокрутка и фокус сбрасываются раз в 8 секунд.
+ */
 import {
   loggedIn, fetchTournaments, fetchTournament, joinTournament, leaveTournament, startTournament, ApiError,
 } from '../net/server.js';
@@ -6,21 +23,11 @@ import { openInvoice, requestWriteAccess, haptic, inTelegram } from '../platform
 import { el, openOverlay, closeOverlay, closeButton } from './Overlay.js';
 import { avatar, fmtDate } from './AccountDialog.js';
 
-/**
- * Турниры в мини-приложении: список, запись, сетка, свой матч.
- *
- * Создаёт турниры админ командой бота (/newtour), начинает — бот сам, когда
- * набрались все или пришло время, либо админ кнопкой здесь. Матч играется
- * обычной сетевой партией в комнате турнира: кнопка «Играть матч» уводит
- * в бой, итог засчитывается, когда отчитались обе стороны.
- *
- * Пока окно открыто, оно само обновляется раз в 8 секунд: соперник мог
- * доиграть свой матч, сетка — сдвинуться.
- */
-
 const STATUS = { open: 'запись', running: 'идёт', finished: 'завершён', cancelled: 'отменён' };
 const roundName = (r, total) => (r === total ? 'Финал' : r === total - 1 ? 'Полуфинал'
   : r === total - 2 ? 'Четвертьфинал' : `Раунд ${r}`);
+/** Сколько раундов в сетке на выбывание (0 — сетки ещё нет). */
+const totalRounds = (t) => (t.rounds.length ? Math.log2(t.rounds[0].length * 2) : 0);
 
 /**
  * @param onPlay (room, tournamentId) — уйти в бой своего матча
@@ -84,13 +91,12 @@ export function openTournaments({ onPlay, tour = null } = {}) {
 
     // Мой матч — главное на экране, пока турнир идёт
     if (t.my?.eliminated) {
-      box.append(el('p', { class: 'acc-note' }, `Ты выбыл: ${roundName(t.my.round, t.rounds.length
-        ? Math.log2(t.rounds[0].length * 2) : 1).toLowerCase()}. Следи за сеткой — и до следующего турнира!`));
+      box.append(el('p', { class: 'acc-note' }, `Ты выбыл: ${roundName(t.my.round, totalRounds(t) || 1)
+        .toLowerCase()}. Следи за сеткой — и до следующего турнира!`));
     } else if (t.my) {
       const left = t.my.deadline ? Math.max(0, Math.round((t.my.deadline - Date.now()) / 60_000)) : null;
       const card = el('div', { class: 'ov-card' },
-        el('div', { class: 'acc-note', style: 'margin:0 0 4px' }, `${roundName(t.my.round, t.rounds.length
-          ? Math.log2(t.rounds[0].length * 2) : 1)} · твой матч${left != null ? ` · осталось ~${left} мин` : ''}`),
+        el('div', { class: 'acc-note', style: 'margin:0 0 4px' }, `${roundName(t.my.round, totalRounds(t) || 1)} · твой матч${left != null ? ` · осталось ~${left} мин` : ''}`),
         el('div', { class: 'ov-head' }, avatar(t.my.opponent), el('b', {}, `против ${t.my.opponent?.name ?? '…'}`)));
       if (t.my.status === 'disputed') {
         card.append(el('p', { class: 'acc-note' }, 'Итоги разошлись — решит админ.'));
@@ -133,7 +139,7 @@ export function openTournaments({ onPlay, tour = null } = {}) {
   }
 
   function bracket(t, me) {
-    const total = t.rounds.length ? Math.log2(t.rounds[0].length * 2) : 0;
+    const total = totalRounds(t);
     const cols = [];
     for (let r = 1; r <= total; r++) {
       const ms = t.rounds[r - 1] ?? [];
