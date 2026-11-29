@@ -1,3 +1,30 @@
+/**
+ * Строки и карточки наград на экране итога: нокауты, достижения, задания
+ * дня, «Башня дня», звёзды «Подъёма» и испытаний, опыт и новый уровень,
+ * следующая цель. Каждый _xxxResult возвращает строки для экрана итога и
+ * сам начисляет то, что положено (монеты, коробки, звёзды).
+ *
+ * Кто зовёт: Result.onGameOver. Русские строки — ключи перевода (i18n/en.js).
+ */
+import { CFG, DEPTH } from '../../config.js';
+import { ASCENT_BY_ID, ascentStarsFor, ascentStarTurns } from '../../campaign/ascent.js';
+import { CHALLENGE_BY_ID, starsFor } from '../../campaign/challenges.js';
+import { item as cosItem } from '../../core/cosmetics.js';
+import { koSummary } from '../../core/knockouts.js';
+import { COS_LABEL } from '../../core/levels.js';
+import { plural } from '../../core/nextgoal.js';
+import { submitDailyTower, trackStep } from '../../net/server.js';
+import { saveAscentStars } from '../../platform/ascent.js';
+import { saveChallenge } from '../../platform/challenges.js';
+import { grantCoins } from '../../platform/daily.js';
+import { recordDailyTower } from '../../platform/dailytower.js';
+import { currentGoal } from '../../platform/nextgoal.js';
+import { claimTutorialBox } from '../../platform/onboard.js';
+import { grantBoxes } from '../../platform/skins.js';
+import { haptic } from '../../platform/telegram.js';
+import { TOP_H } from '../../ui/Hud.js';
+import { font, UI } from '../../ui/theme.js';
+
 export const Rewards = {
   /** Строка итога «Победа: 1 добил ты · 1 утонул» — под заголовком. */
   _koResult(winner, y) {

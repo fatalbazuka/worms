@@ -1,3 +1,16 @@
+/**
+ * Сторис и клипы из боя: кадр решающего удара (_grabHighlight), меню
+ * клипа (в сторис Telegram или сохранить), карточка победы для сторис и
+ * текст «Башни дня» для пересылки.
+ *
+ * Кто зовёт: Combat (кадр удара), Result (кнопки итога). Без Telegram
+ * сторис недоступны (canStory) — тогда кнопки не показываются.
+ */
+import { plural } from '../../core/nextgoal.js';
+import { clipToStory, saveClip } from '../../platform/clip.js';
+import { canStory, drawStory, fighterFrame, snapshot as frameShot, shareStory } from '../../platform/story.js';
+import { telegramConfig } from '../../platform/telegram.js';
+
 export const Share = {
   /** Запомнить кадр боя для сторис. Решающий удар важнее любого «Бабах!». */
   _grabHighlight(decisive) {

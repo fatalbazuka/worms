@@ -1,3 +1,35 @@
+/**
+ * Конец боя: onGameOver (запись результата: рейтинг Эло, кампания,
+ * «Подъём», испытания, дуэль, турнир; награды и экран итога), кнопки
+ * итога («Дальше», «Заново», «Позвать», «В меню») и выход в меню (toMenu).
+ *
+ * Кто зовёт: core/TurnManager.js — scene.onGameOver(winner). Тексты наград собирает Rewards (rewards.js), карточки
+ * сторис — Share (share.js). Русские строки — ключи перевода (i18n/en.js).
+ */
+import { CFG, DEPTH, TEAM_COLORS, TEAM_NAMES } from '../../config.js';
+import { music } from '../../audio/Music.js';
+import { voice } from '../../audio/Voice.js';
+import { ASCENT, ASCENT_BY_ID } from '../../campaign/ascent.js';
+import { CHALLENGES } from '../../campaign/challenges.js';
+import { loadProgress, markDone } from '../../campaign/missions.js';
+import { FIRST_CLEAR_COINS, TASK_BY_ID } from '../../core/daily.js';
+import { battleXp } from '../../core/levels.js';
+import { ascentMatch, challengeMatch, rookieMatch } from '../../core/match.js';
+import { inviteToChess } from '../../net/invite.js';
+import { isCasualRoom, isTournamentRoom } from '../../net/rooms.js';
+import { createDuel, loggedIn, track, trackStep } from '../../net/server.js';
+import { claimChapterBoxes, markAscentDone } from '../../platform/ascent.js';
+import { grantCoins } from '../../platform/daily.js';
+import { isDesktop } from '../../platform/device.js';
+import { leagueOf, nextLeague, toNextLeague } from '../../platform/league.js';
+import { gainXp } from '../../platform/levels.js';
+import { markWon } from '../../platform/onboard.js';
+import { eloDelta, player, recordResult } from '../../platform/player.js';
+import { grantBoxes, syncCampaignBoxes } from '../../platform/skins.js';
+import { canStory } from '../../platform/story.js';
+import { forgetStartRoom, haptic, refLink, shareLink } from '../../platform/telegram.js';
+import { ensureButton, font, UI } from '../../ui/theme.js';
+
 export const Result = {
   onGameOver(winner) {
     if (this.gameOverUi) return;

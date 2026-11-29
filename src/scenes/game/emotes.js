@@ -1,3 +1,17 @@
+/**
+ * Эмоции в бою: боец корчит рожу, над ним пузырь с фразой; своя эмоция
+ * по сети уходит сопернику (net.sendEmote), у бота — ответная реакция
+ * (_botReact). Частота ограничена EMOTE_COOLDOWN на команду.
+ *
+ * Кто зовёт: ui/hud/service.js (кнопка эмоций), net/session.js (эмоция
+ * соперника), Combat (_botReact — реакция бота на попадание). На
+ * симуляцию не влияет.
+ */
+import { CFG, DEPTH } from '../../config.js';
+import { voice } from '../../audio/Voice.js';
+import { EMOTE_BY_ID, EMOTE_COOLDOWN } from '../../core/emotes.js';
+import { font } from '../../ui/theme.js';
+
 export const Emotes = {
   /**
    * Эмоция команды team: боец корчит рожу, над ним пузырь с фразой. Кто

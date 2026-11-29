@@ -1,3 +1,20 @@
+/**
+ * Статистика боя для достижений и «Башни дня»: свои попадания, трюки
+ * (длинный выстрел, рикошет, несколько бойцов за раз), одиночные
+ * достижения по ходу боя и итог боя для core/achievements.js.
+ *
+ * Кто зовёт: Worm.damage (onWormHurt), Combat и Gas (_countHit), Combat
+ * (_trickShot), Turn (_finishTrick), Result.onGameOver (_achBattleEnd,
+ * _recordDaily). Место тостов достижений — _achToastPlace (из Setup),
+ * под верхней полосой HUD (TOP_H).
+ * На симуляцию не влияет: только считает и показывает.
+ */
+import { CFG } from '../../config.js';
+import { battleEndStats, isLongShot, shotStats } from '../../core/achievements.js';
+import { bumpAch, checkAchievements } from '../../platform/achievements.js';
+import { recordBattle } from '../../platform/daily.js';
+import { TOP_H } from '../../ui/Hud.js';
+
 export const BattleStats = {
   /** Сейчас ходит моя команда — то, что случится, засчитывается мне. */
   _myStrike() {
