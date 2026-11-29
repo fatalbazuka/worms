@@ -290,7 +290,10 @@ export function inviteLink(room) {
     const base = app ? `https://t.me/${bot}/${app}` : `https://t.me/${bot}`;
     return `${base}?startapp=${encodeURIComponent(room)}`;
   }
+  // Свои параметры адреса другу не нужны: ?duelcode= увёл бы его после
+  // партии в чужую дуэль, ?ui= и ?lang= навязали бы ему чужие настройки
   const url = new URL(location.href);
+  url.search = '';
   url.searchParams.set('room', room);
   return url.toString();
 }

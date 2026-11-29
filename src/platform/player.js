@@ -161,6 +161,10 @@ export function dropAccount() {
   p.rank = null;
   p.account = false;
   p.email = null; p.login = null; p.hasTelegram = false;
+  // Поля кабинета прошлого аккаунта (adoptAccount): иначе аноним видел бы
+  // чужие титулы и серию, а бывший админ — админские кнопки турниров
+  for (const k of ['admin', 'streak', 'bestStreak', 'tourneyWins', 'winrate', 'titles', 'code']) delete p[k];
+  p.photo = tg?.photo ?? null;
   p.telegram = Boolean(tg);
   save(p);
   return p;
