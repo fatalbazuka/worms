@@ -21,9 +21,10 @@
  *   приглашение      — «друг пришёл по ссылке» (server/auth.mjs);
  *   админ            — подарок (server/admin.mjs, мимо notify) и рассылка.
  * Выключатель — /mute (player.remind = 0): его уважают все, кроме ответов
- * на команды и сообщений турниров. Ночью (analytics.isDaytime) друзья,
- * соперники и дуэли молчат или идут без звука; лимиты — журнал friend_ping
- * (виды overtake, duel, duel_turn, rival).
+ * на команды и сообщений турниров. Ночью (analytics.isDaytime, DAY_FROM–
+ * DAY_TO) друзья, соперники и дуэли молчат или идут без звука, итог сезона
+ * (он в полночь) — без звука, турнир недели заводится и зовёт только днём;
+ * лимиты — журнал friend_ping (виды overtake, duel, duel_turn, rival).
  *
  * Модули бота (server/bot/): texts — описание, справка, /stats /top /tours;
  * payments — звёзды; rooms — room_owner; inline — карточки вызова;
@@ -62,10 +63,11 @@ const enOf = (from) => {
  * @param {Set<number>} o.adminIds Telegram ID админов
  * @param {string} o.publicUrl адрес игры снаружи: кнопки «Играть» и вебхук; пусто — без кнопок
  * @param {() => object|null} o.duels геттер (как и o.simbots, o.seasons): модули заводятся позже бота
+ * @param {object|null} o.shop server/shop.mjs: что у игрока уже куплено (проверка перед оплатой)
  */
 export function createBot({ db, api, players, tournaments, analytics = null, admin: adminPanel = null, adminIds = new Set(), publicUrl = '',
   tz = 'Europe/Moscow', now = () => Date.now(), log = console, appName = '', promos = null, duels = () => null, bootlog = null,
-  simbots = () => null, seasons = () => null }) {
+  simbots = () => null, seasons = () => null, shop = null }) {
   let username = '';
   const appUrl = (params = '') => (publicUrl ? `${publicUrl.replace(/\/+$/, '')}/${params}` : '');
   /** Кнопка в игру (params — хвост адреса: «?tour=5»); без PUBLIC_URL — без кнопки. */
@@ -90,7 +92,7 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
     });
   }
 
-  const payments = createPayments({ db, api, players, tournaments, send, playButton, now });
+  const payments = createPayments({ db, api, players, tournaments, send, playButton, shop, now });
   const rooms = createRoomOwners({ db, send, playButton, publicUrl, now });
   const inline = createInline({ api, players, duels, rooms, username: () => username, appName, log });
 
