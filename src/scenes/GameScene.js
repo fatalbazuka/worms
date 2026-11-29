@@ -3280,7 +3280,8 @@ export default class GameScene extends Phaser.Scene {
     add(this.add.text(cx, top + 92, `Уровень ${gain.after.level}`, font(52, 900, '#ffe27a'))
       .setOrigin(0.5).setStroke('#5a2a08', 7));
     const boxes = gain.rewards.some((r) => r.boxes);
-    const icon = boxes && this.textures.exists('shot_crate_weapon') ? 'shot_crate_weapon'
+    const boxKey = this.textures.exists('ui_ic_box') ? 'ui_ic_box' : 'shot_crate_weapon';
+    const icon = boxes && this.textures.exists(boxKey) ? boxKey
       : this.textures.exists('menu-coin') && gain.rewards.some((r) => r.coins) ? 'menu-coin' : null;
     const line = add(this.add.text(cx, top + 166, `${icon ? '' : '🎁 '}${this._rewardText(gain.rewards)}`, font(23, 800, '#8ef0a0'))
       .setOrigin(0.5).setStroke('#10131a', 5).setWordWrapWidth(cw - (icon ? 110 : 40)).setAlign('center'));

@@ -139,7 +139,7 @@ export class Inventory {
 
     this._buildBackdrop(W, H);
 
-    ensureButton(s, `ui-inv-${panelW}x${panelH}`, panelW, panelH, 'normal');
+    ensureButton(s, `ui-inv-${panelW}x${panelH}`, panelW, panelH, 'flat');
     this.items.push(this.fix(
       s.add.image(px + panelW / 2, py + panelH / 2, `ui-inv-${panelW}x${panelH}`), D + 1,
     ));
