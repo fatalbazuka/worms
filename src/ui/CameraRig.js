@@ -384,8 +384,10 @@ export class CameraRig {
     if (this.manual) {
       if (this.scene.input.activePointer.isDown || this.pinching) this.idle = 0;
       else this.idle += realDt;
-      // В обзоре камера остаётся там, где её поставили
-      if (this.idle < CFG.CAM_IDLE_RETURN || this.zoom <= this.fitZoom * 1.05) {
+      // В обзоре камера остаётся там, где её поставили. Обзор — по
+      // overviewZoom, а не fitZoom: на башне в портрете fitZoom ≈ 1, и
+      // обычный масштаб считался обзором — уведённый кадр не возвращался никогда
+      if (this.idle < CFG.CAM_IDLE_RETURN || this.zoom <= this.overviewZoom * 1.05) {
         // Высокую карту по вертикали тоже ведут рукой — там её не трогаем
         if (this.panY) this.setViewTop(this.clampTop(this.viewTop));
         else this._applyScrollY(target ? (target.y ?? target.centerY) : null);
