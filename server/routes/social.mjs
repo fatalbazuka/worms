@@ -4,7 +4,7 @@
  *   GET  /api/friends                       → {friends, place, total, known}  топ друзей (server/friends.mjs)
  *   POST /api/friends/challenge {id, room}  → {sent, reason?}  вызов другу через бота; sent=false — звать карточкой
  *   POST /api/room/knock {room}             → {sent, reason?, owner?}  «друг зашёл — заходи» позвавшему · лимит duel
- *   POST /api/challenge {room|duel, link}   → {id}   карточка «вызов на бой» для WebApp.shareMessage
+ *   POST /api/challenge {room|duel, link}   → {id}   карточка «вызов на бой» для WebApp.shareMessage · лимит tg
  * Комната — только башня (ZW…, lib/rooms.js isTowerCode), как у карточки вызова.
  */
 import { HttpError, readJson } from '../http.mjs';
@@ -35,6 +35,7 @@ export function socialRoutes({ auth, limits, friends, duels, bot }) {
     } },
     { method: 'POST', path: '/api/challenge', run: async ({ req }) => {
       const me = auth.me(req);
+      limits.check('tg', me.id, TOO_OFTEN);
       const { room, duel, link } = await readJson(req);
       // Комната башни с другом или своя дуэль-вызов, ссылка — на неё же
       const code = String(duel ?? room ?? '').toUpperCase();
