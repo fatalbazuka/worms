@@ -44,7 +44,10 @@ for (let i = 0; i < 2; i++) {
       close() { globalThis.__inboxes.delete(this.room); },
     });
   });
-  await page.goto(`${URL}/?seed=4242&room=${ROOM}`, { waitUntil: 'domcontentloaded' });
+  // Зерно — такое, где первому ходящему есть куда бросить трос (проверка
+  // троса ниже): на 4242 со ступеньками (правило climb) он стоял на верхнем
+  // этаже, откуда цепляться некуда
+  await page.goto(`${URL}/?seed=4246&room=${ROOM}`, { waitUntil: 'domcontentloaded' });
   pages.push(page);
   // Первый пришёл один: партии без соперника нет — ни ходить, ни часов
   // (раньше друг, открывший ссылку через час, играл за обе команды)

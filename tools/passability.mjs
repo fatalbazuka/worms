@@ -284,7 +284,7 @@ function makeTerrain(match, seed) {
     rules = { ...rules, ...v, flood: 'flood' in v ? v.flood : rules.flood };
   }
   CFG.GRAVITY = BASE_GRAVITY * (Number(rules.gravity) || 1);
-  CFG.HOOK_RANGE = BASE_HOOK * (Number(rules.hookRange) || 1);
+  CFG.HOOK_RANGE = (Number(rules.hookRangePx) || BASE_HOOK) * (Number(rules.hookRange) || 1);
   const rng = makeRng(seed);
   let biome = BIOMES.find((b) => b.id === match.biome) ?? BIOMES.find((b) => b.id === variant?.biome);
   if (!biome) {
@@ -295,6 +295,7 @@ function makeTerrain(match, seed) {
   const terrain = new Terrain(CFG.WORLD_W, CFG.WORLD_H, biome, rng);
   terrain.layout = variant?.layout ?? null;
   terrain.walls = Boolean(variant?.walls);
+  terrain.climb = Boolean(rules.climb);
   terrain.generate(shape, shapeRng(seed));
   return { shape, variant, rules, rng, terrain };
 }

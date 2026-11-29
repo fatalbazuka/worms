@@ -99,9 +99,11 @@ export function towerMatch(botLevel = null) {
     // tactics — тактические правила (GameScene): трос один и запас шагов
     // на ход, ракета вплотную не взводится, прямое попадание сильнее,
     // отброс слабее, отход после выстрела, «Окопаться», честный первый ход
+    // climb — ступеньки между этажами (towerLayouts.js addSteps): кто внизу,
+    // забирается легче, а сидящий наверху меньше выигрывает
     rules: {
       turnTime: 25, hook: 1, walk: 260, tactics: true, crateChance: 0.3, bounce: 0.5, roll: 0.7,
-      flood: { after: 8, step: 85 },
+      flood: { after: 8, step: 85 }, climb: true,
     },
   };
 }

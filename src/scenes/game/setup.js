@@ -88,7 +88,8 @@ export const Setup = {
     // Тяжесть и длина троса — от правил (космос); иначе как всегда.
     // CFG общий на всю игру, поэтому выставляем каждый раз заново
     CFG.GRAVITY = this._baseGravity();
-    CFG.HOOK_RANGE = BASE_HOOK_RANGE * (Number(this.rules.hookRange) || 1);
+    // hookRangePx — длина «до правил места» (старые дуэли: 470), hookRange — множитель места
+    CFG.HOOK_RANGE = (Number(this.rules.hookRangePx) || BASE_HOOK_RANGE) * (Number(this.rules.hookRange) || 1);
     // Крюк-трос: сколько раз за ход. Ноль — крюка в партии нет. Вместе с
     // ним приходит и новая схема под палец: рогатка, тап, любая ориентация
     this.hookPerTurn = Math.max(0, Number(this.rules.hook) || 0);
