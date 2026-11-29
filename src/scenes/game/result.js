@@ -329,6 +329,15 @@ export const Result = {
     this.scene.restart();
   },
 
+  /**
+   * Надпись плашки поверх боя (ожидание соперника, дуэль): по центру точки,
+   * в слое интерфейса — без зума и тряски, над затемнением (DEPTH.HUD + 11).
+   */
+  _hudText(x, y, text, style) {
+    return this.rig.ui(this.add.text(x, y, text, style)
+      .setOrigin(0.5).setScrollFactor(0).setDepth(DEPTH.HUD + 11));
+  },
+
   /** Кнопка на затемнении итога. */
   _overButton(dx, label, onTap, key = null, dy = 0) {
     const w = 250, h = 76;
