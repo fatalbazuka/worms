@@ -69,6 +69,17 @@ for (const id of ['mon_slime', 'mon_cactus', 'mon_boss', 'mon_boss_throw', 'mon_
 }
 
 /**
+ * Рисованный интерфейс (docs/ui-art-prompts.md): дощечки-кнопки, панели,
+ * значки вкладок и разделов, щиты лиг. Лист нарезан по зелёному фону.
+ */
+export const UI_ART = ['ui_btn_orange', 'ui_btn_blue', 'ui_btn_red', 'ui_btn_green', 'ui_btn_wood',
+  'ui_panel', 'ui_chip', 'ui_season', 'ui_progress', 'ui_progress_fill', 'ui_feed',
+  'ui_tab_battle', 'ui_tab_duels', 'ui_tab_rating', 'ui_tab_skins', 'ui_tab_profile', 'ui_tab_glow', 'ui_tabbar',
+  'ui_ic_tasks', 'ui_ic_tours', 'ui_ic_modes', 'ui_ic_friend', 'ui_ic_quick', 'ui_ic_duel', 'ui_ic_coin', 'ui_ic_box',
+  ...['wood', 'iron', 'bronze', 'silver', 'gold', 'ruby', 'legend'].map((l) => `ui_league_${l}`)];
+for (const id of UI_ART) IMAGES[id] = `assets/ui/${id}.png`;
+
+/**
  * Эмодзи как графика: декор башни, разрушаемые предметы, монстры.
  * Картинки — Twemoji (CC-BY 4.0, см. README), SVG; грузятся растром
  * 128×128 под ключом emoji_<имя>.

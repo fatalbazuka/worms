@@ -26,6 +26,10 @@ const CSS = `
 .acc-box input[aria-invalid="true"] { border-color: #ff6b6b; }
 .acc-err { min-height: 18px; margin: 10px 0 2px; font-size: 13px; color: #ff9a9a; }
 .acc-row { display: flex; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+.acc-form { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.acc-form[hidden] { display: none; }
+.acc-form input { padding: 11px 12px; border-radius: 10px; border: 2px solid #2a3550; background: #141b30; color: #fff; font: inherit; font-size: 15px; }
+.acc-auth { margin: 8px 0 14px; }
 .acc-btn { flex: 1 1 140px; padding: 12px 14px; font: inherit; font-size: 15px; font-weight: 800;
   color: #f4ece0; background: linear-gradient(#4a5263, #343a47); border: 2px solid #12151c;
   border-radius: 10px; cursor: pointer; }
@@ -71,6 +75,41 @@ const CSS = `
 .ov-back { background: none; border: 0; color: #a9b3c4; font: inherit; font-size: 14px; cursor: pointer; padding: 0 0 8px; }
 .acc-badge { display: inline-block; margin-left: 6px; padding: 2px 8px; border-radius: 8px; font-size: 11px;
   vertical-align: middle; background: #2b5d8a; color: #dff0ff; }
+`;
+
+/**
+ * Рисованный вид окон — те же детали, что в игре (assets/ui): пергамент в
+ * деревянной рамке, кнопки-дощечки. CSS border-image режет картинку
+ * «девяткой», как ensureArt в игре. Текст на пергаменте — тёмный.
+ */
+export const ART_CSS = `
+.acc-box { background: none; border: 26px solid transparent; border-radius: 0; padding: 4px 6px 2px;
+  border-image: url(assets/ui/ui_panel.png) 48 50 48 50 fill / 26px stretch;
+  box-shadow: none; filter: drop-shadow(0 12px 28px rgba(0,0,0,0.55)); color: #3b2410; }
+.acc-box h2 { color: #8a3a0c; }
+.acc-note, .acc-box label, .acc-stat span, .ov-row .sub, .ov-round h4, .ov-empty, .ov-back, .ov-match div { color: #7a5a36; }
+.acc-close { color: #7a5a36; top: -6px; right: -4px; }
+.acc-err { color: #b3261e; }
+.acc-box input, .acc-form input { color: #2b1a10; background: #fffaf0; border: 2px solid #c9a575; }
+.acc-box input:focus, .acc-form input:focus { border-color: #e08a1e; }
+.acc-btn { border: 16px solid transparent; border-radius: 0; padding: 0 6px; min-height: 52px;
+  border-image: url(assets/ui/ui_btn_wood.png) 40 46 44 46 fill / 14px 16px 16px 16px stretch;
+  background: none; color: #fff;
+  text-shadow: 0 2px 0 #3b2410, 1px 0 0 #3b2410, -1px 0 0 #3b2410, 0 -1px 0 #3b2410; }
+.acc-btn.primary { border-image-source: url(assets/ui/ui_btn_orange.png); background: none; }
+.acc-btn.blue { border-image-source: url(assets/ui/ui_btn_blue.png); }
+.acc-btn.green { border-image-source: url(assets/ui/ui_btn_green.png); }
+.acc-stat, .ov-row, .ov-match { background: rgba(122, 82, 40, 0.13); border: 1px solid rgba(90, 55, 25, 0.22); }
+.acc-stat b, .ov-match div.win { color: #2b1a10; }
+.ov-sec { color: #a04a10; }
+.ov-ava { background: #e9d3a8; color: #8a3a0c; }
+.ov-card { background: rgba(255, 210, 120, 0.25); border-color: #c07b20; }
+.ov-pill { background: #e2c99c; color: #3b2410; }
+.ov-pill.ok { background: #2f7a3a; color: #eaffef; }
+.ov-pill.bad { background: #a8322f; color: #fff0f0; }
+.ov-pill.gold { background: #c07b20; color: #fff6e0; }
+.ov-match.mine { outline-color: #e08a1e; }
+.acc-badge { background: #2b6fa8; }
 `;
 
 let open = null;
@@ -128,7 +167,7 @@ export function closeOverlay() {
 export function openOverlay({ closed = null } = {}) {
   closeOverlay();
   if (!document.getElementById('acc-css')) {
-    document.head.append(el('style', { id: 'acc-css' }, CSS));
+    document.head.append(el('style', { id: 'acc-css' }, CSS + ART_CSS));
   }
   const box = el('div', { class: 'acc-box', role: 'dialog', 'aria-modal': 'true' });
   const shade = el('div', { class: 'acc-shade' }, box);

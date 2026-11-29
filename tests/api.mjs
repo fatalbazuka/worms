@@ -10,7 +10,7 @@
 import { createServer } from 'node:http';
 import { openDb } from '../server/db.mjs';
 import { createApp } from '../server/index.mjs';
-import { signInitData } from '../server/lib/telegram.js';
+import { signInitData, signLoginWidget } from '../server/lib/telegram.js';
 
 const failures = [];
 function check(name, ok, detail = '') {
@@ -86,7 +86,7 @@ check('обычный игрок — не админ', a.player.admin === undefi
 let r = await call('POST', '/api/telegram', { initData: (await signed({ id: 5, first_name: 'X' })).replace('%22id%22%3A5', '%22id%22%3A6') });
 check('подделка подписи не проходит', r.status === 401, r.data?.error);
 r = await call('POST', '/api/register', { name: 'Вася', password: '1234' });
-check('входа по нику и паролю больше нет', r.status === 404);
+check('регистрации по одному нику нет: нужна почта', r.status === 400);
 
 // ----------------------------------------------------------------- дуэль
 await call('POST', '/api/result', { room: 'ROOM01', seed: 7, opponent: b.player.id, won: true }, a.token);
@@ -1032,6 +1032,11 @@ check('«твой ход» бот не пишет', !calls('sendMessage').some((
       && ready.myTurn === true && ready.botTurn?.team === 1 && ['weak', 'mid', 'strong'].includes(ready.botTurn.level)
       && bt.status === 200 && bt.data.duel.turn === 3 && bt.data.duel.myTurn === true && row?.player_id === duel.p2,
     `${t1.status} ${early.myTurn} ${earlyBot.status} ${pinged.length} ${JSON.stringify(ready.botTurn)} ${bt.status}`);
+  // «⚔️ ДУЭЛЬ»: соперник по силе одним тапом — живых нет, значит бот; ходит нажавший
+  const rnd = await call('POST', '/api/duels', { random: true }, H.token);
+  check('«⚔️ ДУЭЛЬ»: соперник по силе одним тапом (бот, если живых нет), ходит нажавший',
+    rnd.status === 200 && rnd.data.duel.myTurn === true && bots.some((b) => b.id === rnd.data.duel.opponent?.id),
+    `${rnd.status} ${JSON.stringify(rnd.data?.duel?.opponent)}`);
   // Выключатель у админа: hide — боты не играют и не видны в топе
   await shook({ message: { from: { id: ADMIN }, chat: { id: ADMIN, type: 'private' }, text: '/simbots hide' } });
   const rep = calls('sendMessage').at(-1)?.params.text ?? '';
@@ -1044,6 +1049,170 @@ check('«твой ход» бот не пишет', !calls('sendMessage').some((
   clock = realNow;
   ssrv.close();
   sdb.close();
+}
+
+// --- сезоны рейтинга: зачёт, места, награды подарком, титул, сброс, итог в игре ---
+{
+  const zdb = openDb(':memory:');
+  const zapp = createApp({
+    db: zdb, botToken: BOT, mediaDir, adminIds: [ADMIN], publicUrl: 'https://example.test/worms',
+    telegramApiBase: `http://127.0.0.1:${fakeTg.address().port}`, now: () => clock,
+    log: { warn() {}, log() {}, info() {}, error: console.error },
+  });
+  const zsrv = createServer(zapp);
+  await new Promise((res) => zsrv.listen(0, '127.0.0.1', res));
+  const at = `http://127.0.0.1:${zsrv.address().port}`;
+  const call = (method, path, body, token) => callAt(method, path, body, token, {}, at);
+  const zhook = (update) => callAt('POST', '/api/bot/webhook', update, null, { 'x-telegram-bot-api-secret-token': zapp.webhookSecret }, at);
+  const realNow = clock;
+  clock = Date.UTC(2026, 10, 25, 9, 0);              // среда
+  const login = async (id, name) => (await call('POST', '/api/telegram', { initData: await signInitData({
+    query_id: 'q', user: { id, first_name: name }, auth_date: String(Math.floor(clock / 1000)) }, BOT) })).data;
+  const P = [await login(9301, 'Первый'), await login(9302, 'Второй'), await login(9303, 'Третий'), await login(9304, 'Новичок')];
+  const s0 = (await call('GET', '/api/season', null, P[0].token)).data.season;
+  const endsMon = new Date(s0.endsAt + 3 * 3600_000).getUTCDay() === 1 && new Date(s0.endsAt + 3 * 3600_000).getUTCHours() === 0;
+  // Рейтинг и партии сезона: трое в зачёте, четвёртый сыграл мало
+  const set = zdb.prepare('update player set rating = ?, wins = ?, losses = ?, season_games = ? where id = ?');
+  set.run(1420, 10, 2, 8, P[0].player.id);
+  set.run(1260, 6, 4, 5, P[1].player.id);
+  set.run(980, 2, 3, 3, P[2].player.id);
+  set.run(1300, 1, 1, 2, P[3].player.id);
+  const mid = (await call('GET', '/api/season', null, P[1].token)).data.season;
+  check('сезон: две недели и меньше, кончается в понедельник 00:00 МСК; моё место и зачёт',
+    s0.n === 1 && s0.endsAt - clock <= 14 * 86400_000 && s0.endsAt - clock > 7 * 86400_000 && endsMon
+      && mid.me?.eligible === true && mid.me.rank === 2 && s0.places.length === 4 && s0.leagues.length === 7,
+    JSON.stringify({ n: s0.n, ends: new Date(s0.endsAt).toISOString(), me: mid.me }));
+  const before = calls('sendMessage').length;
+  clock = s0.endsAt + 60_000;
+  zapp.seasons.tick();
+  await new Promise((r) => setTimeout(r, 300));
+  const res = zdb.prepare('select * from season_result order by rank').all();
+  const gifts = zdb.prepare("select player_id, boxes, coins from bonus where reason = 'season' order by player_id").all();
+  const p0 = zdb.prepare('select rating, titles, season_games from player where id = ?').get(P[0].player.id);
+  const p3 = zdb.prepare('select rating from player where id = ?').get(P[3].player.id);
+  const msgs = calls('sendMessage').slice(before).filter((m) => /Сезон 1 окончен/.test(m.params.text));
+  check('конец сезона: места и награды только тем, кто в зачёте; чемпиону титул; рейтинг сжат к 1000; бот пишет итог',
+    res.length === 3 && res[0].player_id === P[0].player.id && res[0].league === 'ruby' && res[0].boxes === 3 + 3 && res[0].coins === 200 + 500
+      && /Чемпион сезона 1/.test(res[0].title) && res[2].league === 'bronze' && gifts.length === 3
+      && p0.rating === 1210 && p0.season_games === 0 && JSON.parse(p0.titles)[0].title.includes('Чемпион')
+      && p3.rating === 1150 && msgs.length === 3,
+    JSON.stringify({ res: res.map((r) => [r.rank, r.league, r.boxes, r.coins, r.title]), rating: [p0.rating, p3.rating], msgs: msgs.length }));
+  const s1 = (await call('GET', '/api/season', null, P[0].token)).data.season;
+  const shop = (await call('GET', '/api/shop', null, P[0].token)).data;
+  check('новый сезон идёт; игра видит итог прошлого и награду подарком',
+    s1.n === 2 && s1.endsAt - s1.startsAt === 14 * 86400_000 && s1.last?.n === 1 && s1.last.rank === 1
+      && shop.owned?.boxes >= 6 && shop.owned.coins >= 700, JSON.stringify({ n: s1.n, last: s1.last, owned: shop.owned }));
+  await zhook({ message: { from: { id: ADMIN }, chat: { id: ADMIN, type: 'private' }, text: '/season' } });
+  check('/season у админа — сводка', /Сезон 2: до конца/.test(calls('sendMessage').at(-1)?.params.text ?? ''));
+  clock = realNow;
+  zsrv.close();
+  zdb.close();
+}
+
+// --- лиги, лента и «тебя обогнали» (server/social.mjs) ---
+{
+  const xdb = openDb(':memory:');
+  const xapp = createApp({
+    db: xdb, botToken: BOT, mediaDir, adminIds: [ADMIN], publicUrl: 'https://example.test/worms',
+    telegramApiBase: `http://127.0.0.1:${fakeTg.address().port}`, now: () => clock, simRandom: () => 0,
+    log: { warn() {}, log() {}, info() {}, error: console.error },
+  });
+  const xsrv = createServer(xapp);
+  await new Promise((res) => xsrv.listen(0, '127.0.0.1', res));
+  const at = `http://127.0.0.1:${xsrv.address().port}`;
+  const call = (method, path, body, token) => callAt(method, path, body, token, {}, at);
+  const realNow = clock;
+  clock = Date.UTC(2026, 10, 26, 10, 0);             // 13:00 МСК
+  const login = async (id, name) => (await call('POST', '/api/telegram', { initData: await signInitData({
+    query_id: 'q', user: { id, first_name: name }, auth_date: String(Math.floor(clock / 1000)) }, BOT) })).data;
+  const U = await login(9501, 'Растущий'), V = await login(9502, 'Обогнанный');
+  xapp.seasons.current();
+  xapp.simbots.ensure();
+  xapp.simbots.tick();
+  const feed = (await call('GET', '/api/feed?limit=5')).data.items;
+  check('лента: партии ботов дают строки «победил»', feed.length === 5 && feed.every((f) => /победил|поднялся|подряд/.test(f.text)),
+    JSON.stringify(feed.slice(0, 2)));
+  const set = xdb.prepare('update player set rating = ?, wins = wins + 1 where id = ?');
+  set.run(1090, U.player.id);
+  set.run(1105, V.player.id);
+  const before = calls('sendMessage').length;
+  // Растущий выиграл: 1090 → 1120, Серебро впервые; обогнал «Обогнанного»
+  set.run(1120, U.player.id);
+  xapp.social.onRated({ winnerId: U.player.id, loserId: null, before: 1090, after: 1120, delta: 30 });
+  await new Promise((r) => setTimeout(r, 300));
+  const promos = (await call('GET', '/api/season', null, U.token)).data.season.promos;
+  const gift = xdb.prepare("select boxes, coins from bonus where player_id = ? and reason = 'league'").all(U.player.id);
+  const toV = calls('sendMessage').slice(before).filter((m) => m.params.chat_id === 9502);
+  // Опустился и снова поднялся в Серебро — второго подарка нет; второго «обогнал» за день — тоже
+  xapp.social.onRated({ winnerId: U.player.id, loserId: null, before: 1095, after: 1120, delta: 25 });
+  await new Promise((r) => setTimeout(r, 200));
+  const gift2 = xdb.prepare("select count(*) as n from bonus where player_id = ? and reason = 'league'").get(U.player.id).n;
+  const toV2 = calls('sendMessage').slice(before).filter((m) => m.params.chat_id === 9502);
+  const feed2 = (await call('GET', '/api/feed?limit=3')).data.items;
+  check('лига: Серебро впервые за сезон — подарок один раз, в игре праздник, в ленте строка',
+    promos.length === 1 && promos[0].league === 'silver' && gift.length === 1 && gift[0].boxes === 1 && gift2 === 1
+      && feed2.some((f) => /Растущий поднялся в Серебро/.test(f.text)), JSON.stringify({ promos, gift, gift2 }));
+  check('«тебя обогнали»: обогнанному бот пишет с кнопкой вызова, не чаще раза в день',
+    toV.length === 1 && /Растущий обогнал тебя/.test(toV[0].params.text)
+      && JSON.stringify(toV[0].params.reply_markup).includes(`rival=${U.player.id}`) && toV2.length === 1,
+    `${toV.length} ${toV2.length} ${toV[0]?.params.text}`);
+  clock = realNow;
+  xsrv.close();
+  xdb.close();
+}
+
+// --- сайт: регистрация по почте, вход по почте и через виджет Telegram ---
+{
+  const xdb = openDb(':memory:');
+  const xapp = createApp({
+    db: xdb, botToken: BOT, mediaDir, adminIds: [ADMIN], publicUrl: 'https://example.test/worms',
+    telegramApiBase: `http://127.0.0.1:${fakeTg.address().port}`, now: () => clock, loginLimit: 1000,
+    log: { warn() {}, log() {}, info() {}, error: console.error },
+  });
+  const xsrv = createServer(xapp);
+  await new Promise((res) => xsrv.listen(0, '127.0.0.1', res));
+  const at = `http://127.0.0.1:${xsrv.address().port}`;
+  const call = (method, path, body, token) => callAt(method, path, body, token, {}, at);
+  const reg = await call('POST', '/api/register', { email: 'Site.User@Example.com ', password: 'secret77', name: '  Новый   игрок ' });
+  check('регистрация по почте: аккаунт без Telegram, имя почищено, вход сразу',
+    reg.status === 200 && reg.data.token && reg.data.player.name === 'Новый игрок' && reg.data.player.email === 'site.user@example.com'
+      && reg.data.player.hasTelegram === false, JSON.stringify(reg.data));
+  const dup = await call('POST', '/api/register', { email: 'site.user@example.com', password: 'other123', name: 'Двойник' });
+  const bad = await call('POST', '/api/register', { email: 'not-an-email', password: 'secret77', name: 'Имя' });
+  const short = await call('POST', '/api/register', { email: 'x@y.ru', password: '123', name: 'Имя' });
+  check('регистрация: занятая почта, кривая почта и короткий пароль — отказ',
+    dup.status === 409 && bad.status === 400 && short.status === 400, `${dup.status} ${bad.status} ${short.status}`);
+  const byMail = await call('POST', '/api/login', { login: 'SITE.USER@example.com', password: 'secret77' });
+  const wrong = await call('POST', '/api/login', { login: 'site.user@example.com', password: 'nope1234' });
+  check('вход по почте и паролю; неверный пароль — 401',
+    byMail.status === 200 && byMail.data.player.id === reg.data.player.id && wrong.status === 401, `${byMail.status} ${wrong.status}`);
+
+  // Виджет на сайте — тот же аккаунт, что и мини-приложение
+  const viaApp = await call('POST', '/api/telegram', { initData: await signed({ id: 8801, first_name: 'Сайтовый' }) });
+  const widget = await signLoginWidget({ id: 8801, first_name: 'Сайтовый', username: 'site_tg', auth_date: String(Math.floor(clock / 1000)) }, BOT);
+  const viaWidget = await call('POST', '/api/telegram/widget', widget);
+  const forged = await call('POST', '/api/telegram/widget', { ...widget, id: 8802 });
+  const stale = await call('POST', '/api/telegram/widget',
+    await signLoginWidget({ id: 8801, first_name: 'Сайтовый', auth_date: String(Math.floor(clock / 1000) - 3 * 86400) }, BOT));
+  check('«Войти через Telegram» на сайте: тот же аккаунт; подделка и старая подпись — отказ',
+    viaWidget.status === 200 && viaWidget.data.player.id === viaApp.data.player.id && forged.status === 401 && stale.status === 401,
+    `${viaWidget.status} ${viaWidget.data?.player?.id} ${forged.status} ${stale.status}`);
+
+  // Почта для входа с сайта — у аккаунта из Telegram; сменить пароль — со старым или подписью Telegram
+  const T = viaApp.data.token;
+  const set1 = await call('POST', '/api/me/email', { email: 'tg.user@example.com', password: 'first123' }, T);
+  const login1 = await call('POST', '/api/login', { login: 'tg.user@example.com', password: 'first123' });
+  const noCur = await call('POST', '/api/me/email', { email: 'tg.user@example.com', password: 'second12' }, T);
+  const withInit = await call('POST', '/api/me/email', { email: 'tg.user@example.com', password: 'second12',
+    initData: await signed({ id: 8801, first_name: 'Сайтовый' }) }, T);
+  const login2 = await call('POST', '/api/login', { login: 'tg.user@example.com', password: 'second12' });
+  const taken = await call('POST', '/api/me/email', { email: 'site.user@example.com', password: 'zzz12345', current: 'second12' }, T);
+  check('почта для сайта у Telegram-аккаунта: вход тем же аккаунтом, смена — с паролем или подписью Telegram, чужая почта — нет',
+    set1.status === 200 && login1.data?.player?.id === viaApp.data.player.id && noCur.status === 403
+      && withInit.status === 200 && login2.status === 200 && taken.status === 409,
+    `${set1.status} ${login1.status} ${noCur.status} ${withInit.status} ${login2.status} ${taken.status}`);
+  xsrv.close();
+  xdb.close();
 }
 
 server.close();

@@ -207,21 +207,18 @@
     font: 700 16px/1.5 'Worms UI', system-ui, sans-serif;
   }
   #gate .gate-title { font-size: 44px; font-weight: 800; color: #ffc247; letter-spacing: 2px; }
-  #gate a {
-    padding: 14px 26px; border-radius: 12px; background: linear-gradient(#3aa0e8, #1f6fb5);
-    color: #fff; text-decoration: none; font-weight: 800;
-  }
-  #gate form { display: flex; flex-direction: column; gap: 10px; width: min(320px, 90vw); margin-top: 8px; }
-  #gate input {
-    padding: 12px 14px; border-radius: 10px; border: 2px solid #2a3550; background: #141b30;
-    color: #fff; font: 700 16px 'Worms UI', system-ui, sans-serif;
-  }
-  #gate button {
-    padding: 14px; border: 0; border-radius: 12px; background: linear-gradient(#ffd166, #e09a2a);
-    color: #2a1c06; font: 800 17px 'Worms UI', system-ui, sans-serif; cursor: pointer;
-  }
-  #gate button:disabled { opacity: 0.6; }
-  #gate .gate-error { color: #ff9a9a; min-height: 1.4em; }
+  #gate a.gate-tg { color: #ffe9c2; font-weight: 800; text-decoration: underline; text-shadow: 0 1px 2px #000; }
+  /* Экран входа — в рисованном стиле игры: закат с холмами, пергамент в
+     деревянной рамке, дощечки-кнопки (assets/ui, режутся «девяткой») */
+  #gate { overflow-y: auto; justify-content: flex-start; padding-top: max(20px, 4vh); gap: 14px;
+    background: linear-gradient(rgba(14,20,40,0.45), rgba(14,20,40,0.1) 40%, rgba(14,20,40,0.35)),
+      url(assets/bg/classic.jpg) center bottom / cover no-repeat, #24304f; }
+  #gate .gate-logo { width: 96px; height: 96px; object-fit: contain; filter: drop-shadow(0 6px 10px rgba(0,0,0,0.45)); }
+  #gate .gate-title { text-shadow: 0 3px 0 #5a2a08, 2px 0 0 #5a2a08, -2px 0 0 #5a2a08, 0 -2px 0 #5a2a08, 0 6px 14px rgba(0,0,0,0.5); }
+  #gate .gate-card { width: min(400px, 100%); box-sizing: border-box; color: #3b2410; font-size: 15px; line-height: 1.45;
+    border: 26px solid transparent; border-image: url(assets/ui/ui_panel.png) 48 50 48 50 fill / 26px stretch;
+    padding: 4px 4px 0; filter: drop-shadow(0 12px 24px rgba(0,0,0,0.5)); }
+  #gate .gate-card > p { margin: 0 0 12px; }
   #fatal {
     position: fixed; inset: 0; display: none;
     align-items: center; justify-content: center;
@@ -266,15 +263,13 @@
 <div id="fatal"></div>
 <!-- Вне Telegram (если сервер так настроен): игра только в боте -->
 <div id="gate">
+  <img class="gate-logo" src="assets/ui/ui_league_gold.png" alt="">
   <div class="gate-title">SMILES</div>
-  <div>Игра живёт в Telegram. Если тебе выдали логин и пароль — входи прямо здесь, это тот же аккаунт.</div>
-  <a href="#">Открыть в Telegram</a>
-  <form id="gate-login" autocomplete="on">
-    <input name="login" placeholder="логин" autocomplete="username" autocapitalize="off" spellcheck="false" required>
-    <input name="password" type="password" placeholder="пароль" autocomplete="current-password" required>
-    <button type="submit">Войти</button>
-    <div class="gate-error"></div>
-  </form>
+  <div class="gate-card">
+    <p>Пошаговые дуэли смайликов. Войди через Telegram — это тот же аккаунт, что в боте, — или зарегистрируйся по почте.</p>
+    <div id="gate-auth"></div>
+  </div>
+  <a href="#" class="gate-tg">Открыть игру в Telegram</a>
 </div>
 <div id="diag"></div>
 

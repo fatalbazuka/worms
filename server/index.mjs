@@ -51,7 +51,10 @@
  *   GET  /api/shop                        → {items, skinStars, owned}  товары и что положено
  *   POST /api/shop/buy {item}             → {invoice}        box1 | box5 | skin-<id>
  *   POST /api/challenge {room, link}      → {id}             карточка «вызов на бой» для shareMessage
- *   POST /api/login {login, password}     → {token, player}  вход с сайта (логин и пароль выдаёт /web)
+ *   POST /api/login {login, password}     → {token, player}  вход с сайта: логин (выдаёт /web) или почта
+ *   POST /api/register {email, password, name} → {token, player}  регистрация с сайта по почте
+ *   POST /api/telegram/widget {id, first_name, …, auth_date, hash} → {token, player}  «Войти через Telegram» на сайте
+ *   POST /api/me/email {email, password, current?|initData?} → {player}  почта и пароль для входа с сайта
  *   GET  /api/save · PUT /api/save {key, value}            прогресс игры на сервере
  *   GET  /api/daily-tower                 → {day, seed, top, me, players}  «Башня дня»
  *   POST /api/daily-tower {day, won, turns, hp} → то же + accepted       итог попытки
@@ -62,8 +65,8 @@ import { createServer } from 'node:http';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDb, tx } from './db.mjs';
-import { newToken, tokenHash, verifyPassword } from './lib/accounts.js';
-import { verifyInitData } from './lib/telegram.js';
+import { newToken, tokenHash, verifyPassword, hashPassword } from './lib/accounts.js';
+import { verifyInitData, verifyLoginWidget } from './lib/telegram.js';
 import { settle } from './lib/elo.js';
 import { isCasualRoom } from './lib/rooms.js';
 import { HttpError, limiter, send, readJson, clientIp, serveStatic } from './http.mjs';
@@ -83,15 +86,17 @@ import { createPromos } from './promo.mjs';
 import { createFriends } from './friends.mjs';
 import { createDuels } from './duels.mjs';
 import { createSimBots } from './simbots.mjs';
+import { createSeasons } from './seasons.mjs';
+import { createSocial } from './social.mjs';
 
 export function createApp({
   db, botToken = '', trustProxy = false, staticDir = null, now = () => Date.now(),
   adminIds = [], publicUrl = '', telegramApiBase = 'https://api.telegram.org', secret = '', tz = 'Europe/Moscow',
-  log = console, mediaDir = null, appName = '', simRandom = Math.random,
+  log = console, mediaDir = null, appName = '', simRandom = Math.random, loginLimit = 10,
 }) {
   const admins = new Set(adminIds.map(Number).filter(Boolean));
   // login — подбор пароля: не больше 10 попыток в минуту с одного адреса
-  const limits = { write: limiter(120, 60_000), login: limiter(10, 60_000), media: limiter(30, 3600_000), promo: limiter(10, 60_000),
+  const limits = { write: limiter(120, 60_000), login: limiter(loginLimit, 60_000), media: limiter(30, 3600_000), promo: limiter(10, 60_000),
     // Новых дуэлей и входов по ссылке — не больше 20 в час на игрока
     duel: limiter(20, 3600_000) };
   // Картинки для сторис и клипы: лежат несколько дней (server/media.mjs)
@@ -116,16 +121,21 @@ export function createApp({
   const admin = createAdmin({ db, players, analytics, tournaments, shop, saves, api, now, log });
   // Дуэли заводятся ниже (им нужны друзья, а друзьям — бот): боту — ссылка
   bot = createBot({ db, api, players, tournaments, analytics, admin, adminIds: admins, publicUrl, tz, now, log, appName, promos,
-    duels: () => duels, bootlog, simbots: () => simbots });
+    duels: () => duels, bootlog, simbots: () => simbots, seasons: () => seasons });
   weekly = createWeekly({ db, tournaments, shop, notify: (...a) => bot.notify(...a), tz, now, log });
   const friends = createFriends({
     db, players, analytics, now, log,
     notify: (...a) => bot.notify(...a),
     invite: (...a) => bot.inviteDuel(...a),
   });
-  const duels = createDuels({ db, players, friends, analytics, now, log, notify: (...a) => bot.notify(...a) });
+  // Сезоны рейтинга: две недели, награды, мягкий сброс (server/seasons.mjs)
+  let social = null;
+  const seasons = createSeasons({ db, now, log, tz, notify: (...a) => bot.notify(...a), post: (...a) => social?.post(...a) });
+  // Лиги, лента событий и «тебя обогнали» (server/social.mjs)
+  social = createSocial({ db, players, analytics, seasons, friends, now, log, notify: (...a) => bot.notify(...a) });
+  const duels = createDuels({ db, players, friends, analytics, social, now, log, notify: (...a) => bot.notify(...a) });
   // Игроки-боты: играют между собой и вызывают людей на дуэли (server/simbots.mjs)
-  const simbots = createSimBots({ db, players, duels, analytics, now, log, random: simRandom });
+  const simbots = createSimBots({ db, players, duels, analytics, social, now, log, random: simRandom });
   const hookSecret = botToken ? webhookSecret(botToken, secret) : '';
 
   const q = {
@@ -136,9 +146,9 @@ export function createApp({
     match: db.prepare('select * from match where room = ? and seed = ?'),
     matchAdd: db.prepare('insert into match (room, seed, p1, p2, p1_claim, created_at) values (?, ?, ?, ?, ?, ?)'),
     matchClose: db.prepare('update match set p2_claim = ?, status = ?, delta = ?, settled_at = ? where id = ?'),
-    won: db.prepare(`update player set rating = ?, wins = wins + 1, streak = streak + 1,
+    won: db.prepare(`update player set rating = ?, wins = wins + 1, streak = streak + 1, season_games = season_games + 1,
                      best_streak = max(best_streak, streak + 1) where id = ?`),
-    lost: db.prepare('update player set rating = ?, losses = losses + 1, streak = 0 where id = ?'),
+    lost: db.prepare('update player set rating = ?, losses = losses + 1, streak = 0, season_games = season_games + 1 where id = ?'),
   };
 
   function issueToken(playerId) {
@@ -168,6 +178,68 @@ export function createApp({
     if (!botToken) throw new HttpError(503, 'вход через Telegram не настроен');
     const v = await verifyInitData(String(body.initData ?? ''), botToken, { now: now() });
     if (!v.ok) throw new HttpError(401, v.reason);
+    return loginTgUser(v);
+  }
+
+  /**
+   * Вход с сайта кнопкой «Войти через Telegram» (виджет telegram.org):
+   * тот же аккаунт, что в мини-приложении, — по id пользователя Telegram.
+   */
+  async function telegramWidgetLogin(body) {
+    if (!botToken) throw new HttpError(503, 'вход через Telegram не настроен');
+    const v = await verifyLoginWidget(body, botToken, { now: now() });
+    if (!v.ok) throw new HttpError(401, v.reason);
+    return loginTgUser({ user: v.user, startParam: null });
+  }
+
+  /** Почта, пароль и имя для регистрации с сайта: ошибка — строкой. */
+  function checkEmail(email) {
+    const e = String(email ?? '').trim();
+    return e.length <= 254 && /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@.]{2,}$/.test(e) ? null : 'проверь почту';
+  }
+  function checkPassword(pw) {
+    const p = String(pw ?? '');
+    return p.length < 6 ? 'пароль — хотя бы 6 знаков' : p.length > 100 ? 'слишком длинный пароль' : null;
+  }
+  function cleanName(name) {
+    return String(name ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 24);
+  }
+
+  /** Регистрация с сайта: почта и пароль, без писем (подтверждения пока нет). */
+  function register(body) {
+    const err = checkEmail(body.email) ?? checkPassword(body.password);
+    if (err) throw new HttpError(400, err);
+    const name = cleanName(body.name);
+    if (name.length < 2) throw new HttpError(400, 'имя — хотя бы 2 буквы');
+    if (players.byEmail(body.email)) throw new HttpError(409, 'эта почта уже зарегистрирована — войди');
+    const p = players.createEmail(body.email, name, hashPassword(String(body.password)));
+    return { token: issueToken(p.id), player: players.view(p, { self: true }) };
+  }
+
+  /**
+   * Почта и пароль для входа с сайта — у своего аккаунта (например, из
+   * Telegram). Есть пароль — сменить можно, зная его, или с подписью
+   * Telegram (initData): так забытый пароль сбрасывается из мини-приложения.
+   */
+  async function setEmailLogin(me, body) {
+    const err = checkEmail(body.email) ?? checkPassword(body.password);
+    if (err) throw new HttpError(400, err);
+    if (me.pass_hash) {
+      let ok = body.current != null && verifyPassword(String(body.current), me.pass_hash);
+      if (!ok && body.initData && botToken) {
+        const v = await verifyInitData(String(body.initData), botToken, { now: now() });
+        ok = v.ok && me.tg_id != null && Number(v.user.id) === Number(me.tg_id);
+      }
+      if (!ok) throw new HttpError(403, 'неверный текущий пароль');
+    }
+    const other = players.byEmail(body.email);
+    if (other && other.id !== me.id) throw new HttpError(409, 'эта почта уже занята другим аккаунтом');
+    players.setEmail(me.id, body.email, hashPassword(String(body.password)));
+    return { player: players.view(players.byId(me.id), { self: true }) };
+  }
+
+  /** Вход пользователя Telegram (мини-приложение или виджет на сайте). */
+  function loginTgUser(v) {
     const photo = typeof v.user.photo_url === 'string' && /^https:\/\//.test(v.user.photo_url)
       ? v.user.photo_url.slice(0, 300) : null;
     // Новичок — кто игру ещё не открывал. Нажать /start в чате с ботом
@@ -244,11 +316,12 @@ export function createApp({
       q.lost.run(s.loser, l.id);
       q.matchClose.run(claim, 'confirmed', s.delta, t, m.id);
       m = q.match.get(room, seed);
-      rated = { winnerId: w.id, loserId: l.id, before: w.rating, after: s.winner };
+      rated = { winnerId: w.id, loserId: l.id, before: w.rating, after: s.winner, delta: s.delta };
       return mine('confirmed');
     });
     // Победитель мог обогнать друзей — им напишет бот, ответ игроку не ждёт
     if (rated) friends.onRated(rated).catch((e) => log.error?.('[friends] обогнал', e));
+    if (rated) social.onRated(rated);
     return out;
   }
 
@@ -344,6 +417,14 @@ export function createApp({
       case 'GET /api/health': return { ok: true };
       case 'GET /api/config': return { bot: bot.username || null, stars: api.enabled };
       case 'GET /api/top': return top(url);
+      // Сезон: сроки, награды, где игрок сейчас и чем кончился прошлый
+      case 'GET /api/season': {
+        let meId = null;
+        try { meId = auth(req).id; } catch { meId = null; }
+        return { season: { ...seasons.info(meId), ...(meId ? { promos: social.promos(meId) } : {}) } };
+      }
+      // Лента событий для главного: победы, серии, лиги, чемпионы
+      case 'GET /api/feed': return { items: social.feed(Number(url.searchParams.get('limit')) || 12) };
       case 'GET /api/friends': return friends.list(auth(req).id);
       case 'POST /api/friends/challenge': {
         const me = auth(req);
@@ -369,15 +450,30 @@ export function createApp({
         if (!limits.duel.hit(me.id)) throw new HttpError(429, 'слишком много дуэлей за час');
         const body = await readJson(req);
         const r = path.endsWith('/join') ? duels.join(me, body.code)
-          : duels.create(me, { opponent: body.opponent, code: body.code ?? null, link: body.link === true, theyFirst: body.theyFirst === true });
+          : body.random === true ? duels.random(me)
+            : duels.create(me, { opponent: body.opponent, code: body.code ?? null, link: body.link === true, theyFirst: body.theyFirst === true });
         if (r.error) throw new HttpError(r.status ?? 400, r.error);
         return r;
       }
       case 'POST /api/telegram': return telegramLogin(await readJson(req));
+      case 'POST /api/telegram/widget': {
+        if (!limits.login.hit(ip)) throw new HttpError(429, 'слишком много попыток, подожди минуту');
+        return telegramWidgetLogin(await readJson(req));
+      }
+      case 'POST /api/register': {
+        if (!limits.login.hit(ip)) throw new HttpError(429, 'слишком много попыток, подожди минуту');
+        return register(await readJson(req));
+      }
+      case 'POST /api/me/email': {
+        const me = auth(req);
+        if (!limits.login.hit(ip)) throw new HttpError(429, 'слишком много попыток, подожди минуту');
+        return setEmailLogin(me, await readJson(req));
+      }
       case 'POST /api/login': {
         if (!limits.login.hit(ip)) throw new HttpError(429, 'слишком много попыток, подожди минуту');
         const { login, password } = await readJson(req);
-        const p = players.byLogin(login);
+        // Логин (выдан ботом через /web) или почта (регистрация с сайта)
+        const p = players.byLogin(login) ?? (String(login ?? '').includes('@') ? players.byEmail(login) : null);
         if (!p || !verifyPassword(password, p.pass_hash)) throw new HttpError(401, 'неверный логин или пароль');
         if (p.banned_at) throw new HttpError(403, 'аккаунт заблокирован');
         return { token: issueToken(p.id), player: players.view(p, { self: true }) };
@@ -568,6 +664,8 @@ export function createApp({
   handle.friends = friends;
   handle.duels = duels;
   handle.simbots = simbots;
+  handle.seasons = seasons;
+  handle.social = social;
   handle.webhookSecret = hookSecret;
   /** Настроить бота (вебхук, меню) — вызывается при запуске сервера. */
   handle.setupBot = () => bot.setup({ secret: hookSecret });
@@ -619,6 +717,8 @@ if (isMain) {
     handle.duels.tick().catch((e) => console.error('[duels] tick', e));
     // Боты-игроки: партии между собой и вызовы людям, днём, 3–4 в день
     try { handle.simbots.tick(); } catch (e) { console.error('[simbots] tick', e); }
+    // Сезон кончился — награды, сброс рейтинга, следующий сезон
+    try { handle.seasons.tick(); } catch (e) { console.error('[seasons] tick', e); }
   }, 30_000);
   const stop = () => {
     clearInterval(ticker);

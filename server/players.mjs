@@ -20,6 +20,10 @@ export function createPlayers({ db, now = () => Date.now(), adminIds = new Set()
     markApp: db.prepare('update player set app_at = ? where id = ? and app_at is null'),
     byLogin: db.prepare('select * from player where name_key = ?'),
     setLogin: db.prepare('update player set name_key = ?, pass_hash = ? where id = ?'),
+    byEmail: db.prepare('select * from player where email = ?'),
+    setEmail: db.prepare('update player set email = ?, pass_hash = ? where id = ?'),
+    insertEmail: db.prepare(`insert into player (id, name, name_key, pass_hash, tg_id, rating, created_at, seen_at, app_at, email)
+                             values (?, ?, null, ?, null, ?, ?, ?, ?, ?)`),
     // Аккаунт только для сайта, без Telegram: id u<hex>, вход логином и паролем
     insertWeb: db.prepare(`insert into player (id, name, name_key, pass_hash, tg_id, rating, created_at, seen_at, app_at)
                            values (?, ?, ?, ?, null, ?, ?, ?, ?)`),
@@ -44,9 +48,9 @@ export function createPlayers({ db, now = () => Date.now(), adminIds = new Set()
     ban: db.prepare('update player set banned_at = ? where id = ?'),
     byCode: db.prepare('select * from player where code = ?'),
     setCode: db.prepare('update player set code = ? where id = ? and code is null'),
-    won: db.prepare(`update player set rating = ?, wins = wins + 1, streak = streak + 1,
+    won: db.prepare(`update player set rating = ?, wins = wins + 1, streak = streak + 1, season_games = season_games + 1,
                      best_streak = max(best_streak, streak + 1) where id = ?`),
-    lost: db.prepare('update player set rating = ?, losses = losses + 1, streak = 0 where id = ?'),
+    lost: db.prepare('update player set rating = ?, losses = losses + 1, streak = 0, season_games = season_games + 1 where id = ?'),
     duels: db.prepare(`select * from match where (p1 = ? or p2 = ?) and status in ('confirmed', 'disputed')
                        order by settled_at desc limit ?`),
   };
@@ -65,6 +69,11 @@ export function createPlayers({ db, now = () => Date.now(), adminIds = new Set()
   /** Вход с сайта: логин (в нижнем регистре) и хеш пароля. */
   function byLogin(login) { return q.byLogin.get(String(login ?? '').trim().toLowerCase()) ?? null; }
   function setLogin(id, login, passHash) { q.setLogin.run(String(login).toLowerCase(), passHash, id); }
+
+  /** Почта для входа с сайта — в нижнем регистре. */
+  const emailKey = (e) => String(e ?? '').trim().toLowerCase();
+  function byEmail(email) { return q.byEmail.get(emailKey(email)) ?? null; }
+  function setEmail(id, email, passHash) { q.setEmail.run(emailKey(email), passHash, id); }
 
   /** Игрок впервые открыл игру. */
   function markApp(id) { q.markApp.run(now(), id); }
@@ -118,7 +127,13 @@ export function createPlayers({ db, now = () => Date.now(), adminIds = new Set()
       tourneyWins: p.tourney_wins, titles: titles(p),
     };
     if (self && isAdmin(p)) out.admin = true;
-    if (self) out.code = codeOf(p);
+    if (self) {
+      out.code = codeOf(p);
+      // Как ещё можно войти: почта для сайта и привязан ли Telegram
+      out.email = p.email ?? null;
+      out.login = p.name_key ?? null;
+      out.hasTelegram = Boolean(p.tg_id);
+    }
     return out;
   }
 
@@ -140,7 +155,14 @@ export function createPlayers({ db, now = () => Date.now(), adminIds = new Set()
   return {
     byId: (id) => q.byId.get(id),
     byTg: (tgId) => q.byTg.get(Number(tgId)),
-    upsertTg, markApp, byLogin, setLogin, view, isAdmin, duelHistory, codeOf, byCode, rate,
+    upsertTg, markApp, byLogin, setLogin, byEmail, setEmail, view, isAdmin, duelHistory, codeOf, byCode, rate,
+    /** Регистрация с сайта по почте: id u<hex>, без Telegram. */
+    createEmail: (email, name, passHash) => {
+      const id = `u${randomBytes(6).toString('hex')}`;
+      const t = now();
+      q.insertEmail.run(id, name, passHash, START_RATING, t, t, t, emailKey(email));
+      return q.byId.get(id);
+    },
     createWeb: (login, name, passHash) => {
       const id = `u${randomBytes(6).toString('hex')}`;
       const t = now();

@@ -342,6 +342,53 @@ const MIGRATIONS = [
     value      text not null
   );
   `,
+  // 18: сезоны рейтинга (server/seasons.mjs): партий на рейтинг за сезон,
+  // сами сезоны и итоги игроков с наградой
+  `
+  alter table player add column season_games integer not null default 0;
+  create table if not exists season (
+    id          integer primary key,
+    starts_at   integer not null,
+    ends_at     integer not null,
+    finished_at integer
+  );
+  create table if not exists season_result (
+    season_id  integer not null references season (id),
+    player_id  text not null references player (id) on delete cascade,
+    rank       integer not null,
+    rating     integer not null,
+    league     text not null,
+    boxes      integer not null default 0,
+    coins      integer not null default 0,
+    title      text,
+    primary key (season_id, player_id)
+  );
+  `,
+  // 19: лиги, взятые за сезон (подарок — один раз за лигу), и лента событий
+  // на главном (server/social.mjs)
+  `
+  create table if not exists league_reward (
+    season_id  integer not null,
+    player_id  text not null references player (id) on delete cascade,
+    league     text not null,
+    created_at integer not null,
+    primary key (season_id, player_id, league)
+  );
+  create table if not exists feed (
+    id         integer primary key,
+    kind       text not null,                 -- win | streak | league | season
+    player_id  text,
+    text       text not null,
+    created_at integer not null
+  );
+  create index if not exists feed_time on feed (created_at);
+  `,
+  // 20: вход с сайта по почте и паролю (регистрация без Telegram) — почта
+  // в нижнем регистре, одна на аккаунт
+  `
+  alter table player add column email text;
+  create unique index if not exists player_email on player (email) where email is not null;
+  `,
 ];
 
 export function openDb(path) {

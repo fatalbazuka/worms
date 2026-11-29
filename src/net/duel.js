@@ -1,4 +1,4 @@
-import { captureState, applyState, applyCommand, applyMove, mixAmmo } from './protocol.js';
+import { captureState, applyState, applyCommand, applyMove, mixAmmo, smoothable } from './protocol.js';
 import { towerMatch } from '../core/match.js';
 import { STATE } from '../core/TurnManager.js';
 import { CFG } from '../config.js';
@@ -261,11 +261,12 @@ export class DuelSession {
   /** Бот сходил: ход — на сервер от его имени, а здесь — сразу свой ход. */
   _botDone() {
     const s = this.scene;
+    this._flushMove();
     const state = captureState(s);
     state.frozen = s.worms.map((w) => (w.frozen ? 1 : 0));
     const over = s.turn.state === STATE.OVER;
     const payload = {
-      turn: this.rec.n, cmds: thin(this.rec.cmds), state, hash: turnHash(s), prevHash: this.prevHash, prevTurn: this.prevTurn,
+      turn: this.rec.n, cmds: thin(this.rec.cmds, movesBudget(state)), state, hash: turnHash(s), prevHash: this.prevHash, prevTurn: this.prevTurn,
       over, ...(over ? { winner: s.checkVictory() ?? -1 } : {}),
     };
     this.prevHash = payload.hash;
@@ -298,7 +299,17 @@ export class DuelSession {
     // Последний ход соперника — показом; всё, что до него, — мгновенно
     const show = Boolean(last && (last.team !== this.myTeam || this.forceShow));
     s.fastForward = true;
-    for (const t of show ? turns.slice(0, -1) : turns) this._applyInstant(t);
+    // Длинная история — порциями между кадрами: одним куском на телефоне
+    // экран замирал на полсекунды и больше, прежде чем начинался повтор
+    let budget = performance.now();
+    for (const t of show ? turns.slice(0, -1) : turns) {
+      this._applyInstant(t);
+      if (performance.now() - budget > 24) {
+        await new Promise((r) => requestAnimationFrame(() => r()));
+        if (this.dead) return;
+        budget = performance.now();
+      }
+    }
     s.fastForward = false;
     if (show && s.turn.state !== STATE.OVER) await this._show(last);
     else if (show) this._applyInstant(last);
@@ -368,21 +379,15 @@ export class DuelSession {
       const gap = gaps[i] * (firstShot < 0 || i <= firstShot ? speed : 1);
       at = c.at ?? at;
       if (c.k === 'move' && last && gap > 40 && smoothable(last, c.m)) {
-        // Шаги записаны раз в 150 мс: показывать их как есть — боец прыгал
-        // рывками. Ведём его между записями кадр за кадром (~30 в секунду)
-        // По настоящим часам: на медленном телефоне кадров меньше, но
-        // длительность та же — повтор не растягивается
-        const t0 = performance.now();
-        for (;;) {
-          await this._pause(16);
-          if (this.skip || this.dead) break;
-          const k = (performance.now() - t0) / gap;
-          if (k >= 1) break;
-          applyMove(s, lerpMove(last, c.m, k));
-        }
+        // Шаги записаны раз в 100 мс: показывать их как есть — боец прыгал
+        // рывками. Ведёт его сцена — каждый кадр, по настоящим часам
+        // (GameScene.followMove): таймер раз в 16 мс с кадрами не совпадал,
+        // и на телефоне боец то дёргался дважды за кадр, то стоял
+        s.followMove(c.m, gap);
+        await this._pause(gap);
       } else if (gap > 16) await this._pause(gap);
       if (this.skip) break;
-      if (c.k === 'move') { applyMove(s, c.m); last = c.m; }
+      if (c.k === 'move') { s.followMove(c.m, 0); last = c.m; }
       else if (c.k === 'shot') shot = applyCommand(s, c.cmd) || shot;
       else if (c.k === 'split') s.remoteSplit?.({ turn: c.turn, t: c.t });
     }
@@ -392,6 +397,7 @@ export class DuelSession {
         && s.turn.resolveTimer >= CFG.RESOLVE_SETTLE && s.worms.every((w) => w.settled), 15000);
     }
     if (!this.skip) await this._wait(400);
+    s.followMove(null);
     this.showing = false;
     this._applyInstant(t);
   }
@@ -451,17 +457,34 @@ export class DuelSession {
     if (!this.recording || !m) return;
     const r = this.rec;
     const t = this._at();
-    const prev = r.cmds.findLast?.((c) => c.k === 'move')?.m;
-    // Раз в 100 мс (показ доводит между ними плавно), но смена троса,
-    // оружия или повиса — сразу
+    const prev = r.lastM;
+    // Раз в ~100 мс (показ доводит между ними плавно), но смена троса,
+    // оружия или повиса — сразу. Слишком частый шаг не выбрасывается, а
+    // ждёт (pending): раньше он терялся насовсем, а сцена считала его
+    // отправленным и больше не слала — и последняя точка, где боец встал,
+    // в запись не попадала. В повторе он не доходил и прыгал на место.
     const sharp = prev && (String(prev.zip) !== String(m.zip) || prev.hang !== m.hang || prev.weapon !== m.weapon);
-    if (t - r.lastMove < 100 && !sharp) return;
+    if (t - r.lastMove < 80 && !sharp) { r.pending = { k: 'move', at: t, m }; return; }
+    r.pending = null;
     r.lastMove = t;
+    r.lastM = m;
     r.cmds.push({ k: 'move', at: t, m });
   }
 
+  /** Отложенный шаг — в запись: перед выстрелом и в конце хода. */
+  _flushMove() {
+    const r = this.rec;
+    if (!r?.pending) return;
+    r.cmds.push(r.pending);
+    r.lastMove = r.pending.at;
+    r.lastM = r.pending.m;
+    r.pending = null;
+  }
+
   sendShot(cmd) {
-    if (this.recording) this.rec.cmds.push({ k: 'shot', at: this._at(), cmd });
+    if (!this.recording) return;
+    this._flushMove();
+    this.rec.cmds.push({ k: 'shot', at: this._at(), cmd });
   }
 
   /**
@@ -476,7 +499,9 @@ export class DuelSession {
   }
 
   sendSplit(m) {
-    if (this.recording) this.rec.cmds.push({ k: 'split', at: this._at(), turn: m.turn, t: m.t });
+    if (!this.recording) return;
+    this._flushMove();
+    this.rec.cmds.push({ k: 'split', at: this._at(), turn: m.turn, t: m.t });
   }
 
   /** Ход отыгран и очередь передана — на сервер. */
@@ -484,11 +509,12 @@ export class DuelSession {
     if (this.phase === 'botplay' && actedTeam === this.botTeam && this.rec) { this._botDone(); return; }
     if (this.phase !== 'play' || actedTeam !== this.myTeam || !this.rec) return;
     const s = this.scene;
+    this._flushMove();
     const state = captureState(s);
     state.frozen = s.worms.map((w) => (w.frozen ? 1 : 0));
     const over = s.turn.state === STATE.OVER;
     const payload = {
-      turn: this.rec.n, cmds: thin(this.rec.cmds), state, hash: turnHash(s), prevHash: this.prevHash, prevTurn: this.prevTurn,
+      turn: this.rec.n, cmds: thin(this.rec.cmds, movesBudget(state)), state, hash: turnHash(s), prevHash: this.prevHash, prevTurn: this.prevTurn,
       over, ...(over ? { winner: s.checkVictory() ?? -1 } : {}),
     };
     this.prevHash = payload.hash;
@@ -576,32 +602,48 @@ export class DuelSession {
 }
 
 /**
- * Можно ли вести бойца плавно между двумя записями: тот же боец и ход, оба
- * на земле или оба висят на одном и том же (полёт по тросу доводит сам
- * applyMove — его не трогаем).
+ * Сколько шагов влезет в запрос: сервер берёт ход до 96 КБ, снимок
+ * поля тоже там. Шаг в JSON — около 150 байт.
  */
-function smoothable(a, b) {
-  return a.worm === b.worm && a.turn === b.turn && !a.zip && !b.zip && (a.hang ?? null) === (b.hang ?? null)
-    && Math.hypot(b.x - a.x, b.y - a.y) < 160;
+export function movesBudget(state) {
+  const room = 80_000 - JSON.stringify(state ?? {}).length;
+  return Math.max(MAX_MOVES, Math.min(400, Math.floor(room / 150)));
 }
 
-/** Промежуточный шаг между записями a и b: позиция, прицел и заряд — по прямой. */
-function lerpMove(a, b, k) {
-  const mix = (x, y) => x + (y - x) * k;
-  return {
-    ...b,
-    x: Math.round(mix(a.x, b.x)), y: Math.round(mix(a.y, b.y)),
-    aim: mix(a.aim ?? 0, b.aim ?? 0), charge: mix(a.charge ?? 0, b.charge ?? 0),
-    timeLeft: Math.round(mix(a.timeLeft ?? 0, b.timeLeft ?? 0)),
-    weapon: k < 1 ? a.weapon : b.weapon,
-  };
-}
-
-/** Шагов слишком много — оставляем каждый k-й, выстрелы и деления ракеты — все. */
-function thin(cmds) {
+/**
+ * Шагов слишком много — прореживаем, но так, чтобы движение не пропадало:
+ * всегда остаются первый и последний шаг, смена троса, повиса, оружия и
+ * бойца (раньше прореживание выкидывало их, и рывок по тросу в повторе
+ * исчезал), шаг прямо перед выстрелом и делением ракеты. Из остальных —
+ * сначала уходят те, где боец стоял и только вёл прицел, потом — через один.
+ */
+export function thin(cmds, max = MAX_MOVES) {
   const moves = cmds.filter((c) => c.k === 'move');
-  if (moves.length <= MAX_MOVES) return cmds;
-  const k = Math.ceil(moves.length / MAX_MOVES);
-  const keep = new Set(moves.filter((_, i) => i % k === 0 || i === moves.length - 1));
+  if (moves.length <= max) return cmds;
+  const keep = new Set();
+  const key = (m) => `${m.worm}|${m.zip}|${m.hang}|${m.weapon}`;
+  moves.forEach((c, i) => {
+    const prev = moves[i - 1], next = moves[i + 1];
+    if (!prev || !next || key(prev.m) !== key(c.m) || key(next.m) !== key(c.m)) keep.add(c);
+  });
+  cmds.forEach((c, i) => {
+    if (c.k === 'move' || i === 0) return;
+    const before = cmds.slice(0, i).findLast((x) => x.k === 'move');
+    if (before) keep.add(before);
+  });
+  // Остальные: сперва — где боец сдвинулся, потом — где только целился
+  const rest = moves.filter((c) => !keep.has(c));
+  const moved = rest.filter((c, i) => {
+    const p = moves[moves.indexOf(c) - 1]?.m;
+    return p && (p.x !== c.m.x || p.y !== c.m.y);
+  });
+  const still = rest.filter((c) => !moved.includes(c));
+  for (const group of [moved, still]) {
+    const room = max - keep.size;
+    if (room <= 0) break;
+    if (group.length <= room) { group.forEach((c) => keep.add(c)); continue; }
+    const step = group.length / room;
+    for (let j = 0; j < room; j++) keep.add(group[Math.floor(j * step)]);
+  }
   return cmds.filter((c) => c.k !== 'move' || keep.has(c));
 }

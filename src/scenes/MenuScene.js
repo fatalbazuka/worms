@@ -1,4 +1,4 @@
-import { UI, font, ensureButton, ensureIcon } from '../ui/theme.js';
+import { UI, font, ensureButton, ensureIcon, hasArt, ensureArt } from '../ui/theme.js';
 import { CFG, TEAM_COLORS, TEAM_NAMES } from '../config.js';
 import { MISSIONS, loadProgress, isUnlocked } from '../campaign/missions.js';
 import { objectiveText } from '../campaign/objectives.js';
@@ -23,7 +23,7 @@ import { pendingSession, forgetSession } from '../net/session.js';
 import {
   syncMe, fetchTop, myRank, loggedIn, onAccountChange, track,
   trackStep, prepareChallenge, prepareDuelChallenge, fetchDailyTower, redeemPromo, fetchFriends, inviteFriend,
-  fetchDuels, fetchDuel, createDuel, joinDuel, resignDuel,
+  fetchDuels, fetchDuel, createDuel, joinDuel, resignDuel, fetchSeason, fetchShop, fetchFeed,
 } from '../net/server.js';
 import { duelMatch, flushPendingTurns } from '../net/duel.js';
 import { shareChessInvite } from '../net/invite.js';
@@ -36,7 +36,7 @@ import {
   inviteLink as tgInviteLink, shareRoom, shareMessage, canOfferHomeScreen, addToHomeScreen, onHomeScreenChange,
   haptic, inTelegram, botLink, refLink, shareLink, duelLink, startDuelCode,
 } from '../platform/telegram.js';
-import { leagueOf, nextLeague, leagueProgress, toNextLeague, leagueLabel } from '../platform/league.js';
+import { leagueOf, nextLeague, leagueProgress, toNextLeague, leagueLabel, LEAGUES } from '../platform/league.js';
 import { BOT_LEVELS } from '../ai/Bot.js';
 import { isDesktop, setUiMode, aimScheme, setAimScheme } from '../platform/device.js';
 import { sfx } from '../audio/Sfx.js';
@@ -193,6 +193,14 @@ export default class MenuScene extends Phaser.Scene {
     } else if (fromLink && !this.registry.get('tourLinkUsed')) {
       this.registry.set('tourLinkUsed', true);
       this.time.delayedCall(300, () => this.openTournaments(/^\d+$/.test(fromLink) ? Number(fromLink) : null));
+    } else if (/^[a-z0-9]{3,40}$/i.test(params.get('rival') ?? '') && !this.registry.get('rivalLinkUsed')) {
+      // «⚔️ Вызвать» из сообщения «X обогнал тебя» — сразу вызов на дуэль
+      this.registry.set('rivalLinkUsed', true);
+      this.time.delayedCall(400, () => this.duelChallenge({ id: params.get('rival'), name: 'обидчика' }));
+    } else if (params.get('top') === '1' && !this.registry.get('topLinkUsed')) {
+      // «🏆 Открыть рейтинг» из сообщения об итогах сезона
+      this.registry.set('topLinkUsed', true);
+      this.time.delayedCall(300, () => { this.topFrom = 'tab'; this.showTop('rating', 'all'); });
     } else if (params.get('top') === 'friends' && !this.registry.get('topLinkUsed')) {
       // Кнопка из сообщения бота «друг тебя обогнал» — сразу к топу друзей
       this.registry.set('topLinkUsed', true);
@@ -304,6 +312,26 @@ export default class MenuScene extends Phaser.Scene {
     if (!this.textures.exists(key)) {
       const tex = this.textures.createCanvas(key, W, H);
       const ctx = tex.getContext();
+      // Нарисованный закат с холмами — как небо в бою, во весь экран
+      // («cover»), сверху чуть темнее: на нём шапка с именем и лигой
+      if (this.textures.exists('bg_classic')) {
+        const img = this.textures.get('bg_classic').getSourceImage();
+        const k = Math.max(W / img.width, H / img.height);
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, (W - img.width * k) / 2, H - img.height * k, img.width * k, img.height * k);
+        const shade = ctx.createLinearGradient(0, 0, 0, H);
+        shade.addColorStop(0, 'rgba(14,20,40,0.55)');
+        shade.addColorStop(0.3, 'rgba(14,20,40,0.12)');
+        shade.addColorStop(0.7, 'rgba(14,20,40,0.05)');
+        shade.addColorStop(1, 'rgba(14,20,40,0.35)');
+        ctx.fillStyle = shade;
+        ctx.fillRect(0, 0, W, H);
+        tex.refresh();
+        this._addingBackdrop = true;
+        this.backdropImage = this.add.image(0, 0, key).setOrigin(0, 0).setDepth(-10);
+        this._addingBackdrop = false;
+        return;
+      }
       const sky = ctx.createLinearGradient(0, 0, 0, H);
       sky.addColorStop(0, '#1b2a4a');
       sky.addColorStop(0.55, '#2c3f5e');
@@ -368,13 +396,15 @@ export default class MenuScene extends Phaser.Scene {
    */
   _button(key, x, y, label, hint, onTap, {
     w = 420, h = 66, variant = 'normal', enabled = true, into = null, big = false,
-    titleSize = null, hintSize = null,
+    titleSize = null, hintSize = null, icon = null,
   } = {}) {
     const texKey = `menu-btn-${w}x${h}-${variant}`;
     ensureButton(this, texKey, w, h, variant);
     const img = this.add.image(x, y, texKey).setOrigin(0.5);
     const alpha = enabled ? 1 : 0.45;
     img.setAlpha(alpha);
+    // На нарисованной дощечке подписи светлые: серый и бурый на дереве тонут
+    const art = hasArt(this, variant);
 
     // big — главная кнопка экрана: надпись вдвое крупнее обычной
     const title = this.add.text(x, big ? y - h * 0.13 : hint ? y - 10 : y, label,
@@ -384,10 +414,29 @@ export default class MenuScene extends Phaser.Scene {
     if (!big && hint && h >= 80) title.setY(y - h * 0.16);
     this.items.push(img, title);
     into?.push(img, title);
+    // Значок слева от надписи (нарисованный предмет вместо эмодзи): пара
+    // «значок + надпись» стоит по центру кнопки
+    // На двухстрочной (с подписью) кнопке — значок у левого края, по высоте
+    // кнопки: иначе он наезжает на подпись
+    if (icon && this.textures.exists(icon)) {
+      const side = Boolean(hint) && !big;
+      const size = side ? Math.min(h * 0.72, 66) : Math.min(h * (big ? 0.62 : 0.74), big ? 84 : 58);
+      const ic = this.add.image(0, side ? y : title.y, icon).setScale(fitScale(this, icon, size)).setAlpha(alpha);
+      if (side) {
+        ic.setX(x - w / 2 + 22 + ic.displayWidth / 2);
+      } else {
+        const gap = 10, total = ic.displayWidth + gap + title.width;
+        ic.setX(x - total / 2 + ic.displayWidth / 2);
+        title.setX(x - total / 2 + ic.displayWidth + gap + title.width / 2);
+      }
+      this.items.push(ic);
+      into?.push(ic);
+    }
     let sub = null;
     if (hint) {
       sub = this.add.text(x, big ? y + h * 0.27 : h >= 80 ? y + h * 0.2 : y + 15, hint,
-        font(hintSize ?? (big ? 20 : this.fs(12)), 700, big ? '#ffe9c2' : variant === 'active' ? '#4a3408' : UI.textDim))
+        font(hintSize ?? (big ? 20 : this.fs(12)), 700,
+          art ? '#fff1d6' : big ? '#ffe9c2' : variant === 'active' ? '#4a3408' : UI.textDim))
         .setOrigin(0.5).setAlpha(alpha);
       this.items.push(sub);
       into?.push(sub);
@@ -423,15 +472,28 @@ export default class MenuScene extends Phaser.Scene {
     const next = nextLeague(rating);
     const left = cx - w / 2;
 
-    this.items.push(this.add.rectangle(left, y, w, h, 0x0b1220, 0.85).setOrigin(0, 0.5));
     const fill = Math.max(3, Math.round(w * leagueProgress(rating)));
-    this.items.push(this.add.rectangle(left, y, fill, h, cur.color).setOrigin(0, 0.5));
+    if (hasArt(this, 'groove') && hasArt(this, 'fill')) {
+      // Нарисованный желобок и золотая заливка: толще прежней полоски
+      const gh = h + 12;
+      this.items.push(this.add.image(left - 6, y - gh / 2 - 6, ensureArt(this, `menu-groove-${w}x${gh}`, w, gh, 'groove', 0.4)).setOrigin(0, 0));
+      const fw = Math.max(gh, Math.round((w - 8) * leagueProgress(rating)));
+      this.items.push(this.add.image(left - 2, y - (gh - 8) / 2 - 6, ensureArt(this, `menu-fill-${fw}x${gh - 8}`, fw, gh - 8, 'fill', 0.4)).setOrigin(0, 0));
+    } else {
+      this.items.push(this.add.rectangle(left, y, w, h, 0x0b1220, 0.85).setOrigin(0, 0.5));
+      this.items.push(this.add.rectangle(left, y, fill, h, cur.color).setOrigin(0, 0.5));
+    }
 
-    this.items.push(this.add.text(left, y + 12, cur.name, font(size, 800, cur.text))
+    this.items.push(this.add.text(left, y + 14, cur.name, font(size, 800, cur.text))
       .setOrigin(0, 0));
-    this.items.push(this.add.text(left + w, y + 12,
-      next ? `до «${next.name}» ещё ${toNextLeague(rating)}` : 'выше некуда',
-      font(size, 700, UI.textDim)).setOrigin(1, 0));
+    // Почти дотянул — одна победа: так и сказать, ярко и с пульсом
+    const gap = next ? toNextLeague(rating) : null;
+    const close = gap != null && gap <= 24;
+    const hint = this.add.text(left + w, y + 14,
+      next ? (close ? `одна победа до «${next.name}»!` : `до «${next.name}» ещё ${gap}`) : 'выше некуда',
+      font(size, close ? 900 : 700, close ? '#ffd166' : UI.textDim)).setOrigin(1, 0);
+    this.items.push(hint);
+    if (close) this.tweens.add({ targets: hint, alpha: 0.55, duration: 650, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
   }
 
   _back(onTap = () => this.showRoot()) {
@@ -489,56 +551,81 @@ export default class MenuScene extends Phaser.Scene {
     // подписи здесь 19–20: меньше уже не читается
     const h = this.portrait ? 116 : 96;
     const y0 = this.bottomY(h);
-    this.items.push(this.add.rectangle(0, y0, W, h + 600, 0x0b1018, 0.94).setOrigin(0, 0));
+    // Полоса — нарисованная деревянная полка с травой поверху (трава
+    // свешивается над краем); без картинки — прежняя тёмная плашка
+    const shelf = hasArt(this, 'shelf');
+    const f = CFG.FRAME;
+    if (shelf) {
+      const lip = 34;
+      const key = `menu-shelf-${W}x${h}`;
+      ensureArt(this, key, W + 8, h + lip + 30, 'shelf', 1);
+      this.items.push(this.add.image(W / 2, y0 - lip + (h + lip + 30) / 2, key));
+    } else {
+      this.items.push(this.add.rectangle(0, y0, W, h + 600, 0x0b1018, 0.94).setOrigin(0, 0));
+      this.items.push(this.add.rectangle(0, y0, W, 2, 0xffffff, 0.09).setOrigin(0, 0));
+    }
     // Под полосой — безопасная зона iPhone (полоска «домой»): её рисует не
     // uiCam, а камера фона, и там оставалась пустая тёмная щель под вкладками
-    const f = CFG.FRAME;
     if (f.bottom > 0) {
       this._addingBackdrop = true;
-      const fill = this.add.rectangle(0, f.top + this.H - h, this.scale.width, h + f.bottom + 4, 0x0b1018, 0.94)
+      const fill = this.add.rectangle(0, f.top + this.H - h, this.scale.width, h + f.bottom + 4, shelf ? 0x5a3519 : 0x0b1018, shelf ? 1 : 0.94)
         .setOrigin(0, 0).setDepth(5);
       this._addingBackdrop = false;
       this.items.push(fill);
     }
-    this.items.push(this.add.rectangle(0, y0, W, 2, 0xffffff, 0.09).setOrigin(0, 0));
+    // Главное в игре — дуэли, рейтинг и скины: у каждого своя вкладка.
+    // Задания, турниры и режимы — кнопками на «Бое»
     const tabs = [
       ['battle', 'Бой', 'battle', () => this.showRoot()],
-      ['tasks', 'Задания', 'tasks', () => this.showTasks()],
-      ['shop', 'Магазин', 'shop', () => this.showShop()],
-      // Топ и друзья — одна вкладка: сначала свои, переключатель «все» там же
-      ['top', 'Друзья', 'podium', () => { this.topFrom = 'tab'; this.showTop('rating', 'friends'); }],
+      ['duels', 'Дуэли', 'scroll', () => { this.duelsFrom = 'tab'; this.showDuels(); }],
+      // Топ и друзья — одна вкладка: сначала все и сезон, «Друзья» — переключателем
+      ['top', 'Рейтинг', 'podium', () => { this.topFrom = 'tab'; this.showTop('rating', 'all'); }],
+      ['skins', 'Скины', 'shirt', () => this.showShop()],
       ['account', 'Профиль', 'profile', () => this.openAccount()],
     ];
+    // Нарисованные значки вкладок: бой — базука с бомбой, дуэли — свиток,
+    // рейтинг — кубок, скины — плащ на вешалке, профиль — медаль-смайлик
+    const ART_TAB = { battle: 'ui_tab_battle', duels: 'ui_tab_duels', top: 'ui_tab_rating', skins: 'ui_tab_skins', account: 'ui_tab_profile' };
     const span = Math.min(W, 960);
     const cell = span / tabs.length;
     const x0 = (W - span) / 2;
     tabs.forEach(([key, label, icon, onTap], i) => {
       const x = x0 + cell * (i + 0.5);
       const on = key === active;
-      const size = this.portrait ? 48 : 40;
-      const glyph = this.add.image(x, y0 + h * 0.36, ensureIcon(this, icon, size))
-        .setAlpha(on ? 1 : 0.6);
-      if (on) glyph.setTint(0xffc247);
-      const text = this.add.text(x, y0 + h * 0.76, label,
-        font(this.portrait && W < 640 ? 16 : 18, 800, on ? UI.accent : UI.textDim)).setOrigin(0.5);
+      const drawn = this.textures.exists(ART_TAB[key]) ? ART_TAB[key] : null;
+      const size = drawn ? (this.portrait ? 60 : 50) * (on ? 1.15 : 1) : this.portrait ? 48 : 40;
+      const gy = y0 + h * (drawn ? 0.4 : 0.36) - (drawn && on ? 4 : 0);
+      if (drawn && on && this.textures.exists('ui_tab_glow')) {
+        const glow = this.add.image(x, gy, 'ui_tab_glow').setScale(fitScale(this, 'ui_tab_glow', size * 1.35)).setAlpha(0.7);
+        this.tweens.add({ targets: glow, alpha: 0.4, duration: 900, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+        this.items.push(glow);
+      }
+      const glyph = drawn
+        ? this.add.image(x, gy, drawn).setScale(fitScale(this, drawn, size))
+        : this.add.image(x, gy, ensureIcon(this, icon, size)).setAlpha(on ? 1 : 0.6);
+      if (!drawn && on) glyph.setTint(0xffc247);
+      const baseScale = glyph.scale;
+      const text = this.add.text(x, y0 + h * 0.8, label,
+        font(this.portrait && W < 640 ? 16 : 18, 800, on ? '#ffd166' : drawn ? '#fff1d6' : UI.textDim)).setOrigin(0.5);
       // Есть что забрать — красная точка на «Заданиях»
       // Красные точки — после первой победы: до неё новичку нужна одна «Играть»
-      if (!on && !isNewbie() && ((key === 'tasks' && rewardWaiting()) || (key === 'shop' && skinState().boxes > 0)
-        || (key === 'top' && (this.duelsTurn ?? 0) > 0))) {
-        this.items.push(this.add.circle(x + size * 0.55, y0 + h * 0.36 - size * 0.45, 9, 0xff4d4d)
-          .setStrokeStyle(3, 0x0b1018));
+      if (!on && !isNewbie() && ((key === 'skins' && skinState().boxes > 0)
+        || (key === 'duels' && (this.duelsTurn ?? 0) > 0))) {
+        this.items.push(this.add.circle(x + size * 0.5, gy - size * 0.42, 10, 0xff4d4d)
+          .setStrokeStyle(3, 0x3a200c));
       }
       const zone = this.add.zone(x, y0 + h / 2, cell, h).setInteractive({ useHandCursor: true });
-      zone.on('pointerdown', () => { glyph.setScale(0.9); haptic('tap'); });
-      zone.on('pointerout', () => glyph.setScale(1));
-      zone.on('pointerup', () => { glyph.setScale(1); onTap(); });
+      zone.on('pointerdown', () => { glyph.setScale(baseScale * 0.9); haptic('tap'); });
+      zone.on('pointerout', () => glyph.setScale(baseScale));
+      zone.on('pointerup', () => { glyph.setScale(baseScale); onTap(); });
       this.items.push(glyph, text, zone);
-      if (on) this.items.push(this.add.rectangle(x, y0 + 3, 54, 4, 0xffc247).setOrigin(0.5, 0));
+      if (on && !drawn) this.items.push(this.add.rectangle(x, y0 + 3, 54, 4, 0xffc247).setOrigin(0.5, 0));
       this.buttons[key] = { x, y: y0 + h / 2 + this.oy, w: cell, h, enabled: true };
     });
     // Как «назад»: не уезжают, когда раздел прокручивается (топ друзей)
     for (const o of this.items.slice(n)) o.setScrollFactor(0).setY(o.y + this.oy).setDepth(50);
-    return h;
+    // Трава полки свешивается над ней — содержимое раздела держим выше
+    return shelf ? h + 22 : h;
   }
 
   /** Чем запускает большая кнопка: последний выбранный вариант «Башни». */
@@ -572,8 +659,17 @@ export default class MenuScene extends Phaser.Scene {
     const top = this.topY(0), bottom = this.bottomY(0);
     const pad = 28;
 
-    // --- кто ты: имя, рейтинг, лига ---
-    const name = this.add.text(pad, top + 18, me.name, font(28, 800)).setOrigin(0, 0);
+    // --- кто ты: щит лиги, имя, рейтинг ---
+    const shieldKey = `ui_league_${leagueOf(me.rating).id}`;
+    let nameX = pad;
+    if (this.textures.exists(shieldKey)) {
+      const shield = this.add.image(pad + 28, top + 40, shieldKey).setScale(fitScale(this, shieldKey, 62));
+      shield.setInteractive({ useHandCursor: true });
+      shield.on('pointerup', () => { if (!this._dragging) { haptic('tap'); this.topFrom = 'tab'; this.showTop('rating', 'all'); } });
+      this.items.push(shield);
+      nameX = pad + 66;
+    }
+    const name = this.add.text(nameX, top + 18, me.name, font(28, 800)).setOrigin(0, 0);
     // Пять тапов по имени — диагностика экрана (index.html): что видит
     // страница на самом деле, когда с телефона приходит «не весь экран»
     name.setInteractive();
@@ -617,43 +713,51 @@ export default class MenuScene extends Phaser.Scene {
       this._levelBadge(inRow ? pillX : pad, inRow ? top + 156 : top + 222, lw);
     }
 
-    // --- «Играть» ---
-    // Самый первый раз «Играть» — это обучение: мишень, без ветра
+    // --- кнопки ---
+    // Самый первый раз — одна «Играть»: это обучение (мишень, без ветра).
+    // Дальше главное — «⚔️ ДУЭЛЬ» с соперником по силе; под ней — друг и
+    // быстрый бой с ботом; ещё ниже — задания, турниры и режимы
     const tutorial = onboardStage() === 'tutorial';
-    const playH = portrait ? 128 : 104;
-    // Под «Играть» — «Позвать друга» во всю ширину: бой с друзьями — вторая
-    // главная кнопка экрана, а не пункт в глубине меню
-    const friendH = portrait ? 84 : 66;
-    const lift = tutorial ? 0 : friendH + (portrait ? 14 : 10);
-    const playY = bottom - tabH - (portrait ? 168 : 124) - lift;
+    const rowW = Math.min(W - 48, 600);
     const choice = this.playChoice;
-    this._button('play', cx, playY, 'ИГРАТЬ',
-      tutorial ? 'Первый бой · научим стрелять'
-        : choice.level ? `Башня · бот «${BOT_LEVELS[choice.level].name}»` : 'Башня · вдвоём на одном телефоне',
-      () => this.start(tutorial ? tutorialMatch()
-        : choice.level === 'rookie' && onboardStage() === 'rookie' ? rookieMatch() : towerMatch(choice.level)),
-      { w: Math.min(W - 72, 560), h: playH, variant: 'primary', big: true });
-    // Под «Играть»: позвать друга на шахматную партию, ниже — соперник,
-    // режимы и всё с людьми. Новичку — только «Играть»: выбирать не из чего
-    if (!tutorial) {
-      const fy = playY + playH / 2 + (portrait ? 14 : 10) + friendH / 2;
-      this._button('friend', cx, fy, '⚔️ Позвать друга', 'дуэль · ходите по очереди, когда удобно',
-        () => this._inviteFriend(), { w: Math.min(W - 72, 560), h: friendH, titleSize: portrait ? 30 : 26, hintSize: portrait ? 17 : 15, variant: 'active' });
-      const subY = fy + friendH / 2 + (portrait ? 48 : 36) - (portrait ? 14 : 10);
-      const rowW = Math.min(W - 72, 560), gap = 10;
-      const subW = (rowW - gap * 2) / 3;
-      const sub = { w: subW, h: portrait ? 56 : 48, titleSize: 20 };
-      this._button('tower', cx - subW - gap, subY, 'Соперник', '', () => this.showTower(), sub);
-      this._button('modes', cx, subY, 'Режимы', '', () => this.showModes(), sub);
-      this._button('social', cx + subW + gap, subY, 'С друзьями', '', () => this.showSocial(), sub);
-      // Твой ход в дуэли — красный значок на «С друзьями»
-      const n = this.duelsTurn ?? 0;
-      if (n) {
-        this.items.push(this.add.circle(cx + subW * 1.5 + gap - 6, subY - sub.h / 2 + 4, 15, 0xff4d4d).setStrokeStyle(3, 0x0b1018));
-        this.items.push(this.add.text(cx + subW * 1.5 + gap - 6, subY - sub.h / 2 + 4, String(n), font(16, 900, '#ffffff')).setOrigin(0.5));
+    let playY, playH;
+    const quick = () => this.start(choice.level === 'rookie' && onboardStage() === 'rookie' ? rookieMatch() : towerMatch(choice.level));
+    if (tutorial) {
+      playH = portrait ? 128 : 104;
+      playY = bottom - tabH - (portrait ? 168 : 124);
+      this._button('play', cx, playY, 'ИГРАТЬ', 'первый бой · научим стрелять', () => this.start(tutorialMatch()),
+        { w: Math.min(W - 72, 560), h: playH, variant: 'orange', big: true, icon: 'ui_tab_battle' });
+    } else {
+      const chipH = portrait ? 64 : 52, rowH = portrait ? 78 : 66, duelH = portrait ? 124 : 100;
+      const chipY = bottom - tabH - 14 - chipH / 2;
+      const rowY = chipY - chipH / 2 - 12 - rowH / 2;
+      playY = rowY - rowH / 2 - 14 - duelH / 2;
+      playH = duelH;
+      this._button('duel', cx, playY, 'ДУЭЛЬ', loggedIn() ? 'на рейтинг · соперник по силе' : 'с другом · по очереди',
+        () => this.randomDuel(), { w: rowW, h: duelH, variant: 'orange', big: true, icon: 'ui_ic_duel' });
+      // Без подписей мелким: что делает кнопка, говорят значок и два слова
+      const half = (rowW - 12) / 2;
+      const row = { w: half, h: rowH, titleSize: portrait ? 25 : 21 };
+      this._button('friend', cx - half / 2 - 6, rowY, 'Позвать друга', '',
+        () => this._inviteFriend(), { ...row, variant: 'blue', icon: 'ui_ic_friend' });
+      this._button('play', cx + half / 2 + 6, rowY, 'Быстрый бой', '',
+        quick, { ...row, variant: 'green', icon: 'ui_ic_quick' });
+      // Чипы: задания (с точкой, если есть что забрать), турниры, режимы
+      const third = (rowW - 20) / 3;
+      const chip = { w: third, h: chipH, titleSize: portrait ? 21 : 18 };
+      this._button('tasks', cx - third - 10, chipY, 'Задания', '', () => this.showTasks(), { ...chip, icon: 'ui_ic_tasks' });
+      this._button('tournaments', cx, chipY, 'Турниры', '', () => this.openTournaments(), { ...chip, icon: 'ui_ic_tours' });
+      this._button('modes', cx + third + 10, chipY, 'Режимы', '', () => this.showModes(), { ...chip, icon: 'ui_ic_modes' });
+      if (rewardWaiting()) {
+        this.items.push(this.add.circle(cx - third / 2 - 16, chipY - chipH / 2 + 4, 11, 0xff4d4d).setStrokeStyle(3, 0x0b1018));
       }
     }
     if (loggedIn()) this._refreshDuelBadge();
+    // Сезон кончился, пока не заходил, — окно с итогом (раз на сезон)
+    if (loggedIn() && onboardStage() !== 'tutorial' && Date.now() - (this.seasonCheckedAt ?? 0) > 20_000) {
+      this.seasonCheckedAt = Date.now();
+      this._seasonResult();
+    }
 
     // Партия оборвалась (Telegram перезапустился, погас экран), а мы
     // открылись без ссылки: предлагаем вернуться, пока соперник ждёт
@@ -661,8 +765,8 @@ export default class MenuScene extends Phaser.Scene {
     // «Путь новичка» — пока не пройден: дуэль, рейтинг, скины. Иначе «Что
     // дальше» — одна строка над «Играть». До обучения — ничего: только «Играть»
     const path = tutorial ? null : pathState({ duelsLive: this.duelsLive ?? 0, pastTutorial: true });
-    if (path) areaBottom = this._pathRow(cx, areaBottom - 16, Math.min(W - 72, 560), path) - 22;
-    else if (!isNewbie()) areaBottom = this._goalLine(cx, areaBottom - 16, Math.min(W - 72, 560)) - 22;
+    // («Что дальше» с главного убрано: цель теперь — сезон и «Путь новичка»)
+    if (path) areaBottom = this._pathRow(cx, areaBottom - 16, Math.min(W - 48, 600), path) - 22;
     const pending = pendingSession();
     if (pending && Date.now() - pending.at < 15 * 60 * 1000) {
       const y = areaBottom - 30;
@@ -679,16 +783,21 @@ export default class MenuScene extends Phaser.Scene {
     if (dn > 0 || (tutorial && (this.duelsLive ?? 0) > 0)) {
       const y = areaBottom - 30;
       const one = dn === 1 && this.duelsNext;
-      this._button('duel-turn', cx, y, dn ? '⚔️ Твой ход в дуэли' : 'Мои дуэли',
-        dn ? (one ? `против ${this.duelsNext.name}` : `ждут твоего хода: ${dn}`) : 'ход соперника · бот напишет',
-        () => (one ? this.openDuel(this.duelsNext.id) : this.showDuels()),
-        { w: 360, h: 60, variant: dn ? 'active' : 'normal' });
-      areaBottom = y - 44;
+      this._button('duel-turn', cx, y - 6, dn ? (one ? `⚔️ Твой ход против ${this.duelsNext.name}` : '⚔️ Твой ход в дуэли') : 'Мои дуэли',
+        dn ? (one ? 'тап — ходить' : `ждут твоего хода: ${dn}`) : 'ход соперника · бот напишет',
+        () => (one ? this.openDuel(this.duelsNext.id) : (this.duelsFrom = 'tab', this.showDuels())),
+        { w: Math.min(W - 48, 600), h: 70, variant: dn ? 'active' : 'normal', titleSize: 24, hintSize: 15 });
+      areaBottom = y - 52;
     }
 
 
     // --- твой боец ---
-    const areaTop = coinY + 40;
+    // Сезон — плашкой под шапкой: сколько осталось и где ты. Тап — в рейтинг
+    let areaTop = coinY + 40;
+    if (onboardStage() !== 'tutorial' && loggedIn()) {
+      this._seasonCard(cx, coinY + 78, Math.min(W - 40, 620));
+      areaTop = coinY + 126;
+    }
     const areaH = areaBottom - areaTop;
     // Первый вход за день — бонус серии, одним окном поверх экрана
     // Новичку — никаких окон до первого боя: сначала «Играть», бонус подождёт
@@ -710,15 +819,16 @@ export default class MenuScene extends Phaser.Scene {
       this.items.push(hero);
       this.buttons.hero = { x: cx, y: fy - 40 * k + this.oy, w: 100 * k, h: 90 * k, enabled: true };
 
+      // Лента событий над бойцом: кто кого победил, кто поднялся в лигу
+      if (areaH > 200) this._feedTicker(cx, areaTop + 8, Math.min(W - 48, 560));
+
       // Подпись под бойцом и коробка, если есть неоткрытая: она
       // подпрыгивает, чтобы её заметили
       const st = skinState();
-      this.items.push(this.add.text(cx, fy + 22 * k, `скин: ${equippedSkin().name} · ${st.owned.length} из ${SKINS.length}`,
-        font(18, 700, UI.textDim)).setOrigin(0.5, 0));
-      if (st.boxes > 0 && this.textures.exists('shot_crate_weapon')) {
+      if (st.boxes > 0 && this.textures.exists(this.boxKey)) {
         const bx = cx + 78 * k, by = fy - 8 * k;
-        const box = this.add.image(bx, by, 'shot_crate_weapon').setOrigin(0.5, 1)
-          .setScale(fitScale(this, 'shot_crate_weapon', 46 * k));
+        const box = this.add.image(bx, by, this.boxKey).setOrigin(0.5, 1)
+          .setScale(fitScale(this, this.boxKey, 46 * k));
         box.setInteractive({ useHandCursor: true });
         box.on('pointerdown', () => { haptic('tap'); this.showSkins(); });
         this.tweens.add({ targets: box, y: by - 10 * k, duration: 420, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
@@ -740,27 +850,47 @@ export default class MenuScene extends Phaser.Scene {
    * сделан — «Забери +50»; нет — тап ведёт туда, где его делают.
    * @returns {number} верх плашки
    */
+  /**
+   * Плашка шапки (уровень, магазин): нарисованная деревянная табличка;
+   * без картинки — прежняя тёмная «пилюля» с цветной обводкой.
+   */
+  _plate(cx, y, w, h, border) {
+    if (hasArt(this, 'chip')) return this.add.image(cx, y, ensureArt(this, `menu-plate-${w}x${h}`, w, h + 6, 'chip', 0.62));
+    const g = this.add.graphics();
+    g.fillStyle(0x1c1440, 0.95).fillRoundedRect(cx - w / 2, y - h / 2, w, h, h / 2);
+    g.lineStyle(3, border, 0.8).strokeRoundedRect(cx - w / 2, y - h / 2, w, h, h / 2);
+    return g;
+  }
+
   _pathRow(cx, y, w, path) {
     const cur = path.current;
-    const h = 74, top = y - h;
+    const h = 78, top = y - h;
     const ready = cur.done && !cur.claimed;
-    const g = this.add.graphics();
-    g.fillStyle(ready ? 0x1f4a2a : 0x1c1440, 0.96).fillRoundedRect(cx - w / 2, top, w, h, 18);
-    g.lineStyle(3, ready ? 0x8ef0a0 : 0xffd166, 0.85).strokeRoundedRect(cx - w / 2, top, w, h, 18);
-    this.items.push(g);
+    // Пергамент в деревянной рамке — как записка с заданием; текст тёмный
+    const paper = hasArt(this, 'panel');
+    if (paper) {
+      this.items.push(this.add.image(cx, top + h / 2, ensureArt(this, `menu-paper-${w}x${h}`, w, h, 'panel', 0.42)));
+    } else {
+      const g = this.add.graphics();
+      g.fillStyle(ready ? 0x1f4a2a : 0x1c1440, 0.96).fillRoundedRect(cx - w / 2, top, w, h, 18);
+      g.lineStyle(3, ready ? 0x8ef0a0 : 0xffd166, 0.85).strokeRoundedRect(cx - w / 2, top, w, h, 18);
+      this.items.push(g);
+    }
+    const ink = (t) => (paper ? t.setStroke('#f3e2bf', 0).setShadow(0, 1, 'rgba(255,248,230,0.6)', 0) : t);
     const r = cur.reward;
     const prize = r?.coins ? `+${r.coins} 🪙` : r?.boxes ? '🎁 коробка' : '';
-    this.items.push(this.add.text(cx - w / 2 + 18, top + 16, `Путь новичка · шаг ${path.steps.indexOf(cur) + 1} из ${path.total}`,
-      font(16, 800, UI.textDim)).setOrigin(0, 0.5));
+    this.items.push(ink(this.add.text(cx - w / 2 + 24, top + 20, `Путь новичка · шаг ${path.steps.indexOf(cur) + 1} из ${path.total}`,
+      font(16, 800, paper ? '#7a5a36' : UI.textDim)).setOrigin(0, 0.5)));
     const main = ready ? `✓ Готово — забери ${prize}` : `${cur.icon} ${cur.text}${prize ? ` · ${prize}` : ''} ›`;
-    const t = this.add.text(cx - w / 2 + 18, top + 46, main, font(22, 900, ready ? '#8ef0a0' : '#ffe9c2')).setOrigin(0, 0.5);
+    const t = ink(this.add.text(cx - w / 2 + 24, top + 49, main,
+      font(22, 900, ready ? (paper ? '#2f7a3a' : '#8ef0a0') : (paper ? '#3b2410' : '#ffe9c2'))).setOrigin(0, 0.5));
     if (t.width > w - 120) t.setScale((w - 120) / t.width);
     this.items.push(t);
     // Кружки шагов справа: зелёные — пройдено, жёлтый — текущий
     path.steps.forEach((s, i) => {
-      const x = cx + w / 2 - 22 - (path.steps.length - 1 - i) * 22;
-      const col = s.claimed ? 0x8ef0a0 : s === cur ? 0xffd166 : 0x3a4060;
-      this.items.push(this.add.circle(x, top + 16, 7, col));
+      const x = cx + w / 2 - 28 - (path.steps.length - 1 - i) * 22;
+      const col = s.claimed ? 0x5cc46a : s === cur ? 0xffb72b : paper ? 0xc9ad85 : 0x3a4060;
+      this.items.push(this.add.circle(x, top + 20, 7, col).setStrokeStyle(2, paper ? 0x5a3a1c : 0x10131a));
     });
     if (ready) this.tweens.add({ targets: t, scale: t.scale * 1.05, duration: 600, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     const zone = this.add.zone(cx, top + h / 2, w, h).setInteractive({ useHandCursor: true });
@@ -821,10 +951,7 @@ export default class MenuScene extends Phaser.Scene {
   _levelBadge(x, y, w) {
     const lv = levelState();
     const h = 58, cx = x + w / 2;
-    const plate = this.add.graphics();
-    plate.fillStyle(0x1c1440, 0.95).fillRoundedRect(x, y - h / 2, w, h, h / 2);
-    plate.lineStyle(3, 0x8fe3ff, 0.75).strokeRoundedRect(x, y - h / 2, w, h, h / 2);
-    this.items.push(plate);
+    this.items.push(this._plate(x + w / 2, y, w, h, 0x8fe3ff));
     const label = this.add.text(x + 22, y, `Ур. ${lv.level}`, font(24, 900, '#ffe27a')).setOrigin(0, 0.5);
     this.items.push(label);
     // Полоса — между надписью и значком подарка
@@ -850,8 +977,8 @@ export default class MenuScene extends Phaser.Scene {
   _rewardIcon(x, y, r, size, alpha = 1) {
     if (!r) return null;
     const push = (o) => { this.items.push(o.setAlpha(alpha)); return o; };
-    if (r.boxes && this.textures.exists('shot_crate_weapon')) {
-      const img = push(this.add.image(x, y, 'shot_crate_weapon').setScale(fitScale(this, 'shot_crate_weapon', size)));
+    if (r.boxes && this.textures.exists(this.boxKey)) {
+      const img = push(this.add.image(x, y, this.boxKey).setScale(fitScale(this, this.boxKey, size)));
       if (r.boxes > 1) {
         push(this.add.text(x + size * 0.45, y - size * 0.4, `×${r.boxes}`, font(Math.round(size * 0.42), 900, '#1a1408'))
           .setOrigin(0.5).setPadding(4, 0, 4, 0).setBackgroundColor('#ffe27a'));
@@ -925,10 +1052,12 @@ export default class MenuScene extends Phaser.Scene {
     if (wide) for (const o of this.items.slice(pinFrom)) o.setX(hx);
     const hw = wide ? Math.min(W * 0.42, 560) : Math.min(W - 48, 640);
     const hTop = wide ? 150 : 146, hh = wide ? 246 : 236;
-    const card = this.add.graphics();
-    card.fillStyle(0x1c1440, 0.92).fillRoundedRect(hx - hw / 2, hTop, hw, hh, 26);
-    card.lineStyle(4, 0xffc247, 0.85).strokeRoundedRect(hx - hw / 2, hTop, hw, hh, 26);
-    this.items.push(card);
+    if (!this._rowArt((o) => { this.items.push(o); return o; }, hx - hw / 2, hTop, hw, hh, 'blue')) {
+      const card = this.add.graphics();
+      card.fillStyle(0x1c1440, 0.92).fillRoundedRect(hx - hw / 2, hTop, hw, hh, 26);
+      card.lineStyle(4, 0xffc247, 0.85).strokeRoundedRect(hx - hw / 2, hTop, hw, hh, 26);
+      this.items.push(card);
+    }
     this.items.push(this.add.text(hx, hTop + 50, `Уровень ${lv.level}`, font(46, 900, '#ffe27a'))
       .setOrigin(0.5).setStroke('#5a2a08', 7));
     const bw = hw - 64, bl = hx - bw / 2, by = hTop + 112;
@@ -936,12 +1065,12 @@ export default class MenuScene extends Phaser.Scene {
     this.items.push(this.add.rectangle(bl, by, Math.max(6, bw * lv.progress), 20, 0x8fe3ff).setOrigin(0, 0.5));
     this.items.push(this.add.text(bl, by + 20, `${lv.into} из ${lv.need} опыта`, font(19, 800, UI.text)).setOrigin(0, 0));
     this.items.push(this.add.text(bl + bw, by + 20, `до ур. ${lv.level + 1} ещё ${lv.need - lv.into}`,
-      font(19, 700, UI.textDim)).setOrigin(1, 0));
+      font(19, 700, '#e9f6ff')).setOrigin(1, 0));
     // Откуда берётся опыт — чтобы было понятно, что делать
     this.items.push(this.add.text(hx, by + 62,
       `опыт: бой +${XP.battle} · победа +${XP.win} · урон до +${XP.damageMax} · с человеком +${XP.online}`
         + ` · новые звёзды и миссии — ещё больше`,
-      font(this.fs(14), 700, UI.textDim)).setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(hw - 48));
+      font(this.fs(14), 700, '#e9f6ff')).setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(hw - 48));
     if (wide) {
       // Дорога крутится справа, а шапка и карточка стоят на месте
       for (const o of this.items.slice(pinFrom)) o.setScrollFactor(0).setY(o.y + this.oy).setDepth(40);
@@ -1050,23 +1179,38 @@ export default class MenuScene extends Phaser.Scene {
     this._setScroll(keep ?? 0);
   }
 
+  /**
+   * Строка списка (топ, дуэли, друзья) — нарисованной дощечкой: x, y —
+   * левый верхний угол. @returns {boolean} нарисована ли (нет картинки — нет)
+   */
+  _rowArt(add, x, y, w, h, tone = 'wood') {
+    if (!hasArt(this, tone)) return false;
+    const rw = Math.round(w), rh = Math.round(h);
+    add(this.add.image(x + w / 2, y + h / 2, ensureArt(this, `menu-row-${tone}-${rw}x${rh}`, rw, rh, tone, 0.42)));
+    return true;
+  }
+
   /** Карточка достижения: x, y — левый верхний угол. */
   _achCard(a, x, y, w, h) {
     const done = a.done;
-    const g = this.add.graphics();
-    g.fillStyle(done ? 0x241a4e : 0x121826, 0.94).fillRoundedRect(x, y, w, h, 18);
-    g.lineStyle(3, done ? 0xffc247 : 0x2a3350, done ? 0.9 : 1).strokeRoundedRect(x, y, w, h, 18);
-    this.items.push(g);
+    // Открытое — оранжевая дощечка, закрытое — простое дерево
+    const art = this._rowArt((o) => { this.items.push(o); return o; }, x, y, w, h, done ? 'orange' : 'wood');
+    if (!art) {
+      const g = this.add.graphics();
+      g.fillStyle(done ? 0x241a4e : 0x121826, 0.94).fillRoundedRect(x, y, w, h, 18);
+      g.lineStyle(3, done ? 0xffc247 : 0x2a3350, done ? 0.9 : 1).strokeRoundedRect(x, y, w, h, 18);
+      this.items.push(g);
+    }
     // Значок: открытое — цветной эмодзи, закрытое — силуэт
     const key = `emoji_${a.icon}`;
     if (this.textures.exists(key)) {
       const img = this.add.image(x + 46, y + 46, key).setScale(62 / 128);
-      if (!done) img.setTintFill(0x3a4560);
+      if (!done) img.setTintFill(art ? 0x6b4526 : 0x3a4560);
       this.items.push(img);
     }
-    this.items.push(this.add.text(x + 88, y + 46, a.title, font(21, 800, done ? '#ffe27a' : UI.text))
+    this.items.push(this.add.text(x + 88, y + 46, a.title, font(21, 800, done && !art ? '#ffe27a' : UI.text))
       .setOrigin(0, 0.5).setWordWrapWidth(w - 100));
-    this.items.push(this.add.text(x + 16, y + 86, a.desc, font(this.fs(13), 700, done ? UI.text : UI.textDim))
+    this.items.push(this.add.text(x + 16, y + 86, a.desc, font(this.fs(13), 700, art ? '#fff1d6' : done ? UI.text : UI.textDim))
       .setOrigin(0, 0).setWordWrapWidth(w - 32));
     // Низ: когда открыто — или сколько набрано; справа — награда
     const by = y + h - 24;
@@ -1082,8 +1226,8 @@ export default class MenuScene extends Phaser.Scene {
       this.items.push(this.add.text(x + 24 + bw, by, `${a.n}/${a.target}`, font(this.fs(13), 800, '#8fe3ff')).setOrigin(0, 0.5));
     }
     let rx = x + w - 14;
-    if (a.boxes && this.textures.exists('shot_crate_weapon')) {
-      const box = this.add.image(rx - 14, by, 'shot_crate_weapon').setScale(fitScale(this, 'shot_crate_weapon', 28));
+    if (a.boxes && this.textures.exists(this.boxKey)) {
+      const box = this.add.image(rx - 14, by, this.boxKey).setScale(fitScale(this, this.boxKey, 28));
       this.items.push(box.setAlpha(done ? 1 : 0.7));
       rx -= 34;
     }
@@ -1096,11 +1240,23 @@ export default class MenuScene extends Phaser.Scene {
   // ------------------------------------------------------------- монеты
 
   /** Значок монеты, нарисованный один раз. */
+  /** Коробка-сюрприз: нарисованный сундук, без него — прежний ящик. */
+  get boxKey() { return this.textures.exists('ui_ic_box') ? 'ui_ic_box' : 'shot_crate_weapon'; }
+
   _coinTexture() {
     const key = 'menu-coin';
     if (!this.textures.exists(key)) {
       const tex = this.textures.createCanvas(key, 44, 44);
       const c = tex.getContext();
+      // Нарисованная монета со смайликом — в тот же размер 44, что и прежняя
+      if (this.textures.exists('ui_ic_coin')) {
+        const img = this.textures.get('ui_ic_coin').getSourceImage();
+        const k = 44 / Math.max(img.width, img.height);
+        c.imageSmoothingQuality = 'high';
+        c.drawImage(img, (44 - img.width * k) / 2, (44 - img.height * k) / 2, img.width * k, img.height * k);
+        tex.refresh();
+        return key;
+      }
       c.fillStyle = '#b8860b'; c.beginPath(); c.arc(22, 23, 19, 0, Math.PI * 2); c.fill();
       c.fillStyle = '#ffd23f'; c.beginPath(); c.arc(22, 21, 18, 0, Math.PI * 2); c.fill();
       c.strokeStyle = '#e0a800'; c.lineWidth = 3; c.beginPath(); c.arc(22, 21, 12, 0, Math.PI * 2); c.stroke();
@@ -1152,7 +1308,7 @@ export default class MenuScene extends Phaser.Scene {
     const shade = add(this.add.rectangle(0, this.topY(0), W, H, 0x05070c, 0.78).setOrigin(0, 0));
     shade.setInteractive();
     const pw = Math.min(W - 48, 640), ph = 420;
-    ensureButton(this, `menu-streak-${pw}x${ph}`, pw, ph, 'normal');
+    ensureButton(this, `menu-streak-${pw}x${ph}`, pw, ph, 'blue');
     add(this.add.image(cx, cy, `menu-streak-${pw}x${ph}`));
     add(this.add.text(cx, cy - 160, `День ${day} подряд`, font(36, 800, UI.accent)).setOrigin(0.5));
     add(this.add.text(cx, cy - 116, pre.frozen ? 'вчера пропустил — заморозка спасла серию!' : 'заходи каждый день — награда растёт',
@@ -1165,8 +1321,8 @@ export default class MenuScene extends Phaser.Scene {
       const past = i < inWeek, now = i === inWeek;
       add(this.add.circle(x, y, now ? 30 : 24, now ? 0xffc247 : past ? 0x4f7a3a : 0x22293a)
         .setStrokeStyle(3, now ? 0xffffff : 0x0b1018));
-      if (i === n && this.textures.exists('shot_crate_weapon')) {
-        add(this.add.image(x, y, 'shot_crate_weapon').setScale(fitScale(this, 'shot_crate_weapon', now ? 40 : 32)));
+      if (i === n && this.textures.exists(this.boxKey)) {
+        add(this.add.image(x, y, this.boxKey).setScale(fitScale(this, this.boxKey, now ? 40 : 32)));
       } else {
         add(this.add.text(x, y, past ? '✓' : `${STREAK_COINS[i - 1]}`, font(now ? 20 : 16, 800, now ? '#2a1c06' : UI.text)).setOrigin(0.5));
       }
@@ -1263,7 +1419,7 @@ export default class MenuScene extends Phaser.Scene {
 
     // Только задания и серия: коробка и украшения — в магазине, достижения —
     // в профиле, позвать друга — в «С друзьями»
-    this._tabs('tasks');
+    this._tabs('battle');
   }
 
   /**
@@ -1280,6 +1436,8 @@ export default class MenuScene extends Phaser.Scene {
 
   /** Позвать друга: с входом — шахматная партия карточкой в чат, без — ссылка в игру. */
   _inviteFriend() {
+    // Гость на сайте: дуэли — с аккаунтом, сначала вход или регистрация
+    if (globalThis.WORMS_TELEGRAM_ONLY && !loggedIn() && !inTelegram()) { this.openAccount(); return; }
     markInvited();
     if (loggedIn()) { this.challengeFriend(); return; }
     const link = refLink();
@@ -1325,10 +1483,7 @@ export default class MenuScene extends Phaser.Scene {
     // Ширина — по числу монет: трёхзначная сумма наезжала значком на «Магазин»
     const digits = String(dailyState().coins).length;
     const w = 262 + digits * 17, h = 58, x = right - w / 2;
-    const plate = this.add.graphics();
-    plate.fillStyle(0x1c1440, 0.95).fillRoundedRect(x - w / 2, y - h / 2, w, h, h / 2);
-    plate.lineStyle(3, 0xffc247, 0.9).strokeRoundedRect(x - w / 2, y - h / 2, w, h, h / 2);
-    this.items.push(plate);
+    this.items.push(this._plate(x, y, w, h, 0xffc247));
     const left = right - w;
     this.items.push(this.add.image(left + 32, y, ensureIcon(this, 'shop', 34)).setTint(0xffc247));
     this.items.push(this.add.text(left + 56, y, 'Магазин', font(21, 800, '#ffe27a')).setOrigin(0, 0.5));
@@ -1385,8 +1540,8 @@ export default class MenuScene extends Phaser.Scene {
     const glow = this.add.circle(cx, by, 80, 0xffc247, 0.22);
     this.tweens.add({ targets: glow, scale: 1.2, alpha: 0.1, duration: 900, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     this.items.push(rays, glow);
-    if (this.textures.exists('shot_crate_weapon')) {
-      const box = this.add.image(cx, by, 'shot_crate_weapon').setScale(fitScale(this, 'shot_crate_weapon', 150));
+    if (this.textures.exists(this.boxKey)) {
+      const box = this.add.image(cx, by, this.boxKey).setScale(fitScale(this, this.boxKey, 150));
       this.tweens.add({ targets: box, y: by - 10, angle: { from: -4, to: 4 }, duration: 1100, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
       box.setInteractive({ useHandCursor: true }).on('pointerup', () => {
         if (this._dragging) return;
@@ -1428,7 +1583,7 @@ export default class MenuScene extends Phaser.Scene {
     row('shop-skins', 'Скины', `собрано ${st.owned.length} из ${SKINS.length} · любой — поштучно`, () => this.showSkins());
     row('shop-cosmetics', 'Украшения', 'трос, след, надгробие · заморозка серии', () => this.showCosmetics());
     row('shop-promo', '🎟 Промокод', 'подарок от друга или из канала', () => this._askPromo());
-    this._tabs('shop');
+    this._tabs('skins');
     this._scrollable(y + 20);
   }
 
@@ -1538,9 +1693,9 @@ export default class MenuScene extends Phaser.Scene {
     const full = BOX_SKINS.every((s) => st.owned.includes(s.id));
     const coins = dailyState().coins;
     const boxY = 186;
-    if (this.textures.exists('shot_crate_weapon')) {
-      this.items.push(this.add.image(cx - 190, boxY, 'shot_crate_weapon')
-        .setScale(fitScale(this, 'shot_crate_weapon', 72)).setAlpha(st.boxes > 0 ? 1 : 0.4));
+    if (this.textures.exists(this.boxKey)) {
+      this.items.push(this.add.image(cx - 190, boxY, this.boxKey)
+        .setScale(fitScale(this, this.boxKey, 72)).setAlpha(st.boxes > 0 ? 1 : 0.4));
     }
     this.items.push(this.add.text(cx - 140, boxY - 24, `Коробок: ${st.boxes}`, font(24, 800)).setOrigin(0, 0));
     this.items.push(this.add.text(cx - 140, boxY + 8, `монет: ${coins}`,
@@ -1707,7 +1862,7 @@ export default class MenuScene extends Phaser.Scene {
     // Свечение — перебирает цвета редкостей
     const glow = add(this.add.circle(cx, cy, 120, hex(RARITY.common.color), 0.35));
     this.tweens.add({ targets: glow, scale: 1.25, alpha: 0.15, duration: 260, yoyo: true, repeat: -1 });
-    const box = add(this.add.image(cx, cy, 'shot_crate_weapon').setScale(fitScale(this, 'shot_crate_weapon', 190)));
+    const box = add(this.add.image(cx, cy, this.boxKey).setScale(fitScale(this, this.boxKey, 190)));
     const base = box.scale;
     haptic('tap');
     sfx.play('crateDrop');
@@ -1878,6 +2033,10 @@ export default class MenuScene extends Phaser.Scene {
     const stars = totalStars(challengeStars());
     const done = ascentDone().size;
     const modes = [
+      // Бой с ботом с выбором силы и бой по сети — раньше «Соперник» и
+      // «С друзьями» на главном; теперь главное там — дуэль
+      ['tower', 'Бой с ботом', 'выбери силу: Новичок, Боец, Снайпер · или вдвоём', () => this.showTower()],
+      ['online', 'Бой по сети', 'живой соперник прямо сейчас · на рейтинг', () => this.showOnline()],
       ['ascent', 'Кампания «Подъём»', `${ASCENT.length} боёв, монстры и боссы · пройдено ${done} из ${ASCENT.length}`, () => this.showAscent()],
       ['daily', 'Башня дня', 'одна башня на всех · таблица дня', () => this.showDailyTower()],
       ['challenges', 'Испытания', `задачи на три звезды · ★ ${stars} из ${CHALLENGES.length * 3}`, () => this.showChallenges()],
@@ -1892,8 +2051,10 @@ export default class MenuScene extends Phaser.Scene {
     modes.forEach(([key, title, hint, go], i) => {
       const x = cols === 1 ? cx : cx + ((i % 2) ? 1 : -1) * (w / 2 + 12);
       const y = y0 + Math.floor(i / cols) * step;
+      const look = { tower: ['green', 'ui_ic_quick'], online: ['blue', 'ui_ic_duel'], ascent: ['wood', 'ui_ic_modes'],
+        daily: ['wood', 'ui_ic_tours'], challenges: ['wood', 'ui_ic_tasks'] }[key];
       this._button(key, x, y, title, hint, go,
-        { w, h, titleSize: 28, hintSize: 17, variant: i < 2 ? 'primary' : 'normal' });
+        { w, h, titleSize: 28, hintSize: 17, variant: look?.[0] ?? (i < 2 ? 'active' : 'normal'), icon: look?.[1] });
     });
     this._back();
   }
@@ -2284,7 +2445,7 @@ export default class MenuScene extends Phaser.Scene {
     // С другом — всегда шахматная партия: каждый со своего телефона, когда удобно
     this._button('tower-friend', cx, y0 + step * 4, '⚔️ С другом', 'дуэль · каждый со своего телефона',
       () => this._inviteFriend(), big);
-    this._back();
+    this._back(() => this.showModes());
   }
 
   // ------------------------------------------------------- быстрая игра
@@ -2382,11 +2543,11 @@ export default class MenuScene extends Phaser.Scene {
           ? { enabled: open, variant: next ? 'primary' : 'normal', w, h: 82, titleSize: 25, hintSize: 17 }
           : { enabled: open, variant: next ? 'primary' : 'normal', w, h: 60 });
       // Миссии с наградой помечены коробкой, пока она не получена
-      if (rewards.has(m.id) && !claimed.has(m.id) && this.textures.exists('shot_crate_weapon')) {
+      if (rewards.has(m.id) && !claimed.has(m.id) && this.textures.exists(this.boxKey)) {
         const size = roomy ? 44 : 32;
         this.items.push(this.add.image(colX[Math.floor(i / rows)] + w / 2 - size * 0.8,
-          y0 + step * (i % rows), 'shot_crate_weapon')
-          .setScale(fitScale(this, 'shot_crate_weapon', size)).setAlpha(open ? 1 : 0.5));
+          y0 + step * (i % rows), this.boxKey)
+          .setScale(fitScale(this, this.boxKey, size)).setAlpha(open ? 1 : 0.5));
       }
     });
     this._back(() => this.showModes());
@@ -2467,7 +2628,7 @@ export default class MenuScene extends Phaser.Scene {
     this._button('top', this.W - 300, this.bottomY(46), '🏆 Топ', '',
       () => { this.topFrom = 'online'; this.showTop(); }, { w: 170, h: 50 });
 
-    this._back(() => this.showSocial());
+    this._back(() => this.showModes());
     this._ensureLobby();
     this._showTables(this.lobby?.tables() ?? []);
   }
@@ -2525,6 +2686,7 @@ export default class MenuScene extends Phaser.Scene {
       return;
     }
 
+    if (kind === 'rating') this._seasonLine(still);
     fetchTop(10, kind).then((rows) => {
       if (!still()) return;
       this.topRows = rows;
@@ -2534,6 +2696,247 @@ export default class MenuScene extends Phaser.Scene {
       if (!still()) return;
       note.setText(`сервер недоступен: ${e.message}`);
     });
+  }
+
+  /**
+   * Сезон над топом: «🏁 Сезон 2 · до конца 5 д 3 ч · награды ›» на месте
+   * подзаголовка. Тап — окно с наградами и тем, где игрок сейчас.
+   */
+  _seasonLine(still) {
+    fetchSeason().then((s) => {
+      if (!s || !still()) return;
+      this.season = s;
+      const left = Math.max(0, s.endsAt - Date.now());
+      const d = Math.floor(left / 86400_000), h = Math.floor((left % 86400_000) / 3600_000);
+      // Подзаголовок «рейтинг по боям…» уступает место сезону
+      const sub = this.items.find((o) => o.type === 'Text' && Math.abs(o.y - 106) < 1 && o !== this.items[0]);
+      sub?.destroy();
+      const t = this.add.text(this.W / 2, 106, `🏁 Сезон ${s.n} · до конца ${d} д ${h} ч · награды ›`,
+        font(this.fs(16), 800, '#ffd166')).setOrigin(0.5, 0);
+      this.items.push(t);
+      t.setInteractive({ useHandCursor: true });
+      t.on('pointerup', () => { if (!this._dragging) { haptic('tap'); this._seasonPanel(s); } });
+    }).catch(() => {});
+  }
+
+  /** Окно сезона: где ты, сколько партий до зачёта и что дадут за лигу и место. */
+  _seasonPanel(s) {
+    const W = this.W, H = this.H, cx = W / 2;
+    const layer = [];
+    const add = (o) => { o.setDepth(52); layer.push(o); this.items.push(o); return o; };
+    const close = () => { for (const o of layer) o.destroy(); };
+    const shade = add(this.add.rectangle(0, this.topY(0), W, H, 0x05070c, 0.8).setOrigin(0, 0));
+    shade.setInteractive();
+    shade.on('pointerup', close);
+    const pw = Math.min(W - 40, 620), ph = Math.min(H - 120, 640);
+    const top = this.topY(H / 2 - ph / 2);
+    const g = add(this.add.graphics());
+    g.fillStyle(0x161c2e, 0.98).fillRoundedRect(cx - pw / 2, top, pw, ph, 22);
+    g.lineStyle(3, 0xffd166, 0.8).strokeRoundedRect(cx - pw / 2, top, pw, ph, 22);
+    add(this.add.text(cx, top + 22, `🏁 Сезон ${s.n}`, font(34, 900, UI.accent)).setOrigin(0.5, 0));
+    const me = s.me;
+    const mine = !me ? 'войди в игру через Telegram — и сезон засчитает твои бои'
+      : me.eligible ? `ты сейчас ${me.rank}-й · награда — по месту и лиге в конце сезона`
+        : `сыграй ещё ${s.minGames - me.games} ${s.minGames - me.games === 1 ? 'бой' : 'боя'} на рейтинг — и ты в зачёте`;
+    add(this.add.text(cx, top + 72, mine, font(18, 800, me?.eligible ? '#8ef0a0' : '#ffe9c2'))
+      .setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(pw - 40));
+    let y = top + 118;
+    add(this.add.text(cx - pw / 2 + 24, y, 'За место', font(18, 900, UI.textDim)).setOrigin(0, 0));
+    y += 30;
+    for (const p of s.places) {
+      const who = p.from === p.to ? `${p.from}-е` : `${p.from}–${p.to}`;
+      add(this.add.text(cx - pw / 2 + 24, y, `${p.title.split(' ')[0]} ${who}`, font(19, 800, UI.text)).setOrigin(0, 0));
+      add(this.add.text(cx + pw / 2 - 24, y, `🎁 ×${p.boxes} · +${p.coins} 🪙 · титул`, font(18, 800, '#ffd166')).setOrigin(1, 0));
+      y += 32;
+    }
+    y += 10;
+    add(this.add.text(cx - pw / 2 + 24, y, 'За лигу', font(18, 900, UI.textDim)).setOrigin(0, 0));
+    y += 30;
+    for (const l of s.leagues.slice().reverse()) {
+      if (y > top + ph - 70) break;
+      add(this.add.text(cx - pw / 2 + 24, y, `${l.name} (${l.min}+)`, font(18, 800, UI.text)).setOrigin(0, 0));
+      add(this.add.text(cx + pw / 2 - 24, y, `${l.boxes ? `🎁 ×${l.boxes} · ` : ''}+${l.coins} 🪙`, font(18, 800, '#ffe9c2')).setOrigin(1, 0));
+      y += 30;
+    }
+    add(this.add.text(cx, top + ph - 44, `в конце сезона рейтинг сжимается к 1000 вдвое · в зачёт — от ${s.minGames} боёв`,
+      font(15, 700, UI.textDim)).setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(pw - 40));
+  }
+
+  /**
+   * Плашка сезона на главном: «🏁 Сезон 1 · ещё 8 д» и справа «ты 5-й ›»
+   * (или «в зачёт: ещё 2 боя»). Данные — с сервера, раз в минуту.
+   */
+  _seasonCard(cx, y, w) {
+    let h = 54, g, flag = '🏁 ', ty = y, lx = cx - w / 2 + 18, rx = cx + w / 2 - 18;
+    if (hasArt(this, 'ribbon')) {
+      // Красная лента с клетчатым флажком; надписи — на полотнище
+      h = 84;
+      g = this.add.image(cx, y, ensureArt(this, `menu-ribbon-${w}x${h}`, w, h, 'ribbon', 1));
+      flag = '';
+      ty = y + h * 0.04;
+      lx = cx - w / 2 + h * 0.62;
+      rx = cx + w / 2 - h * 0.5;
+    } else {
+      g = this.add.graphics();
+      g.fillStyle(0x2a1f40, 0.96).fillRoundedRect(cx - w / 2, y - h / 2, w, h, 16);
+      g.lineStyle(3, 0xffd166, 0.85).strokeRoundedRect(cx - w / 2, y - h / 2, w, h, 16);
+    }
+    const left = this.add.text(lx, ty, `${flag}Сезон`, font(21, 900, '#ffe27a')).setOrigin(0, 0.5);
+    const right = this.add.text(rx, ty, 'награды ›', font(18, 800, '#fff1d6')).setOrigin(1, 0.5);
+    const zone = this.add.zone(cx, y, w, h).setInteractive({ useHandCursor: true });
+    zone.on('pointerup', () => { if (!this._dragging) { haptic('tap'); this.topFrom = 'tab'; this.showTop('rating', 'all'); } });
+    this.items.push(g, left, right, zone);
+    this.buttons.season = { x: cx, y: y + this.oy, w, h, enabled: true };
+    const fill = (s) => {
+      if (!s || !left.active) return;
+      const d = Math.max(0, Math.ceil((s.endsAt - Date.now()) / 86400_000));
+      left.setText(`${flag}Сезон ${s.n} · ещё ${d} д`);
+      const me = s.me;
+      right.setText(me?.eligible ? `ты ${me.rank}-й ›` : me ? `в зачёт: ещё ${s.minGames - me.games} ›` : 'награды ›');
+      right.setColor(me?.eligible ? '#b6ffc4' : '#fff1d6');
+    };
+    const now = Date.now();
+    if (this.seasonData && now - this.seasonData.at < 60_000) { fill(this.seasonData.s); return; }
+    fetchSeason().then((s) => { this.seasonData = { at: Date.now(), s }; fill(s); }).catch(() => {});
+  }
+
+  /**
+   * Лента событий одной строкой над бойцом: сменяется раз в четыре секунды.
+   * Тап — в топ. Пустая лента — ничего.
+   */
+  _feedTicker(cx, y, w) {
+    // Нарисованный «пузырь» с хвостиком; без картинки — тёмная плашка
+    const art = hasArt(this, 'bubble');
+    // Пузырь — раньше надписи: позже созданный рисуется поверх
+    const bubble = art ? this.add.image(cx, y, '__DEFAULT').setOrigin(0.5, 0).setAlpha(0) : null;
+    const pill = this.add.text(cx, y + (art ? 4 : 0), '', font(17, 800, '#ffe9c2')).setOrigin(0.5, 0)
+      .setPadding(12, 6, 12, 6).setAlpha(0);
+    if (!art) pill.setBackgroundColor('#1c1440');
+    if (bubble) this.items.push(bubble);
+    this.items.push(pill);
+    pill.setInteractive({ useHandCursor: true });
+    pill.on('pointerup', () => { if (!this._dragging) { haptic('tap'); this.topFrom = 'tab'; this.showTop('rating', 'all'); } });
+    const section = this.section;
+    const show = (items, i) => {
+      if (!pill.active || this.section !== section || !items.length) return;
+      const text = items[i % items.length].text;
+      pill.setText(text.length > 44 ? `${text.slice(0, 43)}…` : text);
+      if (pill.width > w - 24) pill.setScale((w - 24) / pill.width); else pill.setScale(1);
+      if (bubble) {
+        // Ширина пузыря — по надписи, шагом 24: текстур немного, и они общие
+        const bw = Math.min(w + 12, Math.ceil((pill.displayWidth + 40) / 24) * 24), bh = 64;
+        bubble.setTexture(ensureArt(this, `menu-bubble-${bw}x${bh}`, bw, bh, 'bubble', 0.5)).setY(y - 6);
+      }
+      const shown = bubble ? [pill, bubble] : pill;
+      this.tweens.add({ targets: shown, alpha: 1, duration: 260 });
+      this.tweens.add({ targets: shown, alpha: 0, delay: 3600, duration: 260,
+        onComplete: () => this.time.delayedCall(80, () => show(items, i + 1)) });
+    };
+    const now = Date.now();
+    const cached = this.feedCache && now - this.feedCache.at < 60_000 ? this.feedCache.items : null;
+    if (cached) { show(cached, 0); return; }
+    fetchFeed(12).then((items) => { this.feedCache = { at: Date.now(), items }; show(items, 0); }).catch(() => {});
+  }
+
+  /**
+   * Новая лига в этом сезоне — праздник на весь экран: значок лиги, салют
+   * и подарок (он уже лежит на сервере и придёт с синхронизацией).
+   * Каждую лигу сезона — один раз (помним на устройстве).
+   */
+  _leagueParty(p) {
+    const W = this.W, H = this.H, cx = W / 2, cy = this.topY(H * 0.4);
+    const L = leagueOf(LEAGUES.find((l) => l.id === p.league)?.min ?? 0);
+    const layer = [];
+    const add = (o) => { o.setDepth(54); layer.push(o); this.items.push(o); return o; };
+    add(this.add.rectangle(0, this.topY(0), W, H, 0x05070c, 0.85).setOrigin(0, 0)).setInteractive();
+    // Лучи за значком крутятся
+    const rays = add(this.add.graphics({ x: cx, y: cy }));
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      rays.fillStyle(L.color, 0.18).fillTriangle(0, 0, Math.cos(a - 0.12) * 420, Math.sin(a - 0.12) * 420, Math.cos(a + 0.12) * 420, Math.sin(a + 0.12) * 420);
+    }
+    this.tweens.add({ targets: rays, angle: 360, duration: 14000, repeat: -1 });
+    // Щит лиги — нарисованный; нет картинки — круг цвета лиги с медалью
+    const shieldKey = `ui_league_${L.id}`;
+    const drawn = this.textures.exists(shieldKey);
+    const badge = drawn ? add(this.add.image(cx, cy, shieldKey))
+      : add(this.add.circle(cx, cy, 96, L.color).setStrokeStyle(10, 0xffffff, 0.9));
+    const crown = drawn ? add(this.add.zone(cx, cy, 1, 1)) : add(this.add.text(cx, cy, '🏅', { fontSize: '96px' }).setOrigin(0.5));
+    const badgeScale = drawn ? fitScale(this, shieldKey, 240) : 1;
+    add(this.add.text(cx, cy - 190, 'Новая лига!', font(46, 900, '#ffffff')).setOrigin(0.5).setStroke('#10131a', 8));
+    const title = add(this.add.text(cx, cy + 140, L.name, font(56, 900, L.text)).setOrigin(0.5).setStroke('#10131a', 8));
+    const gift = [p.boxes ? `🎁 ×${p.boxes}` : '', p.coins ? `+${p.coins} 🪙` : ''].filter(Boolean).join('   ');
+    if (gift) add(this.add.text(cx, cy + 210, gift, font(34, 900, '#8ef0a0')).setOrigin(0.5));
+    for (const o of [crown, title]) o.setScale(0.2);
+    badge.setScale(badgeScale * 0.2);
+    this.tweens.add({ targets: [crown, title], scale: 1, duration: 520, ease: 'Back.easeOut' });
+    this.tweens.add({ targets: badge, scale: badgeScale, duration: 520, ease: 'Back.easeOut' });
+    // Салют: монетки и искры из значка
+    this._coinBurst(cx, cy);
+    this.time.delayedCall(450, () => this._coinBurst(cx - 120, cy + 40));
+    this.time.delayedCall(800, () => this._coinBurst(cx + 120, cy + 40));
+    haptic('win');
+    sfx.play('pickup');
+    const before = this.items.length;
+    this._button('league-ok', cx, cy + 300, 'Забрать', '', () => {
+      haptic('tap');
+      for (const o of layer) o.destroy();
+      fetchShop().then((sh) => { if (sh?.owned) applyServerOwned(sh.owned); this.showRoot(); }).catch(() => this.showRoot());
+    }, { w: 280, h: 76, variant: 'primary', titleSize: 30 });
+    for (const o of this.items.slice(before)) { o.setDepth(55); layer.push(o); }
+  }
+
+  /**
+   * Сезон кончился, пока игрока не было: одно окно с итогом — место, лига,
+   * титул и награда (она уже лежит подарком и придёт с синхронизацией).
+   * Иначе — новая лига этого сезона, если её ещё не праздновали.
+   */
+  _seasonResult() {
+    fetchSeason().then((s) => {
+      if (!s || this.section !== this.showRoot) return;
+      let partied = [];
+      try { partied = JSON.parse(localStorage.getItem('worms.leagueParty') ?? '[]'); } catch { partied = []; }
+      const fresh = (s.promos ?? []).filter((p) => !partied.includes(`${p.season}:${p.league}`));
+      const last = s.last;
+      let seen = 0;
+      try { seen = Number(localStorage.getItem('worms.seasonSeen')) || 0; } catch { /* инкогнито */ }
+      if (!last || last.n <= seen) {
+        if (!fresh.length) return;
+        // Взял сразу несколько — празднуем самую высокую, остальные отмечаем
+        try { localStorage.setItem('worms.leagueParty', JSON.stringify([...partied, ...fresh.map((p) => `${p.season}:${p.league}`)].slice(-40))); } catch { /* инкогнито */ }
+        this._leagueParty(fresh.at(-1));
+        return;
+      }
+      try { localStorage.setItem('worms.seasonSeen', String(last.n)); } catch { /* инкогнито */ }
+      const W = this.W, H = this.H, cx = W / 2;
+      const layer = [];
+      const add = (o) => { o.setDepth(52); layer.push(o); this.items.push(o); return o; };
+      const close = () => { for (const o of layer) o.destroy(); };
+      add(this.add.rectangle(0, this.topY(0), W, H, 0x05070c, 0.8).setOrigin(0, 0)).setInteractive();
+      const pw = Math.min(W - 48, 600), ph = 400, top = this.topY(H * 0.42) - ph / 2;
+      const g = add(this.add.graphics());
+      g.fillStyle(0x161c2e, 0.98).fillRoundedRect(cx - pw / 2, top, pw, ph, 22);
+      g.lineStyle(3, 0xffd166, 0.85).strokeRoundedRect(cx - pw / 2, top, pw, ph, 22);
+      add(this.add.text(cx, top + 26, `🏁 Сезон ${last.n} окончен`, font(34, 900, UI.accent)).setOrigin(0.5, 0));
+      const lname = s.leagues.find((l) => l.id === last.league)?.name ?? last.league;
+      add(this.add.text(cx, top + 84, `${last.rank}-е место · ${lname}`, font(30, 900, UI.text)).setOrigin(0.5, 0));
+      if (last.title) add(this.add.text(cx, top + 132, last.title, font(24, 900, '#ffd166')).setOrigin(0.5, 0));
+      const gift = [last.boxes ? `🎁 ×${last.boxes}` : '', last.coins ? `+${last.coins} 🪙` : ''].filter(Boolean).join('   ');
+      add(this.add.text(cx, top + 186, gift || 'в этот раз без награды', font(30, 900, '#8ef0a0')).setOrigin(0.5, 0));
+      add(this.add.text(cx, top + 236, 'новый сезон уже идёт: рейтинг сжат к 1000 — рвани наверх',
+        font(17, 700, UI.textDim)).setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(pw - 40));
+      const before = this.items.length;
+      this._button('season-ok', cx, top + ph - 56, 'Забрать', '', () => {
+        haptic('win');
+        sfx.play('pickup');
+        close();
+        // Награда уже лежит подарком на сервере — забираем сразу, не дожидаясь перезапуска
+        fetchShop().then((sh) => { if (sh?.owned) applyServerOwned(sh.owned); }).catch(() => {});
+        syncMe(true);
+        if (last.coins) this._coinBurst(cx, top + 200);
+      }, { w: 280, h: 72, variant: 'primary', titleSize: 28 });
+      for (const o of this.items.slice(before)) { o.setDepth(53); layer.push(o); }
+    }).catch(() => {});
   }
 
   /** Лист модельки по скину; нет такого — обычный смайлик. */
@@ -2587,8 +2990,10 @@ export default class MenuScene extends Phaser.Scene {
       const y = listTop + i * rowH;
       const h = rowH - 10;
       const mine = Boolean(r.me);
-      g.fillStyle(mine ? 0x2a2a1a : 0x161d2e, 1).fillRoundedRect(lx0, y, lw, h, 12);
-      g.lineStyle(mine ? 3 : 2, mine ? 0xffd166 : 0xffffff, mine ? 1 : 0.08).strokeRoundedRect(lx0, y, lw, h, 12);
+      if (!this._rowArt(add, lx0, y, lw, h, mine ? 'orange' : 'wood')) {
+        g.fillStyle(mine ? 0x2a2a1a : 0x161d2e, 1).fillRoundedRect(lx0, y, lw, h, 12);
+        g.lineStyle(mine ? 3 : 2, mine ? 0xffd166 : 0xffffff, mine ? 1 : 0.08).strokeRoundedRect(lx0, y, lw, h, 12);
+      }
       const placeColor = r.place <= 3 ? ['#ffc93c', '#c9d4e6', '#d98c4a'][r.place - 1] : UI.textDim;
       add(this.add.text(lx0 + 34, y + h / 2, `${r.place}`, font(this.fs(16), 800, placeColor)).setOrigin(0.5));
       const sheet = this._skinSheet(r.skin);
@@ -2638,8 +3043,10 @@ export default class MenuScene extends Phaser.Scene {
     known.forEach((r, i) => {
       const y = top + i * rowH;
       const h = rowH - 10;
-      g.fillStyle(0x141a29, 1).fillRoundedRect(lx0, y, lw, h, 12);
-      g.lineStyle(2, 0xffffff, 0.06).strokeRoundedRect(lx0, y, lw, h, 12);
+      if (!this._rowArt(add, lx0, y, lw, h, 'wood')) {
+        g.fillStyle(0x141a29, 1).fillRoundedRect(lx0, y, lw, h, 12);
+        g.lineStyle(2, 0xffffff, 0.06).strokeRoundedRect(lx0, y, lw, h, 12);
+      }
       const sheet = this._skinSheet(r.skin);
       add(this.add.sprite(lx0 + 46, y + h - 2, sheet, 0).setOrigin(0.5, 0.92).setScale((h * 0.9) / 100).setFlipX(true))
         .play(`${sheet}_idle`);
@@ -2721,9 +3128,11 @@ export default class MenuScene extends Phaser.Scene {
       const [x, h] = spots[i];
       const mine = r.id === me.id;
       const y = podBottom - h;
-      g.fillStyle(0x1a2338, 1).fillRoundedRect(x - bw / 2, y, bw, h, 14);
-      g.fillStyle(medal[i], 1).fillRoundedRect(x - bw / 2, y, bw, 10, { tl: 14, tr: 14, bl: 0, br: 0 });
-      g.lineStyle(mine ? 4 : 2, mine ? 0xffd166 : 0xffffff, mine ? 1 : 0.12).strokeRoundedRect(x - bw / 2, y, bw, h, 14);
+      if (!this._rowArt(add, x - bw / 2, y, bw, h, mine ? 'orange' : 'wood')) {
+        g.fillStyle(0x1a2338, 1).fillRoundedRect(x - bw / 2, y, bw, h, 14);
+        g.fillStyle(medal[i], 1).fillRoundedRect(x - bw / 2, y, bw, 10, { tl: 14, tr: 14, bl: 0, br: 0 });
+        g.lineStyle(mine ? 4 : 2, mine ? 0xffd166 : 0xffffff, mine ? 1 : 0.12).strokeRoundedRect(x - bw / 2, y, bw, h, 14);
+      }
       this._tapToChallenge(r, x - bw / 2, y - 100, bw, h + 100);
       add(this.add.text(x, y + 16, `${i + 1}`, font(this.fs(i ? 26 : 32), 800, `#${medal[i].toString(16).padStart(6, '0')}`)).setOrigin(0.5, 0));
       add(this.add.text(x, y + h - 52, short(r.name, 11), font(this.fs(13), 800, mine ? UI.accent : UI.text)).setOrigin(0.5, 0));
@@ -2750,23 +3159,31 @@ export default class MenuScene extends Phaser.Scene {
       const x0 = lx0 + i * shift;
       const w = lx1 - x0;
       const h = rowH - 8;
-      g.fillStyle(mine ? 0x2a2a1a : 0x161d2e, 1).fillRoundedRect(x0, y, w, h, 12);
-      g.lineStyle(mine ? 3 : 2, mine ? 0xffd166 : 0xffffff, mine ? 1 : 0.08).strokeRoundedRect(x0, y, w, h, 12);
+      if (!this._rowArt(add, x0, y, w, h, mine ? 'orange' : 'wood')) {
+        g.fillStyle(mine ? 0x2a2a1a : 0x161d2e, 1).fillRoundedRect(x0, y, w, h, 12);
+        g.lineStyle(mine ? 3 : 2, mine ? 0xffd166 : 0xffffff, mine ? 1 : 0.08).strokeRoundedRect(x0, y, w, h, 12);
+      }
       this._tapToChallenge(r, x0, y, w, h);
       add(this.add.text(x0 + 30, y + h / 2, `${place}`, font(this.fs(16), 800, UI.textDim)).setOrigin(0.5));
       const sheet = sheetOf(r);
       add(this.add.sprite(x0 + 82, y + h - 2, sheet, 0).setOrigin(0.5, 0.92).setScale((h * 0.95) / 100).setFlipX(true))
         .play(`${sheet}_idle`);
-      add(this.add.text(x0 + 128, y + h / 2 - 2, short(r.name, 16), font(this.fs(14), 800, mine ? UI.accent : UI.text)).setOrigin(0, 1));
-      add(this.add.text(x0 + 128, y + h / 2 + 2, leagueLabel(r.rating), font(this.fs(11), 700, leagueOf(r.rating).text)).setOrigin(0, 0));
-      add(this.add.text(lx1 - 18, y + h / 2, score(r), font(this.fs(15), 800, kind === 'tourney' ? UI.accent : UI.text)).setOrigin(1, 0.5));
+      // Лига — щитом у очков, а не подписью мелким: так строка читается сразу
+      const shieldKey = `ui_league_${leagueOf(r.rating).id}`;
+      const shield = kind !== 'tourney' && this.textures.exists(shieldKey);
+      add(this.add.text(x0 + 128, y + h / 2 - (shield ? 0 : 2), short(r.name, 16), font(this.fs(shield ? 16 : 14), 800, mine ? UI.accent : UI.text))
+        .setOrigin(0, shield ? 0.5 : 1));
+      if (!shield) add(this.add.text(x0 + 128, y + h / 2 + 2, leagueLabel(r.rating), font(this.fs(11), 700, leagueOf(r.rating).text)).setOrigin(0, 0));
+      const sc = add(this.add.text(lx1 - 18, y + h / 2, score(r), font(this.fs(15), 800, kind === 'tourney' ? UI.accent : UI.text)).setOrigin(1, 0.5));
+      if (shield) add(this.add.image(sc.x - sc.width - 26, y + h / 2, shieldKey).setScale(fitScale(this, shieldKey, Math.min(44, h * 0.62))));
     });
 
     const rank = myRank(rows);
     const foot = (rank ? `ты на ${rank} месте` : !loggedIn() ? 'открой игру в Telegram, чтобы попасть в таблицу'
       : kind === 'tourney' ? 'выиграй турнир — и ты здесь' : 'тебя пока нет в десятке — побеждай в боях и дуэлях')
       + (loggedIn() ? ' · нажми на игрока — позвать на дуэль' : '');
-    add(this.add.text(cx, bottom + 8, foot, font(this.fs(12), 700, UI.textDim)).setOrigin(0.5, 0));
+    const ft = add(this.add.text(cx, bottom + 8, foot, font(this.fs(12), 700, UI.textDim)).setOrigin(0.5, 0));
+    if (ft.width > W - 32) ft.setScale((W - 32) / ft.width);
   }
 
 
@@ -3074,6 +3491,27 @@ export default class MenuScene extends Phaser.Scene {
    * карточкой в любой чат: кто первым примет, тот и ходит первым. Сам
    * вызвавший никого не ждёт — попадает в список дуэлей.
    */
+  /**
+   * «⚔️ ДУЭЛЬ»: соперник по силе одним тапом — сервер подберёт живого или
+   * из топа. Ходишь первым — сразу в бой.
+   */
+  async randomDuel() {
+    if (!loggedIn()) { this._inviteFriend(); return; }
+    this.duelsAt = 0;
+    this.duelsFrom = this.duelsFrom ?? 'tab';
+    this.showDuels();
+    this._duelNote('подбираю соперника по силе…');
+    try {
+      const d = await createDuel({ random: true });
+      trackStep('invite');
+      haptic('win');
+      this.openDuel(d.id);
+    } catch (e) {
+      this.showDuels();
+      this._duelNote(e.message || 'не вышло — попробуй ещё раз', 5000);
+    }
+  }
+
   async duelChallenge(friend = null) {
     this.duelsAt = 0;
     this.showDuels();
@@ -3180,7 +3618,8 @@ export default class MenuScene extends Phaser.Scene {
     // «Назад» — туда, откуда пришли: с главного (кнопка «Позвать друга»,
     // строка «Твой ход») — на главный, из «С друзьями» — туда
     const from = this.duelsFrom;
-    this._back(() => (from === 'social' && onboardStage() !== 'tutorial' ? this.showSocial() : this.showRoot()));
+    if (from === 'tab') this._tabs('duels');
+    else this._back(() => (from === 'social' && onboardStage() !== 'tutorial' ? this.showSocial() : this.showRoot()));
     if (!loggedIn()) {
       note.setText('Дуэли живут на сервере — открой игру в Telegram.');
       return;
@@ -3218,8 +3657,10 @@ export default class MenuScene extends Phaser.Scene {
       const y = listTop + i * rowH;
       const h = rowH - 10;
       const going = d.status === 'open' || d.status === 'active';
-      g.fillStyle(d.myTurn ? 0x1f2a1a : 0x161d2e, 1).fillRoundedRect(lx0, y, lw, h, 12);
-      g.lineStyle(d.myTurn ? 3 : 2, d.myTurn ? 0x8ef0a0 : 0xffffff, d.myTurn ? 0.9 : 0.08).strokeRoundedRect(lx0, y, lw, h, 12);
+      if (!this._rowArt(add, lx0, y, lw, h, d.myTurn ? 'green' : 'wood')) {
+        g.fillStyle(d.myTurn ? 0x1f2a1a : 0x161d2e, 1).fillRoundedRect(lx0, y, lw, h, 12);
+        g.lineStyle(d.myTurn ? 3 : 2, d.myTurn ? 0x8ef0a0 : 0xffffff, d.myTurn ? 0.9 : 0.08).strokeRoundedRect(lx0, y, lw, h, 12);
+      }
       const sheet = this._skinSheet(d.opponent?.skin);
       add(this.add.sprite(lx0 + 52, y + h - 2, sheet, 0).setOrigin(0.5, 0.92).setScale((h * 0.9) / 100).setFlipX(true))
         .play(`${sheet}_idle`);
@@ -3265,12 +3706,16 @@ export default class MenuScene extends Phaser.Scene {
     const can = live.length < (max ?? 5);
     // Новая партия — одна главная кнопка: карточка в любой чат
     const bw = Math.min(300, (Math.min(lw, 640) - 16) / 2);
-    this._button('duel-new-link', cx - bw / 2 - 8, endY, '⚔️ Позвать друга', 'карточкой в любой чат',
-      () => this.duelChallenge(), { w: bw, h: 72, enabled: can, variant: 'primary' });
-    this._button('duel-new-friend', cx + bw / 2 + 8, endY, 'Из друзей', 'список и знакомые',
-      () => { this.topFrom = 'tab'; this.showTop('rating', 'friends'); }, { w: bw, h: 72, enabled: can });
+    // Сверху — соперник по силе одним тапом, под ним — с другом
+    this._button('duel-random', cx, endY, 'Соперник по силе', 'на рейтинг',
+      () => this.randomDuel(), { w: bw * 2 + 16, h: 84, enabled: can, variant: 'orange', titleSize: 28, icon: 'ui_ic_duel' });
+    const row2 = endY + 94;
+    this._button('duel-new-link', cx - bw / 2 - 8, row2, 'Позвать друга', '',
+      () => this.duelChallenge(), { w: bw, h: 72, enabled: can, variant: 'blue', icon: 'ui_ic_friend' });
+    this._button('duel-new-friend', cx + bw / 2 + 8, row2, 'Из друзей', '',
+      () => { this.topFrom = 'tab'; this.showTop('rating', 'friends'); }, { w: bw, h: 72, enabled: can, icon: 'ui_tab_rating' });
     if (!can) {
-      add(this.add.text(cx, endY + 46, `идёт ${live.length} из ${max} — доиграй одну, чтобы начать новую`,
+      add(this.add.text(cx, row2 + 46, `идёт ${live.length} из ${max} — доиграй одну, чтобы начать новую`,
         font(this.fs(12), 700, UI.textDim)).setOrigin(0.5, 0));
     }
     this._scrollable(endY + 80);

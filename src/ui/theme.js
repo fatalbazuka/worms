@@ -67,11 +67,83 @@ function roundRect(ctx, x, y, w, h, r) {
 }
 
 /**
- * Текстура кнопки: скруглённая плашка с вертикальным градиентом, тёмной
+ * Рисованные детали (assets/ui, docs/ui-art-prompts.md) и их «девятка»:
+ * сколько пикселей картинки слева, сверху, справа и снизу — неизменяемые
+ * углы и края; середина тянется.
+ */
+export const ART = {
+  wood: ['ui_btn_wood', [46, 40, 46, 44]],
+  orange: ['ui_btn_orange', [46, 40, 46, 44]],
+  blue: ['ui_btn_blue', [46, 40, 46, 44]],
+  red: ['ui_btn_red', [46, 40, 46, 44]],
+  green: ['ui_btn_green', [46, 40, 46, 44]],
+  panel: ['ui_panel', [50, 48, 50, 48]],
+  chip: ['ui_chip', [44, 34, 44, 36]],
+  groove: ['ui_progress', [34, 30, 34, 30]],
+  fill: ['ui_progress_fill', [26, 24, 26, 24]],
+  shelf: ['ui_tabbar', [70, 44, 70, 34]],
+  bubble: ['ui_feed', [44, 34, 44, 50]],
+  // Лента с флажком: тянется только середина, по высоте — целиком
+  ribbon: ['ui_season', [96, 0, 70, 0]],
+};
+
+/**
+ * Старые названия вида кнопки — на цвет дощечки. 'flat' — без картинки:
+ * тёмная плашка под крупные панели в бою (арсенал), где дерево
+ * во весь экран спорит с полем боя.
+ */
+const VARIANT_ART = { normal: 'wood', active: 'orange', primary: 'red' };
+
+/** Есть ли рисованная деталь для вида (картинка могла не загрузиться). */
+export function hasArt(scene, variant) {
+  const a = ART[VARIANT_ART[variant] ?? variant];
+  return Boolean(a && scene.textures.exists(a[0]));
+}
+
+/**
+ * Нарисовать деталь «девяткой» в прямоугольник x, y, w, h. Масштаб углов k
+ * — от высоты: на низкой кнопке углы и заклёпки мельче, на высокой — не
+ * больше maxK, чтобы рамка не раздувалась.
+ */
+export function drawNine(ctx, scene, variant, x, y, w, h, maxK = 0.6) {
+  const [key, [l, t, r, b]] = ART[VARIANT_ART[variant] ?? variant];
+  const img = scene.textures.get(key).getSourceImage();
+  const sw = img.width, sh = img.height;
+  const k = Math.min(maxK, h / sh, w / (l + r + 8));
+  const dl = l * k, dr = r * k, dt = t * k, db = b * k;
+  const sx = [0, l, sw - r, sw], sy = [0, t, sh - b, sh];
+  const dx = [x, x + dl, x + w - dr, x + w], dy = [y, y + dt, y + h - db, y + h];
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  for (let i = 0; i < 3; i++) {
+    for (let j = 0; j < 3; j++) {
+      const cw = sx[i + 1] - sx[i], ch = sy[j + 1] - sy[j];
+      const ow = dx[i + 1] - dx[i], oh = dy[j + 1] - dy[j];
+      if (cw <= 0 || ch <= 0 || ow <= 0 || oh <= 0) continue;
+      // +0.5: без нахлёста между кусками видны тонкие щели
+      ctx.drawImage(img, sx[i], sy[j], cw, ch, dx[i], dy[j], ow + (i < 2 ? 0.5 : 0), oh + (j < 2 ? 0.5 : 0));
+    }
+  }
+}
+
+/** Текстура из рисованной детали: тот же отступ 6, что у обычной кнопки. */
+export function ensureArt(scene, key, w, h, variant, maxK = 0.6) {
+  if (scene.textures.exists(key)) return key;
+  const pad = 6;
+  const tex = scene.textures.createCanvas(key, Math.ceil(w + pad * 2), Math.ceil(h + pad * 2));
+  drawNine(tex.getContext(), scene, variant, pad, pad, w, h, maxK);
+  tex.refresh();
+  return key;
+}
+
+/**
+ * Текстура кнопки: нарисованная дощечка (дерево, оранжевая, синяя, красная,
+ * зелёная). Пока картинок нет — прежняя плашка с градиентом, тёмной
  * обводкой, светлой кромкой сверху и падающей тенью.
  */
 export function ensureButton(scene, key, w, h, variant = 'normal') {
   if (scene.textures.exists(key)) return key;
+  if (hasArt(scene, variant)) return ensureArt(scene, key, w, h, variant);
 
   const pad = 6;
   const tex = scene.textures.createCanvas(key, w + pad * 2, h + pad * 2);
@@ -266,6 +338,32 @@ const ICONS = {
     ctx.quadraticCurveTo(s * 0.37, s * 0.16, s * 0.5, s * 0.16);
     ctx.quadraticCurveTo(s * 0.63, s * 0.16, s * 0.63, s * 0.3);
     ctx.lineTo(s * 0.63, s * 0.38);
+    ctx.stroke();
+  },
+  // Свиток: дуэли по переписке
+  scroll: (ctx, s) => {
+    stroke(ctx, s);
+    ctx.beginPath();
+    ctx.moveTo(s * 0.3, s * 0.2); ctx.lineTo(s * 0.74, s * 0.2);
+    ctx.quadraticCurveTo(s * 0.84, s * 0.2, s * 0.84, s * 0.3);
+    ctx.quadraticCurveTo(s * 0.84, s * 0.38, s * 0.74, s * 0.38);
+    ctx.moveTo(s * 0.3, s * 0.2); ctx.quadraticCurveTo(s * 0.22, s * 0.2, s * 0.22, s * 0.3);
+    ctx.lineTo(s * 0.22, s * 0.72);
+    ctx.quadraticCurveTo(s * 0.22, s * 0.82, s * 0.32, s * 0.82); ctx.lineTo(s * 0.74, s * 0.82);
+    ctx.moveTo(s * 0.74, s * 0.2); ctx.lineTo(s * 0.74, s * 0.82);
+    ctx.moveTo(s * 0.34, s * 0.44); ctx.lineTo(s * 0.62, s * 0.44);
+    ctx.moveTo(s * 0.34, s * 0.58); ctx.lineTo(s * 0.62, s * 0.58);
+    ctx.moveTo(s * 0.34, s * 0.7); ctx.lineTo(s * 0.52, s * 0.7);
+    ctx.stroke();
+  },
+  // Футболка: скины
+  shirt: (ctx, s) => {
+    stroke(ctx, s);
+    ctx.beginPath();
+    ctx.moveTo(s * 0.38, s * 0.2); ctx.quadraticCurveTo(s * 0.5, s * 0.3, s * 0.62, s * 0.2);
+    ctx.lineTo(s * 0.84, s * 0.32); ctx.lineTo(s * 0.76, s * 0.46); ctx.lineTo(s * 0.68, s * 0.42);
+    ctx.lineTo(s * 0.68, s * 0.82); ctx.lineTo(s * 0.32, s * 0.82); ctx.lineTo(s * 0.32, s * 0.42);
+    ctx.lineTo(s * 0.24, s * 0.46); ctx.lineTo(s * 0.16, s * 0.32); ctx.closePath();
     ctx.stroke();
   },
   // Голова и плечи: профиль

@@ -75,3 +75,33 @@ export function displayName(user) {
   const full = [user.first_name, user.last_name].filter(Boolean).join(' ').trim();
   return (full || user.username || `Игрок ${user.id}`).slice(0, 32);
 }
+
+/**
+ * Подпись виджета «Войти через Telegram» на сайте (telegram.org/js/telegram-widget.js).
+ * Не то же, что initData мини-приложения: ключ — SHA-256 токена бота, а
+ * строка — все поля, кроме hash, по алфавиту через перевод строки.
+ * @returns {Promise<{ok:true,user:object}|{ok:false,reason:string}>}
+ */
+export async function verifyLoginWidget(data, botToken, { maxAgeSec = 86400, now = Date.now() } = {}) {
+  if (!botToken) return { ok: false, reason: 'сервер не настроен: нет токена бота' };
+  if (!data || typeof data !== 'object') return { ok: false, reason: 'нет данных входа' };
+  const hash = String(data.hash ?? '');
+  if (!/^[0-9a-f]{64}$/i.test(hash)) return { ok: false, reason: 'нет подписи' };
+  const fields = Object.keys(data).filter((k) => k !== 'hash' && data[k] != null && /^[a-z_]{1,32}$/.test(k)).sort();
+  const check = fields.map((k) => `${k}=${data[k]}`).join('\n');
+  const key = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(botToken)));
+  const sig = hex(await hmac(key, enc.encode(check)));
+  if (sig !== hash.toLowerCase()) return { ok: false, reason: 'подпись не сошлась' };
+  const authDate = Number(data.auth_date);
+  if (!Number.isFinite(authDate) || now / 1000 - authDate > maxAgeSec) return { ok: false, reason: 'подпись устарела' };
+  if (!Number.isFinite(Number(data.id))) return { ok: false, reason: 'нет пользователя' };
+  return { ok: true, user: { id: Number(data.id), first_name: data.first_name, last_name: data.last_name, username: data.username, photo_url: data.photo_url } };
+}
+
+/** Подписать данные виджета — для тестов. */
+export async function signLoginWidget(fields, botToken) {
+  const keys = Object.keys(fields).sort();
+  const check = keys.map((k) => `${k}=${fields[k]}`).join('\n');
+  const key = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(botToken)));
+  return { ...fields, hash: hex(await hmac(key, enc.encode(check))) };
+}

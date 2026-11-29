@@ -324,7 +324,7 @@ export class Hud {
     // там её не замечали
     const s = this.scene;
     const pw = B * 2 + gap, ph = 52, py = stickCy - SR - 14 - ph;
-    ensureButton(s, `ui-hooks-${pw}x${ph}`, pw, ph, 'normal');
+    ensureButton(s, `ui-hooks-${pw}x${ph}`, pw, ph, 'flat');
     this.hookPlate = this.fix(s.add.image(lx + pw / 2, py + ph / 2, `ui-hooks-${pw}x${ph}`));
     this.fix(s.add.text(lx + 16, py + ph / 2, 'ТРОС', font(20, 800)).setOrigin(0, 0.5), DEPTH.HUD + 1);
     this.hookGfx = this.fix(s.add.graphics(), DEPTH.HUD + 1);
@@ -571,7 +571,7 @@ export class Hud {
     const bw = Math.min(150, Math.floor((W - 24) / 3) - 8), bh = 64, gap = 8;
     const cols = 3;
     const x0 = Math.round((W - (cols * bw + (cols - 1) * gap)) / 2);
-    ensureButton(s, `ui-emote-${bw}x${bh}`, bw, bh, 'normal');
+    ensureButton(s, `ui-emote-${bw}x${bh}`, bw, bh, 'flat');
     list.forEach((e, i) => {
       const x = x0 + (i % cols) * (bw + gap), yy = y + Math.floor(i / cols) * (bh + gap);
       const img = this.fix(s.add.image(x + bw / 2, yy + bh / 2, `ui-emote-${bw}x${bh}`), DEPTH.HUD + 6);

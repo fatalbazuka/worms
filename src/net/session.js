@@ -145,7 +145,7 @@ export class NetSession {
       case 'sync': return this._onSync();
       case 'move': return this._onMove(msg);
       case 'shot': return this._onShot(msg);
-      case 'split': return this.sceneReady ? this.scene.remoteSplit?.(msg) : undefined;
+      case 'split': return this.sceneReady ? this._queueOrRun({ k: 'split', msg }) : undefined;
       case 'state': return this._onState(msg);
       case 'rematch': return this._onRematch();
       case 'emote': return this.sceneReady ? this.scene.showEmote?.(this.myTeam === 0 ? 1 : 0, msg.emote) : undefined;
@@ -197,6 +197,7 @@ export class NetSession {
     this.paired = true;
     this.synced = false;
     this.sceneReady = false;   // сцена пересоберётся под общее зерно
+    this.inbox = [];
     this._hello();
     clearInterval(this.helloTimer);
     this._status(`соперник: ${this.opponent.name} (${this.opponent.rating})`);
@@ -241,7 +242,106 @@ export class NetSession {
     if (!this.sceneReady) return;
     if (msg.cmd.turn < this.lastTurn) return;    // опоздавший приказ
     this.lastTurn = msg.cmd.turn;
-    applyCommand(this.scene, msg.cmd);
+    // Выстрел — после всех шагов, что пришли раньше него: иначе боец
+    // «телепортировался» на место выстрела, не дойдя
+    this._queueOrRun({ k: 'shot', cmd: msg.cmd });
+  }
+
+  /**
+   * Очередь живого хода соперника: шаги, выстрел, деление ракеты — строго
+   * по порядку и каждый шаг показан.
+   *
+   * На мобильном интернете шаги приходят не ровно раз в 100 мс, а пачками:
+   * сеть подвисла на полсекунды — и пять шагов прилетают разом. Раньше
+   * каждый следующий тут же перебивал предыдущий, и на экране оставалась
+   * только последняя точка: часть движения просто не рисовалась. Теперь
+   * шаги ложатся в очередь и проигрываются с тем шагом времени, с каким
+   * их снимал соперник (поле at); отстали — догоняем быстрее, но не
+   * пропуская ни одного.
+   */
+  _queueOrRun(item) {
+    this.inbox ??= [];
+    const idle = !this.inbox.length && !this._moving();
+    if (item.k !== 'move' && idle) { this._run(item); return; }
+    // Показ стоял — отсчёт времени заново: иначе первые шаги после паузы
+    // «догоняли» бы простой и пролетали
+    if (idle) { this._endAt = performance.now(); this._lastShownAt = null; }
+    this.inbox.push(item);
+    // Совсем отстали (вкладка спала): старое — сразу, хвост — показом
+    if (this.inbox.length > 120) this._drain(this.inbox.length - 20);
+  }
+
+  /** Идёт ли сейчас показ шага (сцена ведёт бойца между точками). */
+  _moving() {
+    const now = performance.now();
+    if (now < (this._holdUntil ?? 0)) return true;
+    const tr = this.scene?._moveTrack;
+    return Boolean(tr?.dur) && now - tr.t0 < tr.dur;
+  }
+
+  _run(item, spare = 0) {
+    const s = this.scene;
+    if (!s) return 0;
+    if (item.k === 'move') {
+      const prevAt = this._lastShownAt;
+      this._lastShownAt = item.at ?? null;
+      // Сколько шёл этот шаг у соперника; без метки времени (старый клиент) — 100 мс
+      let dur = prevAt != null && item.at != null ? item.at - prevAt : 100;
+      dur = Math.min(250, Math.max(30, dur));
+      // Есть ещё шаги в очереди — этот проходим быстрее: запас держим не
+      // больше одного шага, иначе зритель видит соперника с опозданием
+      const behind = this.inbox?.length ?? 0;
+      if (behind >= 2) dur = Math.max(16, dur * (1.5 / behind));
+      else if (behind === 1) dur *= 0.75;
+      const now = performance.now();
+      // Шаг уже «прошёл» за длинный кадр (слабый телефон) — ставим сразу
+      // и идём к следующему: показ идёт по часам, а не по шагу на кадр
+      if (spare >= dur) {
+        s.followMove?.(null);
+        applyMove(s, item.m);
+        this._endAt = now - (spare - dur);
+        this._holdUntil = 0;
+        return spare - dur;
+      }
+      if (s.followMove) s.followMove(item.m, dur);
+      else applyMove(s, item.m);
+      // Начат с опозданием на spare — столько уже и прошло
+      if (s._moveTrack?.dur) s._moveTrack.t0 = now - spare;
+      this._endAt = now - spare + dur;
+      // Шаг без плавного перехода (трос, повис, другой боец) встал сразу —
+      // следующий всё равно ждёт своё время, иначе рывок пролетал за кадр
+      this._holdUntil = s._moveTrack?.dur ? 0 : this._endAt;
+      return -1;
+    } else if (item.k === 'shot') {
+      s.followMove?.(null);
+      this._holdUntil = 0;
+      this._lastShownAt = null;
+      applyCommand(s, item.cmd);
+    } else if (item.k === 'split') {
+      s.remoteSplit?.(item.msg);
+    }
+    return spare;
+  }
+
+  /** Раз в кадр (GameScene.update): следующий шаг, когда показан прошлый. */
+  pump() {
+    if (!this.sceneReady || !this.inbox?.length || this._moving()) return;
+    // Сколько времени прошло сверх показа прошлого шага (не больше 0,5 с)
+    let spare = Math.min(500, Math.max(0, performance.now() - (this._endAt ?? performance.now())));
+    while (this.inbox.length) {
+      spare = this._run(this.inbox.shift(), spare);
+      if (spare < 0) break;          // начат плавный шаг — ждём его
+    }
+  }
+
+  /** Показать сразу n первых из очереди (или все), без анимации. */
+  _drain(n = Infinity) {
+    const s = this.scene;
+    let k = 0;
+    while (this.inbox?.length && k++ < n) {
+      const item = this.inbox.shift();
+      if (item.k === 'move') { s?.followMove?.(null); applyMove(s, item.m); } else this._run(item);
+    }
   }
 
   _onState(msg) {
@@ -249,6 +349,8 @@ export class NetSession {
     // запрос. Он безвреден: воронки применяются повторно без следа,
     // остальное и так совпадает.
     if (!this.sceneReady) return;   // старая сцена, вот-вот пересоберётся
+    // Итог хода пришёл, а показ шагов ещё идёт — досмотреть его сразу
+    if (this.inbox?.length) this._drain();
     // Когда мы уже в курсе, переприменять полный снимок нельзя: посреди
     // своего хода он сбросил бы прицел и таймер и убил бы наш снаряд.
     // Берём его, только если отстали.
@@ -332,6 +434,7 @@ export class NetSession {
     this.iWantRematch = false;
     this.peerWantsRematch = false;
     this.lastTurn = 0;
+    this.inbox = [];
     this.seed = nextSeed(this.seed);
     rememberSeed(this.room, this.seed);
     this.sceneReady = false;
@@ -340,8 +443,10 @@ export class NetSession {
   }
 
   _onMove(msg) {
-    if (!this.sceneReady) return;
-    applyMove(this.scene, msg.m);
+    if (!this.sceneReady || !msg.m) return;
+    if (msg.m.turn < this.lastTurn) return;      // шаги прошлого хода
+    // Шаги — в очередь: проигрываются по одному, каждый (см. _queueOrRun)
+    this._queueOrRun({ k: 'move', m: msg.m, at: typeof msg.at === 'number' ? msg.at : null });
   }
 
   /** Живой ход: позиция, прицел, заряд — раз в сто миллисекунд, если менялось. */
@@ -352,7 +457,8 @@ export class NetSession {
 
   sendMove(m) {
     if (!this.paired || !m) return;
-    this.transport.send({ type: 'move', m });
+    // at — когда снят шаг: зритель проигрывает шаги с тем же темпом
+    this.transport.send({ type: 'move', m, at: Math.round(performance.now()) });
   }
 
   /** Сплит-ракету разделили в полёте: в какой ход и через сколько секунд полёта. */

@@ -132,7 +132,8 @@ export function adoptAccount(row) {
   if (Number.isFinite(row.losses)) p.losses = row.losses;
   p.rank = Number.isFinite(row.rank) ? row.rank : null;
   // Кабинет: аватар, серии, турниры, титулы — всё, что прислал сервер
-  for (const k of ['photo', 'streak', 'bestStreak', 'tourneyWins', 'winrate']) {
+  // email, login, hasTelegram — как ещё можно войти (кабинет на сайте)
+  for (const k of ['photo', 'streak', 'bestStreak', 'tourneyWins', 'winrate', 'email', 'login', 'hasTelegram']) {
     if (row[k] !== undefined) p[k] = row[k];
   }
   if (Array.isArray(row.titles)) p.titles = row.titles;
@@ -159,6 +160,7 @@ export function dropAccount() {
   p.losses = 0;
   p.rank = null;
   p.account = false;
+  p.email = null; p.login = null; p.hasTelegram = false;
   p.telegram = Boolean(tg);
   save(p);
   return p;
