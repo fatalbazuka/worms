@@ -87,14 +87,22 @@ export class OffscreenMarkers {
     const scene = this.scene;
     const rig = scene.rig;
     const W = CFG.VIEW_W, H = CFG.VIEW_H;
-    // Снизу — запас под кнопки и рычаг HUD, сверху — под верхнюю панель
-    const x0 = 26, x1 = W - 26, y0 = TOP_H + 26, y1 = H - 150;
+    // Сверху интерфейс закрывает не только панель (TOP_H): в свой ход под
+    // ней ещё лента оружия (до hud.stripBottom). Боец под лентой не виден, а
+    // стрелка на высоте TOP_H + 26 рисовалась бы под самой лентой — враги
+    // с верхнего этажа пропадали без следа
+    const hud = scene.hud;
+    const strip = Boolean(hud?.strip?.shown && hud.stripBottom);
+    const top = strip ? hud.stripBottom : TOP_H;
+    // Снизу — запас под кнопки и рычаг HUD, сверху — под верхнюю панель (под
+    // лентой — ещё и под строку подсказки hintText, она на TOP_H + 96)
+    const x0 = 26, x1 = W - 26, y0 = top + (strip ? 70 : 26), y1 = H - 150;
     let used = 0;
     for (const w of scene.worms) {
       if (!w.alive) continue;
       const sx = rig.uiX(w.x);
       const sy = rig.uiY(w.centerY);
-      if (sx >= 0 && sx <= W && sy >= TOP_H && sy <= H) continue;
+      if (sx >= 0 && sx <= W && sy >= top && sy <= H) continue;
       const x = Phaser.Math.Clamp(sx, x0, x1), y = Phaser.Math.Clamp(sy, y0, y1);
       const a = Math.atan2(sy - y, sx - x);
       const color = TEAM_COLORS[w.team % TEAM_COLORS.length];
