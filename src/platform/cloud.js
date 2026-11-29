@@ -20,7 +20,13 @@
  *   — сервер принимает только ключи из server/saves.mjs SAVE_KEYS (JSON до
  *     32 КБ) и хранит последнюю запись, ничего не сводя: сводит клиент;
  *   — запись «выстрелил и забыл»: cloudSet не ждём, putSave сам копит
- *     запись на 1.5 с по ключу (net/server.js).
+ *     запись на 1.5 с по ключу (net/server.js);
+ *   — «прочитана» (serverSaveRead) ещё не значит «сведена»: свод идёт после
+ *     чтения и ждёт облако Telegram. Подарки и покупки с сервера
+ *     (skins.js applyServerOwned) кладутся только в сведённую копию
+ *     (serverSaveMerged, отметку ставит sync.js): положенные в пустую копию
+ *     нового телефона, они при своде с серверной (max коробок, max монет)
+ *     возвращали уже открытые коробки и потраченные монеты.
  * Профиля (worms.player.v1) здесь нет: player.js пишет его только в
  * облако Telegram, сервер такой ключ отвергает.
  */
@@ -29,6 +35,7 @@ import { loggedIn, fetchSave, putSave } from '../net/server.js';
 
 let server = null;      // прочитанное с сервера: { ключ: строка }
 let serverRead = false; // серверная копия прочитана в этой сессии (пусть и пустая)
+let serverMerged = false; // и все хранилища с ней сведены (sync.js syncAllClouds)
 
 /** Есть ли куда сохранять, кроме этого устройства. */
 export function cloudReady() { return inTelegram() || loggedIn(); }
@@ -40,6 +47,7 @@ export function cloudReady() { return inTelegram() || loggedIn(); }
 export async function prefetchServerSave(timeoutMs = 2000) {
   server = null;
   serverRead = false;
+  serverMerged = false;
   if (!loggedIn()) return false;
   // Сервер молчит — запуск не ждёт дольше двух секунд
   const got = await Promise.race([fetchSave(), new Promise((r) => setTimeout(() => r(null), timeoutMs))]);
@@ -51,6 +59,12 @@ export async function prefetchServerSave(timeoutMs = 2000) {
 
 /** Прочитана ли серверная копия в этой сессии: до этого на сервер не пишем. */
 export function serverSaveRead() { return serverRead; }
+
+/** Сведены ли все хранилища с прочитанной серверной копией (ставит sync.js). */
+export function serverSaveMerged() { return serverMerged; }
+
+/** Отметка sync.js: свод с серверной копией этой сессии закончен. */
+export function markServerSaveMerged() { if (serverRead) serverMerged = true; }
 
 /** Все облачные копии ключа (строки JSON), какие есть. */
 export async function cloudLoad(key) {

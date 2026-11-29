@@ -13,6 +13,7 @@
  *   6. аккаунт (syncMe или вход по подписи Telegram) и событие open — фоном;
  *      серверная копия не прочиталась или вход случился сейчас —
  *      resyncServerSave (sync.js) сводит прогресс с сервером заново;
+ *      подарки и покупки с сервера (fetchShop) — только после этого свода;
  *   7. размер вида по окну и безопасной области → new Phaser.Game;
  *   8. пересчёт размеров при resize, повороте и сигналах Telegram.
  *
@@ -106,9 +107,12 @@ if (player().account && !loggedIn()) dropAccount();
 // Открыл игру — событие для статистики, с текущей серией дней (по ней бот
 // вечером напомнит, что серия сгорает). Без аккаунта ничего не уходит
 const openEvent = () => {
-  // Покупки за звёзды и подарки с сервера — в профиль (повтор ничего не добавит)
+  // Покупки за звёзды и подарки с сервера — в профиль (повтор ничего не добавит),
+  // но только после свода с серверной копией: на новом телефоне вход по
+  // подписи Telegram и пересвод идут фоном, и подарки, положенные в пустую
+  // копию раньше свода, возвращали открытые коробки (skins.js applyServerOwned).
   // Сколько друзей пришло по твоей ссылке — оттуда же: достижение «Своя компания»
-  fetchShop().then((shop) => {
+  resyncServerSave(15000).then((merged) => (merged ? fetchShop() : null)).then((shop) => {
     if (!shop?.owned) return;
     applyServerOwned(shop.owned);
     if (shop.owned.invited) noteInvited(shop.owned.invited);
@@ -123,7 +127,7 @@ if (loggedIn()) { syncMe(); openEvent(); } else telegramLogin().then(openEvent);
 // Telegram, из кабинета) — прочитать её впервые. До этого прогресс на
 // сервер не пишется (cloud.js), иначе затёр бы сыгранное на другом устройстве
 if (loggedIn() && !serverSaveRead()) resyncServerSave(15000);
-onAccountChange(() => { if (loggedIn() && !serverSaveRead()) resyncServerSave(); });
+onAccountChange(() => { if (loggedIn() && !serverSaveRead()) resyncServerSave(15000); });
 
 async function loadUiFont() {
   if (!document.fonts) return;
