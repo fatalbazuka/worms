@@ -106,6 +106,9 @@ export async function serveStatic(root, url, req, res) {
   const path = normalize(join(root, rel));
   if (path !== root && !path.startsWith(root + sep)) { res.writeHead(403).end(); return; }
   if (/[\\/]\./.test(path.slice(root.length))) { res.writeHead(404).end(); return; }
+  // npm run dev раздаёт корень репозитория (STATIC_DIR=.) всей сети: база
+  // (data/, *.db и журналы WAL) — не статика, её не отдаём
+  if (/^[\\/]data(?:[\\/]|$)|\.(?:db|db-wal|db-shm|sqlite)$/i.test(path.slice(root.length))) { res.writeHead(404).end(); return; }
   try {
     const st = await stat(path);
     if (!st.isFile()) throw new Error('not a file');

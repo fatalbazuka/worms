@@ -208,9 +208,15 @@ export function createAdmin({ db, players, analytics, tournaments, shop, saves, 
   /** Снимок базы во временный файл: { path, size, cleanup }. */
   function snapshot() {
     const dir = mkdtempSync(join(tmpdir(), 'worms-admin-'));
+    const cleanup = () => rmSync(dir, { recursive: true, force: true });
     const path = join(dir, `smiles-${new Date(now()).toISOString().slice(0, 19).replace(/[:T]/g, '-')}.db`);
-    db.exec(`vacuum into '${path.replace(/'/g, "''")}'`);
-    return { path, size: statSync(path).size, stream: () => createReadStream(path), cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+    try {
+      db.exec(`vacuum into '${path.replace(/'/g, "''")}'`);
+      return { path, size: statSync(path).size, stream: () => createReadStream(path), cleanup };
+    } catch (e) {
+      cleanup();          // не вышло (например, кончился диск) — недописанную копию не оставляем
+      throw e;
+    }
   }
 
   return {

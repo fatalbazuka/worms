@@ -209,7 +209,8 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
   }
 
   async function refund(chargeId) {
-    const p = q.pay.get(chargeId);
+    // «/refund» без номера: undefined node:sqlite не привяжет — ответ «не вышло», а не тишина
+    const p = chargeId ? q.pay.get(String(chargeId)) : null;
     if (!p) return false;
     if (p.refunded_at) return true;
     const ok = await api.call('refundStarPayment', { user_id: p.tg_id, telegram_payment_charge_id: chargeId });

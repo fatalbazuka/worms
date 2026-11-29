@@ -504,9 +504,14 @@ export function createDuels({ db, players, friends, analytics, notify, social = 
       for (const d of q.due.all(t)) {
         const mover = moverOf(d);
         if (!mover) continue;
+        // Ход бота разыгрывает игра соперника-человека: пропал он — значит,
+        // человек не открыл дуэль. Боту пропуск не засчитываем (иначе брошенная
+        // партия кончалась бы победой человека) и «не успел» не пишем
+        const bot = Boolean(simOf(mover));
         const lost = tx(db, () => {
           q.addTurn.run(d.id, d.turn, mover, 'skip', null, null, null, t);
-          const s1 = d.p1 === mover ? d.skips1 + 1 : d.skips1, s2 = d.p2 === mover ? d.skips2 + 1 : d.skips2;
+          const inc = bot ? 0 : 1;
+          const s1 = d.p1 === mover ? d.skips1 + inc : d.skips1, s2 = d.p2 === mover ? d.skips2 + inc : d.skips2;
           if (Math.max(s1, s2) >= MAX_SKIPS) {
             q.next.run(d.turn + 1, null, s1, s2, t, d.id);
             q.finish.run(otherOf(d, mover), 'timeout', t, t, d.id);
@@ -517,7 +522,7 @@ export function createDuels({ db, players, friends, analytics, notify, social = 
           return false;
         });
         const fresh = q.byId.get(d.id);
-        if (lost) { out.lost++; await resultNotice(fresh); } else { out.skipped++; await turnNotice(fresh, mover); }
+        if (lost) { out.lost++; await resultNotice(fresh); } else { out.skipped++; await turnNotice(fresh, bot ? null : mover); }
       }
       // «Твой ход» не писали, потому что игрок смотрел дуэль, — а он ушёл,
       // не дождавшись: новое состояние так и не открыл. Досылаем

@@ -62,6 +62,7 @@
  *   GET  /api/config, /api/health
  */
 import { createServer } from 'node:http';
+import { pipeline } from 'node:stream';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDb, tx } from './db.mjs';
@@ -367,7 +368,9 @@ export function createApp({
       if (!hookSecret || req.headers['x-telegram-bot-api-secret-token'] !== hookSecret) {
         throw new HttpError(401, 'нет');
       }
-      await bot.handleUpdate(await readJson(req));
+      // Обновление Telegram бывает длиннее обычного запроса (4096 знаков
+      // текста, цитата, entities); адрес и так закрыт секретом
+      await bot.handleUpdate(await readJson(req, 256 * 1024));
       return { ok: true };
     }
     if ((method === 'POST' || method === 'PUT') && !limits.write.hit(ip)) throw new HttpError(429, 'слишком часто');
@@ -481,7 +484,8 @@ export function createApp({
       case 'GET /api/save': return { items: saves.all(auth(req).id) };
       case 'PUT /api/save': {
         const me = auth(req);
-        const { key, value } = await readJson(req);
+        // Значение — до 32 КБ (saves.mjs), в JSON ещё и экранированное
+        const { key, value } = await readJson(req, 80 * 1024);
         const err = saves.put(me.id, String(key ?? ''), value);
         if (err) throw new HttpError(400, err);
         return { ok: true };
@@ -625,7 +629,12 @@ export function createApp({
       'content-disposition': `attachment; filename="${name}"`,
       'cache-control': 'no-store',
     });
-    snap.stream().on('close', snap.cleanup).pipe(res);
+    // pipeline закрывает файл и при обрыве скачивания: копия базы во
+    // временной папке стирается в любом случае
+    pipeline(snap.stream(), res, (err) => {
+      snap.cleanup();
+      if (err && err.code !== 'ERR_STREAM_PREMATURE_CLOSE') log.warn?.('[admin] копия базы', err.message);
+    });
   }
 
   const root = staticDir ? resolve(staticDir) : null;
@@ -633,26 +642,34 @@ export function createApp({
   async function handle(req, res) {
     let url;
     try { url = new URL(req.url, 'http://x'); } catch { res.writeHead(400).end(); return; }
-    if (url.pathname === '/api/admin/backup' && req.method === 'GET') { adminBackup(req, res); return; }
-    if (url.pathname.startsWith('/api/media/') && (req.method === 'GET' || req.method === 'HEAD')) {
-      const download = url.searchParams.get('dl') === '1';
-      if (!media.serve(url.pathname.slice('/api/media/'.length), req, res, { download })) res.writeHead(404).end('not found');
-      return;
-    }
-    if (url.pathname.startsWith('/api/')) {
-      try {
-        send(res, 200, await api_(req, url));
-      } catch (e) {
-        if (e instanceof HttpError) send(res, e.status, { error: e.message, ...e.extra });
-        else {
-          log.error?.('[api]', req.method, url.pathname, e);
-          send(res, 500, { error: 'ошибка сервера' });
-        }
+    try {
+      if (url.pathname === '/api/admin/backup' && req.method === 'GET') { adminBackup(req, res); return; }
+      if (url.pathname.startsWith('/api/media/') && (req.method === 'GET' || req.method === 'HEAD')) {
+        const download = url.searchParams.get('dl') === '1';
+        if (!media.serve(url.pathname.slice('/api/media/'.length), req, res, { download })) res.writeHead(404).end('not found');
+        return;
       }
-      return;
+      if (url.pathname.startsWith('/api/')) {
+        try {
+          send(res, 200, await api_(req, url));
+        } catch (e) {
+          if (e instanceof HttpError) send(res, e.status, { error: e.message, ...e.extra });
+          else {
+            log.error?.('[api]', req.method, url.pathname, e);
+            send(res, 500, { error: 'ошибка сервера' });
+          }
+        }
+        return;
+      }
+      if (root && (req.method === 'GET' || req.method === 'HEAD')) return await serveStatic(root, url, req, res);
+      res.writeHead(404).end('not found');
+    } catch (e) {
+      // Ошибка вне JSON-диспетчера (копия базы, отдача файла): ответить и
+      // жить дальше — необработанный отказ промиса уронил бы весь процесс
+      log.error?.('[http]', req.method, url.pathname, e);
+      if (!res.headersSent) send(res, 500, { error: 'ошибка сервера' });
+      else res.destroy();
     }
-    if (root && (req.method === 'GET' || req.method === 'HEAD')) return serveStatic(root, url, req, res);
-    res.writeHead(404).end('not found');
   }
 
   handle.tournaments = tournaments;

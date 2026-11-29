@@ -61,7 +61,11 @@ export function createTournaments({ db, now = () => Date.now(), notify = async (
     mClaim2: db.prepare('update tournament_match set p2_claim = ? where id = ?'),
     mDone: db.prepare("update tournament_match set status = 'done', winner = ?, settled_at = ? where id = ?"),
     mDispute: db.prepare("update tournament_match set status = 'disputed', settled_at = ? where id = ?"),
-    mExpired: db.prepare("select * from tournament_match where status = 'pending' and deadline is not null and deadline <= ?"),
+    // Только матчи идущего турнира: у отменённого матчи остаются pending,
+    // но «время вышло» по ним писать уже не о чем
+    mExpired: db.prepare(`select m.* from tournament_match m join tournament t on t.id = m.tid
+                          where m.status = 'pending' and t.status = 'running'
+                            and m.deadline is not null and m.deadline <= ?`),
     mMine: db.prepare(`select * from tournament_match where tid = ? and status in ('pending', 'disputed')
                          and (p1 = ? or p2 = ?) order by round desc limit 1`),
     mLost: db.prepare(`select round from tournament_match where tid = ? and status = 'done'
