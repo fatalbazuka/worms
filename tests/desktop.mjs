@@ -6,18 +6,17 @@
  * за курсором, удержание левой кнопки копит силу и стреляет, правая тянет
  * карту, горячие клавиши меняют оружие, а клик, закрывший подсказку, не
  * уходит в выстрел. И что в консоли чисто — SDK Telegram вне Telegram не
- * грузится вовсе.
+ * грузится вовсе (здесь в счёт идут и предупреждения консоли).
+ *
+ *   node tests/run.mjs desktop
+ *   node tests/desktop.mjs http://127.0.0.1:5173   (против уже поднятого сервера)
  */
 import { chromium } from 'playwright';
-import { launchOptions } from './browser.mjs';
+import { checker, launchOptions } from './browser.mjs';
 
 const URL = process.argv[2] || 'http://127.0.0.1:5173';
 
-const failures = [];
-function check(name, ok, detail = '') {
-  console.log(`${ok ? '  ok  ' : ' FAIL '} ${name}${detail ? ` — ${detail}` : ''}`);
-  if (!ok) failures.push(name);
-}
+const { check, failures } = checker();
 
 const browser = await chromium.launch(launchOptions());
 const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });

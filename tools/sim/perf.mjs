@@ -4,7 +4,7 @@
  *
  *   node tools/sim/perf.mjs [--rate 4] [--secs 5] [--profile] [--out tools/sim/perf.json] [--label до]
  *
- * Поднимает сервер на 5614, открывает игру в окне 390×844 (мобильный),
+ * Поднимает сервер на 5614 (--port; tools/sim/harness.mjs), открывает игру в окне 390×844 (мобильный),
  * включает CDP Emulation.setCPUThrottlingRate и по очереди меряет экраны:
  * главное меню, магазин (крутящиеся лучи), скины, дорогу наград, открытие
  * коробки, бой на башне во время прицеливания, бой во время большого
@@ -15,16 +15,11 @@
  * на каждом экране снимается CPU-профиль и в отчёт идут самые тяжёлые
  * функции по собственному времени.
  */
-import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { launchOptions } from '../../tests/browser.mjs';
+import { argv, opt, startServer } from './harness.mjs';
 
-const ROOT = process.cwd();
-const argv = process.argv.slice(2);
-const opt = (name, def) => { const i = argv.indexOf(`--${name}`); return i >= 0 ? argv[i + 1] : def; };
 const PORT = Number(opt('port', 5614));
 const RATE = Number(opt('rate', 4));
 const SECS = Number(opt('secs', 5));
@@ -33,20 +28,7 @@ const OUT = opt('out', 'tools/sim/perf.json');
 const LABEL = opt('label', 'run');
 const RUNS = Number(opt('runs', 1));
 
-const tmp = mkdtempSync(join(tmpdir(), 'worms-perf-'));
-const server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/index.mjs'], {
-  env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', STATIC_DIR: ROOT, DB_PATH: join(tmp, 'x.db') },
-  stdio: ['ignore', 'pipe', 'inherit'],
-});
-await new Promise((resolve, reject) => {
-  let out = '';
-  server.stdout.on('data', (c) => { out += c; if (/порт \d+/.test(out)) resolve(); });
-  server.on('exit', (code) => reject(new Error(`сервер не запустился (код ${code})`)));
-});
-server.stdout.resume();
-const BASE = `http://127.0.0.1:${PORT}`;
-process.on('exit', () => server.kill());
-for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => process.exit(130));
+const { base: BASE, stop } = await startServer(PORT, 'perf');
 
 const browser = await chromium.launch(launchOptions());
 
@@ -245,8 +227,7 @@ for (let r = 0; r < RUNS; r++) {
   runs.push(m);
 }
 await browser.close();
-server.kill();
-rmSync(tmp, { recursive: true, force: true });
+stop();
 
 // Медиана по прогонам
 const med = (xs) => {

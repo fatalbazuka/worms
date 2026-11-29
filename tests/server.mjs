@@ -1,7 +1,7 @@
 /**
  * Чистые части сервера рейтинга: подпись Telegram и Эло.
  *
- *   node tests/server.mjs
+ *   node tests/server.mjs  (без браузера и без сервера; или node tests/run.mjs server)
  *
  * Проверка подписи Telegram (server/lib/telegram.js) и Эло
  * (server/lib/elo.js). Сервер целиком, с базой и HTTP, проверяет
@@ -10,12 +10,9 @@
 import { verifyInitData, signInitData, displayName } from '../server/lib/telegram.js';
 import { eloDelta, settle, MIN_RATING } from '../server/lib/elo.js';
 import { eloDelta as clientElo } from '../src/platform/player.js';
+import { checker } from './browser.mjs';
 
-const failures = [];
-function check(name, ok, detail = '') {
-  console.log(`${ok ? '  ok  ' : ' FAIL '} ${name}${detail ? ` — ${detail}` : ''}`);
-  if (!ok) failures.push(name);
-}
+const { check, failures } = checker();
 
 const TOKEN = '8870109026:AAtest-token-not-real';
 const now = Date.now();

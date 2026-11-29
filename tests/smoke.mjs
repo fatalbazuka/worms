@@ -1,15 +1,19 @@
 /**
  * Смоук-тест: поднимает игру в headless-браузере и прогоняет основной цикл.
  *
- *   npm run test          (сам поднимет статику на 5173)
- *   node tests/smoke.mjs http://localhost:5173
+ *   node tests/run.mjs smoke              (сам поднимет сервер на свободном порту)
+ *   node tests/smoke.mjs http://127.0.0.1:5173   (против npm run dev)
  *
- * Нужен playwright: npm i -D playwright && npx playwright install chromium
+ * Нужен playwright (devDependency): npm i && npx playwright install chromium.
  * Если браузер лежит вне стандартного места — путь в CHROMIUM_PATH.
- * Тест намеренно не мокает ничего — гоняется настоящая игра целиком.
+ * Тест намеренно не мокает ничего — гоняется настоящая игра целиком:
+ * меню и раскладка под пропорции окна (портрет, поворот), прицел, ходьба,
+ * камера и пинч, выстрел и патроны, ящики, одно зерно — одна партия,
+ * снимок состояния, победа и рестарт.
+ * SEED=random — случайная карта, VIEWPORT=932x430 — другие пропорции окна.
  */
 import { chromium } from 'playwright';
-import { launchOptions } from './browser.mjs';
+import { checker, launchOptions, waitGame, waitMenu, watchErrors } from './browser.mjs';
 
 const URL = process.argv[2] || 'http://127.0.0.1:5173';
 const BIOME = 'forest';
@@ -18,13 +22,8 @@ const BIOME = 'forest';
 // Пофаззить карту всё ещё можно: SEED=random npm test (или своё число).
 const SEED = process.env.SEED || '777';
 
-const failures = [];
+const { check, failures } = checker();
 const errors = [];
-
-function check(name, ok, detail = '') {
-  console.log(`${ok ? '  ok  ' : ' FAIL '} ${name}${detail ? ` — ${detail}` : ''}`);
-  if (!ok) failures.push(name);
-}
 
 // Путь можно навязать снаружи: в некоторых окружениях предустановленный
 // Chromium не совпадает с ревизией, которую ждёт playwright.
@@ -36,26 +35,12 @@ const browser = await chromium.launch(
 const [vpW, vpH] = (process.env.VIEWPORT || '1280x720').split('x').map(Number);
 const page = await browser.newPage({ viewport: { width: vpW, height: vpH }, hasTouch: true });
 
-page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
-page.on('console', (m) => {
-  const t = m.text();
-  // Сбои загрузки внешних ресурсов не считаем: недостающие спрайты игра
-  // штатно заменяет плейсхолдерами, а CDN может быть недоступен (у Phaser
-  // есть локальный фолбэк). Настоящие поломки — это исключения и прочие
-  // ошибки консоли, они ловятся ниже и в pageerror.
-  if (m.type() === 'error' && !t.includes('Failed to load resource')) {
-    errors.push(`console: ${t}`);
-  }
-});
+watchErrors(page, errors);
 
 const seedParam = SEED === 'random' ? '' : `&seed=${SEED}`;
 await page.goto(`${URL}/?biome=${BIOME}${seedParam}`, { waitUntil: 'domcontentloaded' });
 
-const ready = () => page.waitForFunction(
-  () => window.__WORMS__?.scene.isActive('Game')
-    && window.__WORMS__.scene.getScene('Game').turn?.activeWorm && !window.__WORMS__.scene.getScene('Game').landing(),
-  null, { timeout: 40000 },
-);
+const ready = () => waitGame(page);
 const state = () => page.evaluate(() => {
   const s = window.__WORMS__.scene.getScene('Game');
   return {
@@ -78,11 +63,7 @@ const waitAim = () => page.waitForFunction(
 
 // Игра теперь начинается с меню, и тест проходит его так же, как игрок:
 // «Быстрая игра» → «Вдвоём на одном устройстве».
-const menuReady = () => page.waitForFunction(
-  () => window.__WORMS__?.scene.isActive('Menu')
-    && Object.keys(window.__WORMS__.scene.getScene('Menu').buttons).length > 0,
-  null, { timeout: 40000 },
-);
+const menuReady = () => waitMenu(page);
 const menuTap = async (key) => {
   const b = await page.evaluate((k) => {
     const m = window.__WORMS__.scene.getScene('Menu');

@@ -2,7 +2,8 @@
  * Проверка подключения к Supabase — всё, что можно проверить, не зная,
  * есть ли у машины интернет.
  *
- *   node tests/supabase.mjs http://127.0.0.1:5187
+ *   node tests/run.mjs supabase
+ *   node tests/supabase.mjs http://127.0.0.1:5173   (против уже поднятого сервера)
  *
  * Сам обмен сообщениями проверяется в tests/net.mjs: там транспорт
  * подменён, потому что протокол от транспорта не зависит. Здесь — что
@@ -12,15 +13,10 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
-import { launchOptions } from './browser.mjs';
+import { checker, launchOptions } from './browser.mjs';
 
 const BASE = process.argv[2] || 'http://127.0.0.1:5173';
-const failures = [];
-
-function check(name, ok, detail = '') {
-  console.log(`${ok ? '  ok  ' : ' FAIL '} ${name}${detail ? ` — ${detail}` : ''}`);
-  if (!ok) failures.push(name);
-}
+const { check, failures } = checker();
 
 // --- статически: в репозитории не должно быть закрытого ключа ---
 function walk(dir, out = []) {

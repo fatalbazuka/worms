@@ -8,7 +8,12 @@
  *   rsync -a --delete dist/ user@server:/var/www/worms/
  *
  * Переменные те же, что у контейнера: SUPABASE_URL, SUPABASE_ANON_KEY,
- * SUPABASE_LEGACY_KEY, TELEGRAM_BOT, TELEGRAM_APP, WORMS_UI, WORMS_API.
+ * SUPABASE_LEGACY_KEY, TELEGRAM_BOT, TELEGRAM_APP, WORMS_UI, WORMS_API;
+ * OUT_DIR — куда собрать (dist). В отличие от контейнера
+ * (deploy/40-worms-env.sh) TELEGRAM_ONLY здесь не пишется: собранная так
+ * игра открывается и в обычном браузере. Формат env.js держать в лад с
+ * тем скриптом — игра читает window.WORMS_NET/WORMS_TG/WORMS_UI/WORMS_API
+ * (и WORMS_TELEGRAM_ONLY, который пишет только контейнер).
  * Аккаунты и рейтинг — отдельный процесс: node server/index.mjs
  * (systemd-юнит в deploy/worms-api.service).
  */

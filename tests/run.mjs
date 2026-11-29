@@ -2,6 +2,16 @@
  * Поднимает настоящий сервер игры (server/index.mjs: API аккаунтов и
  * статика) с временной базой, гоняет наборы тестов, гасит сервер.
  * Отдельный файл, чтобы `npm test` работал одной командой.
+ *
+ *   node tests/run.mjs                 # все наборы (npm test)
+ *   node tests/run.mjs quick           # быстрые (npm run test:quick)
+ *   node tests/run.mjs quick net       # быстрые и ещё перечисленные
+ *
+ * Каждый набор — отдельный процесс `node tests/<набор>.mjs <адрес сервера>`;
+ * код выхода — ненулевой, если упал хоть один. Наборы api, duel и tgapp
+ * адрес не берут: поднимают свой сервер с поддельным Telegram в процессе.
+ * Сервер получает SIM_BOTS=0 (без ботов-игроков в базе), порт — любой
+ * свободный (PORT — свой).
  */
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';

@@ -5,6 +5,14 @@
 #   docker compose --profile https up -d --build  # + Caddy с HTTPS от Let's Encrypt
 #
 # Подробно — DEPLOY.md.
+#
+# Прод живёт в /opt/worms, имя проекта compose — по папке («worms»), поэтому
+# том worms_data на сервере называется worms_worms_data. Имена сервисов и
+# томов не переименовывать: новое имя тома — новая пустая база игроков.
+# `docker compose down -v` удаляет тома вместе с базой.
+#
+# Секреты (TELEGRAM_BOT_TOKEN) — только в .env рядом и только в контейнере
+# api: всё, что получает web, уходит в браузер через env.js.
 services:
   # Игра: nginx раздаёт статику и проксирует /api в контейнер api
   web:

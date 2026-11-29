@@ -148,8 +148,8 @@ for (const [theme, path] of Object.entries(frames)) {
         const tx = 60, tw = px - tx - 50;
         const big = W > H ? 74 : 70;
         text('SMILES', tx, W > H ? 90 : 110, W > H ? 64 : 76, '#ffd166', 'left', tw);
-        let y = para(lines[0], tx, H * (W > H ? 0.36 : 0.34), big, '#ffffff', tw);
-        y = para(lines[1], tx, y + 20, Math.round(big * 0.55), '#ffd166', tw, 1.25);
+        const y = para(lines[0], tx, H * (W > H ? 0.36 : 0.34), big, '#ffffff', tw);
+        para(lines[1], tx, y + 20, Math.round(big * 0.55), '#ffd166', tw, 1.25);
         pill(tx, H - (W > H ? 170 : 200), Math.min(tw, 520), W > H ? 100 : 110, `${cta} · @Fatalgame`);
       }
       return c.toDataURL('image/jpeg', 0.9);

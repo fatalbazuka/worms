@@ -1,7 +1,8 @@
 /**
  * Игра внутри Telegram Mini App.
  *
- *   node tests/telegram.mjs http://127.0.0.1:5187
+ *   node tests/run.mjs telegram
+ *   node tests/telegram.mjs http://127.0.0.1:5173   (против уже поднятого сервера)
  *
  * Настоящего Telegram в тесте нет: вместо SDK подставляется поддельный
  * window.Telegram.WebApp, который помнит, что у него вызывали, и отвечает
@@ -17,17 +18,12 @@
  *     и кнопка пропадает, когда иконка стоит.
  */
 import { chromium } from 'playwright';
-import { launchOptions } from './browser.mjs';
+import { checker, launchOptions, waitGame, waitMenu, watchErrors } from './browser.mjs';
 
 const URL = process.argv[2] || 'http://127.0.0.1:5173';
 
-const failures = [];
+const { check, failures } = checker();
 const errors = [];
-
-function check(name, ok, detail = '') {
-  console.log(`${ok ? '  ok  ' : ' FAIL '} ${name}${detail ? ` — ${detail}` : ''}`);
-  if (!ok) failures.push(name);
-}
 
 const browser = await chromium.launch(launchOptions());
 
@@ -40,11 +36,7 @@ async function openPage({ startParam = null, cloud = {}, local = null, viewport,
     viewport: viewport ?? { width: 932, height: 430 },   // iPhone в ландшафте
     hasTouch: true,
   });
-  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
-  page.on('console', (m) => {
-    const t = m.text();
-    if (m.type() === 'error' && !t.includes('Failed to load resource')) errors.push(`console: ${t}`);
-  });
+  watchErrors(page, errors);
   await page.route('**/telegram-web-app.js', (r) => r.abort());
 
   await page.addInitScript(({ startParam, cloud, local, old }) => {
@@ -148,16 +140,8 @@ async function openPage({ startParam = null, cloud = {}, local = null, viewport,
   return page;
 }
 
-const menuReady = (p) => p.waitForFunction(
-  () => window.__WORMS__?.scene.isActive('Menu')
-    && Object.keys(window.__WORMS__.scene.getScene('Menu').buttons).length > 0,
-  null, { timeout: 40000 },
-);
-const gameReady = (p) => p.waitForFunction(
-  () => window.__WORMS__?.scene.isActive('Game')
-    && window.__WORMS__.scene.getScene('Game').turn?.activeWorm && !window.__WORMS__.scene.getScene('Game').landing(),
-  null, { timeout: 40000 },
-);
+const menuReady = (p) => waitMenu(p);
+const gameReady = (p) => waitGame(p);
 const calls = (p) => p.evaluate(() => [...Telegram.WebApp.__calls]);
 
 // ================================================= запуск, профиль, отступы

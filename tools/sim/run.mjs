@@ -9,32 +9,30 @@
  *   node tools/sim/run.mjs --fps 30           # физика слабого телефона: шаг 1/30 с
  *   SIM_PROFILE=1 SIM_DEBUG=1 node tools/sim/run.mjs --repro …   # профиль ЦП боя
  *
- * Поднимает сервер игры на 5613 (как tests/run.mjs, с временной базой),
- * открывает страницы в headless Chromium, грузит в каждую tools/sim/agent.js
- * и гонит бои подряд в одной странице: так заодно видно, растёт ли память
- * от боя к бою. Итог — tools/sim/report.json и docs/sim-report.md
- * (тот пишет tools/sim/report.mjs).
+ * Поднимает сервер игры на 5613 (--port; с временной базой, как
+ * tests/run.mjs), открывает страницы в headless Chromium, грузит в каждую
+ * tools/sim/agent.js и гонит бои подряд в одной странице: так заодно видно,
+ * растёт ли память от боя к бою. Итог — tools/sim/report.json, по нему
+ * tools/sim/report.mjs пишет docs/sim-report.md. Запускать из корня
+ * репозитория. Сервер, страница и страховка по времени — tools/sim/harness.mjs.
+ *
+ * Статусы боя в отчёте: ok — доигран; stuck — агент увидел зависшую фазу
+ * хода; limit — вышел за maxGameTime/maxTurns агента; slow — дольше --hang
+ * секунд настоящего времени; hang — шаг агента не вернулся за --hang;
+ * lost — сцена боя пропала; crash — исключение (страница пересоздаётся).
  *
  * Всё детерминировано: зерно карты и Math.random на бой заданы, время
  * виртуальное. Повтор по --repro идёт в чистой странице, поэтому от прогона
  * подряд может отличаться прогрессом в localStorage, но не картой и ботами.
  */
-import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { writeFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { launchOptions } from '../../tests/browser.mjs';
+import { opt, openSimPage, startServer, withTimeout } from './harness.mjs';
 import { ASCENT } from '../../src/campaign/ascent.js';
 import { CHALLENGES } from '../../src/campaign/challenges.js';
 import { MISSIONS } from '../../src/campaign/missions.js';
 
-const ROOT = process.cwd();
-const argv = process.argv.slice(2);
-const opt = (name, def) => {
-  const i = argv.indexOf(`--${name}`);
-  return i >= 0 ? argv[i + 1] : def;
-};
 const PORT = Number(opt('port', 5613));
 const WORKERS = Number(opt('workers', 3));
 const ROUNDS = Number(opt('rounds', 3));
@@ -43,7 +41,7 @@ const REPRO = opt('repro', null);
 const OUT = opt('out', 'tools/sim/report.json');
 const FPS = Number(opt('fps', 60));
 const LIMIT = Number(opt('limit', 0));
-// На бой — не больше стольких минут настоящего времени, иначе «завис»
+// На бой — не больше стольких секунд настоящего времени, иначе «завис»
 const HANG_MS = Number(opt('hang', 240)) * 1000;
 // Отрисовка в headless идёт программным WebGL и стоит в десятки раз
 // дороже самой игры: даже кадр из трёхсот растягивал бой втрое. Поэтому
@@ -99,47 +97,15 @@ if (!list.length) { console.log('нет таких боёв'); process.exit(1); 
 
 // ------------------------------------------------------------------ сервер
 
-const tmp = mkdtempSync(join(tmpdir(), 'worms-sim-'));
-const server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/index.mjs'], {
-  env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', STATIC_DIR: ROOT, DB_PATH: join(tmp, 'x.db') },
-  stdio: ['ignore', 'pipe', 'inherit'],
-});
-await new Promise((resolve, reject) => {
-  let out = '';
-  server.stdout.on('data', (c) => { out += c; if (/порт \d+/.test(out)) resolve(); });
-  server.on('exit', (code) => reject(new Error(`сервер не запустился (код ${code})`)));
-});
-server.stdout.resume();
-const BASE = `http://127.0.0.1:${PORT}`;
-const stop = () => { server.kill(); rmSync(tmp, { recursive: true, force: true }); };
-// Сервер не должен пережить прогон: иначе порт занят до перезагрузки
-process.on('exit', () => server.kill());
-for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { stop(); process.exit(130); });
+const { base: BASE, stop } = await startServer(PORT, 'sim');
 
 // ------------------------------------------------------------------ браузер
 
 const browser = await chromium.launch(launchOptions());
 
+/** Страница с агентом и CDP-сессией (куча, профиль ЦП). */
 async function openPage(errors) {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-  const page = await ctx.newPage();
-  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`.slice(0, 400)));
-  page.on('console', (m) => {
-    const t = m.text();
-    if (m.type() === 'error' && !t.includes('Failed to load resource')) errors.push(`console: ${t}`.slice(0, 400));
-  });
-  await page.addInitScript(() => {
-    // Первый запуск: без обучения и всплывашек меню
-    localStorage.setItem('worms.play.v1', JSON.stringify({ level: 'fighter' }));
-  });
-  await page.goto(`${BASE}/?lang=ru`, { waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => window.__WORMS__?.scene.isActive('Menu')
-    && Object.keys(window.__WORMS__.scene.getScene('Menu').buttons ?? {}).length > 0, null, { timeout: 180000 });
-  await page.evaluate(async (r) => {
-    window.__WORMS__.scene.getScene('Menu').streakShown = true;
-    window.__simRenderEvery = r;
-    await import('/tools/sim/agent.js');
-  }, RENDER);
+  const { ctx, page } = await openSimPage(browser, BASE, { errors, render: RENDER });
   const cdp = await ctx.newCDPSession(page);
   return { ctx, page, cdp };
 }
@@ -149,14 +115,6 @@ async function heap(cdp) {
   const h = await cdp.send('Runtime.getHeapUsage');
   return Math.round(h.usedSize / 1024 / 1024 * 10) / 10;
 }
-
-// Таймер снимается, как только p решилось: иначе он держал бы процесс
-// живым после конца прогона ещё до HANG_MS (четыре минуты)
-const withTimeout = (p, ms) => {
-  let timer;
-  const limit = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('timeout')), ms); });
-  return Promise.race([p, limit]).finally(() => clearTimeout(timer));
-};
 
 const results = [];
 const memory = [];   // [{worker, n, heapMB, counts}]
@@ -172,7 +130,7 @@ async function worker(wi, queue) {
     const b = queue.shift();
     const cfg = {
       id: b.id, kind: b.kind, level0: b.level0, level1: b.level1, variant: b.variant, shape: b.shape,
-      seed: b.seed, rand: b.rand ?? b.seed, id2: b.ascent ?? b.challenge ?? b.mission,
+      seed: b.seed, rand: b.rand ?? b.seed,
     };
     if (b.kind === 'ascent') cfg.id = b.ascent;
     if (b.kind === 'challenge') cfg.id = b.challenge;

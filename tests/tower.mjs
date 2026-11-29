@@ -1,7 +1,8 @@
 /**
  * Башня по сети: два игрока, комната на «ZW».
  *
- *   node tests/tower.mjs http://127.0.0.1:5187
+ *   node tests/run.mjs tower
+ *   node tests/tower.mjs http://127.0.0.1:5173   (против уже поднятого сервера)
  *
  * Проверяется то, чем башня отличается от обычной сетевой партии: оба по
  * коду комнаты получают одну и ту же высокую арену и правила с тросом;
@@ -10,17 +11,13 @@
  * tests/net.mjs.
  */
 import { chromium } from 'playwright';
-import { launchOptions } from './browser.mjs';
+import { checker, launchOptions, watchErrors } from './browser.mjs';
 
 const URL = process.argv[2] || 'http://127.0.0.1:5173';
 const ROOM = 'ZWTEST';
 
-const failures = [];
+const { check, failures } = checker();
 const errors = [];
-function check(name, ok, detail = '') {
-  console.log(`${ok ? '  ok  ' : ' FAIL '} ${name}${detail ? ` — ${detail}` : ''}`);
-  if (!ok) failures.push(name);
-}
 
 const browsers = [await chromium.launch(launchOptions()), await chromium.launch(launchOptions())];
 const pages = [];
@@ -28,11 +25,9 @@ for (let i = 0; i < 2; i++) {
   const page = await browsers[i].newPage({
     viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true,
   });
-  page.on('pageerror', (e) => errors.push(`[${i}] pageerror: ${e.message}`));
+  watchErrors(page, errors, `[${i}] `);
   page.on('console', (m) => {
-    const t = m.text();
-    if (m.type() === 'error' && !t.includes('Failed to load resource')) errors.push(`[${i}] console: ${t}`);
-    if (t.startsWith('[net] состояние разошлось')) errors.push(`[${i}] ${t}`);
+    if (m.text().startsWith('[net] состояние разошлось')) errors.push(`[${i}] ${m.text()}`);
   });
   await page.exposeFunction('__netOut', (room, msg) => {
     setTimeout(() => {

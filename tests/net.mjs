@@ -1,7 +1,8 @@
 /**
  * Сетевой тест: два браузера играют одну партию.
  *
- *   node tests/net.mjs http://127.0.0.1:5187
+ *   node tests/run.mjs net
+ *   node tests/net.mjs http://127.0.0.1:5173   (против уже поднятого сервера)
  *
  * Почему два браузера, а не две вкладки: фоновая вкладка получает от одного
  * до двух кадров в секунду (замерено: 25 кадров против 245 за то же время),
@@ -12,19 +13,14 @@
  * протокола не нужен — сессия про транспорт ничего не знает.
  */
 import { chromium } from 'playwright';
-import { launchOptions } from './browser.mjs';
+import { checker, launchOptions, waitGame, watchErrors } from './browser.mjs';
 
 const URL = process.argv[2] || 'http://127.0.0.1:5173';
 const ROOM = 'TESTRM';
 const LAG = 40;          // мс в одну сторону — чтобы порядок сообщений не был идеальным
 
-const failures = [];
+const { check, failures } = checker();
 const errors = [];
-
-function check(name, ok, detail = '') {
-  console.log(`${ok ? '  ok  ' : ' FAIL '} ${name}${detail ? ` — ${detail}` : ''}`);
-  if (!ok) failures.push(name);
-}
 
 const launch = () => chromium.launch(
   launchOptions(),
@@ -32,19 +28,14 @@ const launch = () => chromium.launch(
 
 const browsers = [await launch(), await launch()];
 const pages = [];
-const inbox = [];        // страница → её приёмник сообщений
 
 for (let i = 0; i < 2; i++) {
   const page = await browsers[i].newPage({
     viewport: { width: 1280, height: 720 }, hasTouch: true,
   });
-  page.on('pageerror', (e) => errors.push(`[${i}] pageerror: ${e.message}`));
+  watchErrors(page, errors, `[${i}] `);
   page.on('console', (m) => {
-    const t = m.text();
-    if (m.type() === 'error' && !t.includes('Failed to load resource')) {
-      errors.push(`[${i}] console: ${t}`);
-    }
-    if (t.startsWith('[net] состояние разошлось')) errors.push(`[${i}] ${t}`);
+    if (m.text().startsWith('[net] состояние разошлось')) errors.push(`[${i}] ${m.text()}`);
   });
 
   // Страница отдаёт сообщение сюда, тест кладёт его второй странице.
@@ -75,11 +66,7 @@ for (let i = 0; i < 2; i++) {
 }
 const [A, B] = pages;
 
-const ready = (p) => p.waitForFunction(
-  () => window.__WORMS__?.scene.isActive('Game')
-    && window.__WORMS__.scene.getScene('Game').turn?.activeWorm && !window.__WORMS__.scene.getScene('Game').landing(),
-  null, { timeout: 40000 },
-);
+const ready = (p) => waitGame(p);
 await Promise.all(pages.map(ready));
 
 // --- знакомство ---

@@ -19,7 +19,25 @@
  *   запертые старты — стартовая точка, с которой не добраться до других.
  *
  * Запуск: node tools/passability.mjs [--seeds 200] [--only tower,ascent,...]
- *         [--render <папка>] [--json <файл>]
+ *         [--render <папка>] [--json <файл>] [--no-traps] [--shard i/n]
+ *   --only   — группы по началу имени: tower, tower:ice, ascent, challenge,
+ *              daily, classic, campaign;
+ *   --render — картинки первых 40 плохих мест (PNG, щель красным, рядом
+ *              корпус бойца зелёной рамкой);
+ *   --no-traps — без графа ходьбы и троса (быстро: только щели и карманы);
+ *   --shard i/n — каждая n-я карта, начиная с i: разнести прогон по процессам.
+ *
+ * Экспорты для tests/terrain.mjs и разборов руками: buildMap (карта как в
+ * GameScene), analyze (полный разбор), debugGaps (щели с клетками),
+ * render, nearestStand, catalog, BODY/MARGIN/GAP_VISIBLE.
+ *
+ * Подводные камни: модуль при импорте ставит глобальные заглушки document
+ * и location (если их нет) и глушит Terrain.prototype._paintTexture — в
+ * браузер его не тащить. buildMap меняет CFG.GRAVITY/HOOK_RANGE и мир
+ * (applyWorld) под правила карты, как это делает сама игра. Повтор
+ * расстановки из GameScene (_findFloorSpots, _findSpawnSpots,
+ * _spawnMonsters) держать в лад с игрой: разошлись — проверяются не те
+ * старты.
  */
 import { deflateSync } from 'node:zlib';
 import { writeFileSync, mkdirSync, realpathSync } from 'node:fs';
@@ -280,8 +298,6 @@ function makeTerrain(match, seed) {
   terrain.generate(shape, shapeRng(seed));
   return { shape, variant, rules, rng, terrain };
 }
-
-export const buildTerrainOnly = (match, seed = match.seed) => makeTerrain(match, seed).terrain;
 
 /**
  * Построить карту партии так же, как GameScene.create: форма, вид башни,
@@ -840,7 +856,11 @@ function closed(map) {
   return out;
 }
 
-/** Для отладочных картинок: щели с клетками и обходы от каждого старта. */
+/**
+ * Щели карты с клетками (cells — индексы пикселей щели, для картинок):
+ * hard — «глухо», корпус не входит совсем; tight — «впритык»: не входит
+ * только с запасом MARGIN, и среди глухих такой щели нет.
+ */
 export function debugGaps(map) {
   const D = distance(map.terrain);
   const hard = findGaps(map, D, 0, 0);
@@ -849,20 +869,14 @@ export function debugGaps(map) {
   for (const g of hard) for (const i of g.cells) hardCells.add(i);
   return { hard, tight: soft.filter((g) => !g.cells.some((i) => hardCells.has(i))) };
 }
-export function debugReach(map) {
-  const r = reach(map, { rope: map.hook });
-  return { ...r, fwd: r.fwd };
-}
 
-/** Полный разбор одной карты. */
+/**
+ * Полный разбор одной карты: { gaps, tight, traps, sealed, split, nodes }.
+ * traps: false — без графа ходьбы и троса (долгий): только щели и старты
+ * в закрытых карманах. Клетки щелей из ответа убраны.
+ */
 export function analyze(map, { traps = true } = {}) {
-  const D = distance(map.terrain);
-  const hard = findGaps(map, D, 0, 0);
-  const soft = findGaps(map, D, MARGIN.x, MARGIN.y);
-  // «Впритык» — щели с запасом, которых нет среди глухих
-  const hardCells = new Set();
-  for (const g of hard) for (const i of g.cells) hardCells.add(i);
-  const tight = soft.filter((g) => !g.cells.some((i) => hardCells.has(i)));
+  const { hard, tight } = debugGaps(map);
   const res = { gaps: hard, tight, traps: [], sealed: closed(map), split: false, nodes: 0 };
   if (traps) {
     const r = reach(map, { rope: map.hook });

@@ -11,35 +11,21 @@
  * менять, куда бот стреляет. Случайность промаха на замер подменяется
  * постоянной.
  */
-import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { writeFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { launchOptions } from '../../tests/browser.mjs';
+import { opt, startServer } from './harness.mjs';
 
-const argv = process.argv.slice(2);
-const opt = (n, d) => { const i = argv.indexOf(`--${n}`); return i >= 0 ? argv[i + 1] : d; };
 const PORT = Number(opt('port', 5614));
 const OUT = opt('out', null);
 
-const tmp = mkdtempSync(join(tmpdir(), 'worms-bench-'));
-const server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/index.mjs'], {
-  env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', STATIC_DIR: process.cwd(), DB_PATH: join(tmp, 'x.db') },
-  stdio: ['ignore', 'pipe', 'inherit'],
-});
-await new Promise((resolve, reject) => {
-  let out = '';
-  server.stdout.on('data', (c) => { out += c; if (/порт \d+/.test(out)) resolve(); });
-  server.on('exit', (code) => reject(new Error(`сервер не запустился (код ${code})`)));
-});
-server.stdout.resume();
-process.on('exit', () => server.kill());
+const { base: BASE, stop } = await startServer(PORT, 'bench');
 
 const browser = await chromium.launch(launchOptions());
+// Своя страница, не openSimPage: первый запуск не снимается — замеру решений он не мешает
 const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 page.on('pageerror', (e) => console.log('pageerror', e.message));
-await page.goto(`http://127.0.0.1:${PORT}/?lang=ru`, { waitUntil: 'domcontentloaded' });
+await page.goto(`${BASE}/?lang=ru`, { waitUntil: 'domcontentloaded' });
 await page.waitForFunction(() => window.__WORMS__?.scene.isActive('Menu'), null, { timeout: 180000 });
 await page.evaluate(async () => { window.__simRenderEvery = 0; await import('/tools/sim/agent.js'); });
 
@@ -53,7 +39,7 @@ const CASES = [
   { id: 'challenge-windy', kind: 'challenge', level0: 'sniper', seed: 4242 },
 ];
 for (const c of CASES) {
-  const variant = c.id, seed = c.seed;
+  const variant = c.id, seed = c.seed;   // в выводе и отчёте: id боя и зерно
   await page.evaluate((cfg) => window.__sim.start(cfg), { ...c, id: c.kind === 'challenge' ? c.id.split('-')[1] : c.id, rand: c.seed });
   for (let turn = 0; turn < 10; turn++) {
     const r = await page.evaluate(() => {
@@ -92,5 +78,4 @@ const sum = ms.reduce((a, v) => a + v, 0);
 console.log(`\nрешений ${ms.length}: всего ${sum.toFixed(0)} мс, медиана ${ms[ms.length >> 1].toFixed(1)}, максимум ${ms.at(-1).toFixed(1)}`);
 if (OUT) writeFileSync(OUT, JSON.stringify(all, null, 1));
 await browser.close();
-server.kill();
-rmSync(tmp, { recursive: true, force: true });
+stop();
