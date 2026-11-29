@@ -139,15 +139,7 @@ export class Bot {
         if (this.level.passive) { this.phase = 'give-up'; this.timer = 0; break; }
         this.plan = this.decide(worm, { allowMove: this.level.moves });
         if (!this.plan) { this.phase = 'give-up'; this.timer = 0; break; }
-        if (this.plan.hookTo) {
-          // Пускаем трос тем же вызовом, что и игрок тапом; не зацепился —
-          // стреляем с места, как умеем
-          const ok = scene.tryHook(this.plan.hookTo.x, this.plan.hookTo.y);
-          this.phase = ok ? 'zip' : 'think';
-          this.timer = ok ? 0 : CFG.BOT_THINK;
-          if (!ok) this.noHook = true;
-          break;
-        }
+        if (this.plan.hookTo) { this._startHook(); break; }
         if (this.plan.moveTo != null) {
           this.phase = 'walk';
           this.timer = 0;
@@ -169,6 +161,9 @@ export class Bot {
           if (!worm.grounded && this.timer < 4.5) break;     // докатимся — тогда целимся
           this.plan = this.decide(worm, { allowMove: false });
           if (!this.plan) { this.phase = 'give-up'; this.timer = 0; break; }
+          // Пока шли, подошла вода: план — только трос наверх (без ствола),
+          // целиться им нечем. Пускаем трос, как из раздумья
+          if (this.plan.hookTo) { this._startHook(); break; }
           this._toAim(worm);
           break;
         }
@@ -186,6 +181,9 @@ export class Bot {
         if (this.plan.hookTo) {
           const ok = scene.tryHook(this.plan.hookTo.x, this.plan.hookTo.y);
           if (ok) { this.timer = 0; break; }
+          // Не зацепился — трос больше не пробуем: иначе у воды decide снова
+          // вернул бы план «только трос», а целиться им нечем
+          this.noHook = true;
           this.plan = this.decide(worm, { allowMove: false });
           if (!this.plan) { this.phase = 'give-up'; this.timer = 0; break; }
         }
@@ -234,6 +232,17 @@ export class Bot {
       default:
         break;
     }
+  }
+
+  /**
+   * Пустить трос по плану тем же вызовом, что и игрок тапом. Не зацепился —
+   * назад к раздумью, уже без троса: выстрелим с места, как умеем.
+   */
+  _startHook() {
+    const ok = this.scene.tryHook(this.plan.hookTo.x, this.plan.hookTo.y);
+    this.phase = ok ? 'zip' : 'think';
+    this.timer = ok ? 0 : CFG.BOT_THINK;
+    if (!ok) this.noHook = true;
   }
 
   _toAim(worm) {
