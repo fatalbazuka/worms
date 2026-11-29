@@ -61,6 +61,7 @@ export class SupabaseTransport {
   }
 
   async connect(room, onMessage) {
+    this.closed = false;
     // Ключей может быть два: новый publishable и старый anon. Проекты
     // разного возраста принимают на Realtime разные, поэтому пробуем по
     // очереди — иначе «онлайн не работает» без единого внятного признака.
@@ -68,11 +69,15 @@ export class SupabaseTransport {
     for (const key of this.keys) {
       try {
         await this._connectWith(key, room, onMessage);
-        return this;
+        if (!this.closed) return this;
+        last = new Error('Realtime: CLOSED');
       } catch (e) {
         last = e;
-        this.close();
       }
+      this._teardown();
+      // Закрыли посреди рукопожатия (ушли в меню): следующий ключ не
+      // пробуем — иначе транспорт ожил бы после close() на свежем сокете
+      if (this.closed) break;
     }
     throw last ?? new Error('нет ключей для Realtime');
   }
@@ -94,7 +99,8 @@ export class SupabaseTransport {
       const timer = setTimeout(() => reject(new Error('нет ответа от Realtime')), 10000);
       this.channel.subscribe((status) => {
         if (status === 'SUBSCRIBED') { clearTimeout(timer); resolve(); }
-        else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        // CLOSED приходит и на наш собственный close() — тогда таймер не ждём
+        else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || (status === 'CLOSED' && this.closed)) {
           clearTimeout(timer);
           reject(new Error(`Realtime: ${status}`));
         }
@@ -123,8 +129,12 @@ export class SupabaseTransport {
   }
 
   close() {
-    // Без этого клиент продолжает долбиться в сокет вечно, даже когда мы
-    // уже сдались и играем локально
+    this.closed = true;
+    this._teardown();
+  }
+
+  /** Погасить канал и сокет. Без этого клиент долбится в сокет вечно, даже когда мы уже сдались и играем локально. */
+  _teardown() {
     this.channel?.unsubscribe();
     this.client?.removeAllChannels();
     this.client?.realtime?.disconnect();
@@ -143,22 +153,31 @@ export function randomId() {
  */
 export function copyText(text) {
   try {
-    navigator.clipboard?.writeText(text);
+    const clip = globalThis.navigator?.clipboard;
+    if (clip?.writeText) {
+      // Отказ приходит не исключением, а отвергнутым обещанием (нет
+      // разрешения, вкладка не в фокусе) — тогда старым способом
+      clip.writeText(text).catch(() => legacyCopy(text));
+      return true;
+    }
+  } catch { /* ниже — старый способ */ }
+  // Буфера нет совсем (страница по http, старый WebView)
+  return legacyCopy(text);
+}
+
+function legacyCopy(text) {
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
     return true;
   } catch {
-    try {
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      ta.remove();
-      return true;
-    } catch {
-      return false;
-    }
+    return false;
   }
 }
 

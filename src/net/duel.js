@@ -66,6 +66,8 @@ const SHOW_MAX = 8000;
 /** Шагов в записи хода не больше — иначе ход не влезет в запрос. */
 const MAX_MOVES = 160;
 const POLL_MS = 10_000;
+/** Ход не ушёл и после всех попыток — лежит на устройстве (flushPendingTurns). */
+const OFFLINE = 'нет связи — ход отправится, когда откроешь игру снова';
 
 // ------------------------------------------------------------- свёртка
 
@@ -100,12 +102,14 @@ export function turnHash(scene) {
 // ------------------------------------------------------- память устройства
 
 const KEY = 'worms.duels.v1';
+// pending — свои ходы, pendingBot — ходы соперника-бота, разыгранные здесь
+const emptyStore = () => ({ rewarded: [], stats: {}, pending: {}, pendingBot: {} });
 
 function readStore() {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? 'null');
-    return v && typeof v === 'object' ? { rewarded: [], stats: {}, pending: {}, ...v } : { rewarded: [], stats: {}, pending: {} };
-  } catch { return { rewarded: [], stats: {}, pending: {} }; }
+    return v && typeof v === 'object' ? { ...emptyStore(), ...v } : emptyStore();
+  } catch { return emptyStore(); }
 }
 
 function writeStore(st) {
@@ -116,9 +120,9 @@ function writeStore(st) {
 /** Ход, который не дошёл до сервера: отправим при следующем открытии. */
 export function pendingTurn(id) { return readStore().pending[id] ?? null; }
 
-function setPending(id, payload) {
+function setPending(id, payload, slot = 'pending') {
   const st = readStore();
-  if (payload) st.pending[id] = payload; else delete st.pending[id];
+  if (payload) st[slot][id] = payload; else delete st[slot][id];
   writeStore(st);
 }
 
@@ -134,15 +138,23 @@ function refused(e) {
 /** Дослать ходы, которые не дошли (оборвалась сеть, закрыли игру). */
 export async function flushPendingTurns() {
   const st = readStore();
-  for (const [id, payload] of Object.entries(st.pending)) {
-    try {
-      await sendDuelTurn(id, payload);
-      setPending(id, null);
-    } catch (e) {
-      // Сервер ход знает и не примет (не тот ход, дуэль окончена) — забываем
-      if (refused(e)) setPending(id, null);
-    }
+  for (const id of new Set([...Object.keys(st.pendingBot), ...Object.keys(st.pending)])) {
+    // Сначала ход соперника-бота: без него сервер отказал бы и своему ходу
+    if (st.pendingBot[id] && !(await deliver(id, st.pendingBot[id], sendDuelBotTurn, 'pendingBot'))) continue;
+    if (st.pending[id]) await deliver(id, st.pending[id], sendDuelTurn, 'pending');
   }
+}
+
+/** Дослать один отложенный ход. @returns {Promise<boolean>} false — нет сети, ход ждёт на устройстве */
+async function deliver(id, payload, send, slot) {
+  try {
+    await send(id, payload);
+  } catch (e) {
+    // Сервер ход знает и не примет (не тот ход, дуэль окончена) — забываем
+    if (!refused(e)) return false;
+  }
+  setPending(id, null, slot);
+  return true;
 }
 
 // --------------------------------------------------------------- сессия
@@ -274,12 +286,14 @@ export class DuelSession {
     if (s.bots) s.bots[this.botTeam] = null;
     this.duel = { ...this.duel, turn: payload.turn + 1, botTurn: null,
       turns: [...(this.duel.turns ?? []), { n: payload.turn, team: this.botTeam, kind: 'move', cmds: payload.cmds, state, hash: payload.hash }] };
-    this._botUpload = sendDuelBotTurn(this.duel.id, payload)
-      .then((r) => { if (r?.duel) this.duel = { ...this.duel, ...r.duel, turns: this.duel.turns }; })
-      .catch((e) => { console.warn('[duel] ход соперника не записан', e.message); });
+    // Ход бота лежит на устройстве, пока сервер его не принял: без него
+    // сервер не примет и следующий свой ход (см. _upload, flushPendingTurns)
+    this._botPayload = payload;
+    setPending(this.duel.id, payload, 'pendingBot');
+    this._botUpload = this._sendBot(payload);
     this.rec = null;
     if (over) {
-      this._botUpload.then(() => this.scene?.onDuelSent?.(true));
+      this._botUpload.then((ok) => { if (!this.dead) this.scene?.onDuelSent?.(ok, ok ? '' : OFFLINE); });
       this._setPhase('over');
       return;
     }
@@ -527,28 +541,50 @@ export class DuelSession {
     this._upload(payload);
   }
 
+  /**
+   * Ход соперника-бота — на сервер.
+   * @returns {Promise<boolean>} true — сервер его принял (или отверг насовсем);
+   *   false — нет сети, ход остался на устройстве
+   */
+  _sendBot(payload) {
+    const id = this.duel.id;
+    const done = () => { setPending(id, null, 'pendingBot'); this._botPayload = null; return true; };
+    return sendDuelBotTurn(id, payload)
+      .then((r) => { if (r?.duel) this.duel = { ...this.duel, ...r.duel, turns: this.duel.turns }; return done(); })
+      .catch((e) => {
+        console.warn('[duel] ход соперника не записан', e.message);
+        return refused(e) ? done() : false;
+      });
+  }
+
   async _upload(payload, tries = 0) {
     try {
-      // Ход соперника-бота, разыгранный здесь, должен уйти первым
+      // Ход соперника-бота, разыгранный здесь, должен уйти первым. Не дошёл —
+      // ещё раз: без него сервер ответил бы «этот ход уже не твой», и свой
+      // ход пропал бы
       if (this._botUpload) { await this._botUpload; this._botUpload = null; }
+      if (this._botPayload && !(await this._sendBot(this._botPayload))) throw new ApiError('сервер недоступен', 0);
       const r = await sendDuelTurn(this.duel.id, payload);
       setPending(this.duel.id, null);
       this.duel = { ...this.duel, ...r.duel, turns: [...(this.duel.turns ?? []), { n: payload.turn, team: this.myTeam, kind: 'move', cmds: payload.cmds, state: payload.state, hash: payload.hash }] };
       this.uploaded = true;
+      // Сессию закрыли, пока ход летел (ушли в меню, открыли другую дуэль):
+      // сцена уже другая, ход на сервере — ей сообщать нечего
+      if (this.dead) return undefined;
       this.scene?.onDuelSent?.(true);
       if (!payload.over) this._poll();
     } catch (e) {
       if (refused(e)) {
         setPending(this.duel.id, null);
-        this.scene?.onDuelSent?.(false, e.message);
-        return;
+        if (!this.dead) this.scene?.onDuelSent?.(false, e.message);
+        return undefined;
       }
       // Сеть: пробуем ещё, ход лежит на устройстве и уйдёт при следующем открытии
       if (tries < 5 && !this.dead) {
         await new Promise((r) => setTimeout(r, 2000 * (tries + 1)));
         return this._upload(payload, tries + 1);
       }
-      this.scene?.onDuelSent?.(false, 'нет связи — ход отправится, когда откроешь игру снова');
+      if (!this.dead) this.scene?.onDuelSent?.(false, OFFLINE);
     }
     return undefined;
   }

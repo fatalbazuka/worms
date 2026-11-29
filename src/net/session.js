@@ -78,7 +78,16 @@ export class NetSession {
   }
 
   async start() {
-    await this.transport.connect(this.room, (msg) => this._onMessage(msg));
+    try {
+      await this.transport.connect(this.room, (msg) => this._onMessage(msg));
+    } catch (e) {
+      if (this.dead) return;   // ушли, пока подключались: ошибка уже никому не нужна
+      throw e;
+    }
+    // Сессию закрыли посреди подключения (вышли в меню): не оживлять её —
+    // иначе таймеры слали бы hello в комнату, а пришедший друг перезапустил
+    // бы бой поверх меню
+    if (this.dead) { this.transport.close(); return; }
     this._hello();
     // Второй игрок мог подключиться раньше и уже отправить своё приветствие
     this.helloTimer = setInterval(() => { if (!this.paired) this._hello(); }, 1200);
@@ -169,8 +178,13 @@ export class NetSession {
         rating: msg.rating ?? this.opponent?.rating ?? 1000,
         skin: msg.skin ?? this.opponent?.skin ?? null,
         cos: msg.cos ? cleanEquipped(msg.cos) : this.opponent?.cos ?? null };
-      this._hello();
-      this._status('соперник вернулся');
+      // Отвечаем только тому, кто ещё не в партии: ему нужны наши зерно и
+      // команда. Спаренный шлёт hello лишь в ответ на чужое — ответь мы и
+      // ему, приветствия летали бы туда-обратно всю партию
+      if (!msg.paired) {
+        this._hello();
+        this._status('соперник вернулся');
+      }
       return;
     }
 
@@ -490,6 +504,7 @@ export class NetSession {
   }
 
   destroy() {
+    this.dead = true;
     clearInterval(this.helloTimer);
     clearInterval(this.pingTimer);
     clearInterval(this.syncTimer);
