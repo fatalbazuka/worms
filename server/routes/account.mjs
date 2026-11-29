@@ -10,7 +10,7 @@
  *   GET  /api/me/history                       → {items}           бои: по сети, турниры, дуэли
  *   GET  /api/save · PUT /api/save {key, value} → {items} · {ok}   прогресс игры (тело PUT — до 80 КБ)
  *   POST /api/event {name, props}              → {ok}              статистика: open | battle | step
- *   POST /api/boot {outcome, stage, …}         → {ok}              журнал запусков, без входа (тело до 8 КБ)
+ *   POST /api/boot {outcome, stage, …}         → {ok}              журнал запусков, без входа (тело до 8 КБ) · лимит boot по IP
  *   GET  /api/config                           → {bot, stars}
  *   GET  /api/health                           → {ok: true}
  * Подробности входа — server/auth.mjs.
@@ -61,8 +61,12 @@ export function accountRoutes({ auth, limits, players, saves, matches, analytics
       const body = await readJson(req);
       return { ok: analytics.record(me, body.name, body.props) };
     } },
-    // Журнал запусков: без входа — застревают как раз до него.
-    // Общий лимит записи уже стоит; тело — несколько килобайт
-    { method: 'POST', path: '/api/boot', run: async ({ req, ip }) => ({ ok: bootlog.record(await readJson(req, 8 * 1024), ip) }) },
+    // Журнал запусков: без входа — застревают как раз до него. Свой лимит
+    // по адресу (limits.boot): сверх него отчёт молча не пишется — страница
+    // ответ всё равно не читает; тело — несколько килобайт
+    { method: 'POST', path: '/api/boot', run: async ({ req, ip }) => {
+      const body = await readJson(req, 8 * 1024);
+      return { ok: limits.boot.hit(ip) && bootlog.record(body, ip) };
+    } },
   ];
 }
