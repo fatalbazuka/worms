@@ -3,7 +3,7 @@
  * «ИГРАТЬ» с обучением), строки над ней («Путь новичка», «Вернуться в
  * бой», «Твой ход»), боец в надетом скине, лента событий, коробка.
  *
- * Экспорт: RootPart — методы для MenuScene.prototype (через mixin.js).
+ * Экспорт: RootPart — методы для MenuScene.prototype (через src/core/mixin.js).
  * Зовут: MenuScene.create, ESC, вкладка «Бой», «назад» из разделов, тесты
  * (scene.getScene('Menu').showRoot()).
  *

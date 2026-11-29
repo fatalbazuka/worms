@@ -5,7 +5,7 @@
  * проще держать общий фон и не гонять загрузку по кругу. Здесь — сама сцена
  * (запуск, маршруты при входе, камеры, прокрутка, фон, переход в бой), а
  * экраны разложены по частям в src/scenes/menu/ и собраны на прототип
- * MenuScene функцией mixin (menu/mixin.js):
+ * MenuScene функцией mixin (src/core/mixin.js):
  *
  *   widgets.js  кнопки, заголовок, «назад», вкладки, окна, полосы, монеты
  *   root.js     главный («Бой»): шапка, «ДУЭЛЬ», строки, боец
@@ -70,7 +70,7 @@ import { music } from '../audio/Music.js';
 import { syncCampaignBoxes } from '../platform/skins.js';
 import { onAchievement } from '../platform/achievements.js';
 import { AchToasts } from '../ui/AchToast.js';
-import { mixin } from './menu/mixin.js';
+import { mixin } from '../core/mixin.js';
 import { WidgetsPart } from './menu/widgets.js';
 import { RootPart } from './menu/root.js';
 import { ProgressPart } from './menu/progress.js';

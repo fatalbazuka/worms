@@ -86,7 +86,7 @@ import { CameraRig } from '../ui/CameraRig.js';
 import { music, battleTheme } from '../audio/Music.js';
 import { closeOverlay } from '../ui/Overlay.js';
 import { setBattle } from '../platform/telegram.js';
-import { mixin } from './game/mixin.js';
+import { mixin } from '../core/mixin.js';
 import { Setup } from './game/setup.js';
 import { World } from './game/world.js';
 import { Spawn } from './game/spawn.js';

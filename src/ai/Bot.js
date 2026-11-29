@@ -5,6 +5,7 @@ import { BOT_LEVELS, MOVE_WEAPONS, kindOf } from './levels.js';
 import { positionMethods } from './position.js';
 import { solverMethods } from './solvers.js';
 import { scoringMethods } from './scoring.js';
+import { mixin } from '../core/mixin.js';
 
 export { BOT_LEVELS };
 
@@ -548,11 +549,5 @@ export class Bot {
 
 // Группы методов — на Bot.prototype, как если бы они были в теле класса:
 // this, переопределения в наследниках (SimBot) и подмены на прототипе
-// (tools/sim/agent.js оборачивает decide) работают как прежде. Через
-// дескрипторы — чтобы геттеры, если появятся, не превратились в значения
-for (const group of [positionMethods, solverMethods, scoringMethods]) {
-  for (const [name, desc] of Object.entries(Object.getOwnPropertyDescriptors(group))) {
-    if (Object.hasOwn(Bot.prototype, name)) throw new Error(`Bot: метод ${name} объявлен дважды`);
-    Object.defineProperty(Bot.prototype, name, { ...desc, enumerable: false });
-  }
-}
+// (tools/sim/agent.js оборачивает decide) работают как прежде (core/mixin.js)
+mixin(Bot, positionMethods, solverMethods, scoringMethods);

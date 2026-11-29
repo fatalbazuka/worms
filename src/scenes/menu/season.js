@@ -3,7 +3,7 @@
  * плашка сезона и лента «кто кого победил» на главном, праздник новой лиги
  * и итог прошедшего сезона.
  *
- * Экспорт: SeasonPart — методы для MenuScene.prototype (через mixin.js).
+ * Экспорт: SeasonPart — методы для MenuScene.prototype (через src/core/mixin.js).
  * Зовут: showTop (строка сезона), showRoot (плашка, лента, _seasonResult —
  * не чаще раза в 20 с).
  *

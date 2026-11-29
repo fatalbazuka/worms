@@ -53,7 +53,7 @@
 import { CFG, DEPTH } from '../config.js';
 import { isDesktop } from '../platform/device.js';
 import { aimDraw } from './aimDraw.js';
-import { mixin } from './mixin.js';
+import { mixin } from '../core/mixin.js';
 
 export class AimController {
   constructor(scene) {

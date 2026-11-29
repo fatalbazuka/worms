@@ -4,7 +4,7 @@
  * списка, по кнопке бота ?duel=ID, по коду приглашения startapp) и значок
  * «твой ход» для главного экрана.
  *
- * Экспорт: DuelsPart — методы для MenuScene.prototype (через mixin.js).
+ * Экспорт: DuelsPart — методы для MenuScene.prototype (через src/core/mixin.js).
  * Зовут: «ДУЭЛЬ» и «Позвать друга» на главном, вкладка «Дуэли», топ друзей
  * и знакомых, «Путь новичка», глубокие ссылки в MenuScene.create, ?rival=,
  * возврат из боя (returnTo duels), тесты (showDuels, challengeFriend,

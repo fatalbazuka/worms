@@ -3,7 +3,7 @@
  * «Вечеринка», «Башня дня», карта кампании «Подъём», «Испытания» и их
  * вводные перед боем.
  *
- * Экспорт: ModesPart — методы для MenuScene.prototype (через mixin.js).
+ * Экспорт: ModesPart — методы для MenuScene.prototype (через src/core/mixin.js).
  * Зовут: чип «Режимы» на главном, возврат из боя (registry returnTo:
  * challenges, daily, ascent), тесты (showDailyTower — await, showTower…).
  *

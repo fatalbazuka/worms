@@ -2,7 +2,7 @@
  * Прогресс игрока: уровень и «Дорога наград», витрина достижений, задания
  * дня и окно бонуса серии дней.
  *
- * Экспорт: ProgressPart — методы для MenuScene.prototype (через mixin.js).
+ * Экспорт: ProgressPart — методы для MenuScene.prototype (через src/core/mixin.js).
  * Зовут: главный экран (плашка уровня, чип «Задания», окно серии),
  * профиль (достижения), возврат из боя по «Что дальше» (registry returnTo:
  * tasks, road, achievements).

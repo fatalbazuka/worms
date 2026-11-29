@@ -3,7 +3,7 @@
  * отсчётом до боя с ботом, свой стол с кодом и ссылкой, вход по коду и
  * переход в комнату (startOnline).
  *
- * Экспорт: OnlinePart — методы для MenuScene.prototype (через mixin.js).
+ * Экспорт: OnlinePart — методы для MenuScene.prototype (через src/core/mixin.js).
  * Зовут: «Режимы» → «Бой по сети», турниры (startOnline), «Вернуться в
  * бой» на главном, вызов друга без аккаунта (_liveChallenge), тесты
  * (showOnline, createGame, joinTable, startSearch, startOnline, lobby,

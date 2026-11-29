@@ -3,7 +3,7 @@
  * ui/AccountDialog.js с настройками прицела, языка и управления), турниры
  * (ui/Tournaments.js) и экран выбора прицела.
  *
- * Экспорт: AccountPart — методы для MenuScene.prototype (через mixin.js).
+ * Экспорт: AccountPart — методы для MenuScene.prototype (через src/core/mixin.js).
  * Зовут: вкладка «Профиль», чип «Турниры», ссылка ?tour=, возврат из
  * турнирного боя (registry returnTour), тесты (openAccount, openTournaments).
  *

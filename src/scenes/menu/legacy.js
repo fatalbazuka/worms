@@ -6,7 +6,7 @@
  * tests/single.mjs — showCampaign → миссия → start. Не удалять, пока тесты
  * на них опираются.
  *
- * Экспорт: LegacyPart — методы для MenuScene.prototype (через mixin.js).
+ * Экспорт: LegacyPart — методы для MenuScene.prototype (через src/core/mixin.js).
  * Ключ localStorage 'worms.quick.v1' — настройки «Своих правил».
  */
 import { UI, font, ensureButton } from '../../ui/theme.js';

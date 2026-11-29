@@ -48,7 +48,7 @@ import { pads } from './hud/pads.js';
 import { service } from './hud/service.js';
 import { help } from './hud/help.js';
 import { weapons } from './hud/weapons.js';
-import { mixin } from './mixin.js';
+import { mixin } from '../core/mixin.js';
 
 export { TOP_H };
 
