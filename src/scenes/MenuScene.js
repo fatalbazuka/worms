@@ -1308,7 +1308,7 @@ export default class MenuScene extends Phaser.Scene {
     const shade = add(this.add.rectangle(0, this.topY(0), W, H, 0x05070c, 0.78).setOrigin(0, 0));
     shade.setInteractive();
     const pw = Math.min(W - 48, 640), ph = 420;
-    ensureButton(this, `menu-streak-${pw}x${ph}`, pw, ph, 'flat');
+    ensureButton(this, `menu-streak-${pw}x${ph}`, pw, ph, 'blue');
     add(this.add.image(cx, cy, `menu-streak-${pw}x${ph}`));
     add(this.add.text(cx, cy - 160, `День ${day} подряд`, font(36, 800, UI.accent)).setOrigin(0.5));
     add(this.add.text(cx, cy - 116, pre.frozen ? 'вчера пропустил — заморозка спасла серию!' : 'заходи каждый день — награда растёт',

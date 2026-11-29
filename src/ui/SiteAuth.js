@@ -128,24 +128,28 @@ export function siteAuthStyles() {
   .site-auth { display: flex; flex-direction: column; align-items: stretch; gap: 10px; width: 100%; max-width: 340px; margin: 0 auto; box-sizing: border-box; }
   .site-auth * { box-sizing: border-box; }
   .site-auth input, .site-auth button { width: 100%; }
-  .site-auth .sa-tabs button { width: auto; }
   .site-auth .sa-tg { display: flex; justify-content: center; min-height: 44px; }
-  .site-auth .sa-or { color: #9aa6c8; font-size: 14px; text-align: center; margin-top: 4px; }
+  .site-auth .sa-or { color: #7a5a36; font-size: 14px; text-align: center; margin-top: 2px; }
   .site-auth .sa-tabs { display: flex; gap: 6px; }
-  .site-auth .sa-tab { flex: 1; padding: 10px; border: 2px solid #5a3519; border-radius: 10px; background: #3a2412;
-    color: #e8cfa8; font: 800 15px 'Worms UI', system-ui, sans-serif; cursor: pointer; }
-  .site-auth .sa-tab.on { background: linear-gradient(#e9a23a, #c07b20); color: #2a1606; border-color: #2b1a10; }
+  /* Дощечки из рисованного листа (assets/ui), режутся «девяткой» */
+  .site-auth .sa-tab, .site-auth .sa-main, .site-auth .sa-guest {
+    border: 16px solid transparent; border-radius: 0; background: none; padding: 0 6px; min-height: 54px;
+    border-image: url(assets/ui/ui_btn_wood.png) 40 46 44 46 fill / 14px 16px 16px 16px stretch;
+    color: #fff; font: 800 16px 'Worms UI', system-ui, sans-serif; cursor: pointer;
+    text-shadow: 0 2px 0 #3b2410, 1px 0 0 #3b2410, -1px 0 0 #3b2410, 0 -1px 0 #3b2410; }
+  .site-auth .sa-tabs .sa-tab { flex: 1; width: auto; min-height: 50px; }
+  .site-auth .sa-tab:not(.on) { filter: saturate(0.7) brightness(0.92); }
+  .site-auth .sa-tab.on, .site-auth .sa-main { border-image-source: url(assets/ui/ui_btn_orange.png); }
+  .site-auth .sa-main { min-height: 62px; font-size: 19px; }
+  .site-auth .sa-guest { border-image-source: url(assets/ui/ui_btn_blue.png); min-height: 58px; font-size: 17px; }
   .site-auth .sa-form { display: flex; flex-direction: column; gap: 10px; }
   .site-auth .sa-form[hidden] { display: none !important; }
-  .site-auth input { padding: 12px 14px; border-radius: 10px; border: 2px solid #2a3550; background: #141b30;
-    color: #fff; font: 700 16px 'Worms UI', system-ui, sans-serif; }
-  .site-auth .sa-main { padding: 14px; border: 0; border-radius: 12px; background: linear-gradient(#ffd166, #e09a2a);
-    color: #2a1c06; font: 800 17px 'Worms UI', system-ui, sans-serif; cursor: pointer; }
+  .site-auth input { padding: 12px 14px; border-radius: 10px; border: 2px solid #c9a575; background: #fffaf0;
+    color: #2b1a10; font: 700 16px 'Worms UI', system-ui, sans-serif; }
+  .site-auth input:focus { outline: none; border-color: #e08a1e; }
   .site-auth button:disabled { opacity: 0.6; }
-  .site-auth .sa-error { color: #ff9a9a; min-height: 1.2em; text-align: center; }
-  .site-auth .sa-guest { padding: 12px; border: 2px solid #6a7aa8; border-radius: 12px; background: transparent;
-    color: #dfe6ff; font: 800 16px 'Worms UI', system-ui, sans-serif; cursor: pointer; }
-  .site-auth .sa-note { color: #8f9bbd; font-size: 13px; text-align: center; line-height: 1.4; }
+  .site-auth .sa-error { color: #b3261e; min-height: 1.2em; text-align: center; }
+  .site-auth .sa-note { color: #7a5a36; font-size: 13px; text-align: center; line-height: 1.4; }
   `;
   document.head.append(css);
 }
