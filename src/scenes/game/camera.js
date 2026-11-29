@@ -20,6 +20,7 @@ export const Camera = {
     rig.baseZoom = this.shape.world
       ? Phaser.Math.Clamp(rig.W / CFG.WORLD_W, 0.6, 1)
       : 1;
+    rig.freeY = Boolean(this.shape.world);
     rig.setZoom(rig.baseZoom);
     if (this.turn?.activeWorm) rig.focus(this.turn.activeWorm);
   },
