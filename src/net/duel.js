@@ -59,7 +59,9 @@ import { Bot } from '../ai/Bot.js';
  *     насчитал кому-то смертельный урон (так было с падением со старой
  *     высоты — protocol.applyMove), свёртка хода у разных зрителей и при
  *     пересмотре выходит разной. Мгновенная сборка (_applyInstant) кадров
- *     почти не видит — она этим не страдает;
+ *     почти не видит — она этим не страдает. scene.replaying («только
+ *     картинка») поднимает лишь applyCommand — до выстрела мины, батуты и
+ *     бочки у зрителя срабатывают по-настоящему;
  *   • поля, которые читают сцена и тесты: isDuel, phase, ready, started,
  *     showing, skip, canRewatch, recTeam, duel, opponent, checks, forceShow,
  *     uploaded, dead (tests/duel.mjs); методы attach, begin, skipShow, noteBoom,
