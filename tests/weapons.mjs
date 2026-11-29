@@ -378,7 +378,11 @@ for (const id of ['bazooka', 'grenade', 'cluster', 'mole', 'banana', 'holy', 'mo
   await tp.waitForFunction(() => window.__WORMS__?.scene.isActive('Menu'), null, { timeout: 40000 });
   await tp.evaluate(async () => {
     const { towerMatch } = await import('/src/core/match.js');
-    window.__WORMS__.scene.getScene('Menu').start(towerMatch('dummy'));
+    // Без ступенек (правило climb): проверки оружия опираются на геометрию
+    // этой башни (мине есть куда ползти, лазеру — от чего отразиться), а
+    // ступеньки меняют и карту, и расстановку
+    const m = towerMatch('dummy');
+    window.__WORMS__.scene.getScene('Menu').start({ ...m, rules: { ...m.rules, climb: false } });
   });
   await tp.waitForFunction(() => window.__WORMS__.scene.getScene('Game')?.canPlayerAct?.(), null, { timeout: 40000 });
   const r = await tp.evaluate(async () => {

@@ -50,6 +50,7 @@ export class CameraRig {
     // Границы не ставим: setBounds вместе с зумом дерётся с ручным
     // скроллом, поэтому clamp считаем сами.
     this.zoom = 1;
+    this.freeY = false;       // вертикаль пальцем, даже если мир влез (башня)
     this.baseZoom = 1;        // обычный масштаб партии (у башни свой)
     this.manual = false;      // камеру увели рукой
     this.idle = 0;
@@ -135,6 +136,15 @@ export class CameraRig {
 
   /** Мир выше кадра: по вертикали есть куда вести камеру. */
   get tall() { return this.visibleH < CFG.WORLD_H; }
+
+  /**
+   * Вертикаль ведётся пальцем: у высокой карты всегда, а у высокой арены
+   * (башня, freeY — ставит GameScene) даже когда она ровно влезла в кадр.
+   * В портрете башня влезает почти впритык, и на экране чуть выше
+   * эмулятора tall уже ложь — а верхний этаж сидит под шапкой и рядом
+   * оружия, и опустить кадр было бы нечем.
+   */
+  get panY() { return this.tall || this.freeY; }
 
   // --- Видимая область ---
   // Внимание: cam.scrollX/scrollY — это НЕ левый верхний угол вида. Phaser
@@ -257,7 +267,12 @@ export class CameraRig {
     // Центрируемся на полосе земли, но не опускаем вид ниже нуля: при
     // зуме 1 высота вида ровно равна миру, и любое смещение резало бы
     // небо сверху и показывало лишнюю воду снизу.
-    if (vh >= CFG.WORLD_H) return Math.min(CFG.WORLD_FOCUS_Y - vh / 2, 0);
+    if (vh >= CFG.WORLD_H) {
+      const base = Math.min(CFG.WORLD_FOCUS_Y - vh / 2, 0);
+      // Высокая арена влезла целиком: рукой можно опустить кадр, чтобы
+      // верхний этаж вышел из-под шапки; сама камера держит base
+      return this.freeY && sky ? Phaser.Math.Clamp(top, Math.min(-this.headroom, base), base) : base;
+    }
     return Phaser.Math.Clamp(top, sky ? -this.headroom : 0, CFG.WORLD_H - vh);
   }
 
@@ -268,7 +283,7 @@ export class CameraRig {
    * пропадал бы из виду. Поэтому запас — высота шапки на экране плюс небо.
    */
   get headroom() {
-    return (CFG.CAM_HUD_TOP + CFG.CAM_SKY) / this.zoom;
+    return (CFG.FRAME.top + CFG.CAM_HUD_TOP + CFG.CAM_SKY) / this.zoom;
   }
 
   // ------------------------------------------------------------ протяжка
@@ -286,7 +301,7 @@ export class CameraRig {
   panMove(pointer) {
     if (!this.panning || this.pinching) return;
     this.setViewLeft(this.panLeft - (pointer.x - this.panPointerX) / this.zoom);
-    if (this.tall) this.setViewTop(this.clampTop(this.panTop - (pointer.y - this.panPointerY) / this.zoom));
+    if (this.panY) this.setViewTop(this.clampTop(this.panTop - (pointer.y - this.panPointerY) / this.zoom));
     this.idle = 0;
   }
 
@@ -320,7 +335,7 @@ export class CameraRig {
       // В обзоре камера остаётся там, где её поставили
       if (this.idle < CFG.CAM_IDLE_RETURN || this.zoom <= this.fitZoom * 1.05) {
         // Высокую карту по вертикали тоже ведут рукой — там её не трогаем
-        if (this.tall) this.setViewTop(this.clampTop(this.viewTop));
+        if (this.panY) this.setViewTop(this.clampTop(this.viewTop));
         else this._applyScrollY(target ? (target.y ?? target.centerY) : null);
         return;
       }

@@ -11,7 +11,7 @@
  * Покупки за звёзды и подарки приходят с сервера (applyServerOwned).
  */
 import {
-  SKIN_BY_ID, DEFAULT_SKIN, BOX_SKINS, normalize, claimBoxes, openBox, equip, mergeSkins, applyOwned,
+  SKINS, SKIN_BY_ID, DEFAULT_SKIN, BOX_SKINS, normalize, claimBoxes, openBox, equip, mergeSkins, applyOwned,
   addSkin, skinPrice,
 } from '../core/skins.js';
 import { readJson, writeJson, syncCloud } from './store.js';
@@ -19,7 +19,7 @@ import { readJson, writeJson, syncCloud } from './store.js';
 // функции вызываются только по ходу игры, не при загрузке модулей)
 import { grantCoins, payCoins } from './daily.js';
 import { MISSIONS, loadProgress } from '../campaign/missions.js';
-import { ASCENT } from '../campaign/ascent.js';
+import { ASCENT, chapterCleared } from '../campaign/ascent.js';
 import { ascentDone } from './ascent.js';
 
 const STORE_KEY = 'worms.skins.v1';
@@ -102,4 +102,18 @@ export function syncCampaignBoxes() {
   const res = { state: up.state, gained: old.gained + up.gained };
   if (res.gained) save(res.state);
   return res.gained;
+}
+
+/**
+ * Скины за главы «Подъёма» (SKINS с chapter): каждой пройденной главе — её
+ * скин, один раз. Задним числом тоже: кто прошёл главу раньше, получит при
+ * следующем бое «Подъёма» или открытии карты. Сразу надевает новый.
+ * @returns {string[]} id новых скинов
+ */
+export function grantChapterSkins() {
+  const done = ascentDone();
+  const st = load();
+  const fresh = SKINS.filter((s) => s.chapter && !st.owned.includes(s.id) && chapterCleared(s.chapter, done)).map((s) => s.id);
+  if (fresh.length) save(equip(fresh.reduce(addSkin, st), fresh[fresh.length - 1]));
+  return fresh;
 }

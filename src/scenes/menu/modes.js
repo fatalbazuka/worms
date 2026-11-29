@@ -29,7 +29,8 @@ import { streakBonus } from '../../core/dailytower.js';
 import { fetchDailyTower } from '../../net/server.js';
 import { haptic } from '../../platform/telegram.js';
 import { sfx } from '../../audio/Sfx.js';
-import { grantBoxes } from '../../platform/skins.js';
+import { grantBoxes, grantChapterSkins } from '../../platform/skins.js';
+import { SKIN_BY_ID } from '../../core/skins.js';
 import { plural } from './format.js';
 
 /** Кнопка «В бой» на вводной перед боем. */
@@ -225,6 +226,16 @@ export class ModesPart {
     this._title('Подъём', `пройдено ${done.size} из ${ASCENT.length} · ★ ${total} из ${ASCENT.length * 3}`);
     // Главы, пройденные раньше, чем за них стали давать коробку, — задним числом
     const fresh = claimChapterBoxes();
+    // И скины глав (тоже задним числом) — отдельной плашкой ниже
+    const skins = grantChapterSkins().map((id) => SKIN_BY_ID[id]?.name).filter(Boolean);
+    if (skins.length) {
+      haptic('win');
+      const note = this.add.text(this.W / 2, 210 + this.oy, `🏆 Скин за главу: ${skins.join(', ')}!`,
+        font(22, 900, '#1a1408')).setOrigin(0.5).setPadding(16, 8, 16, 8).setBackgroundColor('#ffd166')
+        .setScrollFactor(0).setDepth(50);
+      this.items.push(note);
+      this.tweens.add({ targets: note, alpha: 0, delay: 3600, duration: 500 });
+    }
     if (fresh.length) {
       grantBoxes(fresh.length);
       haptic('win');

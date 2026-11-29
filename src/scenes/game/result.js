@@ -25,7 +25,8 @@ import { leagueOf, nextLeague, toNextLeague } from '../../platform/league.js';
 import { gainXp } from '../../platform/levels.js';
 import { markWon } from '../../platform/onboard.js';
 import { eloDelta, player, recordResult } from '../../platform/player.js';
-import { grantBoxes, syncCampaignBoxes } from '../../platform/skins.js';
+import { grantBoxes, syncCampaignBoxes, grantChapterSkins } from '../../platform/skins.js';
+import { SKIN_BY_ID } from '../../core/skins.js';
 import { canStory } from '../../platform/story.js';
 import { forgetStartRoom, haptic, refLink, shareLink } from '../../platform/telegram.js';
 import { ensureButton, font, UI } from '../../ui/theme.js';
@@ -55,6 +56,7 @@ export const Result = {
     const color = winner >= 0 ? TEAM_COLORS[winner] : 0xffffff;
 
     let box = 0;
+    let chapterSkin = '';
     // Первое прохождение — монеты сверх обычных за бой (и опыт: 1 — бой, 2 — босс)
     let firstCoins = 0;
     let firstClear = 0;
@@ -74,6 +76,8 @@ export const Result = {
       // Глава пройдена целиком — ещё коробка, один раз
       const chapters = claimChapterBoxes();
       if (chapters.length) { grantBoxes(chapters.length); box += chapters.length; }
+      // и свой скин главы — сразу надет (platform/skins.js)
+      chapterSkin = grantChapterSkins().map((id) => SKIN_BY_ID[id]?.name).filter(Boolean).join(', ');
     }
     grantCoins(firstCoins);
     // Партия доиграна: запись сессии больше не нужна
@@ -252,10 +256,12 @@ export const Result = {
     // раньше тут же уносило с экрана итога
     title.setScale(0.3);
     this.tweens.add({ targets: title, scale: 1, duration: 420, ease: 'Back.easeOut' });
-    sub.setText(box
-      ? 'Получена коробка со скином! Открой её в меню'
-      : `бой занял ходов: ${this.turn.turnNumber}`);
-    if (box) sub.setColor(UI.accent);
+    sub.setText(chapterSkin
+      ? `Глава пройдена — скин «${chapterSkin}» твой и уже надет!`
+      : box
+        ? 'Получена коробка со скином! Открой её в меню'
+        : `бой занял ходов: ${this.turn.turnNumber}`);
+    if (box || chapterSkin) sub.setColor(UI.accent);
     this.time.delayedCall(500, () => {
       if (!this.gameOverUi) return;
       const next = this._nextAction(winner >= 0 && winner === mine);

@@ -153,6 +153,8 @@ export const World = {
     this.terrain.layout = this.variant?.layout ?? null;
     // Стены по краям — у некоторых мест; у остальных за краем обрыв в воду
     this.terrain.walls = Boolean(this.variant?.walls);
+    // Ступеньки между этажами — правило партии (match.js climb)
+    this.terrain.climb = Boolean(this.rules.climb);
     // Детали в теле земли — по месту (terrainDetails.js); на обычных картах нет
     if (this.variant) { this.terrain.look = this.variant.id; this.terrain.decorSeed = this.seed; }
     this.terrain.generate(this.shape, shapeRng(this.seed));

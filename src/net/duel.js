@@ -79,6 +79,8 @@ export function duelMatch(duel) {
       ...m.rules, turnTime: DUEL_TURN_TIME, loadout: (duel.rules ?? 1) >= 2,
       // Тактика — с правил 3; начатые раньше доигрываются по старым
       ...((duel.rules ?? 1) >= 3 ? {} : { tactics: false, hook: 3, walk: null }),
+      // Ступеньки и трос 560 — с правил 4: у начатых раньше карта и трос прежние
+      ...((duel.rules ?? 1) >= 4 ? {} : { climb: false, hookRangePx: 470 }),
     },
   };
 }

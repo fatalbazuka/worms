@@ -91,11 +91,66 @@ export function buildTower(terrain, rng) {
     }
     if (fallback) fill(variants[0]());
   };
-  const g = { ctx, W, H, r, rng, walls, wallPieces, pieces, fill, slab, slabPlan, spikeFit, settle };
+  // levels — этажи формы снизу вверх {y, parts: [[x0, x1]]}: по ним ставятся
+  // ступеньки (addSteps). Пишут их не все формы — у вулкана и астероидов
+  // и так лесенка из выступов и камней
+  const g = { ctx, W, H, r, rng, walls, wallPieces, pieces, fill, slab, slabPlan, spikeFit, settle, levels: [] };
 
   // Своя форма у места (вид башни задаёт terrain.layout): ледяные
   // карнизы, вулкан, астероиды. Без неё — обычные этажи
   (TOWER_LAYOUTS[terrain.layout] ?? TOWER_LAYOUTS.floors)(g);
+  // Ступеньки — правило партии (match.js climb). Строго после формы: поток
+  // случайности у формы тот же, и без climb карта по зерну прежняя
+  if (terrain.climb) addSteps(g);
+}
+
+/** Ступенька: на сколько px её верх ниже верха этажа над ней (прыжок — 68 px). */
+const STEP_BELOW = 56;
+
+/**
+ * Ступеньки между этажами: на каждый пролёт — короткая плитка у края
+ * верхнего этажа, снаружи от него, на STEP_BELOW ниже его верха. С неё
+ * на этаж выше запрыгивают, а снизу до неё короткий и верный бросок троса
+ * в плоскую площадку, а не в кромку. Так нижний догоняет верхнего за ход,
+ * а не за два.
+ *
+ * Ставится только в пустоте: ни с чем не срастается, до соседей — проход
+ * не уже бойца (Pieces.fits), над ней — место встать. Не нашлось места
+ * у краёв — пролёт остаётся без ступеньки.
+ */
+function addSteps(g) {
+  const { W, r, rng, pieces, slabPlan, fill, levels } = g;
+  const box = (x0, x1, y0, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+  for (let i = 1; i < levels.length; i++) {
+    const up = levels[i], down = levels[i - 1];
+    const y = up.y + STEP_BELOW;
+    // Пролёт низкий — ступенька не нужна (и не влезет над нижним)
+    if (down.y - y < 70) continue;
+    // Края верхнего этажа, у которых снаружи открыто (не у стены)
+    const tips = [];
+    for (const [a, b] of up.parts) {
+      if (a > 60) tips.push({ x: a, dir: -1 });
+      if (b < W - 60) tips.push({ x: b, dir: 1 });
+    }
+    if (rng() < 0.5) tips.reverse();
+    const w = r(84, 110), thick = r(24, 30);
+    let placed = false;
+    for (const tip of tips) {
+      for (const off of [44, 64, 88, 116]) {
+        const x0 = tip.dir > 0 ? tip.x + off : tip.x - off - w;
+        const x1 = x0 + w;
+        if (x0 < 24 || x1 > W - 24) continue;
+        const pts = slabPlan(x0, x1, y, thick)();
+        // Над ступенькой — место встать бойцу (с запасом)
+        if (pieces.touching(pts).length || pieces.touching(box(x0, x1, y - 44, y - 2)).length) continue;
+        if (!pieces.fits(pts)) continue;
+        fill(pts);
+        placed = true;
+        break;
+      }
+      if (placed) break;
+    }
+  }
 }
 
 /**
@@ -163,6 +218,7 @@ const TOWER_LAYOUTS = {
 
     const levels = 5, gap = 212;
     const floors = [];
+    g.levels.push({ y: baseY, parts: [[0, W]] });
     for (let k = 1; k <= levels; k++) {
       const y = baseY - gap * k + r(-14, 14);
       const thick = r(48, 64);
@@ -173,6 +229,7 @@ const TOWER_LAYOUTS = {
         slab(a[0], a[1], y, thick);
         slab(b[0], b[1], y, thick);
         floors.push({ y, thick, parts: [a, b] });
+        g.levels.push({ y, parts: [a, b] });
       } else {
         const half = r(150, 205), cx = W / 2 + r(-50, 50);
         const parts = [[cx - half, cx + half]];
@@ -182,6 +239,7 @@ const TOWER_LAYOUTS = {
         if (rng() < 0.6) { const w = r(84, 110); shelf(12, 12 + w, y + r(-30, 30), thick * 0.8, 1, cx - half); }
         if (rng() < 0.6) { const w = r(84, 110); shelf(W - 12 - w, W - 12, y + r(-30, 30), thick * 0.8, -1, cx + half); }
         floors.push({ y, thick, parts });
+        g.levels.push({ y, parts });
       }
     }
     // Сталактиты под плитами (укрытие и зацеп) и пара столбиков на полу
@@ -207,6 +265,7 @@ const TOWER_LAYOUTS = {
     const baseY = H - 245;
     baseIsland(g, { y: baseY });
     const n = 7, gap = (baseY - 150) / n;
+    g.levels.push({ y: baseY, parts: [[0, W]] });
     // Глыба карниза ставится на следующем шаге, когда известен карниз над
     // ней: висела вплотную под ним, и боец на ней не помещался
     let block = null;
@@ -217,6 +276,7 @@ const TOWER_LAYOUTS = {
       const [x0, x1] = left ? [-20, len] : [W - len, W + 20];
       const thick = r(40, 52);
       slab(x0, x1, y, thick);
+      g.levels.push({ y, parts: [[x0, x1]] });
       if (block) { block(); block = null; }
       // Сосульки под карнизом — укрытие и зацеп
       for (let k = 0; k < 3; k++) {
