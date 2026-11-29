@@ -20,7 +20,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const out = join(root, process.env.OUT_DIR || 'dist');
 
 const FILES = ['index.html', 'manifest.webmanifest'];
-const DIRS = ['src', 'vendor', 'assets'];
+// admin — страница админки (PUBLIC_URL/admin/), как в образе web (Dockerfile)
+const DIRS = ['src', 'vendor', 'assets', 'admin'];
 // Исходные рипы спрайтов (17 МБ) нужны только сборщику ассетов
 const SKIP = [join('assets', 'raw'), join('assets', 'README.md')];
 
