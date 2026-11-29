@@ -214,6 +214,10 @@ export class CameraRig {
     const input = this.scene.input;
     const p1 = input.pointer1, p2 = input.pointer2;
     if (!p1 || !p2 || !p1.isDown || !p2.isDown) { this.pinching = false; return; }
+    // Палец, коснувшийся интерфейса (стик, кнопки, рычаг рогатки), — не
+    // половина пинча: иначе «иду стиком + жму прыжок или тяну рычаг» зумило
+    // и двигало кадр при каждом шаге и отменяло натяжение рогатки
+    if (!this.pinching && (this._onHud(p1) || this._onHud(p2))) return;
 
     const dist = Phaser.Math.Distance.Between(p1.x, p1.y, p2.x, p2.y);
     const mid = (p1.x + p2.x) / 2;
@@ -238,6 +242,14 @@ export class CameraRig {
     }
     this.pinchMid = { x: mid, y: midY };
     this.idle = 0;
+  }
+
+  /** Касание указателя началось на интерфейсе боя (по точке нажатия, координаты канваса). */
+  _onHud(pointer) {
+    const hud = this.scene.hud;
+    if (!hud) return false;
+    const at = { x: pointer.downX, y: pointer.downY };
+    return hud.isOverUI(at) || Boolean(hud.padHit?.(at));
   }
 
   // --------------------------------------------------------------- скролл

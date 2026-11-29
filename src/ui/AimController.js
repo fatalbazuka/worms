@@ -86,6 +86,9 @@ export class AimController {
 
   onDown(pointer) {
     if (this.scene.hud.isOverUI(pointer) || this.scene.rig.pinching) return;
+    // Жест ведёт этот палец: движения и отпускание других (стик, кнопки)
+    // его не трогают — см. onMove/onUp
+    this.pointerId = pointer.id;
     // Своя сплит-ракета в полёте: тап по полю делит её
     if (this.scene.trySplit?.()) return;
     if (this.desktop) { this._mouseDown(pointer); return; }
@@ -163,6 +166,7 @@ export class AimController {
   onMove(pointer) {
     if (this.desktop && this.mode !== 'pan') this.aimAtPointer(pointer);
     if (!this.mode || !pointer.isDown) return;
+    if (!this._ownPointer(pointer)) return;
 
     if (this.mode === 'pan') {
       if (this.tap && !this.tap.moved) {
@@ -262,7 +266,18 @@ export class AimController {
     this.gfx.clear();
   }
 
-  onUp() {
+  /**
+   * Палец — тот, что начал жест. Второй палец на стике или кнопке шлёт свои
+   * pointermove/pointerup на всю сцену: без этой проверки шаг стиком
+   * перетягивал натяжение рогатки к себе, а отпущенный стик стрелял.
+   */
+  _ownPointer(pointer) {
+    return !pointer || this.pointerId == null || pointer.id === this.pointerId;
+  }
+
+  onUp(pointer) {
+    if (!this._ownPointer(pointer)) return;
+    this.pointerId = null;
     this.scene.rig.panEnd();
     this.anyStart = false;
     // Палец не двигался и не задержался — это тап: трос в сторону точки.
