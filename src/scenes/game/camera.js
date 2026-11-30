@@ -13,6 +13,8 @@
  *   хода нет.
  * - frameTurn кадрирует по worm.centerY, focus — по target.y (ноги бойца);
  *   у снаряда centerY нет, поэтому CameraRig берёт y ?? centerY.
+ * - frameTurn не прыгает, а плывёт ~300 мс (CameraRig.frame, glide):
+ *   проверка «боец в кадре» сразу после начала хода видит середину перехода.
  * - Башня: rig.freeY ставит _applyBaseZoom (по shape.world); от него
  *   зависят вертикаль пальцем и «не прятать бойца под шапкой» (CameraRig).
  */
@@ -70,7 +72,8 @@ export const Camera = {
         center = (worm.x + near.x) / 2;
       }
     }
-    this.rig.frame(center, worm.centerY);
+    // Кадр плывёт к бойцу (CameraRig.frame); в перемотке дуэли — сразу
+    this.rig.frame(center, worm.centerY, this.fastForward ? 0 : undefined);
   },
 
   /** Ручной режим камеры (игрок двигает её сам) — вкл/выкл, отсчёт простоя заново. */

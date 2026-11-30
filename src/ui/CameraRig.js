@@ -39,10 +39,16 @@
  * - Запас за краем мира: сверху headroom (небо над шапкой), снизу footroom
  *   (вода под пультом). Рукой (clampTop с sky) — весь запас; сама камера
  *   (_applyScrollY) — только чтобы цель вышла из-под шапки или пульта.
+ * - frame() не прыгает, а плывёт (glide, ~300 мс по системным часам): пока
+ *   идёт переход, update() кадр не ведёт. Палец, пинч, колесо, обзор, focus,
+ *   смена зума и полёт снаряда переход обрывают — камера у игрока сразу.
  * - Пинч опрашивает pointer1/pointer2; палец, нажатый на HUD (стик, кнопки,
  *   рычаг), в пинч не идёт (_onHud) — иначе ходьба стиком зумила кадр.
  */
 import { CFG, canvasSize } from '../config.js';
+
+/** Переход кадра к бойцу в начале хода (frame), мс. Только вид: симуляцию не трогает. */
+const FRAME_GLIDE_MS = 300;
 
 export class CameraRig {
   constructor(scene) {
@@ -73,6 +79,7 @@ export class CameraRig {
    * только главная.
    */
   resize() {
+    this.glide = null;
     const [W, H] = canvasSize();
     const f = CFG.FRAME;
     this.bgCam.setSize(W, H);
@@ -189,6 +196,8 @@ export class CameraRig {
   setZoom(z, anchorX = null, anchorY = null) {
     const next = Phaser.Math.Clamp(z, CFG.ZOOM_MIN, CFG.ZOOM_MAX);
     if (next === this.zoom) return;
+    // Переход кадра считан под прежний масштаб
+    this.glide = null;
 
     // Точка мира под пальцем (или под курсором) должна остаться на месте,
     // иначе зум «уезжает» и им невозможно пользоваться прицельно.
@@ -390,23 +399,54 @@ export class CameraRig {
   focus(target) {
     this.manual = false;
     this.idle = 0;
+    this.glide = null;
     if (!target) return;
     this.setViewLeft(target.x - this.visibleW / 2);
     this._applyScrollY(target.y ?? target.centerY);
   }
 
-  /** Поставить кадр по центру между точками (начало хода). */
-  frame(centerX, centerY) {
+  /**
+   * Поставить кадр по центру между точками (начало хода). Кадр не прыгает,
+   * а за ms (easeOut) плывёт от прежнего места; ms = 0 — сразу.
+   */
+  frame(centerX, centerY, ms = FRAME_GLIDE_MS) {
     this.manual = false;
     this.idle = 0;
+    this.glide = null;
+    const fromL = this.viewLeft, fromT = this.viewTop;
     this.setViewLeft(centerX - this.visibleW / 2);
     this._applyScrollY(centerY);
+    const toL = this.viewLeft, toT = this.viewTop;
+    if (!ms || Math.abs(toL - fromL) + Math.abs(toT - fromT) < 2) return;
+    this.glide = { fromL, fromT, toL, toT, t: 0, ms };
+    this._glideStep(0);
+  }
+
+  /**
+   * Шаг перехода кадра (frame) на realMs по системным часам. Конец — glide
+   * = null, дальше кадр ведёт update как обычно.
+   */
+  _glideStep(realMs) {
+    const g = this.glide;
+    g.t += realMs;
+    const k = Math.min(1, g.t / g.ms);
+    const e = 1 - (1 - k) ** 3;   // easeOut
+    this.setViewLeft(g.fromL + (g.toL - g.fromL) * e);
+    this.setViewTop(g.fromT + (g.toT - g.fromT) * e);
+    if (k >= 1) this.glide = null;
   }
 
   // ------------------------------------------------------------------ цикл
 
   update(dt, realDt, target, follow) {
     this._updatePinch();
+
+    // Переход к бойцу в начале хода: камеру взял палец (протяжка, пинч,
+    // колесо — manual) или полетел снаряд — переход обрывается
+    if (this.glide) {
+      if (this.manual || this.pinching || this.panning || follow === 'center') this.glide = null;
+      else { this._glideStep(realDt * 1000); return; }
+    }
 
     if (this.manual) {
       if (this.scene.input.activePointer.isDown || this.pinching) this.idle = 0;
