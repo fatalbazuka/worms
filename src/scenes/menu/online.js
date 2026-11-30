@@ -1,7 +1,8 @@
 /**
  * Бой по сети вживую: экран «Онлайн» (лобби со столами), поиск соперника с
  * отсчётом до боя с ботом, свой стол с кодом и ссылкой, вход по коду и
- * переход в комнату (startOnline).
+ * переход в комнату (startOnline). Кнопка «👥 Компания (3–4)» и код ZP… в
+ * «по коду» ведут в «Компанию» (menu/party.js: showCompany, joinParty).
  *
  * Экспорт: OnlinePart — методы для MenuScene.prototype (через src/core/mixin.js).
  * Зовут: «Режимы» → «Бой по сети», турниры (startOnline), «Вернуться в
@@ -24,7 +25,7 @@
 import { UI, font } from '../../ui/theme.js';
 import { onlineMatch, fallbackMatch } from '../../core/match.js';
 import { randomRoom, copyText } from '../../net/transport.js';
-import { isCasualRoom, isTowerRoom } from '../../net/rooms.js';
+import { isCasualRoom, isTowerRoom, isPartyRoom } from '../../net/rooms.js';
 import { Lobby } from '../../net/lobby.js';
 import { syncMe, trackStep, prepareChallenge } from '../../net/server.js';
 import { askText } from '../../ui/Overlay.js';
@@ -88,6 +89,9 @@ export class OnlinePart {
       () => this.createGame(), { variant: 'primary' });
     this._button('quickmatch', cx, y0 + step, 'Быстрый бой', this._searchHint(),
       () => this.startSearch());
+    // Втроём-вчетвером, комната по коду (menu/party.js)
+    this._button('company', cx, y0 + step * 2, '👥 Компания (3–4)', 'живой бой втроём или вчетвером · без рейтинга',
+      () => this.showCompany());
     // Код от друга — редкий путь, кнопка маленькая и внизу
     this._button('join', this.W - 108, this.bottomY(46), 'по коду', '',
       () => this.askCode(), { w: 180, h: 50 });
@@ -158,7 +162,7 @@ export class OnlinePart {
 
     const cx = this.W / 2;
     const x = cx - 210;
-    const top = 446;
+    const top = 520;
     const online = (this.lobby?.list().length ?? 0) + 1;
     const casual = this.onlineQueue === 'casual';
     tables = this.lobby ? this.lobby.tables(this.onlineQueue) : tables;
@@ -298,7 +302,12 @@ export class OnlinePart {
       maxLength: 10, upper: true, okText: 'Войти',
       note: 'Код показывает тот, кто создал игру. Ссылка-приглашение работает и без него.',
       validate: (v) => (/^[A-Z0-9]{4,10}$/.test(v) ? null : 'код — от 4 до 10 букв и цифр'),
-    }).then((code) => { if (code) this.startOnline(code); });
+    }).then((code) => {
+      if (!code) return;
+      // Код «Компании» — в комнату ожидания, а не в бой на двоих
+      if (isPartyRoom(code)) this.joinParty(code);
+      else this.startOnline(code);
+    });
   }
 
   /**

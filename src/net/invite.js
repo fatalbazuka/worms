@@ -1,6 +1,6 @@
 import { loggedIn, createDuel, prepareDuelChallenge } from './server.js';
 import { copyText } from './transport.js';
-import { inTelegram, shareMessage, shareLink, duelLink } from '../platform/telegram.js';
+import { inTelegram, shareMessage, shareLink, duelLink, partyLink } from '../platform/telegram.js';
 
 /**
  * Одно приглашение на всё: шахматная партия. Позвал — и ушёл: друг
@@ -8,7 +8,8 @@ import { inTelegram, shareMessage, shareLink, duelLink } from '../platform/teleg
  * Новичку по такой ссылке — коробка, как по реферальной (server/shop.mjs).
  *
  * Экспорты: CHESS_SHARE_TEXT (ключ перевода в src/i18n/en.js — ни символа не
- * менять), shareChessInvite (MenuScene), inviteToChess (GameScene).
+ * менять), shareChessInvite (MenuScene), inviteToChess (GameScene),
+ * shareParty — позвать в «Компанию» (menu/party.js, GameScene).
  */
 export const CHESS_SHARE_TEXT = 'Зову на дуэль в Smiles ⚔️ Ходим по очереди, когда удобно — твой ход первый';
 
@@ -35,4 +36,17 @@ export async function inviteToChess() {
   const duel = await createDuel({ link: true, theyFirst: true });
   const shared = await shareChessInvite(duel.code);
   return { duel, shared };
+}
+
+/**
+ * Позвать в «Компанию» (живой бой на 3–4, net/party.js): ссылка
+ * startapp=party_КОД выбором чата в Telegram, снаружи — в буфер обмена.
+ * Текст — ключ перевода «Го в Smiles компанией! Комната {0}».
+ * @returns {Promise<boolean>} true — ушло в чат, false — ссылка скопирована
+ */
+export async function shareParty(room) {
+  const link = partyLink(room);
+  if (shareLink(link, `Го в Smiles компанией! Комната ${room}`)) return true;
+  copyText(link);
+  return false;
 }

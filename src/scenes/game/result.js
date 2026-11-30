@@ -3,6 +3,10 @@
  * «Подъём», испытания, дуэль, турнир; награды и экран итога), кнопки
  * итога («Дальше», «Заново», «Позвать», «В меню») и выход в меню (toMenu).
  *
+ * «Компания» (net/party.js): победитель — последняя живая команда, по
+ * имени игрока; без рейтинга (код комнаты на «Z»), на сервер ничего;
+ * кнопки «Ещё раз» (создатель — сразу новая партия) / «В комнату» и «В меню».
+ *
  * Кто зовёт: core/TurnManager.js — scene.onGameOver(winner). Тексты наград собирает Rewards (rewards.js), карточки
  * сторис — Share (share.js). Русские строки — ключи перевода (i18n/en.js).
  */
@@ -50,6 +54,12 @@ export const Result = {
     const mine = this.myTeamIndex;
     let text;
     if (winner < 0) text = 'Ничья';
+    // Компания: победителя — по имени игрока (или честно: бот)
+    else if (this.match.partySeats) {
+      const seat = this.match.partySeats[winner];
+      text = winner === mine ? 'Победа!'
+        : seat ? `Победа: ${seat.name}!` : `Победа: ${TEAM_NAMES[winner]} (бот)!`;
+    }
     // Вечеринка: команд много, и людей может быть несколько — победителя
     // называем по цвету (и честно говорим, если это бот)
     else if (this.match.party) text = `Победа: ${TEAM_NAMES[winner]}${this.match.teams[winner]?.control === 'bot' ? ' (бот)' : ''}!`;
@@ -244,6 +254,18 @@ export const Result = {
       return;
     }
 
+    // Компания: следующую партию начинает создатель — сразу отсюда или из
+    // комнаты ожидания; остальные ждут его там же или здесь
+    if (this.net?.isParty) {
+      const host = this.net.host;
+      sub.setText(host ? 'новая партия — тем же составом' : 'новую партию начинает создатель комнаты');
+      this.gameOverUi.push(this._overButton(-120, host ? 'Ещё раз' : 'В комнату', () => {
+        if (!host || !this.net.wantRematch()) this.backToParty();
+      }, 'party-again'));
+      this.gameOverUi.push(this._overButton(120, 'В меню', () => this.toMenu(), 'menu'));
+      return;
+    }
+
     // В сетевом бою тапом никуда не уходим: там есть выбор — реванш или
     // меню, — и случайное касание не должно решать за игрока.
     if (this.net?.connected) {
@@ -391,6 +413,8 @@ export const Result = {
     this.net?.forget();
     this.net?.destroy();
     this.registry.set('net', null);
+    // Из «Компании» ушли совсем: остальным — bye, их место ведёт бот
+    if (this.net?.isParty) this.registry.set('party', null);
     this.registry.set('seed', null);
     // Из дуэли по переписке — к списку дуэлей (или куда попросили)
     if (this.match.mode === 'duel') {

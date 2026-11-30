@@ -28,8 +28,9 @@
  *
  * Форматы ссылок — публичный контракт: старые сообщения бота живут вечно,
  * сервер бота разбирает ref_. В Telegram: startapp=<КОД 4–10 [A-Z0-9]>
- * (комната), startapp=duel_<КОД> (дуэль), startapp=ref_<tgId>
- * (рефералка); на сайте: ?room=<КОД>, ?duelcode=<КОД>.
+ * (комната), startapp=duel_<КОД> (дуэль), startapp=party_<КОД> («Компания»
+ * на 3–4), startapp=ref_<tgId> (рефералка); на сайте: ?room=<КОД>,
+ * ?duelcode=<КОД>, ?party=<КОД>.
  *
  * Подводные камни:
  *   — tgApi() и inTelegram() — разные предикаты: tgApi не null уже при
@@ -311,6 +312,26 @@ export function duelLink(code) {
 export function startDuelCode() {
   const fromUrl = new URLSearchParams(location.search).get('duelcode');
   const p = fromUrl ?? (/^duel_([A-Z0-9]{4,10})$/i.exec(tgApi()?.initDataUnsafe?.start_param ?? '')?.[1] ?? null);
+  return p && /^[A-Z0-9]{4,10}$/i.test(p) ? p.toUpperCase() : null;
+}
+
+/**
+ * Ссылка в «Компанию» (живой бой на 3–4, net/party.js): в Telegram —
+ * t.me/бот/игра?startapp=party_КОД, снаружи — адрес сайта с ?party=КОД.
+ */
+export function partyLink(code) {
+  const cfg = telegramConfig();
+  if (cfg.bot && inTelegram()) return `${appBase(cfg)}?startapp=party_${encodeURIComponent(code)}`;
+  const url = new URL(location.href);
+  url.search = '';
+  url.searchParams.set('party', code);
+  return url.toString();
+}
+
+/** Код «Компании» из ссылки (?party= или startapp=party_…) — или null. Меню берёт его раз за запуск. */
+export function startPartyCode() {
+  const fromUrl = new URLSearchParams(location.search).get('party');
+  const p = fromUrl ?? (/^party_([A-Z0-9]{4,10})$/i.exec(tgApi()?.initDataUnsafe?.start_param ?? '')?.[1] ?? null);
   return p && /^[A-Z0-9]{4,10}$/i.test(p) ? p.toUpperCase() : null;
 }
 

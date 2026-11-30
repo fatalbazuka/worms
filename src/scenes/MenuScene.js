@@ -43,7 +43,8 @@
  * Глубокие ссылки (один раз за запуск, флаги в registry *LinkUsed):
  * ?tour=ID|list — турниры; ?rival=ID — вызов «обидчика» на дуэль; ?top=1 —
  * рейтинг, ?top=friends — топ друзей; ?duel=ID — сразу в дуэль; код дуэли
- * из startapp Telegram — принять вызов. Шлёт их бот (server/: сообщения
+ * из startapp Telegram — принять вызов; startapp=party_КОД или ?party=КОД —
+ * в комнату «Компании» (joinParty). Шлёт их бот (server/: сообщения
  * про сезон, обгон друга, «твой ход», карточка вызова).
  *
  * Координаты. Портрет: W = 720 (CFG.VIEW_BASE), H ≥ 720; ландшафт: H = 720
@@ -65,7 +66,7 @@
 import { CFG } from '../config.js';
 import { onAccountChange } from '../net/server.js';
 import { closeOverlay } from '../ui/Overlay.js';
-import { onHomeScreenChange, startDuelCode } from '../platform/telegram.js';
+import { onHomeScreenChange, startDuelCode, startPartyCode } from '../platform/telegram.js';
 import { music } from '../audio/Music.js';
 import { syncCampaignBoxes } from '../platform/skins.js';
 import { onAchievement } from '../platform/achievements.js';
@@ -80,6 +81,7 @@ import { LegacyPart } from './menu/legacy.js';
 import { RatingPart } from './menu/rating.js';
 import { SeasonPart } from './menu/season.js';
 import { OnlinePart } from './menu/online.js';
+import { PartyPart } from './menu/party.js';
 import { DuelsPart } from './menu/duels.js';
 import { AccountPart } from './menu/account.js';
 
@@ -89,6 +91,8 @@ import { AccountPart } from './menu/account.js';
  */
 const RETURN_TO = {
   challenges: 'showChallenges', daily: 'showDailyTower', ascent: 'showAscent', duels: 'showDuels',
+  // Из итога «Компании» — обратно в комнату ожидания
+  party: 'showPartyRoom',
   // «Что дальше» с экрана итога — в свой раздел
   tasks: 'showTasks', skins: 'showSkins', road: 'showRoad', achievements: 'showAchievements',
   root: null,
@@ -195,6 +199,10 @@ export default class MenuScene extends Phaser.Scene {
       // Ссылка на дуэль от друга: принимаем и сразу в неё
       this.registry.set('duelLinkUsed', true);
       this.time.delayedCall(100, () => this.joinDuelByCode(startDuelCode()));
+    } else if (startPartyCode() && !this.registry.get('partyLinkUsed')) {
+      // Ссылка в «Компанию» от друга — сразу в комнату ожидания
+      this.registry.set('partyLinkUsed', true);
+      this.time.delayedCall(100, () => this.joinParty(startPartyCode()));
     }
   }
 
@@ -389,4 +397,4 @@ export default class MenuScene extends Phaser.Scene {
 }
 
 mixin(MenuScene, WidgetsPart, RootPart, ProgressPart, ShopPart, ModesPart, LegacyPart,
-  RatingPart, SeasonPart, OnlinePart, DuelsPart, AccountPart);
+  RatingPart, SeasonPart, OnlinePart, DuelsPart, AccountPart, PartyPart);
