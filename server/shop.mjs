@@ -16,7 +16,13 @@
  * С одного пригласившего — не больше REF_LIMIT подарков. Туда же пишут
  * админ, промокоды, лиги и сезоны — owned() суммирует всё.
  *
- * SKIN_NAMES/SKIN_IDS — зеркало src/core/skins.js (tests/match.mjs сверяет).
+ * SKIN_NAMES/SKIN_IDS/SKIN_RARITY — зеркало src/core/skins.js (tests/match.mjs сверяет).
+ *
+ * Друзья: referral — новичку по ссылке и пригласившему по коробке;
+ * friendPlayed (зовёт onRated в index.mjs) — когда приглашённый доиграл
+ * первый бой на рейтинг, обоим по скину, которого у них нет. Эти
+ * «сыгравшие» друзья (bonus ref-play-host) — зачёт «кто привёл больше» в
+ * сезоне (seasons.mjs INVITE_PRIZES).
  * Счёт оплачивается в bot/payments.mjs: ref товара — shopItem().id.
  */
 
@@ -30,6 +36,15 @@ export const SKIN_NAMES = {
   knight: 'Рыцарь', bomb: 'Бомба', beardo: 'Бородач', poophead: 'Какашка',
 };
 export const SKIN_IDS = Object.keys(SKIN_NAMES);
+/** Редкость продаваемых скинов — зеркало src/core/skins.js (tests/match.mjs сверяет). */
+export const SKIN_RARITY = {
+  ice: 'rare', alien: 'common', toxic: 'rare', pumpkin: 'common', rage: 'common', devil: 'epic', clown: 'epic',
+  cool: 'common', nerd: 'common', sleepy: 'common', ninja: 'common', pirate: 'common', robot: 'common', astro: 'epic',
+  king: 'legendary', rainbow: 'legendary', detective: 'common', chef: 'rare', bubblegum: 'rare', zipper: 'rare',
+  knight: 'epic', bomb: 'epic', beardo: 'legendary', poophead: 'legendary',
+};
+/** Награда за друга, сыгравшего первый бой: скин, которого ещё нет, — сначала редкий, потом реже. */
+const FRIEND_RARITIES = ['rare', 'epic', 'legendary'];
 /** Скины за главы «Подъёма»: не продаются, но их надевают — показывать другим. */
 export const CHAPTER_SKIN_IDS = ['frostdandy', 'hothead', 'rocketeer'];
 /** Скины только по промокоду (server/promo.mjs): не продаются, но их надевают — показывать другим. */
@@ -74,6 +89,10 @@ export function createShop({ db, now = () => Date.now() }) {
     bonusAdd: db.prepare('insert into bonus (player_id, boxes, reason, ref, created_at) values (?, ?, ?, ?, ?)'),
     refCount: db.prepare("select count(*) as n from bonus where reason = 'ref-host' and player_id = ?"),
     referred: db.prepare('update player set referred_by = ? where id = ? and referred_by is null'),
+    referrer: db.prepare('select referred_by from player where id = ?'),
+    friendDone: db.prepare("select 1 from bonus where player_id = ? and reason = 'ref-play-guest'"),
+    savedSkins: db.prepare("select value from save_kv where player_id = ? and key = 'worms.skins.v1'"),
+    friendAdd: db.prepare('insert into bonus (player_id, boxes, coins, skin, reason, ref, created_at) values (?, ?, 0, ?, ?, ?, ?)'),
   };
 
   /**
@@ -94,6 +113,43 @@ export function createShop({ db, now = () => Date.now() }) {
     }
     // invited — сколько друзей пришло по ссылке игрока: игре для достижения
     return { boxes, coins, skins: [...skins], invited: q.refCount.get(playerId).n };
+  }
+
+  /** Скины игрока: с сервера (куплено, подарено) и из копии прогресса (save_kv). */
+  function knownSkins(playerId) {
+    const have = new Set(owned(playerId).skins);
+    try {
+      const saved = JSON.parse(q.savedSkins.get(playerId)?.value ?? 'null');
+      for (const id of saved?.owned ?? []) have.add(id);
+    } catch { /* битая копия — считаем по серверу */ }
+    return have;
+  }
+
+  /** Скин в награду: которого у игрока нет, сначала редкий (FRIEND_RARITIES); все есть — null. */
+  function pickFriendSkin(playerId, random) {
+    const have = knownSkins(playerId);
+    for (const rarity of FRIEND_RARITIES) {
+      const pool = SKIN_IDS.filter((id) => SKIN_RARITY[id] === rarity && !have.has(id));
+      if (pool.length) return pool[Math.floor(random() * pool.length)];
+    }
+    return null;
+  }
+
+  /**
+   * Приглашённый другом сыграл первый бой на рейтинг: обоим по скину,
+   * которого у них нет (у кого собраны все — коробка). Один раз на
+   * приглашённого (bonus reason ref-play-guest / ref-play-host). Без tx:
+   * зовут и изнутри транзакции дуэлей, а проверка и запись идут подряд.
+   * @returns {{hostId, guestId, hostSkin, guestSkin} | null}
+   */
+  function friendPlayed(playerId, random = Math.random) {
+    const hostId = q.referrer.get(playerId)?.referred_by;
+    if (!hostId || q.friendDone.get(playerId)) return null;
+    const t = now();
+    const hostSkin = pickFriendSkin(hostId, random), guestSkin = pickFriendSkin(playerId, random);
+    q.friendAdd.run(playerId, guestSkin ? 0 : 1, guestSkin, 'ref-play-guest', hostId, t);
+    q.friendAdd.run(hostId, hostSkin ? 0 : 1, hostSkin, 'ref-play-host', playerId, t);
+    return { hostId, guestId: playerId, hostSkin, guestSkin };
   }
 
   /**
@@ -131,5 +187,5 @@ export function createShop({ db, now = () => Date.now() }) {
     return { ok: true, coins: c, boxes: b, skin: s };
   }
 
-  return { owned, referral, gift };
+  return { owned, referral, friendPlayed, gift };
 }

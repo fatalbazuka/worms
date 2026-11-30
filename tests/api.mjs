@@ -733,6 +733,7 @@ check('«твой ход» бот не пишет', !calls('sendMessage').some((
   clock = Date.UTC(2026, 10, 20, 10, 0);            // 13:00 МСК — днём бот пишет со звуком
   const A = await login(7001, 'Хозяин'), B = await login(7002, 'Гость', { start_param: 'ref_7001' });
   const C = await login(7003, 'Чужой');
+  await call('GET', '/api/season', null, A.token);   // сезон идёт с этой минуты: в нём — приведённые друзья
   const msgsTo = (tg) => calls('sendMessage').filter((m) => m.params.chat_id === tg);
   // Ход как его шлёт игра: приказы для показа и снимок итога — очередь у соперника
   const turn = (n, extra = {}) => ({ turn: n, cmds: [{ k: 'shot', at: 900, cmd: { type: 'shot', turn: n, worm: 0, vx: 300, vy: -200 } }],
@@ -819,6 +820,19 @@ check('«твой ход» бот не пишет', !calls('sendMessage').some((
   check('три пропуска подряд — поражение; итог бот пишет обоим',
     t3.lost === 1 && d.status === 'finished' && d.winner === 1 && d.reason === 'timeout'
       && /проиграна/.test(finA) && /Победа в дуэли против Хозяин/.test(finB), `${d.status} ${d.reason} | ${finA} | ${finB}`);
+  {
+    // Гость пришёл по ссылке Хозяина и доиграл первый бой — обоим по скину, один раз
+    await new Promise((res) => setTimeout(res, 100));
+    const gifts = ddb.prepare("select player_id, skin, boxes, reason from bonus where reason like 'ref-play-%' order by reason").all();
+    const shopB = (await call('GET', '/api/shop', null, B.token)).data;
+    const season = (await call('GET', '/api/season', null, A.token)).data.season;
+    const gotMsg = msgsTo(7001).some((m) => /сыграл первый бой — тебе скин/.test(m.params.text))
+      && msgsTo(7002).some((m) => /Первый бой сыгран/.test(m.params.text));
+    check('друг сыграл первый бой: обоим по скину и сообщение; в сезоне счёт приведённых',
+      gifts.length === 2 && gifts.every((g) => g.skin) && shopB.owned.skins.includes(gifts[0].skin) && gotMsg
+        && season.invite?.me === 1 && season.invite.top[0]?.name === 'Хозяин',
+      `${JSON.stringify(gifts)} ${gotMsg} ${JSON.stringify(season.invite)}`);
+  }
 
   // Ссылкой: чужой принимает по коду после первого хода; потом с ним можно реванш
   const link = (await call('POST', '/api/duels', { link: true }, A.token)).data.duel;

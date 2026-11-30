@@ -66,6 +66,18 @@ export class SeasonPart {
     add(this.add.text(cx, top + 72, mine, font(18, 800, me?.eligible ? '#8ef0a0' : '#ffe9c2'))
       .setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(pw - 40));
     let y = top + 118;
+    // Кто привёл больше друзей за сезон (сыгравших первый бой) — трём лучшим подарок
+    if (s.invite) {
+      const lead = s.invite.top?.[0];
+      const p1 = s.invite.prizes?.[0];
+      const inv = `👥 Друзей привёл: ${s.invite.me ?? 0}${lead ? ` · лидер ${lead.name} (${lead.n})` : ''}`;
+      add(this.add.text(cx, y, inv, font(17, 800, '#8fd3ff')).setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(pw - 40));
+      if (p1) {
+        add(this.add.text(cx, y + 26, `трём лучшим — подарок, первому 🎁 ×${p1.boxes} · +${p1.coins} 🪙`,
+          font(14, 700, UI.textDim)).setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(pw - 40));
+      }
+      y += 58;
+    }
     add(this.add.text(cx - pw / 2 + 24, y, 'За место', font(18, 900, UI.textDim)).setOrigin(0, 0));
     y += 30;
     for (const p of s.places) {

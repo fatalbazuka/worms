@@ -72,7 +72,7 @@ import { createTournaments } from './tournaments.mjs';
 import { createBot, webhookSecret } from './bot.mjs';
 import { createAnalytics } from './analytics.mjs';
 import { createBootLog } from './bootlog.mjs';
-import { createShop } from './shop.mjs';
+import { createShop, SKIN_NAMES } from './shop.mjs';
 import { createDailyTower } from './dailytower.mjs';
 import { createSaves } from './saves.mjs';
 import { createAdmin } from './admin.mjs';
@@ -162,7 +162,21 @@ export function createApp({
   const onRated = (rated) => {
     friends.onRated(rated).catch((e) => log.error?.('[friends] обогнал', e));
     social.onRated(rated);
+    // Приглашённый сыграл первый бой — обоим по скину (shop.friendPlayed)
+    for (const id of [rated.winnerId, rated.loserId]) {
+      const got = shop.friendPlayed(id);
+      if (got) friendGift(got);
+    }
   };
+  /** Сообщения о награде за друга: пригласившему и приглашённому. */
+  function friendGift({ hostId, guestId, hostSkin, guestSkin }) {
+    const name = (id) => players.byId(id)?.name ?? 'друг';
+    const what = (skin) => (skin ? `скин «${SKIN_NAMES[skin]}»` : 'коробка со скином');
+    notify(hostId, `🎁 ${name(guestId)} сыграл первый бой — тебе ${what(hostSkin)}! Открой игру, подарок уже там.`)
+      .catch(() => {});
+    notify(guestId, `🎁 Первый бой сыгран! Тебе ${what(guestSkin)}, и ${name(hostId)}, который тебя позвал, тоже получил подарок.`)
+      .catch(() => {});
+  }
   const duels = createDuels({ db, players, analytics, onRated, now, log, notify });
   // Игроки-боты: играют между собой и вызывают людей на дуэли (server/simbots.mjs)
   const simbots = createSimBots({ db, players, duels, analytics, social, now, log, random: simRandom });
