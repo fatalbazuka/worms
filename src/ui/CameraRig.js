@@ -36,6 +36,9 @@
  * - punch() меняет только зум камеры; логический масштаб — this.zoom.
  * - «Обзор» — overviewZoom, не fitZoom: на башне в портрете fitZoom ≈ 1
  *   (= обычный масштаб). Проверки «мы в обзоре?» — только через overviewZoom.
+ * - Запас за краем мира: сверху headroom (небо над шапкой), снизу footroom
+ *   (вода под пультом). Рукой (clampTop с sky) — весь запас; сама камера
+ *   (_applyScrollY) — только чтобы цель вышла из-под шапки или пульта.
  * - Пинч опрашивает pointer1/pointer2; палец, нажатый на HUD (стик, кнопки,
  *   рычаг), в пинч не идёт (_onHud) — иначе ходьба стиком зумила кадр.
  */
@@ -296,6 +299,12 @@ export class CameraRig {
     // на 390x844: башня не влезала на 1 px (tall), ветка ниже не работала, и
     // боец с верхнего этажа стоял под рядом оружия. Опускаем кадр в небо
     // ровно настолько, чтобы цель вышла из-под шапки (не дальше headroom)
+    // Низ — зеркально: у низа мира цель уходила под пульт (стик, рычаг,
+    // «Огонь») — боец на нижнем этаже башни стоял под ним. Опускаем кадр
+    // ниже мира (больше воды) ровно настолько, чтобы цель была над пультом
+    if (this.tall && targetY != null && y >= 0) {
+      want = Math.max(want, Math.min(y - this.visibleH + this.footroom, CFG.WORLD_H - this.visibleH + this.footroom));
+    }
     if (this.freeY && this.tall && targetY != null) {
       want = Math.max(Math.min(want, y - below), Math.min(-this.headroom, want));
     }
@@ -304,15 +313,14 @@ export class CameraRig {
     // и рядом оружия (иначе ходьба с верхнего этажа уводила его под панель)
     if (this.freeY && !this.tall && targetY != null) {
       const base = want;
-      // …и не ниже верха пульта
-      const above = (CFG.FRAME.bottom + CFG.CAM_BOTTOM_PAD) / this.zoom;
+      // …и не ниже верха пульта: цель у низа поднимает её над пультом,
+      // опуская кадр ниже мира (не дальше footroom)
+      const lo = y - this.visibleH + this.footroom, hi = y - below;
       // keep — ведём идущего бойца: кадр стоит, где его поставили, пока боец
       // виден между шапкой и пультом, и сдвигается только у края. Без keep
-      // (начало хода, focus) — обычное место, но бойца под шапкой не прячет
-      const w = keep
-        ? Phaser.Math.Clamp(this.viewTop, y - this.visibleH + above, y - below)
-        : Math.min(base, y - below);
-      want = Phaser.Math.Clamp(w, Math.min(-this.headroom, base), base);
+      // (начало хода, focus) — обычное место, но бойца под шапкой и пультом не прячет
+      const w = Phaser.Math.Clamp(keep ? this.viewTop : base, lo, hi);
+      want = Phaser.Math.Clamp(w, Math.min(-this.headroom, base), this._bottomTop(base));
     }
     this.setViewTop(k >= 1 ? want : this.viewTop + (want - this.viewTop) * k);
   }
@@ -327,9 +335,14 @@ export class CameraRig {
       const base = Math.min(CFG.WORLD_FOCUS_Y - vh / 2, 0);
       // Высокая арена влезла целиком: рукой можно опустить кадр, чтобы
       // верхний этаж вышел из-под шапки; сама камера держит base
-      return this.freeY && sky ? Phaser.Math.Clamp(top, Math.min(-this.headroom, base), base) : base;
+      return this.freeY && sky ? Phaser.Math.Clamp(top, Math.min(-this.headroom, base), this._bottomTop(base)) : base;
     }
-    return Phaser.Math.Clamp(top, sky ? -this.headroom : 0, CFG.WORLD_H - vh);
+    return Phaser.Math.Clamp(top, sky ? -this.headroom : 0, CFG.WORLD_H - vh + (sky ? this.footroom : 0));
+  }
+
+  /** Самый низкий верх кадра у влезшей высокой арены: base или низ мира + footroom. */
+  _bottomTop(base) {
+    return Math.max(base, CFG.WORLD_H - this.visibleH + this.footroom);
   }
 
   /**
@@ -340,6 +353,16 @@ export class CameraRig {
    */
   get headroom() {
     return (CFG.FRAME.top + CFG.CAM_HUD_TOP + CFG.CAM_SKY) / this.zoom;
+  }
+
+  /**
+   * Сколько воды под миром можно показать — зеркало headroom. Низ экрана
+   * закрыт пультом (стик, рычаг, «Огонь») и рамкой Telegram: упрись камера
+   * в низ мира, боец на нижнем этаже башни стоял бы под пультом. Сама
+   * камера уходит в этот запас, только когда цель иначе была бы под пультом.
+   */
+  get footroom() {
+    return (CFG.FRAME.bottom + CFG.CAM_BOTTOM_PAD) / this.zoom;
   }
 
   // ------------------------------------------------------------ протяжка
