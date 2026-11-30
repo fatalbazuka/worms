@@ -172,8 +172,10 @@ await A.evaluate(() => {
   m.topFrom = 'tab';
   m.showTop('rating', 'friends');
 });
-await A.waitForFunction(() => Boolean(window.__WORMS__.scene.getScene('Menu').buttonHandlers?.['duel-tg812']), null, { timeout: 15000 });
-await A.evaluate(() => window.__WORMS__.scene.getScene('Menu').buttonHandlers['duel-tg812']());
+// Друзья в списке — под публичным id (Telegram ID чужих наружу не уходит)
+const boryaBtn = `duel-${db.prepare("select pub_id from player where id = 'tg812'").get()?.pub_id}`;
+await A.waitForFunction((k) => Boolean(window.__WORMS__.scene.getScene('Menu').buttonHandlers?.[k]), boryaBtn, { timeout: 15000 });
+await A.evaluate((k) => window.__WORMS__.scene.getScene('Menu').buttonHandlers[k](), boryaBtn);
 await A.waitForFunction(() => window.__WORMS__.scene.getScene('Menu').section === window.__WORMS__.scene.getScene('Menu').showDuels
   && /ходит первым/.test(window.__WORMS__.scene.getScene('Menu').duelNoteText?.text ?? ''), null, { timeout: 15000 });
 const duelId = db.prepare("select id from duel where p1 = 'tg812' and p2 = 'tg811' order by id desc").get()?.id;
