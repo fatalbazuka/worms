@@ -575,6 +575,10 @@ check('«твой ход» бот не пишет', !calls('sendMessage').some((
   check('промокод: SKIPPER77 даёт 3 коробки, повтор и чужой код — отказ',
     r1.status === 200 && r1.data.boxes === 3 && r1.data.owned.boxes >= 3 && r2.status === 409 && r3.status === 404,
     `${r1.status} ${JSON.stringify(r1.data)?.slice(0, 80)} ${r2.status} ${r3.status}`);
+  const r6 = await call('POST', '/api/promo', { code: 'SKIPPER95' }, B);
+  check('промокод: SKIPPER95 даёт легендарный скин «Шкипер» (только по коду)',
+    r6.status === 200 && r6.data.skin === 'penguin' && r6.data.owned.skins.includes('penguin'),
+    `${r6.status} ${JSON.stringify(r6.data)?.slice(0, 120)}`);
   check('промокод: админ заводит в боте, лимит активаций работает, игрок вводит и через /promo',
     /FRIENDS1/.test(made) && r4.status === 200 && r4.data.boxes === 2 && r5.status === 410 && viaBot.includes('активирован'),
     `${made.slice(0, 60)} | ${r4.status} ${r5.status} | ${viaBot.slice(0, 60)}`);
@@ -1052,6 +1056,19 @@ check('«твой ход» бот не пишет', !calls('sendMessage').some((
   check('«⚔️ ДУЭЛЬ»: соперник по силе одним тапом (бот, если живых нет), ходит нажавший',
     rnd.status === 200 && rnd.data.duel.myTurn === true && bots.some((b) => b.pub_id === rnd.data.duel.opponent?.id),
     `${rnd.status} ${JSON.stringify(rnd.data?.duel?.opponent)}`);
+  // Слоты: с ботами у человека не больше 2 дуэлей, и они не мешают вызвать друга
+  const F = (await call('POST', '/api/telegram', { initData: await signInitData({
+    query_id: 'q', user: { id: 9102, first_name: 'Друг' }, auth_date: String(Math.floor(clock / 1000)) }, BOT) })).data;
+  const freeBot = bots.find((b) => !sdb.prepare(`select 1 from duel where status in ('open', 'active') and (p1 = ? or p2 = ?)`).get(b.id, b.id));
+  const toFriend = await call('POST', '/api/duels', { opponent: F.player.id }, H.token);
+  const toBot = await call('POST', '/api/duels', { opponent: freeBot.pub_id }, H.token);
+  const rnd3 = await call('POST', '/api/duels', { random: true }, H.token);
+  check('слоты: третьей дуэли с ботом нет (бот «занят»), а друга вызвать можно',
+    rnd3.status === 404 && toBot.status === 409 && /уже 5 дуэлей/.test(toBot.data.error) && toFriend.status === 200,
+    `${rnd3.status} ${toBot.status} ${toBot.data?.error} ${toFriend.status}`);
+  // Потолок: задранный рейтинг бота опускается до потолка уровня
+  const strong = bots.find((b) => b.sim === 'strong');
+  sdb.prepare('update player set rating = 1600 where id = ?').run(strong.id);
   // Выключатель у админа: hide — боты не играют и не видны в топе
   await shook({ message: { from: { id: ADMIN }, chat: { id: ADMIN, type: 'private' }, text: '/simbots hide' } });
   const rep = calls('sendMessage').at(-1)?.params.text ?? '';
@@ -1061,6 +1078,9 @@ check('«твой ход» бот не пишет', !calls('sendMessage').some((
   const listAfter = topAfter.top ?? topAfter.items ?? topAfter.players ?? [];
   check('/simbots hide: сводка админу, боты не играют и не видны в топе',
     /Боты: hide/.test(rep) && sum() === g1 && !listAfter.some((p) => bots.some((b) => b.id === p.id)), rep.slice(0, 80));
+  const caps = sdb.prepare('select sim, max(rating) as r from player where sim is not null group by sim').all();
+  check('боты: рейтинг не выше потолка уровня (и при выключенных ботах)',
+    caps.every((c) => c.r <= { weak: 1050, mid: 1200, strong: 1350 }[c.sim]), JSON.stringify(caps));
   clock = realNow;
   ssrv.close();
   sdb.close();

@@ -52,7 +52,7 @@ export const RARITY_ORDER = ['common', 'rare', 'epic', 'legendary'];
 /** Цена скина за монеты (классический бесплатный — 0). */
 export function skinPrice(id) {
   const s = SKIN_BY_ID[id];
-  if (!s || s.id === DEFAULT_SKIN || s.chapter) return 0;   // за главу — не продаётся
+  if (!s || s.id === DEFAULT_SKIN || s.chapter || s.promo) return 0;   // за главу и по промокоду — не продаётся
   return RARITY[s.rarity]?.price ?? 0;
 }
 
@@ -88,10 +88,13 @@ export const SKINS = [
   { id: 'frostdandy', name: 'Модник', sheet: 'skin_frostdandy', rarity: 'legendary', chapter: 'glacier' },
   { id: 'hothead', name: 'Огнеголовый', sheet: 'skin_hothead', rarity: 'legendary', chapter: 'crater' },
   { id: 'rocketeer', name: 'Ракетчик', sheet: 'skin_rocketeer', rarity: 'legendary', chapter: 'space' },
+  // Только по промокоду (promo): не в коробках и не продаётся. Код заводит
+  // миграция или админ (/newpromo КОД скин=id); сервер знает их в PROMO_SKIN_IDS
+  { id: 'penguin', name: 'Шкипер', sheet: 'skin_penguin', rarity: 'legendary', promo: true },
 ];
 
-/** Что может выпасть из коробки: все, кроме стартового и скинов за главы. */
-export const BOX_SKINS = SKINS.filter((s) => s.id !== DEFAULT_SKIN && !s.chapter);
+/** Что может выпасть из коробки: все, кроме стартового, скинов за главы и по промокоду. */
+export const BOX_SKINS = SKINS.filter((s) => s.id !== DEFAULT_SKIN && !s.chapter && !s.promo);
 
 export const SKIN_BY_ID = Object.fromEntries(SKINS.map((s) => [s.id, s]));
 

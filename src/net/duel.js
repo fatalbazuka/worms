@@ -91,6 +91,8 @@ export function duelMatch(duel) {
       ...((duel.rules ?? 1) >= 3 ? {} : { tactics: false, hook: 3, walk: null }),
       // Ступеньки и трос 560 — с правил 4: у начатых раньше карта и трос прежние
       ...((duel.rules ?? 1) >= 4 ? {} : { climb: false, hookRangePx: 470 }),
+      // Два троса за ход — с правил 5; начатые на правилах 3–4 — с одним
+      ...([3, 4].includes(duel.rules ?? 1) ? { hook: 1 } : {}),
     },
   };
 }

@@ -292,8 +292,8 @@ export class ShopPart {
       // Закрытый: цена в монетах цветом редкости; тап — окно покупки
       const chapter = skin.chapter && CHAPTERS.find((c) => c.id === skin.chapter);
       this.items.push(this.add.text(x, y + ch / 2 - 16,
-        owned ? (on ? 'надет' : skin.name) : chapter ? `за главу «${chapter.title}»` : `${skinPrice(skin.id)} 🪙`,
-        font(chapter && !owned ? 14 : 17, 800, on ? '#2a1c06' : rar.color)).setOrigin(0.5));
+        owned ? (on ? 'надет' : skin.name) : chapter ? `за главу «${chapter.title}»` : skin.promo ? 'по промокоду' : `${skinPrice(skin.id)} 🪙`,
+        font((chapter || skin.promo) && !owned ? 14 : 17, 800, on ? '#2a1c06' : rar.color)).setOrigin(0.5));
       plate.setInteractive({ useHandCursor: true });
       if (owned) plate.on('pointerup', () => { if (this._dragging) return; haptic('select'); equipSkin(skin.id); this.showSkins(); });
       else if (chapter) {
@@ -302,6 +302,9 @@ export class ShopPart {
           haptic('select');
           this._toast(`Пройди главу «${chapter.title}» в «Подъёме» — скин твой`, { color: '#ffd166', hold: 2200 });
         });
+      } else if (skin.promo) {
+        // Только по промокоду — тап открывает ввод кода
+        plate.on('pointerup', () => { if (this._dragging) return; haptic('select'); this._askPromo(); });
       } else plate.on('pointerup', () => { if (this._dragging) return; haptic('select'); this._skinOffer(skin); });
       this.buttons[`skin-${skin.id}`] = { x, y: y + this.oy, w: cw - 10, h: ch, enabled: true };
     });
@@ -337,10 +340,14 @@ export class ShopPart {
     }).then(() => {
       if (!got) return;
       if (got.owned) applyServerOwned(got.owned);
+      // Скин по коду — сразу надеть: ради него код и вводили
+      const skin = got.skin && SKIN_BY_ID[got.skin];
+      if (skin && skinState().owned.includes(skin.id)) equipSkin(skin.id);
       notePromo();
       haptic('win');
       (this.section === this.showShop ? this.showShop : this.showSkins).call(this);
-      const parts = [got.boxes && `коробок: ${got.boxes}`, got.coins && `монет: ${got.coins}`].filter(Boolean).join(' · ');
+      const parts = [got.boxes && `коробок: ${got.boxes}`, got.coins && `монет: ${got.coins}`,
+        skin && `скин «${skin.name}»`].filter(Boolean).join(' · ');
       const t = this.add.text(this.W / 2, 120, `🎁 ${parts}`, font(30, 800, UI.accent)).setOrigin(0.5).setScale(0.4);
       this.items.push(t);
       this.tweens.add({ targets: t, scale: 1, duration: 300, ease: 'Back.easeOut' });

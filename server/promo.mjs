@@ -7,11 +7,13 @@
  * (/api/shop → owned).
  *
  * Код хранится в нижнем регистре: «SKIPPER77» и «skipper77» — одно и то же.
+ * Коды из миграций: skipper77 (3 коробки, миграция 9), skipper95 (скин
+ * «Шкипер», только по коду — shop.PROMO_SKIN_IDS, миграция 25).
  * Активируют в игре (POST /api/promo, лимит promo) и боту (/promo КОД);
  * заводят админ (/newpromo, админка). Ошибки — {ok:false, status, error}.
  */
 import { tx } from './db.mjs';
-import { SKIN_IDS } from './shop.mjs';
+import { SKIN_IDS, PROMO_SKIN_IDS } from './shop.mjs';
 
 const CODE_RE = /^[a-z0-9_-]{3,32}$/;
 
@@ -46,7 +48,7 @@ export function createPromos({ db, now = () => Date.now() }) {
     const b = Math.max(0, Math.min(99, Math.floor(Number(boxes) || 0)));
     const m = Math.max(0, Math.min(100000, Math.floor(Number(coins) || 0)));
     const s = skin ? String(skin) : null;
-    if (s && !SKIN_IDS.includes(s)) return { ok: false, error: 'нет такого скина' };
+    if (s && !SKIN_IDS.includes(s) && !PROMO_SKIN_IDS.includes(s)) return { ok: false, error: 'нет такого скина' };
     if (!b && !m && !s) return { ok: false, error: 'код ничего не даёт: укажи коробки, монеты или скин' };
     if (q.get.get(c)) return { ok: false, error: 'такой код уже есть' };
     const lim = Math.floor(Number(maxUses) || 0) || null;
