@@ -452,6 +452,12 @@ const MIGRATIONS = [
   `
   alter table player add column blocked_at integer;
   `,
+  // 24: какой бот вызвал человека (simbots: не больше BOT_CHALLENGES_PER_DAY
+  // вызовов людям в день на каждого бота)
+  `
+  alter table sim_challenge add column bot_id text;
+  create index if not exists sim_challenge_bot on sim_challenge (bot_id, at);
+  `,
 ];
 
 export function openDb(path) {

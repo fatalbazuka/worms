@@ -8,7 +8,8 @@
  *   — между собой: партия не разыгрывается, считается только итог — по
  *     силе уровня и рейтингу, как обычная дуэль (Эло, победы, серии);
  *   — с людьми: бот вызывает на дуэль новичка или того, у кого нет ни одной
- *     идущей дуэли, не чаще раза в сутки на человека. Слабый бот — новичку,
+ *     идущей дуэли, не чаще раза в сутки на человека и не больше
+ *     BOT_CHALLENGES_PER_DAY (одного) вызова людям в день от каждого бота. Слабый бот — новичку,
  *     иначе — ближайший по рейтингу. Дальше это обычная дуэль на рейтинг
  *     (server/duels.mjs): ход бота наступает через несколько минут, и его
  *     разыгрывает у себя игра соперника — тем же ИИ, что в бою с ботом.
@@ -60,6 +61,8 @@ const PLAY_FROM = DAY_FROM, PLAY_TO = DAY_TO;
 const HUMAN_SHARE = 0.4;
 /** Не больше стольких вызовов людям в день на всех ботов. */
 const HUMANS_PER_DAY = 40;
+/** Каждый бот предлагает людям не больше стольких дуэлей в день. */
+export const BOT_CHALLENGES_PER_DAY = 1;
 /** Вызванный человек снова может получить вызов от бота через столько. */
 const CHALLENGE_GAP = 24 * 3600_000;
 /** Кого вызывать: заходил в игру за последние столько. */
@@ -83,7 +86,8 @@ export function createSimBots({ db, players, duels, analytics, social = null, no
         and not exists (select 1 from duel d where (d.p1 = p.id or d.p2 = p.id) and d.status in ('open', 'active'))
         and not exists (select 1 from sim_challenge c where c.player_id = p.id and c.at > $gap)
       order by random() limit 20`),
-    challenged: db.prepare('insert or replace into sim_challenge (player_id, at) values (?, ?)'),
+    challenged: db.prepare('insert or replace into sim_challenge (player_id, at, bot_id) values (?, ?, ?)'),
+    botChallengesToday: db.prepare('select count(*) as n from sim_challenge where bot_id = ? and at >= ?'),
     challengesToday: db.prepare('select count(*) as n from sim_challenge where at >= ?'),
   };
 
@@ -139,17 +143,22 @@ export function createSimBots({ db, players, duels, analytics, social = null, no
   function challengeHuman(bot, bots) {
     if (q.challengesToday.get(dayStartMs()).n >= HUMANS_PER_DAY) return false;
     const t = now();
+    const dayStart = dayStartMs();
+    // Кто из ботов сегодня ещё не исчерпал вызовы людям (BOT_CHALLENGES_PER_DAY)
+    const fresh = new Set(bots.filter((b) => q.botChallengesToday.get(b.id, dayStart).n < BOT_CHALLENGES_PER_DAY).map((b) => b.id));
+    if (!fresh.size) return false;
     const list = q.humans.all({ active: t - ACTIVE_MS, gap: t - CHALLENGE_GAP });
     for (const h of list) {
       const newbie = h.wins + h.losses < 5;
       // Новичку — слабый бот; остальным — ближайший по рейтингу (этот или другой с запасом партий)
-      const pool = bots.filter((b) => b.left > 0 && (!newbie || b.sim === 'weak'));
+      const pool = bots.filter((b) => b.left > 0 && fresh.has(b.id) && (!newbie || b.sim === 'weak'));
       if (!pool.length) continue;
       const pick = newbie ? (pool.find((b) => b.id === bot.id) ?? pool[0])
         : pool.reduce((best, b) => (Math.abs(b.rating - h.rating) < Math.abs(best.rating - h.rating) ? b : best));
       const r = duels.create(pick, { opponent: h.id, theyFirst: true });
       if (!r?.duel || r.existing) continue;
-      q.challenged.run(h.id, t);
+      q.challenged.run(h.id, t, pick.id);
+      fresh.delete(pick.id);
       q.played.run(t, pick.id);
       pick.left--;
       return true;
