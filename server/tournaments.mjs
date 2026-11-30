@@ -47,9 +47,11 @@ const ROOM_ABC = 'ABCDEFGHJKLMNPQRSTUVWXY23456789';   // без Z: Z — бои 
  * @param {(playerId: string, text: string, opts?: {tour?: number}) => Promise<any>} o.notify сообщение игроку (бот)
  * @param {(chargeId: string, playerId: string) => Promise<boolean>} o.refund вернуть взнос звёздами
  * @param {(t: object, winnerId: string|null) => void} o.onFinish турнир окончен (турнир недели — приз)
+ * @param {(id: string, viewerId: string|null) => string|null} o.idFor id игрока в ответе игроку viewerId
+ *   (players.idFor: чужие — публичный id, свой — как есть)
  */
 export function createTournaments({ db, now = () => Date.now(), notify = async () => {}, refund = async () => false,
-  notifyAdmins = async () => {}, matchWindow = MATCH_WINDOW, onFinish = () => {}, log = console }) {
+  notifyAdmins = async () => {}, matchWindow = MATCH_WINDOW, onFinish = () => {}, log = console, idFor = (id) => id }) {
   const q = {
     t: db.prepare('select * from tournament where id = ?'),
     tAdd: db.prepare(`insert into tournament (name, size, fee, starts_at, created_at)
@@ -104,10 +106,11 @@ export function createTournaments({ db, now = () => Date.now(), notify = async (
   const tellAdmins = (text) => { try { return Promise.resolve(notifyAdmins(text)).catch(quiet); } catch (e) { return Promise.resolve(quiet(e)); } };
 
   const name = (id) => (id ? q.player.get(id)?.name ?? 'игрок' : null);
-  const playerView = (id) => {
+  /** Игрок турнира для игрока meId (чужой — под публичным id). */
+  const playerView = (id, meId = null) => {
     if (!id) return null;
     const p = q.player.get(id);
-    return p ? { id: p.id, name: p.name, photo: p.photo } : null;
+    return p ? { id: idFor(p.id, meId), name: p.name, photo: p.photo } : null;
   };
 
   function newRoom() {
@@ -282,7 +285,7 @@ export function createTournaments({ db, now = () => Date.now(), notify = async (
     const m = q.mByRoom.get(String(room ?? '').toUpperCase());
     if (!m) return null;
     if (m.p1 !== playerId && m.p2 !== playerId) return { status: 'tournament', error: 'это не твой матч' };
-    if (m.status !== 'pending') return { status: 'tournament', match: m.status, winner: m.winner };
+    if (m.status !== 'pending') return { status: 'tournament', match: m.status, winner: m.winner ? idFor(m.winner, playerId) : null };
     const claim = won ? 'win' : 'loss';
     if (m.p1 === playerId) q.mClaim1.run(claim, m.id); else q.mClaim2.run(claim, m.id);
     const cur = q.m.get(m.id);
@@ -298,7 +301,7 @@ export function createTournaments({ db, now = () => Date.now(), notify = async (
     const winner = cur.p1_claim === 'win' ? m.p1 : m.p2;
     q.mDone.run(winner, now(), m.id);
     advance(q.m.get(m.id));
-    return { status: 'tournament', match: 'done', winner };
+    return { status: 'tournament', match: 'done', winner: idFor(winner, playerId) };
   }
 
   /** Решение админа по спорному или зависшему матчу: 1 или 2. */
@@ -343,7 +346,7 @@ export function createTournaments({ db, now = () => Date.now(), notify = async (
       startsAt: t.starts_at, startedAt: t.started_at, finishedAt: t.finished_at,
       count: q.count.get(t.id).n,
       joined: meId ? Boolean(q.entry.get(t.id, meId)) : false,
-      winner: playerView(t.winner),
+      winner: playerView(t.winner, meId),
     };
   }
 
@@ -358,7 +361,8 @@ export function createTournaments({ db, now = () => Date.now(), notify = async (
     for (const m of q.mOf.all(tid)) {
       (rounds[m.round - 1] ??= []).push({
         id: m.id, round: m.round, slot: m.slot, status: m.status,
-        p1: playerView(m.p1), p2: playerView(m.p2), winner: m.winner, deadline: m.deadline,
+        p1: playerView(m.p1, meId), p2: playerView(m.p2, meId), winner: m.winner ? idFor(m.winner, meId) : null,
+        deadline: m.deadline,
       });
     }
     let my = null;
@@ -370,13 +374,13 @@ export function createTournaments({ db, now = () => Date.now(), notify = async (
         const mine = m.p1 === meId ? m.p1_claim : m.p2_claim;
         my = {
           matchId: m.id, room: m.room, round: m.round, status: m.status, deadline: m.deadline,
-          opponent: playerView(m.p1 === meId ? m.p2 : m.p1), reported: mine ?? null,
+          opponent: playerView(m.p1 === meId ? m.p2 : m.p1, meId), reported: mine ?? null,
         };
       }
     }
     return {
       ...summary(t, meId),
-      players: q.players.all(tid).map((p) => ({ id: p.id, name: p.name, photo: p.photo })),
+      players: q.players.all(tid).map((p) => ({ id: idFor(p.id, meId), name: p.name, photo: p.photo })),
       rounds, my,
     };
   }
@@ -384,7 +388,7 @@ export function createTournaments({ db, now = () => Date.now(), notify = async (
   function historyFor(playerId, limit = 20) {
     return q.history.all(playerId, playerId, limit).map((m) => ({
       kind: 'tournament', at: m.settled_at, won: m.winner === playerId,
-      opponent: playerView(m.p1 === playerId ? m.p2 : m.p1),
+      opponent: playerView(m.p1 === playerId ? m.p2 : m.p1, playerId),
       note: `${m.tname}, раунд ${m.round}`,
     }));
   }

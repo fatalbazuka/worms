@@ -78,7 +78,7 @@ export function createSimBots({ db, players, duels, analytics, social = null, no
     setting: db.prepare('select value from setting where key = ?'),
     setSetting: db.prepare('insert or replace into setting (key, value) values (?, ?)'),
     humans: db.prepare(`select p.* from player p
-      where p.sim is null and p.tg_id is not null and p.banned_at is null and p.remind = 1
+      where p.sim is null and p.tg_id is not null and p.banned_at is null and p.remind = 1 and p.blocked_at is null
         and p.app_at is not null and p.seen_at > $active
         and not exists (select 1 from duel d where (d.p1 = p.id or d.p2 = p.id) and d.status in ('open', 'active'))
         and not exists (select 1 from sim_challenge c where c.player_id = p.id and c.at > $gap)

@@ -101,9 +101,11 @@ export function createShop({ db, now = () => Date.now() }) {
   function referral(newcomer, startParam, players, duelHost = null) {
     // Приглашение на шахматную партию — тоже приглашение: пришёл по ссылке
     // на партию (duel_КОД) — подарок тому, кто её создал (duelHost)
-    const m = /^ref_(\d{1,15})$/.exec(String(startParam ?? ''));
+    // ref_<Telegram ID> — так ссылку строит выкаченный клиент; ref_<публичный
+    // id> (players.publicId) — без Telegram ID в ссылке
+    const m = /^ref_(\d{1,15}|p[0-9a-f]{16})$/.exec(String(startParam ?? ''));
     if (!m && !duelHost) return null;
-    const host = m ? players.byId(`tg${m[1]}`) : players.byId(duelHost);
+    const host = m ? (/^\d/.test(m[1]) ? players.byId(`tg${m[1]}`) : players.resolve(m[1])) : players.byId(duelHost);
     if (!host || host.id === newcomer.id) return null;
     if (q.refCount.get(host.id).n >= REF_LIMIT) return null;
     if (q.referred.run(host.id, newcomer.id).changes === 0) return null;

@@ -14,7 +14,7 @@
  * Напоминание. Вечером (с REMIND_HOUR до DAY_TO по часовому поясу бота)
  * бот пишет тем, кто вчера заходил, а сегодня ещё нет: серия сгорит в
  * полночь. Не чаще раза в день, только с серией и только тем, кто не
- * отписался (/mute). Что ещё бот пишет сам — перечень в шапке server/bot.mjs.
+ * отписался (/mute) и не заблокировал бота (blocked_at). Что ещё бот пишет сам — перечень в шапке server/bot.mjs.
  *
  * День — строка YYYY-MM-DD в поясе бота: «сегодня» у сервера и в отчёте
  * одно и то же для всех игроков. Отсюда же hourOf() и isDaytime() — «день»
@@ -56,7 +56,7 @@ export function createAnalytics({ db, now = () => Date.now(), tz = 'Europe/Mosco
     seenOn: db.prepare('select 1 from event where player_id = ? and day = ? limit 1'),
     due: db.prepare(`
       select p.* from player p
-      where p.tg_id is not null and p.remind = 1 and coalesce(p.reminded_day, '') != ?
+      where p.tg_id is not null and p.remind = 1 and p.blocked_at is null and coalesce(p.reminded_day, '') != ?
         and p.last_streak >= 1
         and exists (select 1 from event e where e.player_id = p.id and e.day = ?)
         and not exists (select 1 from event e where e.player_id = p.id and e.day = ?)

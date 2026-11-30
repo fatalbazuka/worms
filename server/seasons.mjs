@@ -144,7 +144,7 @@ export function createSeasons({ db, notify = async () => null, post = () => {}, 
           titles.unshift({ title: r.title, at: t });
           q.titles.run(JSON.stringify(titles.slice(0, 20)), p.id);
         }
-        if (p.tg_id) prizes.push({ id: p.id, rank, muted: !p.remind, ...r });
+        if (p.tg_id) prizes.push({ id: p.id, rank, muted: !p.remind || p.blocked_at != null, ...r });
         if (rank === 1) post('season', p.id, `🏆 ${p.name} — чемпион сезона ${s.id}`);
       });
       q.reset.run(RESET);

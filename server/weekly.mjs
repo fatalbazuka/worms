@@ -27,7 +27,7 @@ export function createWeekly({ db, tournaments, shop, notify = async () => null,
   const q = {
     since: db.prepare('select id from tournament where name like ? and created_at >= ? limit 1'),
     recipients: db.prepare(`select id from player
-                            where tg_id is not null and banned_at is null and remind = 1`),
+                            where tg_id is not null and banned_at is null and remind = 1 and blocked_at is null`),
   };
 
   /** Момент «день y-m-d, час h» в поясе бота, мс. */

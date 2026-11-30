@@ -17,6 +17,7 @@ const { check, failures } = checker();
 
 // --- поддельный Telegram: запоминает вызовы, отвечает как настоящий ---
 const tgCalls = [];
+const tgBlocked = new Set();      // chat_id, заблокировавшие бота: на них — 403, как у настоящего
 const fakeTg = createServer((req, res) => {
   let body = '';
   req.on('data', (c) => { body += c; });
@@ -24,6 +25,11 @@ const fakeTg = createServer((req, res) => {
     const method = req.url.split('/').pop();
     const params = body ? JSON.parse(body) : {};
     tgCalls.push({ method, params });
+    if (tgBlocked.has(params.chat_id)) {
+      res.writeHead(403, { 'content-type': 'application/json' })
+        .end(JSON.stringify({ ok: false, error_code: 403, description: 'Forbidden: bot was blocked by the user' }));
+      return;
+    }
     const result = {
       getMe: { id: 1, is_bot: true, username: 'worms_test_bot' },
       createInvoiceLink: `https://t.me/$invoice-${tgCalls.length}`,
@@ -119,7 +125,10 @@ await new Promise((res) => setTimeout(res, 300));
 check('о начале турнира бот написал каждому', calls('sendMessage').filter((x) => /соперник/.test(x.params.text)).length === 4);
 
 // Матч 1: оба отчитались согласно
-const tok = { [a.player.id]: a.token, [b.player.id]: b.token, [c.player.id]: c.token, [d.player.id]: d.token };
+// Чужие игроки в ответах — под публичным id (players.publicId), свой — под настоящим:
+// токен ищем по обоим, а id сравниваем через resolve
+const tok = Object.fromEntries([a, b, c, d].flatMap((p) => [[p.player.id, p.token], [p.player.publicId, p.token]]));
+const realId = (x) => app.players.resolve(x)?.id ?? null;
 const m1 = t.rounds[0][0];
 const room1 = (await call('GET', `/api/tournaments/${tid}`, null, tok[m1.p1.id])).data.tournament.my.room;
 await call('POST', '/api/result', { room: room1, seed: 1, opponent: m1.p2.id, won: true }, tok[m1.p1.id]);
@@ -127,7 +136,7 @@ r = await call('POST', '/api/result', { room: room1, seed: 1, opponent: m1.p1.id
 const loserView = (await call('GET', `/api/tournaments/${tid}`, null, tok[m1.p2.id])).data.tournament.my;
 check('проигравший видит, что выбыл', loserView?.eliminated === true && loserView.round === 1, JSON.stringify(loserView));
 check('матч турнира засчитан, рейтинг Эло он не трогает', r.data.status === 'tournament' && r.data.match === 'done'
-  && r.data.winner === m1.p1.id);
+  && realId(r.data.winner) === realId(m1.p1.id));
 
 // Матч 2: отчитался только победитель — после окна матча он проходит
 const m2 = t.rounds[0][1];
@@ -142,7 +151,7 @@ check('неявка: не отчитавшийся соперник выбыва
 // Финал
 const fin = t.rounds[1][0];
 const roomF = (await call('GET', `/api/tournaments/${tid}`, null, tok[fin.p1.id])).data.tournament.my.room;
-const ratingBefore = app.players.byId(fin.p1.id).rating;
+const ratingBefore = app.players.resolve(fin.p1.id).rating;
 await call('POST', '/api/result', { room: roomF, seed: 3, opponent: fin.p2.id, won: true }, tok[fin.p1.id]);
 await call('POST', '/api/result', { room: roomF, seed: 3, opponent: fin.p1.id, won: false }, tok[fin.p2.id]);
 t = (await call('GET', `/api/tournaments/${tid}`, null, a.token)).data.tournament;
@@ -409,7 +418,8 @@ check('«твой ход» бот не пишет', !calls('sendMessage').some((
   await call('PUT', '/api/save', { key: 'worms.skins.v1', value: JSON.stringify({ owned: ['classic', 'ninja'], equipped: 'ninja' }) }, a.token);
   await call('PUT', '/api/save', { key: 'worms.skins.v1', value: '{битый' }, b.token);
   const top = await call('GET', '/api/top?limit=10');
-  const ra = top.data.players.find((r) => r.id === a.player.id), rb = top.data.players.find((r) => r.id === b.player.id);
+  // Без входа в топе все под публичным id: Telegram ID не виден
+  const ra = top.data.players.find((r) => r.id === a.player.publicId), rb = top.data.players.find((r) => r.id === b.player.publicId);
   check('топ отдаёт надетый скин; битая копия — обычный смайлик, топ не падает',
     top.status === 200 && ra?.skin === 'ninja' && rb?.skin === 'classic', JSON.stringify({ ra: ra?.skin, rb: rb?.skin }));
 }
@@ -452,10 +462,10 @@ check('«твой ход» бот не пишет', !calls('sendMessage').some((
       && giftMsg?.chat_id === 91 && /подарок/.test(giftMsg?.text ?? '') && bad.status === 400,
     JSON.stringify({ before, after }));
   // Бан: игра не пускает, из топа пропадает; админа забанить нельзя; разбан возвращает
-  const topBefore = (await call('GET', '/api/top?limit=50')).data.players.some((p) => p.id === victim.player.id);
+  const topBefore = (await call('GET', '/api/top?limit=50')).data.players.some((p) => realId(p.id) === victim.player.id);
   await call('POST', '/api/admin/ban', { id: victim.player.id, ban: true }, T);
   const blocked = await call('GET', '/api/me', null, victim.token);
-  const topBanned = (await call('GET', '/api/top?limit=50')).data.players.some((p) => p.id === victim.player.id);
+  const topBanned = (await call('GET', '/api/top?limit=50')).data.players.some((p) => realId(p.id) === victim.player.id);
   const relogin = await call('POST', '/api/telegram', { initData: await signed({ id: 91, first_name: 'Игрок91' }) });
   const selfBan = await call('POST', '/api/admin/ban', { id: `tg${ADMIN}`, ban: true }, T);
   await call('POST', '/api/admin/ban', { id: victim.player.id, ban: false }, T);
@@ -606,6 +616,8 @@ check('«твой ход» бот не пишет', !calls('sendMessage').some((
     return { token: r.data?.token, player: r.data?.player };
   };
   const db = fdb;
+  // Друзья и знакомые в списке — под публичным id, сам игрок — под своим
+  const realId = (x) => fapp.players.resolve(x)?.id ?? null;
   const realNow = clock;
   clock = Date.UTC(2026, 10, 20, 10, 0);            // 20 ноября, 13:00 МСК — днём бот пишет
   const host = await login(6001, 'Хозяин');
@@ -621,14 +633,14 @@ check('«твой ход» бот не пишет', !calls('sendMessage').some((
   await call('POST', '/api/result', { room: 'FRND02', seed: 1, opponent: host.player.id, won: true }, spat.token);
   await duel(foe, far, 'FRND03');
   const mine = (await call('GET', '/api/friends', null, host.token)).data;
-  const ids = mine.friends.map((f) => f.id);
+  const ids = mine.friends.map((f) => realId(f.id));
   const ratings = mine.friends.map((f) => f.rating);
   check('друзья: позванный и соперник по бою на рейтинг, сам игрок с местом; спорный бой и друг друга — нет',
     ids.length === 3 && ids.includes(guest.player.id) && ids.includes(foe.player.id) && ids.includes(host.player.id)
       && !ids.includes(spat.player.id) && !ids.includes(far.player.id)
       && ratings.every((x, i) => !i || ratings[i - 1] >= x) && mine.place === 1 && mine.friends[0].me === true
       && mine.total === 3 && mine.friends.every((f) => f.skin && f.place && f.seenAt), JSON.stringify(mine));
-  const theirs = (await call('GET', '/api/friends', null, guest.token)).data.friends.map((f) => f.id);
+  const theirs = (await call('GET', '/api/friends', null, guest.token)).data.friends.map((f) => realId(f.id));
   check('друзья взаимны: позвавший — друг позванного', theirs.length === 2 && theirs.includes(host.player.id));
 
   // Гость выше хозяина; хозяин выигрывает — и обгоняет его
@@ -659,12 +671,13 @@ check('«твой ход» бот не пишет', !calls('sendMessage').some((
   // Знакомые: друзья друзей — Гостю виден Соперник (он сыграл с Хозяином), через кого — тоже
   {
     const fr = (await call('GET', '/api/friends', null, guest.token)).data;
-    const k = fr.known?.find((x) => x.id === foe.player.id);
+    const k = fr.known?.find((x) => x.id === foe.player.publicId);
     check('знакомые: друг твоего друга виден с пометкой, через кого; сам друг и ты — не в знакомых',
-      Boolean(k) && k.via === 'Хозяин' && !fr.known.some((x) => x.id === host.player.id || x.id === guest.player.id),
+      Boolean(k) && k.via === 'Хозяин' && !fr.known.some((x) => [host.player.id, guest.player.id].includes(realId(x.id))),
       JSON.stringify(fr.known?.map((x) => [x.name, x.via])));
   }
-  let ch = await call('POST', '/api/friends/challenge', { id: guest.player.id, room: 'ZWFR12' }, host.token);
+  // Друга зовут по публичному id из списка; повтор — по прежнему tg-id (выкаченный клиент)
+  let ch = await call('POST', '/api/friends/challenge', { id: guest.player.publicId, room: 'ZWFR12' }, host.token);
   const inv = calls('sendMessage').at(-1)?.params;
   check('«Вызвать»: бот пишет другу, кнопка — сразу в комнату башни',
     ch.data?.sent === true && inv?.chat_id === 6002 && inv.reply_markup.inline_keyboard[0][0].web_app.url.endsWith('?room=ZWFR12'),
@@ -732,14 +745,16 @@ check('«твой ход» бот не пишет', !calls('sendMessage').some((
   const noCode = await call('POST', '/api/duels', { code: 'ZZZZZ' }, B.token);
   check('код игрока: пять знаков, не меняется; по коду — дуэль, свой код и чужой несуществующий — отказ',
     /^[A-Z2-9]{5}$/.test(meC.code ?? '') && meC2.code === meC.code && byCode.status === 200
-      && byCode.data.duel.opponent?.id === C.player.id && byCode.data.duel.myTurn === false
+      && byCode.data.duel.opponent?.id === C.player.publicId && byCode.data.duel.myTurn === false
       && ownCode.status === 400 && noCode.status === 404, `${meC.code} ${byCode.status} ${ownCode.status} ${noCode.status}`);
   await call('POST', `/api/duels/${byCode.data.duel.id}/resign`, null, B.token);
-  r = await call('POST', '/api/duels', { opponent: B.player.id }, A.token);
+  // Соперник — по публичному id (как из рейтинга); выше C — по прежнему tg-id
+  r = await call('POST', '/api/duels', { opponent: B.player.publicId }, A.token);
   const d1 = r.data?.duel;
   const bView = (await call('GET', '/api/duels', null, B.token)).data;
   check('дуэль с другом: создатель ходит первым, у друга — «ждём»',
-    r.status === 200 && d1.myTurn === true && d1.me === 0 && d1.turn === 1 && d1.opponent.id === B.player.id
+    r.status === 200 && d1.myTurn === true && d1.me === 0 && d1.turn === 1 && d1.opponent.id === B.player.publicId
+      && d1.p1.id === A.player.id
       && bView.items[0]?.id === d1.id && bView.items[0].myTurn === false && bView.myTurn === 0, JSON.stringify(d1));
 
   const notMine = await call('POST', `/api/duels/${d1.id}/turn`, turn(1), B.token);
@@ -994,7 +1009,7 @@ check('«твой ход» бот не пишет', !calls('sendMessage').some((
   const topList = topBefore.top ?? topBefore.items ?? topBefore.players ?? [];
   check('боты: 12 аккаунтов, по 4 каждого уровня, без Telegram, в топе как игроки, второй раз не заводятся',
     made === 12 && again === 0 && levels.join() === '4,4,4' && bots.every((b) => b.tg_id === null && b.wins + b.losses > 0)
-      && topList.filter((p) => bots.some((b) => b.id === p.id)).length >= 10, `${made} ${again} ${levels} ${topList.length}`);
+      && topList.filter((p) => bots.some((b) => b.pub_id === p.id)).length >= 10, `${made} ${again} ${levels} ${topList.length}`);
   const msgsBefore = calls('sendMessage').filter((m) => m.params.chat_id === 9101).length;
   const sum = () => sdb.prepare('select sum(wins + losses) as n from player where sim is not null').get().n;
   const games0 = sum();
@@ -1032,7 +1047,7 @@ check('«твой ход» бот не пишет', !calls('sendMessage').some((
   // «⚔️ ДУЭЛЬ»: соперник по силе одним тапом — живых нет, значит бот; ходит нажавший
   const rnd = await call('POST', '/api/duels', { random: true }, H.token);
   check('«⚔️ ДУЭЛЬ»: соперник по силе одним тапом (бот, если живых нет), ходит нажавший',
-    rnd.status === 200 && rnd.data.duel.myTurn === true && bots.some((b) => b.id === rnd.data.duel.opponent?.id),
+    rnd.status === 200 && rnd.data.duel.myTurn === true && bots.some((b) => b.pub_id === rnd.data.duel.opponent?.id),
     `${rnd.status} ${JSON.stringify(rnd.data?.duel?.opponent)}`);
   // Выключатель у админа: hide — боты не играют и не видны в топе
   await shook({ message: { from: { id: ADMIN }, chat: { id: ADMIN, type: 'private' }, text: '/simbots hide' } });
@@ -1151,7 +1166,8 @@ check('«твой ход» бот не пишет', !calls('sendMessage').some((
       && feed2.some((f) => /Растущий поднялся в Серебро/.test(f.text)), JSON.stringify({ promos, gift, gift2 }));
   check('«тебя обогнали»: обогнанному бот пишет с кнопкой вызова, не чаще раза в день',
     toV.length === 1 && /Растущий обогнал тебя/.test(toV[0].params.text)
-      && JSON.stringify(toV[0].params.reply_markup).includes(`rival=${U.player.id}`) && toV2.length === 1,
+      && JSON.stringify(toV[0].params.reply_markup).includes(`rival=${U.player.publicId}`)
+      && !JSON.stringify(toV[0].params.reply_markup).includes(U.player.id) && toV2.length === 1,
     `${toV.length} ${toV2.length} ${toV[0]?.params.text}`);
   clock = realNow;
   xsrv.close();
@@ -1210,6 +1226,45 @@ check('«твой ход» бот не пишет', !calls('sendMessage').some((
     `${set1.status} ${login1.status} ${noCur.status} ${withInit.status} ${login2.status} ${taken.status}`);
   xsrv.close();
   xdb.close();
+}
+
+// --- заблокировал бота: после 403 сам бот ему не пишет, пока он не придёт снова ---
+{
+  const z = await login(9901, 'Ушедший');
+  const toZ = () => tgCalls.filter((c) => c.params?.chat_id === 9901).length;
+  const blockedAt = () => app.players.byId(z.player.id).blocked_at;
+  const audience0 = app.admin.audienceSize();
+  tgBlocked.add(9901);
+  const first = await app.bot.notify(z.player.id, 'привет');
+  const n1 = toZ();
+  const second = await app.bot.notify(z.player.id, 'ещё раз');
+  check('заблокировал бота: после 403 — отметка, второй раз в Telegram не стучимся, из рассылки выпал',
+    first === null && blockedAt() != null && second === null && toZ() === n1 && app.admin.audienceSize() === audience0 - 1,
+    `${blockedAt()} ${toZ()}/${n1} ${app.admin.audienceSize()}/${audience0}`);
+  tgBlocked.delete(9901);
+  await hook({ message: { from: { id: 9901, first_name: 'Ушедший' }, chat: { id: 9901, type: 'private' }, text: 'я вернулся' } });
+  const reply = calls('sendMessage').at(-1)?.params;
+  const back = await app.bot.notify(z.player.id, 'с возвращением');
+  check('написал боту сам — ответ дошёл, отметка снята, бот снова пишет',
+    reply?.chat_id === 9901 && blockedAt() == null && back !== null, `${reply?.chat_id} ${blockedAt()}`);
+  tgBlocked.add(9901);
+  await app.bot.notify(z.player.id, 'опять');
+  tgBlocked.delete(9901);
+  const was = blockedAt();
+  await login(9901, 'Ушедший');
+  check('вход в мини-приложение снимает отметку', was != null && blockedAt() == null);
+}
+
+// --- Telegram ID чужих не уходит наружу: топ без входа и со входом ---
+{
+  const anon = (await call('GET', '/api/top?limit=100')).data.players;
+  const z = await login(9901, 'Ушедший');
+  const mine = (await call('GET', '/api/top?limit=100&kind=tourney', null, z.token)).data.players;
+  const own = (await call('GET', '/api/top?limit=100', null, a.token)).data.players;
+  check('топ: у чужих только публичный id, свой вошедший видит под своим',
+    anon.length > 0 && anon.every((p) => /^p[0-9a-f]{16}$/.test(p.id)) && mine.every((p) => !/^tg/.test(p.id))
+      && own.some((p) => p.id === a.player.id) && own.filter((p) => /^tg/.test(p.id)).length === 1,
+    JSON.stringify(anon.map((p) => p.id).slice(0, 5)));
 }
 
 server.close();

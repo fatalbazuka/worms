@@ -11,7 +11,8 @@
  *   — лента (feed): победы, серии 3/5/7/10 побед подряд, лиги, чемпионы
  *     сезона — короткими строками; игра крутит их на главном;
  *   — соперники: людям, которых победитель обогнал в общем рейтинге, бот
- *     пишет «X обогнал тебя — верни место» с кнопкой вызова на дуэль. Днём,
+ *     пишет «X обогнал тебя — верни место» с кнопкой вызова на дуэль
+ *     (?rival=<публичный id>, Telegram ID в ссылке не светим). Днём,
  *     одно такое сообщение в день на человека; друзьям об этом и так пишет
  *     server/friends.mjs — им не дублируем.
  */
@@ -44,6 +45,7 @@ export function createSocial({ db, players, analytics, seasons, friends = null, 
                       values (?, ?, ?, null, 'league', ?, ?)`),
     promos: db.prepare('select league, created_at from league_reward where season_id = ? and player_id = ? order by created_at'),
     passed: db.prepare(`select * from player where sim is null and tg_id is not null and banned_at is null and remind = 1
+                          and blocked_at is null
                           and id != $me and id != $skip and rating >= $before and rating < $after
                         order by rating desc limit ${RIVALS_PER_WIN}`),
     pinged: db.prepare("select count(*) as n from friend_ping where kind = 'rival' and to_id = ? and day = ?"),
@@ -108,7 +110,7 @@ export function createSocial({ db, players, analytics, seasons, friends = null, 
     let sent = 0;
     for (const p of due) {
       const ok = await notify(p.id, `📈 ${w.name} обогнал тебя в рейтинге: ${after} против твоих ${p.rating}.\n`
-        + 'Верни место — вызови на дуэль.\n\n/mute — не писать', { button: '⚔️ Вызвать', params: `?rival=${w.id}` })
+        + 'Верни место — вызови на дуэль.\n\n/mute — не писать', { button: '⚔️ Вызвать', params: `?rival=${players.publicId(w.id)}` })
         .catch(() => null);
       if (ok) sent++;
     }

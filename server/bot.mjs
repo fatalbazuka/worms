@@ -21,8 +21,11 @@
  *   приглашение      — «друг пришёл по ссылке» (server/auth.mjs);
  *   админ            — подарок (server/admin.mjs, мимо notify) и рассылка.
  * Выключатель — /mute (player.remind = 0): его уважают все, кроме ответов
- * на команды и сообщений турниров. Ночью (analytics.isDaytime, DAY_FROM–
- * DAY_TO) друзья, соперники и дуэли молчат или идут без звука, итог сезона
+ * на команды и сообщений турниров. Заблокировавшим бота (Telegram ответил
+ * 403, player.blocked_at) не пишется ничего, пока они не напишут боту или
+ * не войдут в игру: вызовы с их chat_id отсекает server/tgapi.mjs (skip).
+ * Ночью (analytics.isDaytime, DAY_FROM–DAY_TO) друзья, соперники и дуэли
+ * молчат или идут без звука, итог сезона
  * (он в полночь) — без звука, турнир недели заводится и зовёт только днём;
  * лимиты — журнал friend_ping (виды overtake, duel, duel_turn, rival).
  *
@@ -242,6 +245,9 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
       if (update.inline_query) return await inline.onInline(update.inline_query);
       const msg = update.message;
       if (!msg?.from || msg.chat?.type !== 'private') return null;
+      // Написал сам (команда, текст, оплата) — значит, бот снова может ему
+      // писать: отметка «заблокировал» снимается раньше ответа (server/tgapi.mjs)
+      players.setBlocked(msg.from.id, false);
       if (msg.successful_payment) return await payments.onPaid(msg);
       if (typeof msg.text === 'string' && msg.text.startsWith('/')) return await onCommand(msg);
       if (typeof msg.text === 'string') {

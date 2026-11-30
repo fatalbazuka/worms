@@ -45,10 +45,11 @@ export function createAdmin({ db, players, analytics, tournaments, shop, saves, 
     bonus: db.prepare('select * from bonus where player_id = ? order by created_at desc limit 30'),
     events: db.prepare('select day, name, props, created_at from event where player_id = ? order by id desc limit 30'),
     refs: db.prepare('select count(*) as n from player where referred_by = ?'),
+    // Рассылка — тем, кто не отписался (/mute) и не заблокировал бота (blocked_at)
     recipients: db.prepare(`select id, tg_id from player
-                            where tg_id is not null and banned_at is null and remind = 1`),
+                            where tg_id is not null and banned_at is null and remind = 1 and blocked_at is null`),
     recipientsCount: db.prepare(`select count(*) as n from player
-                                 where tg_id is not null and banned_at is null and remind = 1`),
+                                 where tg_id is not null and banned_at is null and remind = 1 and blocked_at is null`),
     bcAdd: db.prepare('insert into broadcast (text, total, created_at) values (?, ?, ?)'),
     bcStep: db.prepare('update broadcast set sent = ?, failed = ? where id = ?'),
     bcDone: db.prepare('update broadcast set done_at = ? where id = ?'),
