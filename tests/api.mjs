@@ -575,6 +575,10 @@ check('«твой ход» бот не пишет', !calls('sendMessage').some((
   check('промокод: SKIPPER77 даёт 3 коробки, повтор и чужой код — отказ',
     r1.status === 200 && r1.data.boxes === 3 && r1.data.owned.boxes >= 3 && r2.status === 409 && r3.status === 404,
     `${r1.status} ${JSON.stringify(r1.data)?.slice(0, 80)} ${r2.status} ${r3.status}`);
+  const r6 = await call('POST', '/api/promo', { code: 'SKIPPER95' }, B);
+  check('промокод: SKIPPER95 даёт легендарный скин «Шкипер» (только по коду)',
+    r6.status === 200 && r6.data.skin === 'penguin' && r6.data.owned.skins.includes('penguin'),
+    `${r6.status} ${JSON.stringify(r6.data)?.slice(0, 120)}`);
   check('промокод: админ заводит в боте, лимит активаций работает, игрок вводит и через /promo',
     /FRIENDS1/.test(made) && r4.status === 200 && r4.data.boxes === 2 && r5.status === 410 && viaBot.includes('активирован'),
     `${made.slice(0, 60)} | ${r4.status} ${r5.status} | ${viaBot.slice(0, 60)}`);

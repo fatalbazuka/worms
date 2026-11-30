@@ -41,7 +41,7 @@
  * Подводные камни node:sqlite: undefined к параметру не привязать (бросает
  * исключение; null и NaN проходят) — аргументы приводить заранее; строки
  * выборки — с null-прототипом, отсюда повсюду .map((r) => ({ ...r })).
- * Миграция 9 заводит промокод skipper77, миграция 13 заполняет notified_turn.
+ * Миграция 9 заводит промокод skipper77 (25 — skipper95), миграция 13 заполняет notified_turn.
  */
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
@@ -457,6 +457,11 @@ const MIGRATIONS = [
   `
   alter table sim_challenge add column bot_id text;
   create index if not exists sim_challenge_bot on sim_challenge (bot_id, at);
+  `,
+  // 25: промокод skipper95 — легендарный скин «Шкипер» (пингвин), только по
+  // коду (shop.PROMO_SKIN_IDS). Если админ уже завёл такой код — не трогаем
+  `
+  insert or ignore into promo (code, skin, created_at) values ('skipper95', 'penguin', cast(strftime('%s','now') as integer) * 1000);
   `,
 ];
 

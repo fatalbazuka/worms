@@ -45,6 +45,7 @@ import { createPayments, DONATE_AMOUNTS } from './bot/payments.mjs';
 import { createRoomOwners } from './bot/rooms.mjs';
 import { createInline } from './bot/inline.mjs';
 import { createAdminCommands } from './bot/admin.mjs';
+import { SKIN_NAMES, PROMO_SKIN_NAMES } from './shop.mjs';
 
 export { DESCRIPTIONS, DONATE_AMOUNTS };
 
@@ -201,7 +202,7 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
       const r = promos.redeem(me.id, args[0]);
       if (!r.ok) return send(chat, `❌ ${r.error}`, play(en));
       // Состав подарка — по-русски и в английском ответе: известная недоработка
-      const got = [r.boxes && `коробок: ${r.boxes}`, r.coins && `монет: ${r.coins}`, r.skin && `скин «${r.skin}»`].filter(Boolean).join(', ');
+      const got = [r.boxes && `коробок: ${r.boxes}`, r.coins && `монет: ${r.coins}`, r.skin && `скин «${SKIN_NAMES[r.skin] ?? PROMO_SKIN_NAMES[r.skin] ?? r.skin}»`].filter(Boolean).join(', ');
       return send(chat, en ? `🎁 Code activated: ${got}. Open the game — it's already there.`
         : `🎁 Промокод активирован: ${got}. Открой игру — всё уже там.`, play(en));
     },
