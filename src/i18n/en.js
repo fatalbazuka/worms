@@ -484,6 +484,7 @@ export const EN = {
  "👀 Это повтор хода соперника — смотри, куда он стрелял. Надоело — «Пропустить повтор» внизу": "👀 This is a replay of your opponent's turn — see where they shot. Bored? “Skip replay” below",
  "⚔️ Твой ход! На него сутки — можно выйти и вернуться. Часы пойдут, когда начнёшь": "⚔️ Your turn! You have a day — feel free to leave and come back. The clock starts when you begin",
  "🪢 Трос — один за ход, шаги — полоска под бойцом. За ход к врагу не подбежать — стреляй издалека": "🪢 One rope per turn, steps are the bar under your fighter. You can't rush the enemy in one turn — shoot from afar",
+ "🪢 Тросов за ход — {0}, шаги — полоска под бойцом. Цепляйся выше и стреляй издалека": "🪢 Ropes per turn: {0}, steps are the bar under your fighter. Climb higher and shoot from afar",
  "🎯 Ракета взводится не сразу: вплотную почти не ранит. Прямое попадание — +40% урона": "🎯 Rockets arm after a short flight: point-blank barely hurts. A direct hit deals +40%",
  "🛡 Не достаёшь врага — тапни 🛡 на ленте два раза: окопаешься, урон вдвое меньше до твоего хода": "🛡 Can't reach the enemy? Tap 🛡 on the strip twice to dig in: half damage until your turn",
  "🏃 После выстрела — 3 секунды отойти в укрытие: стик или трос, если остался": "🏃 After a shot you get 3 seconds to take cover: stick, or rope if you have one",
