@@ -734,6 +734,9 @@ check('Великан повален — победа, бой пройден, е
 // --- выбор прицела в меню: прежние кнопки вместо рогатки ---
 await page.goto(`${BASE}${BASE.includes('?') ? '&' : '?'}aim=buttons`, { waitUntil: 'domcontentloaded' });
 await menuReady();
+// Сцена после перезагрузки новая: бонус серии снова не глушён и через 350 мс
+// после главного перехватил бы тап по «Играть» (как в начале, см. выше)
+await page.evaluate(() => { window.__WORMS__.scene.getScene('Menu').streakShown = true; });
 // Выбор прицела — экран «Прицел» (из профиля): три схемы, отмечена текущая
 await openSection('showAim');
 const pillLabel = await page.evaluate(() => Boolean(window.__WORMS__.scene.getScene('Menu').buttons['aim-buttons']));
