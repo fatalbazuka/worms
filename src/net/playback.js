@@ -27,6 +27,11 @@ import { applyCommand, applyMove } from './protocol.js';
  * scene._moveTrack ({t0, dur}) и сдвигает его t0, если шаг начат с
  * опозданием, — это внутреннее поле GameScene (followMove/_tickMoveTrack),
  * менять их нужно вместе.
+ *
+ * Подводный камень: пока идут шаги (до выстрела), scene.replaying не поднят
+ * — его ставит applyCommand. Физика зрителя в это время живая: мина или
+ * батут рядом с идущим бойцом сработают у зрителя сами, с настоящим уроном.
+ * Снимок потом выровняет здоровье и позиции, но не гибель (kill необратим).
  */
 export class MovePlayback {
   /** @param {() => object|null} sceneOf — текущая сцена хозяина */

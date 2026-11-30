@@ -12,6 +12,7 @@
  *
  * Спрятанная кнопка выключается вместе со своим прямоугольником в uiRects:
  * rect.h = 0 (setMore, toggleEmotes) — иначе невидимка ловила бы касания поля.
+ * Экран итога прячет «☺» и «⋯» — hideServiceButtons (Result.onGameOver, relayout).
  * «Домой» двумя касаниями (askHome) — только в столбике «⋯»; в полосах ПК и
  * телефона одно касание сразу уходит в меню.
  */
@@ -35,10 +36,16 @@ export const service = {
     // Левый край «☺»: левее него встают лента оружия и панель Coach
     this.serviceLeft = x - step;
     let y = TOP_H + 12;
-    this._tap(x, y, SB, 'more', () => this.setMore(!this.moreOpen));
+    // «⋯» и «☺» с их прямоугольниками — для hideServiceButtons (экран итога)
+    this.serviceTaps = [];
+    const corner = (bx, icon, onTap) => {
+      const img = this._tap(bx, y, SB, icon, onTap);
+      this.serviceTaps.push({ img, rect: this.uiRects[this.uiRects.length - 1] });
+    };
+    corner(x, 'more', () => this.setMore(!this.moreOpen));
     this.buttons.more = { x: x + SB / 2, y: y + SB / 2 };
     // Эмоции — слева от «⋯»: смайлик, по нажатию — ряд рож с фразами
-    this._tap(x - step, y, SB, 'emote', () => this.toggleEmotes());
+    corner(x - step, 'emote', () => this.toggleEmotes());
     this.buttons.emote = { x: x - step + SB / 2, y: y + SB / 2 };
     this._buildEmotes(W, y + SB + 14);
     this.moreItems = [];
@@ -122,6 +129,24 @@ export const service = {
       it.img.iconImage?.setVisible(on);
       if (on) it.img.setInteractive(); else it.img.disableInteractive();
       it.rect.h = on ? it.img.plateSize : 0;
+    }
+  },
+
+  /**
+   * Конец боя: «☺» и «⋯» (с раскрытыми рядами) уходят с экрана итога — они
+   * лежали под его затемнением и всё равно нажимались. Прямоугольники
+   * гасим (rect.h = 0), как у спрятанных кнопок столбика. Обратно не
+   * включаются: рестарт сцены собирает HUD заново, relayout после итога
+   * зовёт это снова.
+   */
+  hideServiceButtons() {
+    this.setMore(false);
+    this.toggleEmotes(false);
+    for (const { img, rect } of this.serviceTaps ?? []) {
+      img.setVisible(false);
+      img.iconImage?.setVisible(false);
+      img.disableInteractive();
+      rect.h = 0;
     }
   },
 

@@ -15,6 +15,8 @@ import {
   addSkin, skinPrice,
 } from '../core/skins.js';
 import { readJson, writeJson, syncCloud } from './store.js';
+import { serverSaveMerged } from './cloud.js';
+import { loggedIn } from '../net/server.js';
 // Кошелёк — в daily.js (он сам импортирует отсюда коробки: цикл безопасен,
 // функции вызываются только по ходу игры, не при загрузке модулей)
 import { grantCoins, payCoins } from './daily.js';
@@ -36,9 +38,16 @@ export function syncSkinsCloud() {
  * Применить то, что положено с сервера (покупки за звёзды, подарки).
  * Повторный вызов ничего не добавляет: выданное помнится в paidSeen.
  * Монеты из подарка — сразу в кошелёк.
+ *
+ * Только в копию, уже сведённую с серверной (cloud.js serverSaveMerged):
+ * иначе на новом телефоне подарки ложились в пустую копию (paidSeen 0 —
+ * «положить всё»), а свод с серверной брал больше коробок и монет — и
+ * открытые коробки и потраченные монеты возвращались. Не сведено — ничего
+ * не кладём: выданное лежит на сервере и придёт при следующем вызове.
  * @returns {{boxes:number, coins:number, skins:string[]}} что прибавилось
  */
 export function applyServerOwned(owned) {
+  if (loggedIn() && !serverSaveMerged()) return { boxes: 0, coins: 0, skins: [] };
   const before = load();
   const res = applyOwned(before, owned);
   if (res.boxes || res.coins || res.skins.length || res.state.paidSeen !== before.paidSeen) save(res.state);

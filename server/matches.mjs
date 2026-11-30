@@ -1,7 +1,8 @@
 /**
  * Итог сетевого боя (POST /api/result) и история боёв игрока.
  *
- * Сервер боя не видит — верит согласным отчётам обеих сторон:
+ * Сервер боя не видит — верит согласным отчётам обеих сторон (соперник в
+ * отчёте — публичный id или прежний, players.resolve):
  *   • комната турнира (код на «T», её знает tournaments.report) — отчёт
  *     уходит в турнир; проверяется РАНЬШЕ правила casual;
  *   • комната на «Z» (lib/rooms.js isCasualRoom) — бой без рейтинга, что бы
@@ -38,7 +39,11 @@ export function createMatches({ db, players, tournaments, duels, onRated = () =>
   function result(me, body) {
     const room = String(body.room ?? '').toUpperCase();
     const seed = Number(body.seed);
-    const opponent = String(body.opponent ?? '');
+    const raw = String(body.opponent ?? '');
+    // Соперник — публичный id или прежний tg…/u… (его шлёт соперник по сети
+    // в hello.pid и выкаченные клиенты); в базу — только настоящий id.
+    // Неизвестный — как раньше: дальше бой без рейтинга
+    const opponent = players.resolve(raw)?.id ?? raw;
     const claim = body.won ? 'win' : 'loss';
     if (!/^[A-Z0-9]{4,16}$/.test(room) || !Number.isSafeInteger(seed)) throw new HttpError(400, 'плохая комната');
     if (!opponent || opponent === me.id) throw new HttpError(400, 'нет соперника');

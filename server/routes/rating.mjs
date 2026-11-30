@@ -1,7 +1,8 @@
 /**
  * Маршруты: рейтинг, сезон, лента, итог боя, «Башня дня».
  *
- *   GET  /api/top?kind=rating|tourney&limit=N  → {players}   без входа; скин — только из известных
+ *   GET  /api/top?kind=rating|tourney&limit=N  → {players}   без входа; скин — только из известных;
+ *        id чужих — публичный (players.publicId), свой (вошёл) — настоящий
  *   GET  /api/season                           → {season}    без входа можно: тогда без me и promos
  *   GET  /api/feed?limit=N                     → {items}     лента событий для главного, без входа
  *   POST /api/result {room, seed, opponent, won} → {status, delta?, player}  итог боя (server/matches.mjs)
@@ -12,18 +13,21 @@ import { readJson } from '../http.mjs';
 import { safeSkin } from '../shop.mjs';
 
 export function ratingRoutes({ auth, players, matches, seasons, social, daily }) {
+  /** Кто смотрит (без входа можно): ошибку входа глотаем — аноним и забаненный получают одинаковый ответ. */
+  const viewerId = (req) => { try { return auth.me(req).id; } catch { return null; } };
   return [
-    { method: 'GET', path: '/api/top', run: ({ url }) => {
+    { method: 'GET', path: '/api/top', run: ({ req, url }) => {
       const limit = Math.max(1, Math.min(100, Number(url.searchParams.get('limit')) || 20));
       const rows = url.searchParams.get('kind') === 'tourney' ? players.topTourney(limit) : players.top(limit);
+      // Чужие — под публичным id (Telegram ID не раскрываем), свой — как есть:
+      // клиент так находит себя в таблице (myRank, «это ты»)
+      const meId = viewerId(req);
       // Скин — только из известных: в копию прогресса пишет клиент
-      return { players: rows.map((r) => ({ ...r, skin: safeSkin(r.skin) })) };
+      return { players: rows.map((r) => ({ ...r, id: players.idFor(r.id, meId), skin: safeSkin(r.skin) })) };
     } },
-    // Сезон: сроки, награды, где игрок сейчас и чем кончился прошлый. Ошибку
-    // входа глотаем: аноним и забаненный получают одинаковый ответ
+    // Сезон: сроки, награды, где игрок сейчас и чем кончился прошлый
     { method: 'GET', path: '/api/season', run: ({ req }) => {
-      let meId = null;
-      try { meId = auth.me(req).id; } catch { meId = null; }
+      const meId = viewerId(req);
       return { season: { ...seasons.info(meId), ...(meId ? { promos: social.promos(meId) } : {}) } };
     } },
     // Лента событий для главного: победы, серии, лиги, чемпионы

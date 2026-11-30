@@ -14,7 +14,7 @@
  * Напоминание. Вечером (с REMIND_HOUR до DAY_TO по часовому поясу бота)
  * бот пишет тем, кто вчера заходил, а сегодня ещё нет: серия сгорит в
  * полночь. Не чаще раза в день, только с серией и только тем, кто не
- * отписался (/mute). Что ещё бот пишет сам — перечень в шапке server/bot.mjs.
+ * отписался (/mute) и не заблокировал бота (blocked_at). Что ещё бот пишет сам — перечень в шапке server/bot.mjs.
  *
  * День — строка YYYY-MM-DD в поясе бота: «сегодня» у сервера и в отчёте
  * одно и то же для всех игроков. Отсюда же hourOf() и isDaytime() — «день»
@@ -56,7 +56,7 @@ export function createAnalytics({ db, now = () => Date.now(), tz = 'Europe/Mosco
     seenOn: db.prepare('select 1 from event where player_id = ? and day = ? limit 1'),
     due: db.prepare(`
       select p.* from player p
-      where p.tg_id is not null and p.remind = 1 and coalesce(p.reminded_day, '') != ?
+      where p.tg_id is not null and p.remind = 1 and p.blocked_at is null and coalesce(p.reminded_day, '') != ?
         and p.last_streak >= 1
         and exists (select 1 from event e where e.player_id = p.id and e.day = ?)
         and not exists (select 1 from event e where e.player_id = p.id and e.day = ?)
@@ -66,9 +66,14 @@ export function createAnalytics({ db, now = () => Date.now(), tz = 'Europe/Mosco
     mute: db.prepare('update player set remind = ? where id = ?'),
     steps: db.prepare(`select json_extract(props, '$.step') as step, count(distinct player_id) as n
                        from event where day = ? and name = 'step' group by step`),
-    stepsOf: db.prepare(`select count(distinct player_id) as n from event
-                         where name = 'step' and json_extract(props, '$.step') = ?
-                           and player_id in (select id from player where created_at >= ? and created_at < ?)`),
+    // Шаги новичков, пришедших в [from, to), — все шаги одним запросом.
+    // События у них не раньше дня прихода — граница по day ($fromDay) не
+    // меняет ответ, но пускает запрос по индексу, а не по всей таблице event
+    // (раньше — 15 обходов, по запросу на шаг: секунда на каждом /metrics)
+    stepsOf: db.prepare(`select json_extract(props, '$.step') as step, count(distinct player_id) as n from event
+                         where day >= $fromDay and name = 'step'
+                           and player_id in (select id from player where created_at >= $from and created_at < $to)
+                         group by step`),
   };
 
   /** День «YYYY-MM-DD» в поясе бота. */
@@ -84,6 +89,11 @@ export function createAnalytics({ db, now = () => Date.now(), tz = 'Europe/Mosco
   function dayStart(day) {
     const [y, m, d] = day.split('-').map(Number);
     return zonedTime(tz, y, m, d);
+  }
+
+  /** Сколько новичков (пришли в [from, to), не раньше дня fromDay) дошли до каждого шага: { шаг: n }. */
+  function stepsOf(fromDay, from, to) {
+    return Object.fromEntries(q.stepsOf.all({ fromDay, from, to }).map((r) => [r.step, r.n]));
   }
 
   /** Почистить то, что прислал клиент: только известные поля и типы. */
@@ -132,9 +142,10 @@ export function createAnalytics({ db, now = () => Date.now(), tz = 'Europe/Mosco
     const d3 = backOn(3), d7 = backOn(7);
     // Воронка новичков за 7 дней: из пришедших — сколько дошли до каждого шага
     const weekFrom = dayStart(shiftDay(today, -6)), weekTo = dayStart(shiftDay(today, 1));
+    const weekSteps = stepsOf(shiftDay(today, -6), weekFrom, weekTo);
     const weekFresh = q.newPlayers.all(weekFrom, weekTo).length;
     const funnel = Object.entries(STEPS)
-      .map(([id, label]) => `${label} ${q.stepsOf.get(id, weekFrom, weekTo).n}`).join(' · ');
+      .map(([id, label]) => `${label} ${weekSteps[id] ?? 0}`).join(' · ');
     const todaySteps = Object.fromEntries(q.steps.all(today).map((r) => [r.step, r.n]));
     const names = {
       quick: 'с ботом', campaign: 'классика', ascent: 'подъём', daily: 'башня дня', challenge: 'испытания', online: 'по сети',
@@ -202,6 +213,7 @@ export function createAnalytics({ db, now = () => Date.now(), tz = 'Europe/Mosco
       return { all: fresh.length, back: fresh.filter((p) => q.seenOn.get(p.id, today)).length };
     };
     const from = dayStart(shiftDay(today, -6)), to = dayStart(shiftDay(today, 1));
+    const weekSteps = stepsOf(shiftDay(today, -6), from, to);
     return {
       today,
       series,
@@ -209,7 +221,7 @@ export function createAnalytics({ db, now = () => Date.now(), tz = 'Europe/Mosco
       retention: { d1: backOn(1), d3: backOn(3), d7: backOn(7) },
       funnel: {
         fresh: q.newPlayers.all(from, to).length,
-        steps: Object.entries(STEPS).map(([id, label]) => ({ id, label, n: q.stepsOf.get(id, from, to).n })),
+        steps: Object.entries(STEPS).map(([id, label]) => ({ id, label, n: weekSteps[id] ?? 0 })),
       },
     };
   }

@@ -34,8 +34,21 @@
  * - При смене размера канваса — resize(): сама подстраивается только
  *   главная камера.
  * - punch() меняет только зум камеры; логический масштаб — this.zoom.
+ * - «Обзор» — overviewZoom, не fitZoom: на башне в портрете fitZoom ≈ 1
+ *   (= обычный масштаб). Проверки «мы в обзоре?» — только через overviewZoom.
+ * - Запас за краем мира: сверху headroom (небо над шапкой), снизу footroom
+ *   (вода под пультом). Рукой (clampTop с sky) — весь запас; сама камера
+ *   (_applyScrollY) — только чтобы цель вышла из-под шапки или пульта.
+ * - frame() не прыгает, а плывёт (glide, ~300 мс по системным часам): пока
+ *   идёт переход, update() кадр не ведёт. Палец, пинч, колесо, обзор, focus,
+ *   смена зума и полёт снаряда переход обрывают — камера у игрока сразу.
+ * - Пинч опрашивает pointer1/pointer2; палец, нажатый на HUD (стик, кнопки,
+ *   рычаг), в пинч не идёт (_onHud) — иначе ходьба стиком зумила кадр.
  */
 import { CFG, canvasSize } from '../config.js';
+
+/** Переход кадра к бойцу в начале хода (frame), мс. Только вид: симуляцию не трогает. */
+const FRAME_GLIDE_MS = 300;
 
 export class CameraRig {
   constructor(scene) {
@@ -66,6 +79,7 @@ export class CameraRig {
    * только главная.
    */
   resize() {
+    this.glide = null;
     const [W, H] = canvasSize();
     const f = CFG.FRAME;
     this.bgCam.setSize(W, H);
@@ -182,6 +196,8 @@ export class CameraRig {
   setZoom(z, anchorX = null, anchorY = null) {
     const next = Phaser.Math.Clamp(z, CFG.ZOOM_MIN, CFG.ZOOM_MAX);
     if (next === this.zoom) return;
+    // Переход кадра считан под прежний масштаб
+    this.glide = null;
 
     // Точка мира под пальцем (или под курсором) должна остаться на месте,
     // иначе зум «уезжает» и им невозможно пользоваться прицельно.
@@ -196,9 +212,24 @@ export class CameraRig {
     this.setViewTop(this.clampTop(worldYUnderAnchor - ay / next));
   }
 
+  /**
+   * Масштаб «Обзора карты». Обычно это fitZoom. Но башня в портрете и так
+   * влезает (fitZoom ≈ baseZoom ≈ 1), и кнопка обзора ничего не делала, а
+   * верх арены сидел под шапкой, низ — под пультом. Тогда обзор — вся арена
+   * в полосе между шапкой и пультом.
+   */
+  get overviewZoom() {
+    const fit = Math.max(CFG.ZOOM_MIN, this.fitZoom);
+    if (fit < this.baseZoom * 0.95) return fit;
+    const f = CFG.FRAME;
+    const free = this.H - f.top - CFG.CAM_HUD_TOP - f.bottom - CFG.CAM_BOTTOM_PAD;
+    return Math.max(CFG.ZOOM_MIN, Math.min(fit, free / CFG.WORLD_H));
+  }
+
   toggleOverview() {
-    const overview = this.zoom > this.fitZoom * 1.05;
-    this.setZoom(overview ? Math.max(CFG.ZOOM_MIN, this.fitZoom) : this.baseZoom);
+    const zoom = this.overviewZoom;
+    const overview = this.zoom > zoom * 1.05;
+    this.setZoom(overview ? zoom : this.baseZoom);
     this.manual = overview;   // в обзоре камера не дёргается за бойцом
     this.idle = 0;
   }
@@ -214,6 +245,10 @@ export class CameraRig {
     const input = this.scene.input;
     const p1 = input.pointer1, p2 = input.pointer2;
     if (!p1 || !p2 || !p1.isDown || !p2.isDown) { this.pinching = false; return; }
+    // Палец, коснувшийся интерфейса (стик, кнопки, рычаг рогатки), — не
+    // половина пинча: иначе «иду стиком + жму прыжок или тяну рычаг» зумило
+    // и двигало кадр при каждом шаге и отменяло натяжение рогатки
+    if (!this.pinching && (this._onHud(p1) || this._onHud(p2))) return;
 
     const dist = Phaser.Math.Distance.Between(p1.x, p1.y, p2.x, p2.y);
     const mid = (p1.x + p2.x) / 2;
@@ -240,6 +275,14 @@ export class CameraRig {
     this.idle = 0;
   }
 
+  /** Касание указателя началось на интерфейсе боя (по точке нажатия, координаты канваса). */
+  _onHud(pointer) {
+    const hud = this.scene.hud;
+    if (!hud) return false;
+    const at = { x: pointer.downX, y: pointer.downY };
+    return hud.isOverUI(at) || Boolean(hud.padHit?.(at));
+  }
+
   // --------------------------------------------------------------- скролл
 
   clampLeft(left) {
@@ -253,11 +296,41 @@ export class CameraRig {
    * центрируемся на полосе земли: сверху остаётся небо, снизу — вода
    * (её прямоугольник специально уходит намного ниже мира).
    */
-  _applyScrollY(targetY, k = 1) {
+  _applyScrollY(targetY, k = 1, { keep = false } = {}) {
     // Сама камера неба над миром не показывает (на высоком экране это
     // срезало бы низ башни) — только за снарядом, улетевшим выше мира
     const y = targetY ?? CFG.WORLD_H / 2;
-    const want = this.clampTop(y - this.visibleH / 2, y < 0);
+    let want = this.clampTop(y - this.visibleH / 2, y < 0);
+    // Цель не выше низа шапки с рядом оружия (экранные px → мировые)
+    const below = (CFG.FRAME.top + CFG.CAM_HUD_TOP + CFG.CAM_TARGET_PAD) / this.zoom;
+    // Высокая арена (башня) выше кадра: цель по центру, но у верха мира центр
+    // упирается в ноль, и верхний этаж уходил под шапку. Так было в портрете
+    // на 390x844: башня не влезала на 1 px (tall), ветка ниже не работала, и
+    // боец с верхнего этажа стоял под рядом оружия. Опускаем кадр в небо
+    // ровно настолько, чтобы цель вышла из-под шапки (не дальше headroom)
+    // Низ — зеркально: у низа мира цель уходила под пульт (стик, рычаг,
+    // «Огонь») — боец на нижнем этаже башни стоял под ним. Опускаем кадр
+    // ниже мира (больше воды) ровно настолько, чтобы цель была над пультом
+    if (this.tall && targetY != null && y >= 0) {
+      want = Math.max(want, Math.min(y - this.visibleH + this.footroom, CFG.WORLD_H - this.visibleH + this.footroom));
+    }
+    if (this.freeY && this.tall && targetY != null) {
+      want = Math.max(Math.min(want, y - below), Math.min(-this.headroom, want));
+    }
+    // Высокая арена влезла целиком: кадр стоит как есть, но бойца не прячет —
+    // цель у верха опускает кадр ровно настолько, чтобы она была под шапкой
+    // и рядом оружия (иначе ходьба с верхнего этажа уводила его под панель)
+    if (this.freeY && !this.tall && targetY != null) {
+      const base = want;
+      // …и не ниже верха пульта: цель у низа поднимает её над пультом,
+      // опуская кадр ниже мира (не дальше footroom)
+      const lo = y - this.visibleH + this.footroom, hi = y - below;
+      // keep — ведём идущего бойца: кадр стоит, где его поставили, пока боец
+      // виден между шапкой и пультом, и сдвигается только у края. Без keep
+      // (начало хода, focus) — обычное место, но бойца под шапкой и пультом не прячет
+      const w = Phaser.Math.Clamp(keep ? this.viewTop : base, lo, hi);
+      want = Phaser.Math.Clamp(w, Math.min(-this.headroom, base), this._bottomTop(base));
+    }
     this.setViewTop(k >= 1 ? want : this.viewTop + (want - this.viewTop) * k);
   }
 
@@ -271,9 +344,14 @@ export class CameraRig {
       const base = Math.min(CFG.WORLD_FOCUS_Y - vh / 2, 0);
       // Высокая арена влезла целиком: рукой можно опустить кадр, чтобы
       // верхний этаж вышел из-под шапки; сама камера держит base
-      return this.freeY && sky ? Phaser.Math.Clamp(top, Math.min(-this.headroom, base), base) : base;
+      return this.freeY && sky ? Phaser.Math.Clamp(top, Math.min(-this.headroom, base), this._bottomTop(base)) : base;
     }
-    return Phaser.Math.Clamp(top, sky ? -this.headroom : 0, CFG.WORLD_H - vh);
+    return Phaser.Math.Clamp(top, sky ? -this.headroom : 0, CFG.WORLD_H - vh + (sky ? this.footroom : 0));
+  }
+
+  /** Самый низкий верх кадра у влезшей высокой арены: base или низ мира + footroom. */
+  _bottomTop(base) {
+    return Math.max(base, CFG.WORLD_H - this.visibleH + this.footroom);
   }
 
   /**
@@ -284,6 +362,16 @@ export class CameraRig {
    */
   get headroom() {
     return (CFG.FRAME.top + CFG.CAM_HUD_TOP + CFG.CAM_SKY) / this.zoom;
+  }
+
+  /**
+   * Сколько воды под миром можно показать — зеркало headroom. Низ экрана
+   * закрыт пультом (стик, рычаг, «Огонь») и рамкой Telegram: упрись камера
+   * в низ мира, боец на нижнем этаже башни стоял бы под пультом. Сама
+   * камера уходит в этот запас, только когда цель иначе была бы под пультом.
+   */
+  get footroom() {
+    return (CFG.FRAME.bottom + CFG.CAM_BOTTOM_PAD) / this.zoom;
   }
 
   // ------------------------------------------------------------ протяжка
@@ -311,17 +399,41 @@ export class CameraRig {
   focus(target) {
     this.manual = false;
     this.idle = 0;
+    this.glide = null;
     if (!target) return;
     this.setViewLeft(target.x - this.visibleW / 2);
     this._applyScrollY(target.y ?? target.centerY);
   }
 
-  /** Поставить кадр по центру между точками (начало хода). */
-  frame(centerX, centerY) {
+  /**
+   * Поставить кадр по центру между точками (начало хода). Кадр не прыгает,
+   * а за ms (easeOut) плывёт от прежнего места; ms = 0 — сразу.
+   */
+  frame(centerX, centerY, ms = FRAME_GLIDE_MS) {
     this.manual = false;
     this.idle = 0;
+    this.glide = null;
+    const fromL = this.viewLeft, fromT = this.viewTop;
     this.setViewLeft(centerX - this.visibleW / 2);
     this._applyScrollY(centerY);
+    const toL = this.viewLeft, toT = this.viewTop;
+    if (!ms || Math.abs(toL - fromL) + Math.abs(toT - fromT) < 2) return;
+    this.glide = { fromL, fromT, toL, toT, t: 0, ms };
+    this._glideStep(0);
+  }
+
+  /**
+   * Шаг перехода кадра (frame) на realMs по системным часам. Конец — glide
+   * = null, дальше кадр ведёт update как обычно.
+   */
+  _glideStep(realMs) {
+    const g = this.glide;
+    g.t += realMs;
+    const k = Math.min(1, g.t / g.ms);
+    const e = 1 - (1 - k) ** 3;   // easeOut
+    this.setViewLeft(g.fromL + (g.toL - g.fromL) * e);
+    this.setViewTop(g.fromT + (g.toT - g.fromT) * e);
+    if (k >= 1) this.glide = null;
   }
 
   // ------------------------------------------------------------------ цикл
@@ -329,11 +441,20 @@ export class CameraRig {
   update(dt, realDt, target, follow) {
     this._updatePinch();
 
+    // Переход к бойцу в начале хода: камеру взял палец (протяжка, пинч,
+    // колесо — manual) или полетел снаряд — переход обрывается
+    if (this.glide) {
+      if (this.manual || this.pinching || this.panning || follow === 'center') this.glide = null;
+      else { this._glideStep(realDt * 1000); return; }
+    }
+
     if (this.manual) {
       if (this.scene.input.activePointer.isDown || this.pinching) this.idle = 0;
       else this.idle += realDt;
-      // В обзоре камера остаётся там, где её поставили
-      if (this.idle < CFG.CAM_IDLE_RETURN || this.zoom <= this.fitZoom * 1.05) {
+      // В обзоре камера остаётся там, где её поставили. Обзор — по
+      // overviewZoom, а не fitZoom: на башне в портрете fitZoom ≈ 1, и
+      // обычный масштаб считался обзором — уведённый кадр не возвращался никогда
+      if (this.idle < CFG.CAM_IDLE_RETURN || this.zoom <= this.overviewZoom * 1.05) {
         // Высокую карту по вертикали тоже ведут рукой — там её не трогаем
         if (this.panY) this.setViewTop(this.clampTop(this.viewTop));
         else this._applyScrollY(target ? (target.y ?? target.centerY) : null);
@@ -360,8 +481,9 @@ export class CameraRig {
       }
       // По вертикали за целью идём плавно, когда есть куда идти: рывок по
       // тросу на три этажа иначе дёргал бы кадр
+      // Плавно и на влезшей башне (freeY): ручной кадр после «пошли» не прыгает
       this._applyScrollY(target.y ?? target.centerY,
-        this.tall ? Math.min(1, CFG.CAM_LERP_FAST * dt * 60) : 1);
+        this.panY ? Math.min(1, CFG.CAM_LERP_FAST * dt * 60) : 1, { keep: true });
     }
   }
 

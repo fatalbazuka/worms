@@ -118,7 +118,13 @@ export function createApp({
   const limits = createLimits({ loginLimit });
   // Картинки для сторис и клипы: лежат несколько дней (server/media.mjs)
   const media = createMedia({ dir: mediaDir, now });
-  const api = createTelegramApi({ token: botToken, base: telegramApiBase, log });
+  // Заблокировал бота (Telegram ответил 403) — пометка, и сам бот ему больше
+  // не пишет, пока игрок не придёт снова (server/tgapi.mjs, players.setBlocked)
+  const api = createTelegramApi({
+    token: botToken, base: telegramApiBase, log,
+    onForbidden: (chatId) => players.setBlocked(chatId, true),
+    skip: (chatId) => players.isBlocked(chatId),
+  });
   const players = createPlayers({ db, now, adminIds: admins });
   let bot = null;
   let weekly = null;
@@ -128,6 +134,7 @@ export function createApp({
     notifyAdmins: (...a) => bot?.notifyAdmins(...a),
     refund: (chargeId) => bot?.refund(chargeId) ?? false,
     onFinish: (...a) => weekly?.onFinish(...a),
+    idFor: players.idFor,
   });
   const analytics = createAnalytics({ db, now, tz });
   const bootlog = createBootLog({ db, now, log });
@@ -138,7 +145,7 @@ export function createApp({
   const admin = createAdmin({ db, players, analytics, tournaments, shop, saves, api, now, log });
   // Дуэли заводятся ниже (им нужны друзья, а друзьям — бот): боту — ссылка
   bot = createBot({ db, api, players, tournaments, analytics, admin, adminIds: admins, publicUrl, tz, now, log, appName, promos,
-    duels: () => duels, bootlog, simbots: () => simbots, seasons: () => seasons });
+    duels: () => duels, bootlog, simbots: () => simbots, seasons: () => seasons, shop });
   const notify = (...a) => bot.notify(...a);
   weekly = createWeekly({ db, tournaments, shop, notify, tz, now, log });
   const friends = createFriends({ db, players, analytics, now, log, notify, invite: (...a) => bot.inviteDuel(...a) });
@@ -231,6 +238,7 @@ export function createApp({
   handle.bootlog = bootlog;
   handle.bot = bot;
   handle.players = players;
+  handle.admin = admin;
   handle.friends = friends;
   handle.duels = duels;
   handle.simbots = simbots;

@@ -8,7 +8,17 @@
  * скина из копии прогресса (save_kv, ключ 'worms.skins.v1' — это ключ
  * localStorage игры, переименовывать нельзя).
  *
+ * Публичный id (pub_id, p<16 hex>): Telegram ID в id игрока чужим не
+ * показываем. Наружу про других — publicId(id) или idFor(id, viewerId)
+ * (свой id игроку — как есть: клиент сверяет «это я» по player().id);
+ * с клиента про другого — resolve(raw): принимает и публичный, и прежний
+ * tg…/u… (выкаченные клиенты, hello.pid соперника по сети).
+ * Заблокировал бота — setBlocked/isBlocked (blocked_at, хуки server/tgapi.mjs);
+ * upsertTg снимает отметку: игрок сам пришёл.
+ *
  * Подводные камни:
+ *   • новый ответ с чужими id — только через publicId/idFor, иначе снова
+ *     утечёт Telegram ID; приём чужого id — через resolve;
  *   • view(p, {self: true}) пишет в базу: codeOf() выдаёт код при первом показе;
  *   • view().telegram всегда true (даже у почты) — поле устарело, но форма
  *     ответа общая с выкаченными клиентами; честное — hasTelegram;
@@ -27,6 +37,9 @@ export const skinSql = (idCol) => `(select case when json_valid(s.value) then js
   from save_kv s where s.player_id = ${idCol} and s.key = 'worms.skins.v1')`;
 const SKIN_SQL = skinSql('player.id');
 
+/** Вид публичного id (players.publicId): p и 16 hex. Настоящие id — tg<число> и u<hex>. */
+export const PUB_ID = /^p[0-9a-f]{16}$/;
+
 export function createPlayers({ db, now = () => Date.now(), adminIds = new Set() }) {
   const q = {
     byId: db.prepare('select * from player where id = ?'),
@@ -43,7 +56,14 @@ export function createPlayers({ db, now = () => Date.now(), adminIds = new Set()
                            values (?, ?, ?, ?, null, ?, ?, ?, ?)`),
     insert: db.prepare(`insert into player (id, name, name_key, pass_hash, tg_id, rating, photo, created_at, seen_at)
                         values (?, ?, null, null, ?, ?, ?, ?, ?)`),
-    update: db.prepare('update player set name = ?, photo = coalesce(?, photo), seen_at = ? where id = ?'),
+    // Пришёл сам (команда боту, вход в мини-приложение) — бот снова может ему писать
+    update: db.prepare('update player set name = ?, photo = coalesce(?, photo), seen_at = ?, blocked_at = null where id = ?'),
+    pubOf: db.prepare('select pub_id from player where id = ?'),
+    byPub: db.prepare('select * from player where pub_id = ?'),
+    // Запасной путь: строку вставили мимо триггера миграции 22 (не бывает, но id не должен стать null)
+    fillPub: db.prepare("update player set pub_id = 'p' || lower(hex(randomblob(8))) where id = ? and pub_id is null"),
+    setBlocked: db.prepare('update player set blocked_at = ? where tg_id = ?'),
+    isBlocked: db.prepare('select 1 as yes from player where tg_id = ? and blocked_at is not null'),
     rank: db.prepare(`select count(*) + 1 as rank from player where wins + losses > 0 and banned_at is null and rating > ?
                        and (sim is null or not ${SIMBOTS_HIDDEN_SQL})`),
     // skin — надетый скин из прогресса на сервере (save_kv): топ показывает
@@ -55,9 +75,9 @@ export function createPlayers({ db, now = () => Date.now(), adminIds = new Set()
                      order by rating desc, wins desc, created_at asc limit ?`),
     topTourney: db.prepare(`select id, name, photo, rating, wins, losses, tourney_wins, ${SKIN_SQL} as skin from player
                             where tourney_wins > 0 and banned_at is null order by tourney_wins desc, rating desc limit ?`),
-    // Админка: поиск по нику, Telegram ID или id; без запроса — последние зашедшие
+    // Админка: поиск по нику, Telegram ID, id или публичному id; без запроса — последние зашедшие
     search: db.prepare(`select id, name, tg_id, rating, wins, losses, tourney_wins, created_at, seen_at, banned_at
-                        from player where (? = '' or name like ? or cast(tg_id as text) = ? or id = ?)
+                        from player where (? = '' or name like ? or cast(tg_id as text) = ? or id = ? or pub_id = ?)
                         order by seen_at desc limit ?`),
     ban: db.prepare('update player set banned_at = ? where id = ?'),
     byCode: db.prepare('select * from player where code = ?'),
@@ -88,6 +108,44 @@ export function createPlayers({ db, now = () => Date.now(), adminIds = new Set()
   const emailKey = (e) => String(e ?? '').trim().toLowerCase();
   function byEmail(email) { return q.byEmail.get(emailKey(email)) ?? null; }
   function setEmail(id, email, passHash) { q.setEmail.run(emailKey(email), passHash, id); }
+
+  /**
+   * Публичный id игрока (p<16 hex>, колонка pub_id, миграция 22) — его видят
+   * другие: топ, друзья, турниры, дуэли, ссылка «верни место». Настоящий id
+   * у Telegram — tg<Telegram ID>, наружу чужим его не отдаём.
+   */
+  function publicId(id) {
+    if (!id) return null;
+    let r = q.pubOf.get(id);
+    if (r && !r.pub_id) { q.fillPub.run(id); r = q.pubOf.get(id); }
+    return r?.pub_id ?? null;
+  }
+
+  /** id игрока id для ответа игроку viewerId: свой — как есть (клиент сверяет «это я»), чужой — публичный. */
+  const idFor = (id, viewerId = null) => (id && id === viewerId ? id : publicId(id));
+
+  /**
+   * Игрок по id, который прислал клиент про другого игрока: публичный
+   * (p…) или прежний (tg…/u…) — его шлют выкаченные клиенты и соперник по
+   * сети (hello.pid). null — нет такого.
+   */
+  function resolve(raw) {
+    const s = String(raw ?? '').trim();
+    if (!s) return null;
+    return (PUB_ID.test(s) ? q.byPub.get(s) : null) ?? q.byId.get(s) ?? null;
+  }
+
+  /**
+   * Telegram ответил 403 на сообщение в чат tgId (бот заблокирован, аккаунт
+   * удалён) — on; игрок сам написал боту — off. Пока отметка стоит, бот ему
+   * сам не пишет (server/tgapi.mjs, skip).
+   */
+  function setBlocked(tgId, on) {
+    const n = Number(tgId);
+    if (!Number.isSafeInteger(n) || n <= 0) return;
+    q.setBlocked.run(on ? now() : null, n);
+  }
+  const isBlocked = (tgId) => Boolean(q.isBlocked.get(Number(tgId))?.yes);
 
   /** Игрок впервые открыл игру. */
   function markApp(id) { q.markApp.run(now(), id); }
@@ -143,6 +201,9 @@ export function createPlayers({ db, now = () => Date.now(), adminIds = new Set()
     if (self && isAdmin(p)) out.admin = true;
     if (self) {
       out.code = codeOf(p);
+      // Как его видят другие (топ, друзья): клиенту — чтобы сверять «это я»
+      // и звать друзей, не раскрывая Telegram ID
+      out.publicId = publicId(p.id);
       // Как ещё можно войти: почта для сайта и привязан ли Telegram
       out.email = p.email ?? null;
       out.login = p.name_key ?? null;
@@ -161,7 +222,7 @@ export function createPlayers({ db, now = () => Date.now(), adminIds = new Set()
       return {
         kind: 'duel', at: m.settled_at, won, status: m.status,
         delta: m.delta == null ? null : (won ? m.delta : -m.delta),
-        opponent: foe ? { id: foe.id, name: foe.name, photo: foe.photo } : null,
+        opponent: foe ? { id: publicId(foe.id), name: foe.name, photo: foe.photo } : null,
       };
     });
   }
@@ -170,6 +231,7 @@ export function createPlayers({ db, now = () => Date.now(), adminIds = new Set()
     byId: (id) => q.byId.get(id),
     byTg: (tgId) => q.byTg.get(Number(tgId)),
     upsertTg, markApp, byLogin, setLogin, byEmail, setEmail, view, isAdmin, duelHistory, codeOf, byCode, rate,
+    publicId, idFor, resolve, setBlocked, isBlocked,
     /** Регистрация с сайта по почте: id u<hex>, без Telegram. */
     createEmail: (email, name, passHash) => {
       const id = `u${randomBytes(6).toString('hex')}`;
@@ -185,7 +247,7 @@ export function createPlayers({ db, now = () => Date.now(), adminIds = new Set()
     },
     search: (text, limit = 50) => {
       const t = String(text ?? '').trim().slice(0, 60);
-      return q.search.all(t, `%${t}%`, t, t, Math.max(1, Math.min(200, limit))).map((r) => ({ ...r }));
+      return q.search.all(t, `%${t}%`, t, t, t, Math.max(1, Math.min(200, limit))).map((r) => ({ ...r }));
     },
     setBan: (id, on) => q.ban.run(on ? now() : null, id),
     top: (n) => q.top.all(n).map((r) => ({ ...r })),

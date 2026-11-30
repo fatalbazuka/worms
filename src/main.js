@@ -7,12 +7,14 @@
  *   2. installI18n — до первого текста, экрана входа тоже;
  *   3. экран входа (#gate) — только с WORMS_TELEGRAM_ONLY из env.js, вне
  *      Telegram, без входа и без выбора «играть гостем»;
- *   4. prefetchServerSave — серверная копия прогресса (до 2 с);
- *   5. шрифт, профиль из облака Telegram и свод всех хранилищ (sync.js) —
- *      параллельно, всё до первой сцены: читаются синхронно;
+ *   4. prefetchServerSave — серверная копия прогресса (до 2 с); шрифт и
+ *      профиль из облака Telegram грузятся параллельно с ней;
+ *   5. свод всех хранилищ (sync.js) — после копии сервера; шрифт, профиль
+ *      и свод — всё до первой сцены: читаются синхронно;
  *   6. аккаунт (syncMe или вход по подписи Telegram) и событие open — фоном;
  *      серверная копия не прочиталась или вход случился сейчас —
  *      resyncServerSave (sync.js) сводит прогресс с сервером заново;
+ *      подарки и покупки с сервера (fetchShop) — только после этого свода;
  *   7. размер вида по окну и безопасной области → new Phaser.Game;
  *   8. пересчёт размеров при resize, повороте и сигналах Telegram.
  *
@@ -93,9 +95,11 @@ async function showTelegramGate() {
 // старта: имя и рейтинг читаются синхронно, второго шанса подменить их нет.
 // Копия прогресса с сервера — до сведения облаков: с сайта по логину она
 // единственная, в Telegram — вторая к облаку Telegram
+// Шрифт и профиль от сервера не зависят — ждём их параллельно с ним
+const fontAndProfile = Promise.all([loadUiFont(), loadCloudProfile()]);
 await prefetchServerSave();
 globalThis.__BOOT?.mark('save');
-await Promise.all([loadUiFont(), loadCloudProfile(), syncAllClouds()]);
+await Promise.all([fontAndProfile, syncAllClouds()]);
 globalThis.__BOOT?.mark('clouds');
 
 // Аккаунт. Профиль помнит, что вход был, а токена уже нет (вышли в другой
@@ -106,9 +110,12 @@ if (player().account && !loggedIn()) dropAccount();
 // Открыл игру — событие для статистики, с текущей серией дней (по ней бот
 // вечером напомнит, что серия сгорает). Без аккаунта ничего не уходит
 const openEvent = () => {
-  // Покупки за звёзды и подарки с сервера — в профиль (повтор ничего не добавит)
+  // Покупки за звёзды и подарки с сервера — в профиль (повтор ничего не добавит),
+  // но только после свода с серверной копией: на новом телефоне вход по
+  // подписи Telegram и пересвод идут фоном, и подарки, положенные в пустую
+  // копию раньше свода, возвращали открытые коробки (skins.js applyServerOwned).
   // Сколько друзей пришло по твоей ссылке — оттуда же: достижение «Своя компания»
-  fetchShop().then((shop) => {
+  resyncServerSave(15000).then((merged) => (merged ? fetchShop() : null)).then((shop) => {
     if (!shop?.owned) return;
     applyServerOwned(shop.owned);
     if (shop.owned.invited) noteInvited(shop.owned.invited);
@@ -123,7 +130,7 @@ if (loggedIn()) { syncMe(); openEvent(); } else telegramLogin().then(openEvent);
 // Telegram, из кабинета) — прочитать её впервые. До этого прогресс на
 // сервер не пишется (cloud.js), иначе затёр бы сыгранное на другом устройстве
 if (loggedIn() && !serverSaveRead()) resyncServerSave(15000);
-onAccountChange(() => { if (loggedIn() && !serverSaveRead()) resyncServerSave(); });
+onAccountChange(() => { if (loggedIn() && !serverSaveRead()) resyncServerSave(15000); });
 
 async function loadUiFont() {
   if (!document.fonts) return;

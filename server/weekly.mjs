@@ -5,7 +5,9 @@
  * Создаётся один раз за неделю: если турнир недели с этой недели уже есть
  * (в любом статусе), второй не появится, — так же и после перезапуска.
  * Сразу после создания бот один раз зовёт тех, кто не отписался от
- * напоминаний (/mute). Чемпиону сверх обычного (титул, +CHAMPION_BONUS к
+ * напоминаний (/mute). Поэтому заводится только днём (DAY_FROM–DAY_TO, как
+ * все сообщения бота): неделя начинается в полночь, и раньше анонс уходил
+ * всем игрокам в 00:00 со звуком. Чемпиону сверх обычного (титул, +CHAMPION_BONUS к
  * рейтингу) — коробки со скинами (onFinish из tournaments.finish).
  *
  * Подводный камень: в тексте анонса пояс зашит как «(МСК)», хотя он берётся
@@ -13,6 +15,7 @@
  */
 import { tzParts, zonedTime } from './lib/tz.js';
 import { CHAMPION_BONUS } from './tournaments.mjs';
+import { DAY_FROM, DAY_TO } from './analytics.mjs';
 
 export const WEEKLY_PREFIX = 'Турнир недели';
 export const WEEKLY_SIZE = 16;
@@ -24,7 +27,7 @@ export function createWeekly({ db, tournaments, shop, notify = async () => null,
   const q = {
     since: db.prepare('select id from tournament where name like ? and created_at >= ? limit 1'),
     recipients: db.prepare(`select id from player
-                            where tg_id is not null and banned_at is null and remind = 1`),
+                            where tg_id is not null and banned_at is null and remind = 1 and blocked_at is null`),
   };
 
   /** Момент «день y-m-d, час h» в поясе бота, мс. */
@@ -71,6 +74,9 @@ export function createWeekly({ db, tournaments, shop, notify = async () => null,
     const w = week();
     // После старта этой недели заводить поздно — ждём понедельника
     if (now() >= w.startsAt) return null;
+    // Ночью не заводим: анонс сразу уходит всем — дождёмся утра
+    const h = tzParts(now(), tz).h;
+    if (h < DAY_FROM || h >= DAY_TO) return null;
     if (q.since.get(`${WEEKLY_PREFIX}%`, w.from)) return null;
     const t = tournaments.create({ name: `${WEEKLY_PREFIX} · ${w.label}`, size: WEEKLY_SIZE, fee: 0, startsAt: w.startsAt });
     log.log?.(`[weekly] заведён «${t.name}», старт ${new Date(w.startsAt).toISOString()}`);

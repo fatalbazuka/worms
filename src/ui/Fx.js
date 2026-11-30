@@ -19,6 +19,10 @@
  * - banner() выбирает звук по тексту (TURN_BANNER): объявление хода надо
  *   передавать по-русски «… — ход N», перевод случится позже, в setText.
  * - bannerUntil читает Hud: пока висит баннер, строка подсказки спрятана.
+ * - Плашка в портрете — по центру экрана (на BANNER_Y она ложилась на
+ *   верхний этаж и строку подсказки), в ландшафте — на BANNER_Y. Экран
+ *   итога занимает середину: Result.onGameOver зовёт raiseBanners, и
+ *   висящие плашки, как и новые, встают на BANNER_Y.
  */
 import { CFG, DEPTH } from '../config.js';
 import { has } from '../core/assets.js';
@@ -32,9 +36,13 @@ const SMALL_BLAST = 24;
 // «Синие — ход 3»: так выглядит объявление хода и только оно.
 const TURN_BANNER = /—\s*ход\s+\d/i;
 
+// Высота плашки в ландшафте (и на экране итога): под рядом оружия
+const BANNER_Y = 168;
+
 export class Fx {
   constructor(scene) {
     this.scene = scene;
+    this.banners = new Set();   // живые плашки banner() — для raiseBanners
   }
 
   // ---------------------------------------------------------------- частицы
@@ -375,7 +383,9 @@ export class Fx {
     const long = text.length > 28;
     // Пока висит плашка, строка подсказки под панелью прячется — они на одной высоте
     this.bannerUntil = s.time.now + duration;
-    const t = s.add.text(CFG.VIEW_W / 2, 168, text, font(long ? 27 : 34, 800, color))
+    const portrait = CFG.VIEW_H > CFG.VIEW_W && !s.gameOverUi;
+    const t = s.add.text(CFG.VIEW_W / 2, portrait ? Math.round(CFG.VIEW_H / 2) : BANNER_Y, text,
+      font(long ? 27 : 34, 800, color))
       .setOrigin(0.5).setScrollFactor(0).setDepth(DEPTH.HUD + 5)
       .setStroke('#10131a', 5).setWordWrapWidth(CFG.VIEW_W - 56);
     t.setAlign('center');
@@ -384,8 +394,14 @@ export class Fx {
     s.tweens.add({ targets: t, scale: 1, duration: 220, ease: 'Back.easeOut' });
     s.tweens.add({
       targets: t, alpha: 0, delay: duration - 400, duration: 400,
-      onComplete: () => t.destroy(),
+      onComplete: () => { this.banners.delete(t); t.destroy(); },
     });
+    this.banners.add(t);
     return t;
+  }
+
+  /** Экран итога: висящие плашки уходят с середины на прежнюю высоту. */
+  raiseBanners() {
+    for (const t of this.banners) if (t.active) t.setY(BANNER_Y);
   }
 }

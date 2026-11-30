@@ -164,7 +164,7 @@ export class OnlinePart {
     tables = this.lobby ? this.lobby.tables(this.onlineQueue) : tables;
     // Счётчик ищущих живёт в подсказке «Быстрого боя» и обновляется с лобби
     const hint = this.buttonTexts?.quickmatch?.sub;
-    if (hint?.active) hint.setText(this._searchHint());
+    if (hint?.active) this._fitHint(hint.setText(this._searchHint()));
     const head = this.add.text(x, top,
       `Открытые игры${casual ? ' без рейтинга' : ' на рейтинг'} · в сети ${online}`,
       font(this.fs(13), 800, UI.accent)).setOrigin(0, 0);

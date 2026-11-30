@@ -1478,6 +1478,8 @@ export const EN = {
  "сейчас откроется дуэль": "the duel is about to open",
  "⚔️ {0} · восстанавливаю ходы…": "⚔️ {0} · restoring moves…",
  "⚔️ {0} · повтор хода соперника": "⚔️ {0} · opponent's move replay",
+ "⚔️ {0} · повтор · ещё {1} с": "⚔️ {0} · replay · {1} s left",
+ "⚔️ {0} · повтор · почти всё": "⚔️ {0} · replay · almost done",
  "⚔️ {0} · твой ход": "⚔️ {0} · your move",
  "⚔️ {0} · твой ход · часы пойдут, когда начнёшь": "⚔️ {0} · your move · the clock starts when you do",
  "⚔️ {0} · дуэль окончена": "⚔️ {0} · duel over",

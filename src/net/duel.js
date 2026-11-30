@@ -53,8 +53,18 @@ import { Bot } from '../ai/Bot.js';
  *   • сессия живёт одну сцену: GameScene._shutdown её гасит, пересмотр и
  *     ход соперника перезапускают сцену с новой дуэлью в registry 'duel'.
  *     После destroy() ожидания (_wait) не кончаются, а сцену больше не зовут;
+ *   • показ хода (_show) идёт живой физикой сцены, а снимок в конце правит
+ *     не всё: гибель необратима (applyState мёртвого не воскрешает), её
+ *     воронка остаётся там, где боец погиб у зрителя. Если зритель сам
+ *     насчитал кому-то смертельный урон (так было с падением со старой
+ *     высоты — protocol.applyMove), свёртка хода у разных зрителей и при
+ *     пересмотре выходит разной. Мгновенная сборка (_applyInstant) кадров
+ *     почти не видит — она этим не страдает. scene.replaying («только
+ *     картинка») поднимает лишь applyCommand — до выстрела мины, батуты и
+ *     бочки у зрителя срабатывают по-настоящему;
  *   • поля, которые читают сцена и тесты: isDuel, phase, ready, started,
- *     showing, skip, canRewatch, recTeam, duel, opponent, checks, forceShow,
+ *     showing, showEnd (оценка конца показа — строка статуса), skip, canRewatch,
+ *     recTeam, duel, opponent, checks, forceShow,
  *     uploaded, dead (tests/duel.mjs); методы attach, begin, skipShow, noteBoom,
  *     claimReward и send* — как у NetSession.
  */
@@ -89,6 +99,11 @@ export function duelMatch(duel) {
 const MAX_GAP = 1200;
 /** Дорога до выстрела в повторе — не дольше этого, мс. */
 const SHOW_MAX = 8000;
+/**
+ * Оценка полёта и затишья после выстрела в повторе, мс — только для
+ * обратного отсчёта «повтор · ещё N с» (showEnd); сам повтор её не читает.
+ */
+const SHOW_FLIGHT_GUESS = 3000;
 const POLL_MS = 10_000;
 /** Ход не ушёл и после всех попыток — лежит на устройстве (flushPendingTurns). */
 const OFFLINE = 'нет связи — ход отправится, когда откроешь игру снова';
@@ -131,6 +146,7 @@ export class DuelSession {
     this.rec = null;           // запись хода, который сейчас пишется (свой или бота)
     this.started = false;      // игрок начал ход — до этого часы хода стоят
     this.showing = false;      // идёт показ хода — его можно пропустить
+    this.showEnd = null;       // когда показ примерно кончится (Date.now) — для строки статуса
     this.skip = false;
     // «Пропустить» — обещание на одну сессию (сцену): разрешается один раз
     this._skipped = new Promise((resolve) => { this._skipNow = resolve; });
@@ -334,10 +350,20 @@ export class DuelSession {
     const firstShot = cmds.findIndex((c) => c.k === 'shot');
     const walk = gaps.slice(0, firstShot < 0 ? gaps.length : firstShot + 1).reduce((a, b) => a + b, 0);
     const speed = walk > SHOW_MAX ? SHOW_MAX / walk : 1;
+    // Сколько ещё смотреть — для строки «повтор · ещё N с» (DuelUi._duelStatus):
+    // оставшиеся паузы записи (дорога сжата до SHOW_MAX, как ниже), полёт —
+    // оценкой, хвост 400 мс. Пересчёт на каждом шаге: на медленном телефоне
+    // паузы тянутся дольше, и отсчёт не скачет вверх. Только показ: на ход
+    // повтора не влияет
+    const rest = new Array(cmds.length + 1).fill(0);
+    for (let i = cmds.length - 1; i >= 0; i--) rest[i] = rest[i + 1] + gaps[i] * (firstShot < 0 || i <= firstShot ? speed : 1);
+    const tail = (firstShot < 0 ? 0 : SHOW_FLIGHT_GUESS) + 400;
+    this.showEnd = Date.now() + rest[0] + tail;
     let last = null;     // последний показанный шаг: от него ведём к следующему
     for (const [i, c] of cmds.entries()) {
       if (this.dead) return;
       if (this.skip) break;
+      this.showEnd = Date.now() + rest[i] + tail;
       const gap = gaps[i] * (firstShot < 0 || i <= firstShot ? speed : 1);
       if (c.k === 'move' && last && gap > 40 && smoothable(last, c.m)) {
         // Шаги записаны раз в 100 мс: показывать их как есть — боец прыгал
@@ -349,17 +375,29 @@ export class DuelSession {
       } else if (gap > 16) await this._pause(gap);
       if (this.skip) break;
       if (c.k === 'move') { s.followMove(c.m, 0); last = c.m; }
-      else if (c.k === 'shot') shot = applyCommand(s, c.cmd) || shot;
+      else if (c.k === 'shot') {
+        shot = applyCommand(s, c.cmd) || shot;
+        // Выстрел ушёл: дальше — остаток записи и полёт (оценка для строки статуса)
+        this.showEnd = Date.now() + rest[i + 1] + tail;
+      }
       else if (c.k === 'split') s.remoteSplit?.({ turn: c.turn, t: c.t });
     }
-    // Дождаться, пока у нас всё долетит и уляжется, — не дольше 15 секунд
+    // Дождаться, пока у нас всё долетит и уляжется, — не дольше 15 секунд.
+    // С тактикой после выстрела идёт отход (AIM, retreating): очередь в
+    // повторе держит история (awaitingPeer), и до RESOLVE ход здесь не
+    // доходит никогда — раньше каждый показ выстрела ждал все 15 секунд,
+    // и экран после взрыва стоял. Отход кончился (его часы идут и в
+    // повторе — GameScene._turnClock) — значит, ход затих
     if (shot) {
-      await this._until(() => s.turn.state === STATE.RESOLVE && s.projectiles.length === 0
-        && s.turn.resolveTimer >= CFG.RESOLVE_SETTLE && s.worms.every((w) => w.settled), 15000);
+      const t = s.turn;
+      await this._until(() => s.projectiles.length === 0 && s.worms.every((w) => w.settled)
+        && (t.state === STATE.RESOLVE ? t.resolveTimer >= CFG.RESOLVE_SETTLE
+          : t.state === STATE.AIM && t.retreating && t.timeLeft <= 0), 15000);
     }
     if (!this.skip) await this._wait(400);
     s.followMove(null);
     this.showing = false;
+    this.showEnd = null;
     this._applyInstant(t);
   }
 
@@ -416,11 +454,20 @@ export class DuelSession {
 
   _at() { return Math.round(performance.now() - this.rec.t0); }
 
-  /** Игрок начал свой ход (первое касание, шаг, клавиша) — часы пошли. */
+  /**
+   * Игрок начал свой ход (первое касание, клавиша, выстрел) — часы пошли.
+   * Запись хода может уже что-то содержать: шаг пишется и до первого
+   * касания (сцена шлёт его, как только что-то поменялось). Отсчёт
+   * продолжается с последней записи, а не с нуля: _show сортирует записи
+   * по at, и после сброса в ноль выстрел вставал раньше ходьбы — в
+   * повторе ходьба шла уже в полёте снаряда и не показывалась.
+   * Простой до первого касания в запись по-прежнему не попадает.
+   */
   begin() {
     if (this.phase !== 'play' || this.started) return;
     this.started = true;
-    if (this.rec) this.rec.t0 = performance.now();
+    const r = this.rec;
+    if (r) r.t0 = performance.now() - Math.max(r.cmds.at(-1)?.at ?? 0, r.pending?.at ?? 0);
   }
 
   sendMove(m) {

@@ -16,7 +16,10 @@
  *
  * Покупка в магазине выдаётся неявно: строка payment(purpose='shop') — её
  * считает shop.owned(). onPaid идемпотентен за счёт ключа payment.charge_id:
- * повтор от Telegram ничего не выдаёт второй раз.
+ * повтор от Telegram ничего не выдаёт второй раз. Ссылка на счёт
+ * многоразовая, поэтому скин, который у игрока уже есть (куплен или
+ * подарен), onPreCheckout второй раз оплатить не даёт — как и
+ * POST /api/shop/buy.
  */
 import { shopItem } from '../shop.mjs';
 
@@ -26,8 +29,9 @@ export const DONATE_AMOUNTS = [10, 50, 100];
  * @param {object} o
  * @param {(chatId, text, markup?) => Promise<any>} o.send сообщение в чат (bot.mjs)
  * @param {(text?, params?) => object|undefined} o.playButton кнопка «в игру» (bot.mjs)
+ * @param {{owned: (playerId: string) => {skins: string[]}}|null} o.shop что у игрока уже есть (server/shop.mjs)
  */
-export function createPayments({ db, api, players, tournaments, send, playButton, now = () => Date.now() }) {
+export function createPayments({ db, api, players, tournaments, send, playButton, shop = null, now = () => Date.now() }) {
   const q = {
     payAdd: db.prepare(`insert or ignore into payment (charge_id, player_id, tg_id, amount, purpose, ref, created_at)
                         values (?, ?, ?, ?, ?, ?, ?)`),
@@ -107,6 +111,7 @@ export function createPayments({ db, api, players, tournaments, send, playButton
       const it = shopItem(ref);
       if (!it) error = 'Такого товара больше нет.';
       else if (it.stars !== pq.total_amount) error = 'Цена изменилась — открой магазин заново.';
+      else if (it.kind === 'skin' && shop?.owned(p.id).skins.includes(it.skin)) error = 'Этот скин у тебя уже есть.';
     } else error = 'Неизвестная покупка.';
     await api.call('answerPreCheckoutQuery', error
       ? { pre_checkout_query_id: pq.id, ok: false, error_message: error }

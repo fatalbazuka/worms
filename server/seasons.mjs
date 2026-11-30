@@ -10,7 +10,8 @@
  *   — людям — награда: по лиге (монеты и коробки) и за место (коробки,
  *     монеты, титул «Чемпион сезона N» и т. п.). Награда ложится подарком
  *     (таблица bonus — как подарки из админки): игра заберёт её сама, а
- *     бот напишет итог;
+ *     бот напишет итог — кроме отписавшихся (/mute); сезон кончается в
+ *     полночь, поэтому ночью (вне DAY_FROM–DAY_TO) итог приходит без звука;
  *   — рейтинг всех, кто играл, сжимается к 1000 вдвое: 1300 → 1150,
  *     800 → 900. Новичок догоняет, но верх остаётся верхом.
  *
@@ -30,6 +31,7 @@
 import { tx } from './db.mjs';
 import { tzParts, zonedTime } from './lib/tz.js';
 import { SIMBOTS_HIDDEN_SQL } from './simbots.mjs';
+import { DAY_FROM, DAY_TO } from './analytics.mjs';
 
 export const SEASON_DAYS = 14;
 export const MIN_GAMES = 3;
@@ -142,7 +144,7 @@ export function createSeasons({ db, notify = async () => null, post = () => {}, 
           titles.unshift({ title: r.title, at: t });
           q.titles.run(JSON.stringify(titles.slice(0, 20)), p.id);
         }
-        if (p.tg_id) prizes.push({ id: p.id, rank, ...r });
+        if (p.tg_id) prizes.push({ id: p.id, rank, muted: !p.remind || p.blocked_at != null, ...r });
         if (rank === 1) post('season', p.id, `🏆 ${p.name} — чемпион сезона ${s.id}`);
       });
       q.reset.run(RESET);
@@ -150,14 +152,18 @@ export function createSeasons({ db, notify = async () => null, post = () => {}, 
     });
     if (!ok) return null;
     log.info?.(`[seasons] сезон ${s.id} окончен, наград: ${prizes.length}`);
-    // Бот пишет каждому итог — по очереди, без спешки
+    // Бот пишет каждому итог — по очереди, без спешки; отписавшимся (/mute)
+    // не пишет (награда и так в игре), ночью — без звука
+    const hour = tzParts(t, tz).h;
+    const silent = hour < DAY_FROM || hour >= DAY_TO;
     (async () => {
       for (const p of prizes) {
+        if (p.muted) continue;
         const gift = [p.boxes ? `🎁 ×${p.boxes}` : '', p.coins ? `+${p.coins} монет` : ''].filter(Boolean).join(', ');
         const text = `🏁 Сезон ${s.id} окончен!\nТвоё место: ${p.rank} · лига ${p.leagueName}.`
           + `${p.title ? `\nТитул: ${p.title}` : ''}${gift ? `\nНаграда: ${gift} — уже в игре.` : ''}`
           + '\n\nНовый сезон начался: рейтинг сжат к 1000 — самое время рвануть наверх.';
-        await notify(p.id, text, { button: '🏆 Открыть рейтинг', params: '?top=1' }).catch(() => null);
+        await notify(p.id, text, { button: '🏆 Открыть рейтинг', params: '?top=1', silent }).catch(() => null);
       }
     })();
     return { season: s.id, rewarded: prizes.length };

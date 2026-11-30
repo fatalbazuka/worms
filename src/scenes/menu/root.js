@@ -295,7 +295,8 @@ export class RootPart {
     if (!tutorial && streakReady(dailyState(), dayKey()) && !this.streakShown && !this.streakWait) {
       this.streakWait = this.time.delayedCall(350, () => {
         this.streakWait = null;
-        if (this.section === this.showRoot) this._streakPopup();
+        // За 350 мс бонус могли забрать или окно выключить (streakShown)
+        if (this.section === this.showRoot && !this.streakShown) this._streakPopup();
       });
     }
   }

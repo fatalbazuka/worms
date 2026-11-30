@@ -17,11 +17,15 @@ import { SKINS } from './skins.js';
  * (scene.textures), missing заполняет BootScene. В node-тестах импорт
  * безопасен, звать помощники с текстурами — нет.
  *
- * Зовут: BootScene (загрузка по манифесту), сущности и UI (has, meta,
- * fitScale, weaponIcon, rotFrame), tests/match.mjs (EMOJI).
+ * Зовут: BootScene (загрузка по манифесту: до меню — forMenu, остальное
+ * фоном, reportBattleAssets), GameScene.preload (watchBattleAssets — ждёт
+ * боевые картинки), сущности и UI (has, meta, fitScale, weaponIcon,
+ * rotFrame), tests/match.mjs (EMOJI).
  *
  * ИНВАРИАНТЫ: каждый ключ текстуры, который рисуют сущности и UI, объявлен
- * здесь; значок достижения — имя из EMOJI (сверяет tests/match.mjs);
+ * здесь; всё, что рисует меню, проходит forMenu() (иначе меню покажется
+ * без картинки, пока бой догружается); значок достижения — имя из EMOJI
+ * (сверяет tests/match.mjs);
  * ROT_FRAMES/ROT_ZERO_FRAME соответствуют нарезке поворотных листов.
  */
 
@@ -190,6 +194,56 @@ export const missing = new Set();
 /** Загружена ли текстура key (нужна сцена Phaser). */
 export function has(scene, key) {
   return !missing.has(key) && scene.textures.exists(key);
+}
+
+/**
+ * Что меню рисует само, кроме UI_ART (ui_*) и EMOJI (значки мест,
+ * достижений, украшений, коробок): листы скинов, задник bg_classic, боссы
+ * на карте «Подъёма» (menu/modes.js) и запасная коробка shot_crate_weapon
+ * (menu/widgets.js boxKey).
+ */
+const MENU_KEYS = new Set(['bg_classic', 'mon_boss', 'mon_yeti', 'mon_golem', 'mon_slime',
+  'shot_crate_weapon', ...SKINS.map((s) => s.sheet)]);
+
+/**
+ * Нужна ли картинка меню. До меню BootScene грузит только такие (около
+ * половины файлов), остальное — боевое: земля, фоны мест, оружие, снаряды,
+ * эффекты — догружает фоном уже при показанном меню, а GameScene.preload
+ * ждёт эту догрузку (экран «Загрузка…»).
+ *
+ * ПОДВОДНЫЙ КАМЕНЬ: меню проверяет textures.exists и без картинки молча
+ * обходится — новую картинку для меню впиши сюда (MENU_KEYS), иначе до
+ * конца фоновой догрузки её в меню не будет. Бою список не важен: бой не
+ * начнётся, пока не загружено всё.
+ */
+export function forMenu(key) {
+  return key.startsWith('ui_') || key.startsWith('emoji_') || MENU_KEYS.has(key);
+}
+
+/**
+ * Фоновая догрузка боевых картинок (ведёт BootScene). ready — загружено
+ * всё, что могло: что не доехало и со второго раза, лежит в missing и
+ * рисуется плейсхолдером, как раньше; progress — доля от 0 до 1.
+ */
+export const battleAssets = { ready: false, progress: 0 };
+const battleWatchers = new Set();
+
+/** BootScene: новый прогресс догрузки; done — догрузка закончена. */
+export function reportBattleAssets(progress, done = false) {
+  battleAssets.progress = progress;
+  if (done) battleAssets.ready = true;
+  for (const fn of [...battleWatchers]) fn(battleAssets);
+  if (done) battleWatchers.clear();
+}
+
+/**
+ * Следить за догрузкой: fn(battleAssets) на каждом шаге прогресса и в
+ * конце (уже готово — сразу). Возвращает отписку.
+ */
+export function watchBattleAssets(fn) {
+  if (battleAssets.ready) { fn(battleAssets); return () => {}; }
+  battleWatchers.add(fn);
+  return () => battleWatchers.delete(fn);
 }
 
 /**

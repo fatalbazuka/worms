@@ -193,7 +193,7 @@ await Promise.all([A, B].map((p) => p.waitForFunction(
 await A.waitForTimeout(2500);
 const tt = app.tournaments.get(t.id, null);
 check('итог матча засчитан, турнир окончен, чемпион — победитель', tt.status === 'finished'
-  && tt.winner?.id === `tg${ADMIN}`, `${tt.status}, чемпион ${tt.winner?.name}`);
+  && app.players.resolve(tt.winner?.id)?.id === `tg${ADMIN}`, `${tt.status}, чемпион ${tt.winner?.name}`);
 const over = await A.evaluate(() => window.__WORMS__.scene.getScene('Game').children.list
   .filter((o) => o.type === 'Text').map((o) => o.text).join(' | '));
 check('экран итога говорит о турнире, а не о рейтинге', /турнирный матч/.test(over) && !/рейтинг \d/.test(over));
@@ -266,10 +266,12 @@ check('«вызвать друга» ещё раз — тот же незаня�
   await menuReady(T);
   await T.waitForFunction(() => JSON.parse(localStorage.getItem('worms.player.v1'))?.account === true, null, { timeout: 10000 });
   await T.evaluate(() => { const m = window.__WORMS__.scene.getScene('Menu'); m.topFrom = 'tab'; m.showTop('rating', 'friends'); });
-  const knownBtn = await T.waitForFunction(() => Boolean(window.__WORMS__.scene.getScene('Menu').buttonHandlers?.['known-tg501']),
-    null, { timeout: 15000 }).then(() => true).catch(() => false);
+  // Знакомые в списке — под публичным id (Telegram ID чужих наружу не уходит)
+  const maga = `known-${app.players.publicId('tg501')}`;
+  const knownBtn = await T.waitForFunction((k) => Boolean(window.__WORMS__.scene.getScene('Menu').buttonHandlers?.[k]),
+    maga, { timeout: 15000 }).then(() => true).catch(() => false);
   await T.screenshot({ path: process.env.SHOTS ? `${process.env.SHOTS}/tgapp-known.png` : "/dev/null" }).catch(() => {});
-  if (knownBtn) await T.evaluate(() => window.__WORMS__.scene.getScene('Menu').buttonHandlers['known-tg501']());
+  if (knownBtn) await T.evaluate((k) => window.__WORMS__.scene.getScene('Menu').buttonHandlers[k](), maga);
   await T.waitForTimeout(1500);
   const d1 = db.prepare("select * from duel where p1 = 'tg501' and p2 = 'tg502'").get();
   const toMaga = tgCalls.filter((c) => c.method === 'sendMessage' && c.params.chat_id === 501).map((c) => c.params.text).join(' | ');

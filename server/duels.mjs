@@ -21,14 +21,17 @@
  * TURN_MS. Не успел — ход пропущен (запись kind = 'skip', клиент просто
  * передаёт очередь); MAX_SKIPS пропусков подряд — поражение.
  *
- * Бот пишет (все сообщения — с /mute, ночью без звука, как о друзьях):
+ * Бот пишет (все сообщения — с /mute и не заблокировавшим бота, ночью без
+ * звука, как о друзьях):
  *   «⚔️ твой ход против X» — когда очередь перешла к игроку. Не пишем, если
  *   он прямо сейчас смотрит эту дуэль (опрашивал её за WATCH_MS) — он и так
  *   увидит; и не больше TURN_PINGS_PER_DAY таких сообщений в день одному;
  *   «⏳ осталось 2 часа» — один раз за ход, за REMIND_BEFORE до срока;
  *   итог — обоим (при сдаче — только тому, кто не сдавался).
  *
- * Кого можно вызвать: любого игрока — по id (друг, соперник из рейтинга),
+ * Кого можно вызвать: любого игрока — по id (друг, соперник из рейтинга;
+ * публичный p… или прежний tg…/u…, players.resolve), в ответах чужие — под
+ * публичным id (pub),
  * по коду игрока (players.codeOf) или ссылкой с кодом дуэли: кто первым её
  * принял, тот и соперник; random() подбирает соперника по силе (живого,
  * иначе бота). От потока вызовов держат: MAX_ACTIVE идущих дуэлей у каждого,
@@ -130,7 +133,7 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
     // «⚔️ ДУЭЛЬ» без друга: соперник по силе — сначала живой, кто заходил
     // недавно и не занят, потом бот (server/simbots.mjs)
     pickHuman: db.prepare(`select p.* from player p where p.id != $me and p.sim is null and p.tg_id is not null
-                             and p.banned_at is null and p.remind = 1 and p.app_at is not null and p.seen_at > $since
+                             and p.banned_at is null and p.remind = 1 and p.blocked_at is null and p.app_at is not null and p.seen_at > $since
                              and abs(p.rating - $r) <= 200
                              and (select count(*) from duel d where (d.p1 = p.id or d.p2 = p.id) and d.status in ('open', 'active')) < 2
                              and not exists (select 1 from duel d where d.status in ('open', 'active')
@@ -161,9 +164,10 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
   const activeCount = (id) => q.active.get({ p: id }).n;
   const isInvite = (d) => d.status === 'open' && d.turn === 1 && d.deadline === null;
 
-  function pub(id) {
+  /** Игрок дуэли для игрока meId: чужой — под публичным id (players.idFor), свой — как есть. */
+  function pub(id, meId) {
     const r = id ? q.pub.get(id) : null;
-    return r ? { id: r.id, name: r.name, photo: r.photo ?? null, skin: safeSkin(r.skin) } : null;
+    return r ? { id: players.idFor(r.id, meId), name: r.name, photo: r.photo ?? null, skin: safeSkin(r.skin) } : null;
   }
 
   function code() {
@@ -190,7 +194,7 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
       // Сдвиг рейтинга для этого игрока: + победителю, − проигравшему
       delta: d.delta == null ? null : (d.winner === meId ? d.delta : -d.delta),
       winner: d.winner ? (d.winner === d.p1 ? 0 : 1) : null, reason: d.reason ?? null,
-      me: team, p1: pub(d.p1), p2: pub(d.p2), opponent: pub(team === 0 ? d.p2 : d.p1),
+      me: team, p1: pub(d.p1, meId), p2: pub(d.p2, meId), opponent: pub(team === 0 ? d.p2 : d.p1, meId),
       myTurn: !invite && (d.status === 'active' || d.status === 'open') && (mover === meId || botReadyFor(d, meId)),
       // Ход бота наступил — игра соперника разыграет его сама (ai/Bot.js) и
       // покажет повтором, как обычный ход соперника
@@ -224,7 +228,7 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
    */
   async function ping(d, toId, text, kind = 'other', button = '⚔️ Ходить', { late = false } = {}) {
     const p = toId ? players.byId(toId) : null;
-    if (!p?.tg_id || !p.remind || p.banned_at) return null;
+    if (!p?.tg_id || !p.remind || p.blocked_at || p.banned_at) return null;
     if (kind === 'turn') {
       const seen = p.id === d.p1 ? d.seen1 : d.seen2;
       // Смотрит дуэль прямо сейчас — увидит сам. Но если он тут же закрыл
@@ -310,7 +314,7 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
   /** Доигранные партии с победителем — для «Последних боёв» в профиле. */
   function history(meId, limit = 20) {
     return q.done.all({ p: meId, limit }).map((d) => {
-      const foe = pub(d.p1 === meId ? d.p2 : d.p1);
+      const foe = pub(d.p1 === meId ? d.p2 : d.p1, meId);
       const won = d.winner ? d.winner === meId : null;
       return {
         kind: 'chess', at: d.finished_at, won, status: d.winner ? 'confirmed' : 'draw',
@@ -351,7 +355,8 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
     // Вызвать можно любого: друга, знакомого, игрока из рейтинга или по
     // коду. От потока вызовов держат лимит на создание (index.mjs), не
     // больше MAX_ACTIVE дуэлей у каждого, одна идущая дуэль на пару и /mute
-    const f = playerCode ? players.byCode(playerCode) : players.byId(String(opponent ?? ''));
+    // opponent — публичный id (из рейтинга, друзей, ?rival=) или прежний tg…/u…
+    const f = playerCode ? players.byCode(playerCode) : players.resolve(opponent);
     if (!f || f.banned_at) return { status: 404, error: playerCode ? 'нет игрока с таким кодом' : 'нет такого игрока' };
     if (f.id === me.id) return { status: 400, error: playerCode ? 'это твой собственный код' : 'нельзя вызвать себя' };
     const going = q.between.get({ a: me.id, b: f.id });

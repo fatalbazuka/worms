@@ -17,7 +17,9 @@
  *                tourney_wins, titles (JSON), remind (0 — /mute, общий
  *                выключатель всех сообщений бота), last_streak, reminded_day,
  *                referred_by, app_at (впервые открыл игру), banned_at,
- *                code (код игрока, 5 знаков), sim/sim_day/sim_games (боты)
+ *                code (код игрока, 5 знаков), sim/sim_day/sim_games (боты),
+ *                pub_id (публичный id p<hex> — чужим наружу вместо id),
+ *                blocked_at (Telegram ответил 403 — сам бот не пишет)
  *   session      token_hash* (SHA-256 токена), player_id, created_at, seen_at
  *   match        бой по сети на рейтинг: room+seed, p1/p2, p1_claim/p2_claim,
  *                status pending|confirmed|disputed, delta
@@ -423,6 +425,32 @@ const MIGRATIONS = [
   `
   alter table player add column email text;
   create unique index if not exists player_email on player (email) where email is not null;
+  `,
+  // 21: статистика (/metrics, сводка админки) считает «сколько разных
+  // игроков за день»: с player_id в индексе это проход по индексу, а не
+  // чтение каждой строки event — на миллионе событий в 5–8 раз быстрее
+  // (запрос синхронный и держит весь сервер)
+  `
+  create index if not exists event_day_player on event (day, name, player_id);
+  `,
+  // 22: публичный id игрока (players.publicId): чужим игрокам в топе,
+  // друзьях, турнирах и дуэлях уходит он, а не id — у Telegram в id
+  // виден Telegram ID. Случайный p<16 hex>, выдаётся один раз и не
+  // меняется; новым игрокам — триггером, при любой вставке
+  `
+  alter table player add column pub_id text;
+  update player set pub_id = 'p' || lower(hex(randomblob(8)));
+  create unique index if not exists player_pub on player (pub_id);
+  create trigger if not exists player_pub_new after insert on player when new.pub_id is null
+  begin
+    update player set pub_id = 'p' || lower(hex(randomblob(8))) where id = new.id;
+  end;
+  `,
+  // 23: Telegram ответил 403 (бот заблокирован, аккаунт удалён): когда.
+  // Сам бот такому игроку не пишет (tgapi skip); снимается, когда игрок
+  // снова пишет боту или входит в мини-приложение (players.upsertTg)
+  `
+  alter table player add column blocked_at integer;
   `,
 ];
 

@@ -249,7 +249,7 @@ const homeAfter = await page.evaluate(() => window.__WORMS__.scene.getScene('Men
 check('когда иконка стоит, кнопки в меню нет', homeAfter === null);
 
 // Результат боя ушёл в облако
-const cloudAfter = await page.evaluate(() => JSON.parse(Telegram.WebApp.CloudStorage.__store.get('worms.player.v1')));
+const cloudAfter = await page.evaluate(() => JSON.parse(Telegram.WebApp.CloudStorage.__store.get('worms_player_v1')));
 check('профиль пишется в облако', cloudAfter?.id === 'tg42', JSON.stringify(cloudAfter));
 
 // -------------------------------------------------- сервер рейтинга

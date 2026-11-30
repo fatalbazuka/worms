@@ -1,5 +1,7 @@
 /**
  * Друзья: топ среди своих и вызов на бой в одно касание.
+ * id чужих в списке — публичный (players.publicId), вызов принимает и его,
+ * и прежний id.
  *
  * Своей таблицы дружбы нет — друзья выводятся из того, что уже есть:
  *   • кого игрок позвал по своей ссылке (player.referred_by = он);
@@ -20,7 +22,8 @@
  *   — одна попытка, как у напоминаний.
  *
  *   «вызов на бой» — игрок нажал «Вызвать» у друга: бот пишет другу с
- *   кнопкой прямо в комнату. Только другу, только тому, кто не отписался,
+ *   кнопкой прямо в комнату. Только другу, только тому, кто не отписался
+ *   и не заблокировал бота (blocked_at),
  *   не чаще раза в DUEL_GAP на пару, DUEL_PAIR_PER_DAY в день на пару и
  *   DUEL_PER_DAY в день от одного игрока. Ночью сообщение приходит без
  *   звука. Не вышло (лимит, отписался, бот у друга заблокирован) — игра
@@ -81,7 +84,7 @@ export function createFriends({ db, players, analytics, notify, invite, now = ()
       select id, name, rating from player
       where id in (select id from f) and id != $skip
         and rating > $before and rating < $after
-        and tg_id is not null and remind = 1 and banned_at is null and wins + losses > 0`),
+        and tg_id is not null and remind = 1 and blocked_at is null and banned_at is null and wins + losses > 0`),
     pinged: db.prepare('select count(*) as n from friend_ping where kind = ? and to_id = ? and from_id = ? and day = ?'),
     pingedTo: db.prepare('select count(*) as n from friend_ping where kind = ? and to_id = ? and day = ?'),
     pingedFrom: db.prepare('select count(*) as n from friend_ping where kind = ? and from_id = ? and day = ?'),
@@ -101,15 +104,16 @@ export function createFriends({ db, players, analytics, notify, invite, now = ()
     const rows = q.list.all({ me: meId, max: FRIENDS_MAX });
     const me = rows.find((r) => r.id === meId);
     return {
+      // Чужие — под публичным id, сам игрок — под своим (как в общем топе)
       friends: rows.map((r) => ({
-        id: r.id, name: r.name, photo: r.photo ?? null, rating: r.rating, wins: r.wins, losses: r.losses,
+        id: players.idFor(r.id, meId), name: r.name, photo: r.photo ?? null, rating: r.rating, wins: r.wins, losses: r.losses,
         tourney_wins: r.tourney_wins, skin: safeSkin(r.skin),
         seenAt: r.seen_at, place: r.place, ...(r.id === meId ? { me: true } : {}),
       })),
       place: me?.place ?? null,
       total: rows[0]?.total ?? 0,
       known: q.known.all({ me: meId, max: KNOWN_MAX }).map((r) => ({
-        id: r.id, name: r.name, photo: r.photo ?? null, rating: r.rating, wins: r.wins, losses: r.losses,
+        id: players.publicId(r.id), name: r.name, photo: r.photo ?? null, rating: r.rating, wins: r.wins, losses: r.losses,
         skin: safeSkin(r.skin), seenAt: r.seen_at, via: r.via,
       })),
     };
@@ -151,9 +155,10 @@ export function createFriends({ db, players, analytics, notify, invite, now = ()
    * @returns {Promise<{sent: boolean, reason?: string}>} не отправлено — игра зовёт карточкой
    */
   async function challenge(me, friendId, room) {
-    const f = players.byId(friendId);
+    // id друга — публичный из списка или прежний tg…/u… от выкаченного клиента
+    const f = players.resolve(friendId);
     if (!f || !isFriend(me.id, f.id)) return { error: 'это не твой друг' };
-    if (!f.tg_id || f.banned_at || !f.remind) return { sent: false, reason: 'muted' };
+    if (!f.tg_id || f.banned_at || !f.remind || f.blocked_at) return { sent: false, reason: 'muted' };
     const day = analytics.dayOf();
     const t = now();
     if (t - (q.lastPing.get('duel', f.id, me.id).at ?? 0) < DUEL_GAP

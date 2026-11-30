@@ -77,6 +77,10 @@ export const World = {
       this.bgImage = this.rig.bg(this.add.image(0, 0, bgKey).setOrigin(0.5, 0)
         .setScrollFactor(0).setDepth(DEPTH.SKY + 0.5));
       this._fitBg();
+      // Фон — непрозрачный jpg и всегда шире и выше экрана (_fitBg): небо под
+      // ним не видно ни в одном кадре. Не рисуем его — минус целый экран
+      // заливки каждый кадр (на телефоне бой упирается именно в заливку)
+      this.skyImage?.setVisible(false);
     } else {
       this._buildParallax(biome);
     }

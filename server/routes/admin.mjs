@@ -58,7 +58,7 @@ export function adminRoutes({ auth, limits, players, admin, tournaments, promos 
     'POST /api/admin/promos/disable': ({ body }) => fail(promos.disable(body.code), 404),
     'GET /api/admin/broadcast': () => ({ audience: admin.audienceSize(), items: admin.broadcasts() }),
     // Без confirm — только сколько человек получат: отправка — вторым нажатием
-    'POST /api/admin/broadcast': ({ body }) => (body.confirm ? fail(admin.broadcast(body.text))
+    'POST /api/admin/broadcast': ({ body }) => (body.confirm ? fail(admin.broadcast(body.text), 409)
       : { preview: true, audience: admin.audienceSize() }),
   };
 

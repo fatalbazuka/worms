@@ -1,4 +1,4 @@
-import { player } from '../platform/player.js';
+import { player, publicPid } from '../platform/player.js';
 import { findMatch, searchStatus, BAND_OPEN_AFTER } from './matchmaker.js';
 import { makeTransport } from './connect.js';
 import { isCasualRoom, roomFor } from './rooms.js';
@@ -96,7 +96,7 @@ export class Lobby {
     this._forget();
     this.transport.send({
       type: 'here',
-      id: this.me.id,
+      id: publicPid(),
       name: this.me.name,
       rating: this.me.rating,
       state: this.state,
@@ -120,7 +120,7 @@ export class Lobby {
 
   /** onChange зовётся на каждый чужой heartbeat — меню перерисовывает список столов. */
   _onMessage(msg) {
-    if (msg.type === 'here' && msg.id && msg.id !== this.me.id) {
+    if (msg.type === 'here' && msg.id && msg.id !== publicPid()) {
       this.peers.set(msg.id, {
         id: msg.id, name: msg.name, rating: msg.rating,
         state: msg.state, queue: msg.queue === 'casual' ? 'casual' : 'rated',
@@ -215,13 +215,13 @@ export class Lobby {
     // считаются одинаково у обоих — входные данные те же.
     const casual = this.queue === 'casual';
     const waited = (p) => (casual ? BAND_OPEN_AFTER : p.waited);
-    const me = { id: this.me.id, rating: this.me.rating, waited: casual ? BAND_OPEN_AFTER : this.waited() };
+    const me = { id: publicPid(), rating: this.me.rating, waited: casual ? BAND_OPEN_AFTER : this.waited() };
     const others = this.searching().map((p) => ({ ...p, waited: waited(p), ref: p }));
     const found = findMatch(me, others);
     if (!found) return;
     // found.peer — элемент others, его ref — сама запись из peers
     const peer = found.peer.ref ?? found.peer;
-    this._enter(roomFor(this.me.id, peer.id, casual), peer);
+    this._enter(roomFor(publicPid(), peer.id, casual), peer);
   }
 
   _enter(room, opponent) {

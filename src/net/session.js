@@ -1,7 +1,7 @@
 import { captureState, applyState, stateHash } from './protocol.js';
 import { MovePlayback } from './playback.js';
 import { sessionIdFor, storedSeed, rememberSeed, forgetSession } from './sessionStore.js';
-import { player } from '../platform/player.js';
+import { player, publicPid } from '../platform/player.js';
 import { equippedSkin } from '../platform/skins.js';
 import { myCosmetics } from '../platform/cosmetics.js';
 import { cleanEquipped } from '../core/cosmetics.js';
@@ -158,7 +158,7 @@ export class NetSession {
       name: this.me.name, rating: this.me.rating,
       skin: equippedSkin().id,   // в чём я выхожу — чтобы соперник видел меня таким же
       cos: myCosmetics(),        // и с какими украшениями (трос, след, надгробие)
-      pid: this.me.id,   // кто это по паспорту (tg<id>) — для отчёта серверу
+      pid: publicPid(),  // кто это (публичный id, не Telegram ID) — для отчёта серверу
       // Уже в партии: новичок обязан взять моё зерно и другую команду,
       // а не считать их из порядка идентификаторов
       paired: this.paired, team: this.myTeam,

@@ -46,6 +46,9 @@
  *   менять обе вместе.
  * - onDown молчит над интерфейсом (hud.isOverUI) и во время пинча; второй
  *   палец отменяет начатое прицеливание.
+ * - Жест ведёт один палец (pointerId из onDown): pointermove/pointerup
+ *   приходят от всех пальцев сцены, чужие (стик, кнопки) onMove/onUp
+ *   пропускают — иначе отпущенный стик стрелял из натянутой рогатки.
  *
  * Здесь — ввод (жест и его состояние) и цикл update(); всё рисование —
  * миксин aimDraw.js на том же прототипе.
@@ -86,6 +89,9 @@ export class AimController {
 
   onDown(pointer) {
     if (this.scene.hud.isOverUI(pointer) || this.scene.rig.pinching) return;
+    // Жест ведёт этот палец: движения и отпускание других (стик, кнопки)
+    // его не трогают — см. onMove/onUp
+    this.pointerId = pointer.id;
     // Своя сплит-ракета в полёте: тап по полю делит её
     if (this.scene.trySplit?.()) return;
     if (this.desktop) { this._mouseDown(pointer); return; }
@@ -163,6 +169,7 @@ export class AimController {
   onMove(pointer) {
     if (this.desktop && this.mode !== 'pan') this.aimAtPointer(pointer);
     if (!this.mode || !pointer.isDown) return;
+    if (!this._ownPointer(pointer)) return;
 
     if (this.mode === 'pan') {
       if (this.tap && !this.tap.moved) {
@@ -262,13 +269,26 @@ export class AimController {
     this.gfx.clear();
   }
 
-  onUp() {
+  /**
+   * Палец — тот, что начал жест. Второй палец на стике или кнопке шлёт свои
+   * pointermove/pointerup на всю сцену: без этой проверки шаг стиком
+   * перетягивал натяжение рогатки к себе, а отпущенный стик стрелял.
+   */
+  _ownPointer(pointer) {
+    return !pointer || this.pointerId == null || pointer.id === this.pointerId;
+  }
+
+  onUp(pointer) {
+    if (!this._ownPointer(pointer)) return;
+    this.pointerId = null;
     this.scene.rig.panEnd();
     this.anyStart = false;
     // Палец не двигался и не задержался — это тап: трос в сторону точки.
-    // Подержал и отпустил — передумал, ничего не делаем
+    // Подержал и отпустил — передумал, ничего не делаем. Только в свой ход:
+    // tryHook/canHook открыты и боту (canAct), и тап по полю в ход бота
+    // кидал трос ЕГО бойцом в точку пальца
     if (this.mode === 'pan' && this.tap && !this.tap.moved
-      && performance.now() - this.tap.at < CFG.TAP_TIME) {
+      && performance.now() - this.tap.at < CFG.TAP_TIME && this.scene.canPlayerAct()) {
       const p = this.scene.rig.worldPoint(this.tap);
       this.scene.tryHook(p.x, p.y);
     }

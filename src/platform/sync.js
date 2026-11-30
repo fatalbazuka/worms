@@ -1,7 +1,8 @@
 /**
  * Свод всех облачных хранилищ прогресса разом: syncAllClouds — main.js при
  * запуске; resyncServerSave — main.js, когда серверную копию не удалось
- * прочитать при запуске или вход случился посреди сессии.
+ * прочитать при запуске или вход случился посреди сессии, и перед тем, как
+ * положить подарки с сервера (main.js openEvent).
  *
  * Реестр ключей localStorage 'worms.*' — где что живёт:
  *
@@ -35,19 +36,24 @@ import { syncCosmeticsCloud } from './cosmetics.js';
 import { syncLevelCloud } from './levels.js';
 import { syncAchCloud } from './achievements.js';
 import { syncDailyTowerCloud } from './dailytower.js';
-import { prefetchServerSave, serverSaveRead } from './cloud.js';
+import { prefetchServerSave, serverSaveRead, serverSaveMerged, markServerSaveMerged } from './cloud.js';
 
 /**
  * Свести с облаком все хранилища параллельно. Профиль игрока сюда не
  * входит: loadCloudProfile (player.js) зовётся отдельно и только при
  * запуске — он сбрасывает кеш player(), а на объект профиля держат ссылки.
+ * Серверная копия была прочитана — после свода отметка serverSaveMerged.
  */
-export function syncAllClouds() {
-  return Promise.all([
+export async function syncAllClouds() {
+  const read = serverSaveRead();
+  await Promise.all([
     syncSkinsCloud(), syncDailyCloud(), syncChallengesCloud(), syncAscentCloud(), syncCosmeticsCloud(),
     syncLevelCloud(), syncAchCloud(), syncDailyTowerCloud(), syncAscentStarsCloud(),
   ]);
+  if (read && serverSaveRead()) markServerSaveMerged();
 }
+
+let resyncing = null;   // идущий пересвод: второй вызов ждёт его, а не начинает свой
 
 /**
  * Перечитать серверную копию и свести все хранилища заново — если она в
@@ -55,12 +61,22 @@ export function syncAllClouds() {
  * таймаут) или вход случился уже посреди сессии (вход по подписи Telegram,
  * «Войти ещё раз» в кабинете). Пока копия не прочитана, cloud.js на сервер
  * не пишет; после пересвода сводное уходит туда как обычно.
+ * Один за раз: вызовы, пришедшие во время пересвода (вход посреди сессии
+ * и «открыл игру» в main.js зовут почти одновременно), ждут его же —
+ * иначе второй prefetchServerSave сбросил бы уже прочитанную копию.
  * @param {number} [timeoutMs]  сколько ждать сервер (фоном можно дольше)
- * @returns {Promise<boolean>} прочитана ли серверная копия
+ * @returns {Promise<boolean>} прочитана и сведена ли серверная копия
  */
-export async function resyncServerSave(timeoutMs) {
-  if (serverSaveRead()) return true;
-  if (!(await prefetchServerSave(timeoutMs))) return false;
-  await syncAllClouds();
-  return true;
+export function resyncServerSave(timeoutMs) {
+  if (serverSaveMerged()) return Promise.resolve(true);
+  resyncing ??= (async () => {
+    try {
+      if (!serverSaveRead() && !(await prefetchServerSave(timeoutMs))) return false;
+      await syncAllClouds();
+      return serverSaveMerged();
+    } finally {
+      resyncing = null;
+    }
+  })();
+  return resyncing;
 }

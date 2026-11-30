@@ -1,7 +1,8 @@
 /**
  * GameScene ('Game') — сцена боя для всех режимов: хотсит, бой с ботами,
  * кампания, «Подъём» с боссами, испытания, «Башня дня», онлайн-комнаты и
- * дуэли по переписке. Здесь — только каркас: create() по шагам, кадр
+ * дуэли по переписке. Здесь — только каркас: preload() (ждёт фоновую
+ * догрузку боевых картинок, BootScene), create() по шагам, кадр
  * update(), relayout() и _shutdown(). Остальное — части в src/scenes/game/,
  * их методы mixin() кладёт на GameScene.prototype под прежними именами:
  *
@@ -112,6 +113,15 @@ export default class GameScene extends Phaser.Scene {
   constructor() { super('Game'); }
 
   /**
+   * Боевые картинки догружаются фоном после показа меню (BootScene). Не
+   * догрузились к старту боя — экран «Загрузка…», пока не доедут: create()
+   * без них построил бы бой на плейсхолдерах. Догружено — сразу create().
+   */
+  preload() {
+    this._awaitBattleAssets();
+  }
+
+  /**
    * Сборка партии. ДЕТЕРМИНИЗМ: порядок шагов не менять и не вставлять
    * между ними вызовов rng — от него зависят карта и расстановка, а в сети
    * и в дуэли у обоих игроков они должны совпасть:
@@ -178,6 +188,8 @@ export default class GameScene extends Phaser.Scene {
     this.hud = new Hud(this);
     this.hud.setHelp(help);
     this.hud.setWeaponIndex(this.turn.weaponIndex);
+    // Новый HUD — снова с «☺» и «⋯»: на экране итога им не место
+    if (this.gameOverUi) this.hud.hideServiceButtons();
     // Строка статуса — в новый HUD, с прежним цветом (в дуэли room нет, а
     // строка есть). Плашку ожидания — заново под новый размер
     if (this.room || this.net?.isDuel) this._netStatus(undefined, this.netStatusColor);
