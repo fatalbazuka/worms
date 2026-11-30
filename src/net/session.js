@@ -1,5 +1,6 @@
 import { captureState, applyState, stateHash } from './protocol.js';
 import { MovePlayback } from './playback.js';
+import { reportProblem } from '../platform/report.js';
 import { sessionIdFor, storedSeed, rememberSeed, forgetSession } from './sessionStore.js';
 import { player, publicPid } from '../platform/player.js';
 import { equippedSkin } from '../platform/skins.js';
@@ -370,6 +371,10 @@ export class NetSession {
       // Снимок уже применён, партия не сломается, но знать полезно:
       // расхождение здесь означает ошибку в самом протоколе.
       console.warn('[net] состояние разошлось', mine, '!=', msg.hash);
+      // Сервер копит отчёты о рассинхроне: сообщение без чисел (по нему склеиваются), данные — отдельно
+      reportProblem('desync', 'онлайн: состояние разошлось', {
+        room: this.room, turn: this.scene.turn?.turnNumber, mine, theirs: msg.hash,
+      });
       this.onDiverge?.(mine, msg.hash);
       // Лечим полной историей воронок — раз за ход и только не в свой ход,
       // чтобы полный снимок не сбил нам прицел
