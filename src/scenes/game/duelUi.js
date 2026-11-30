@@ -127,7 +127,16 @@ export const DuelUi = {
     const n = this.net;
     // Имя без предлога: «партия с Атаман» не склоняется
     const who = `⚔️ ${n.opponent.name}`;
-    if (n.phase === 'replay' || n.phase === 'botplay') return [`${who} · повтор хода соперника`, '#ffd166'];
+    if (n.phase === 'replay' || n.phase === 'botplay') {
+      // Идёт показ записанного хода — сколько ещё смотреть (оценка net/duel.js
+      // _show: паузы записи и полёт). Полёт затянулся дольше оценки — без
+      // числа: «ещё 1 с», висящее десять секунд, врёт
+      if (n.showing && n.showEnd && !n.skip) {
+        const left = Math.ceil((n.showEnd - Date.now()) / 1000);
+        return [left > 0 ? `${who} · повтор · ещё ${left} с` : `${who} · повтор · почти всё`, '#ffd166'];
+      }
+      return [`${who} · повтор хода соперника`, '#ffd166'];
+    }
     if (n.phase === 'play') return [`${who} · твой ход${n.started ? '' : ' · часы пойдут, когда начнёшь'}`, '#8ef0a0'];
     if (n.phase === 'over') return [`${who} · дуэль окончена`, '#ffd166'];
     const left = n.duel.deadline ? Math.max(0, n.duel.deadline - Date.now()) : null;
