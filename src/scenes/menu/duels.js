@@ -5,7 +5,7 @@
  * «твой ход» для главного экрана.
  *
  * Экспорт: DuelsPart — методы для MenuScene.prototype (через src/core/mixin.js).
- * Зовут: «ДУЭЛЬ» и «Позвать друга» на главном, вкладка «Дуэли», топ друзей
+ * Зовут: карточка «Дуэль» и плашка «Твой ход» на главном, топ друзей
  * и знакомых, «Путь новичка», глубокие ссылки в MenuScene.create, ?rival=,
  * возврат из боя (returnTo duels), тесты (showDuels, challengeFriend,
  * duelNoteText, buttonHandlers['duel-turn'], section === showDuels).
@@ -14,7 +14,9 @@
  *   - Сводка дуэлей (duelsTurn, duelsLive — только 'active', duelsNext,
  *     duelsKey) живёт на экземпляре сцены всю сессию; первый ответ после
  *     запуска всегда «изменилась» и перерисовывает главный.
- *   - duelsFrom: 'tab' — снизу вкладки, иначе «назад» на главный.
+ *   - duelsFrom: 'tab' — снизу вкладки (открыто с главного), иначе
+ *     «назад» на главный. Без входа список пуст, но кнопки новой дуэли
+ *     есть: без входа они зовут друга ссылкой в игру (_inviteFriend).
  *   - Ход, не дошедший до сервера, досылается (flushPendingTurns) перед
  *     каждым запросом списка и перед открытием дуэли.
  */
@@ -155,16 +157,20 @@ export class DuelsPart {
   showDuels() {
     this.section = this.showDuels;
     this._clear();
-    this._title('Дуэли', 'ходите по очереди, когда удобно · на ход 24 часа · на рейтинг');
+    this._title('Дуэли', 'по очереди · на ход сутки');
     const cx = this.W / 2;
-    const note = this.add.text(cx, 150, 'загружаю…', font(this.fs(14), 700, UI.textDim)).setOrigin(0.5, 0);
+    const note = this.add.text(cx, 150, 'загружаю…', font(this.fz(this.fs(14)), 700, UI.textDim)).setOrigin(0.5, 0);
     this.items.push(note);
-    // Со вкладки (и с «ДУЭЛЬ», «Твой ход») — снизу вкладки; иначе (вызов
-    // из топа, по ссылке) — «назад» на главный
-    if (this.duelsFrom === 'tab') this._tabs('duels');
+    // С главного (карточка «Дуэль», «Твой ход») — снизу вкладки, возврат —
+    // «Играть»; иначе (вызов из топа, по ссылке) — «назад» на главный
+    if (this.duelsFrom === 'tab') this._tabs('battle');
     else this._back();
     if (!loggedIn()) {
-      note.setText('Дуэли живут на сервере — открой игру в Telegram.');
+      // Без входа дуэлей нет, но кнопки те же: «Соперник по силе» и
+      // «Позвать друга» без входа зовут друга ссылкой в игру
+      note.setText('Дуэли — после входа через Telegram');
+      this._fit(note, this.W - 48);
+      this._renderDuels({ items: [], max: 5 }, 210);
       return;
     }
     const still = () => this.section === this.showDuels;
@@ -184,19 +190,17 @@ export class DuelsPart {
    * / «Ждём» / «Итог» и «сдаться» (двумя нажатиями). Ниже — новая дуэль,
    * пока их меньше max.
    */
-  _renderDuels({ items, max }) {
+  _renderDuels({ items, max }, listTop = 150) {
     const W = this.W, cx = W / 2;
     const add = (o) => { this.items.push(o); return o; };
     const tall = this.portrait;
-    const listTop = 150;
-    const rowH = tall ? 112 : 84;
+    const rowH = tall ? 132 : 96;
     const lw = Math.min(W - 48, 980);
     const lx0 = cx - lw / 2, lx1 = cx + lw / 2;
     const live = items.filter((d) => d.status === 'open' || d.status === 'active');
-    if (!items.length) {
-      add(this.add.text(cx, listTop + 10, ['Дуэлей пока нет.',
-        'Позови друга: он ходит первым, ты — когда бот напишет «твой ход».',
-        'Ждать никого не надо. На ход — сутки.'], font(this.fs(15), 700, UI.text))
+    if (!items.length && loggedIn()) {
+      add(this.add.text(cx, listTop + 10, ['Дуэлей пока нет.', 'Позови друга или найди соперника по силе'],
+        font(this.fz(this.fs(15)), 700, UI.text))
         .setOrigin(0.5, 0).setAlign('center').setLineSpacing(8).setWordWrapWidth(Math.min(W - 60, 680)));
     }
     const g = add(this.add.graphics());
@@ -208,10 +212,11 @@ export class DuelsPart {
         d.myTurn ? 0x1f2a1a : 0x161d2e, d.myTurn ? [3, 0x8ef0a0, 0.9] : [2, 0xffffff, 0.08]);
       this._rowHero(add, lx0 + 52, y + h - 2, h, d.opponent?.skin, 0.9);
       const nx = lx0 + 104;
-      add(this.add.text(nx, y + h / 2 - 2, d.opponent ? ellipsize(d.opponent.name, tall ? 13 : 20) : 'по ссылке',
-        font(this.fs(15), 800, UI.text)).setOrigin(0, 1));
+      const room = (tall ? lx1 - 190 : lx1 - 360) - nx;
+      this._fit(add(this.add.text(nx, y + h / 2 - 2, d.opponent ? ellipsize(d.opponent.name, tall ? 13 : 20) : 'по ссылке',
+        font(this.fz(this.fs(15)), 800, UI.text)).setOrigin(0, 1)), room);
       let line, color = UI.textDim;
-      if (d.invite) line = 'вызов отправлен · первым ходит тот, кто примет';
+      if (d.invite) line = 'вызов отправлен';
       else if (d.status === 'open' && !d.myTurn) line = 'ждём, кто примет ссылку';
       else if (d.myTurn) { line = `твой ход ${d.turn} · осталось ${leftText(d.deadline)}`; color = '#8ef0a0'; }
       else if (d.status === 'active') line = `ход соперника · у него ${leftText(d.deadline)}`;
@@ -223,25 +228,25 @@ export class DuelsPart {
             : ({ resign: 'поражение · ты сдался', timeout: 'поражение · пропущено 3 хода' }[d.reason] ?? 'поражение');
         if (won) color = '#ffd166';
       }
-      add(this.add.text(nx, y + h / 2 + 4, line, font(this.fs(12), 700, color)).setOrigin(0, 0));
+      this._fit(add(this.add.text(nx, y + h / 2 + 4, line, font(this.fz(this.fs(12)), 700, color)).setOrigin(0, 0)), room);
       const bx = lx1 - 90;
       const label = d.invite ? 'Позвать' : d.myTurn ? 'Ходить' : going ? 'Ждём' : 'Итог';
-      const by = tall && going ? y + h / 2 - 20 : y + h / 2;
+      const by = tall && going ? y + h / 2 - 26 : y + h / 2;
       const tap = d.invite
         ? () => shareChessInvite(d.code).then((ok) => { if (!ok) this._duelNote('ссылка на вызов скопирована'); })
         : () => this.openDuel(d.id);
       this._button(`duel-open-${d.id}`, bx, by, label, '', tap,
-        { w: 156, h: tall && going ? 44 : 52, titleSize: 21, variant: d.myTurn ? 'primary' : 'normal' });
+        { w: 160, h: tall && going ? 50 : 56, titleSize: 26, variant: d.myTurn ? 'primary' : 'normal' });
       if (going) {
         // Сдаться — двумя нажатиями: первое спрашивает «точно?»
-        const rx = tall ? bx : bx - 172, ry = tall ? y + h / 2 + 26 : y + h / 2;
+        const rx = tall ? bx : bx - 176, ry = tall ? y + h / 2 + 30 : y + h / 2;
         const key = `duel-resign-${d.id}`;
         this._button(key, rx, ry, d.opponent ? 'сдаться' : 'отменить', '', () => {
           const t = this.buttonTexts[key]?.title;
           if (this.resignAsk !== d.id) { this.resignAsk = d.id; t?.setText('точно?'); return; }
           this.resignAsk = null;
           resignDuel(d.id).then(() => this.showDuels()).catch(() => this.showDuels());
-        }, { w: tall ? 156 : 140, h: tall ? 36 : 44, titleSize: 16 });
+        }, { w: 160, h: tall ? 44 : 50, titleSize: 24 });
       }
     });
     // Новая дуэль — если ещё можно
@@ -258,16 +263,16 @@ export class DuelsPart {
     this._button('duel-new-friend', cx + bw / 2 + 8, row2, 'Из друзей', '',
       () => this._openRating('friends'), { w: bw, h: 72, enabled: can, icon: 'ui_tab_rating' });
     if (!can) {
-      add(this.add.text(cx, row2 + 46, `идёт ${live.length} из ${max} — доиграй одну, чтобы начать новую`,
-        font(this.fs(12), 700, UI.textDim)).setOrigin(0.5, 0));
+      this._fit(add(this.add.text(cx, row2 + 46, `идёт ${live.length} из ${max} — доиграй одну, чтобы начать новую`,
+        font(this.fz(this.fs(12)), 700, UI.textDim)).setOrigin(0.5, 0)), W - 48);
     }
-    this._scrollable(endY + 80);
+    this._scrollable(endY + 130);
   }
 
   /** Строка-подсказка под заголовком раздела (ошибка, «создаю…»). */
   _duelNote(text, ms = 3500) {
     this.duelNoteText?.destroy();
-    this.duelNoteText = this.add.text(this.W / 2, this.topY(18), text, font(this.fs(14), 800, '#ffd166'))
+    this.duelNoteText = this.add.text(this.W / 2, this.topY(18), text, font(this.fz(this.fs(14)), 800, '#ffd166'))
       .setOrigin(0.5, 0).setDepth(60).setPadding(10, 4, 10, 4).setBackgroundColor('#10131a');
     this.items.push(this.duelNoteText);
     this.time.delayedCall(ms, () => this.duelNoteText?.destroy());
@@ -292,7 +297,7 @@ export class DuelsPart {
     this.section = this._showOpening;
     this._clear();
     this._title('⚔️ Дуэль', 'сейчас откроется дуэль');
-    this.items.push(this.add.text(this.W / 2, this.H / 2, 'открываю…', font(this.fs(20), 800, UI.textDim)).setOrigin(0.5));
+    this.items.push(this.add.text(this.W / 2, this.H / 2, 'открываю…', font(this.fz(this.fs(20)), 800, UI.textDim)).setOrigin(0.5));
   }
 
   /** Партию открыть не вышло: с заставки — на главный, с подсказкой. */

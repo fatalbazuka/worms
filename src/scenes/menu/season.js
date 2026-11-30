@@ -39,7 +39,7 @@ export class SeasonPart {
       // запомнил его в titleSub); теперь подзаголовок — строка сезона
       this.titleSub?.destroy();
       const t = this.add.text(this.W / 2, SUB_Y, `🏁 Сезон ${s.n} · до конца ${d} д ${h} ч · награды ›`,
-        font(this.fs(16), 800, '#ffd166')).setOrigin(0.5, 0);
+        font(this.fz(this.fs(16)), 800, '#ffd166')).setOrigin(0.5, 0);
       this.titleSub = t;
       this.items.push(t);
       t.setInteractive({ useHandCursor: true });
@@ -58,12 +58,12 @@ export class SeasonPart {
     const g = add(this.add.graphics());
     g.fillStyle(0x161c2e, 0.98).fillRoundedRect(cx - pw / 2, top, pw, ph, 22);
     g.lineStyle(3, 0xffd166, 0.8).strokeRoundedRect(cx - pw / 2, top, pw, ph, 22);
-    add(this.add.text(cx, top + 22, `🏁 Сезон ${s.n}`, font(34, 900, UI.accent)).setOrigin(0.5, 0));
+    add(this.add.text(cx, top + 22, `🏁 Сезон ${s.n}`, font(this.fz(34), 900, UI.accent)).setOrigin(0.5, 0));
     const me = s.me;
     const mine = !me ? 'войди в игру через Telegram — и сезон засчитает твои бои'
       : me.eligible ? `ты сейчас ${me.rank}-й · награда — по месту и лиге в конце сезона`
         : `сыграй ещё ${s.minGames - me.games} ${s.minGames - me.games === 1 ? 'бой' : 'боя'} на рейтинг — и ты в зачёте`;
-    add(this.add.text(cx, top + 72, mine, font(18, 800, me?.eligible ? '#8ef0a0' : '#ffe9c2'))
+    add(this.add.text(cx, top + 72, mine, font(this.fz(18), 800, me?.eligible ? '#8ef0a0' : '#ffe9c2'))
       .setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(pw - 40));
     let y = top + 118;
     // Кто привёл больше друзей за сезон (сыгравших первый бой) — трём лучшим подарок
@@ -71,37 +71,38 @@ export class SeasonPart {
       const lead = s.invite.top?.[0];
       const p1 = s.invite.prizes?.[0];
       const inv = `👥 Друзей привёл: ${s.invite.me ?? 0}${lead ? ` · лидер ${lead.name} (${lead.n})` : ''}`;
-      add(this.add.text(cx, y, inv, font(17, 800, '#8fd3ff')).setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(pw - 40));
+      add(this.add.text(cx, y, inv, font(this.fz(17), 800, '#8fd3ff')).setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(pw - 40));
       if (p1) {
         add(this.add.text(cx, y + 26, `трём лучшим — подарок, первому 🎁 ×${p1.boxes} · +${p1.coins} 🪙`,
-          font(14, 700, UI.textDim)).setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(pw - 40));
+          font(this.fz(14), 700, UI.textDim)).setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(pw - 40));
       }
       y += 58;
     }
-    add(this.add.text(cx - pw / 2 + 24, y, 'За место', font(18, 900, UI.textDim)).setOrigin(0, 0));
+    add(this.add.text(cx - pw / 2 + 24, y, 'За место', font(this.fz(18), 900, UI.textDim)).setOrigin(0, 0));
     y += 30;
     for (const p of s.places) {
       const who = p.from === p.to ? `${p.from}-е` : `${p.from}–${p.to}`;
-      add(this.add.text(cx - pw / 2 + 24, y, `${p.title.split(' ')[0]} ${who}`, font(19, 800, UI.text)).setOrigin(0, 0));
-      add(this.add.text(cx + pw / 2 - 24, y, `🎁 ×${p.boxes} · +${p.coins} 🪙 · титул`, font(18, 800, '#ffd166')).setOrigin(1, 0));
+      add(this.add.text(cx - pw / 2 + 24, y, `${p.title.split(' ')[0]} ${who}`, font(this.fz(19), 800, UI.text)).setOrigin(0, 0));
+      add(this.add.text(cx + pw / 2 - 24, y, `🎁 ×${p.boxes} · +${p.coins} 🪙 · титул`, font(this.fz(18), 800, '#ffd166')).setOrigin(1, 0));
       y += 32;
     }
     y += 10;
-    add(this.add.text(cx - pw / 2 + 24, y, 'За лигу', font(18, 900, UI.textDim)).setOrigin(0, 0));
+    add(this.add.text(cx - pw / 2 + 24, y, 'За лигу', font(this.fz(18), 900, UI.textDim)).setOrigin(0, 0));
     y += 30;
     for (const l of s.leagues.slice().reverse()) {
       if (y > top + ph - 70) break;
-      add(this.add.text(cx - pw / 2 + 24, y, `${l.name} (${l.min}+)`, font(18, 800, UI.text)).setOrigin(0, 0));
-      add(this.add.text(cx + pw / 2 - 24, y, `${l.boxes ? `🎁 ×${l.boxes} · ` : ''}+${l.coins} 🪙`, font(18, 800, '#ffe9c2')).setOrigin(1, 0));
+      add(this.add.text(cx - pw / 2 + 24, y, `${l.name} (${l.min}+)`, font(this.fz(18), 800, UI.text)).setOrigin(0, 0));
+      add(this.add.text(cx + pw / 2 - 24, y, `${l.boxes ? `🎁 ×${l.boxes} · ` : ''}+${l.coins} 🪙`, font(this.fz(18), 800, '#ffe9c2')).setOrigin(1, 0));
       y += 30;
     }
     add(this.add.text(cx, top + ph - 44, `в конце сезона рейтинг сжимается к 1000 вдвое · в зачёт — от ${s.minGames} боёв`,
-      font(15, 700, UI.textDim)).setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(pw - 40));
+      font(this.fz(15), 700, UI.textDim)).setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(pw - 40));
   }
 
   /**
    * Плашка сезона на главном: «🏁 Сезон 1 · ещё 8 д» и справа «ты 5-й ›»
    * (или «в зачёт: ещё 2 боя»). Данные — с сервера, раз в минуту.
+   * y — середина. @returns {number} высота плашки
    */
   _seasonCard(cx, y, w) {
     let h = 54, g, flag = '🏁 ', ty = y, lx = cx - w / 2 + 18, rx = cx + w / 2 - 18;
@@ -118,8 +119,8 @@ export class SeasonPart {
       g.fillStyle(0x2a1f40, 0.96).fillRoundedRect(cx - w / 2, y - h / 2, w, h, 16);
       g.lineStyle(3, 0xffd166, 0.85).strokeRoundedRect(cx - w / 2, y - h / 2, w, h, 16);
     }
-    const left = this.add.text(lx, ty, `${flag}Сезон`, font(21, 900, '#ffe27a')).setOrigin(0, 0.5);
-    const right = this.add.text(rx, ty, 'награды ›', font(18, 800, '#fff1d6')).setOrigin(1, 0.5);
+    const left = this.add.text(lx, ty, `${flag}Сезон`, font(this.fz(30), 900, '#ffe27a')).setOrigin(0, 0.5);
+    const right = this.add.text(rx, ty, 'награды ›', font(this.fz(26), 800, '#fff1d6')).setOrigin(1, 0.5);
     const zone = this.add.zone(cx, y, w, h).setInteractive({ useHandCursor: true });
     zone.on('pointerup', () => { if (!this._dragging) { haptic('tap'); this._openRating('all'); } });
     this.items.push(g, left, right, zone);
@@ -133,8 +134,9 @@ export class SeasonPart {
       right.setColor(me?.eligible ? '#b6ffc4' : '#fff1d6');
     };
     const now = Date.now();
-    if (this.seasonData && now - this.seasonData.at < 60_000) { fill(this.seasonData.s); return; }
+    if (this.seasonData && now - this.seasonData.at < 60_000) { fill(this.seasonData.s); return h; }
     fetchSeason().then((s) => { this.seasonData = { at: Date.now(), s }; fill(s); }).catch(() => {});
+    return h;
   }
 
   /**
@@ -146,7 +148,7 @@ export class SeasonPart {
     const art = hasArt(this, 'bubble');
     // Пузырь — раньше надписи: позже созданный рисуется поверх
     const bubble = art ? this.add.image(cx, y, '__DEFAULT').setOrigin(0.5, 0).setAlpha(0) : null;
-    const pill = this.add.text(cx, y + (art ? 4 : 0), '', font(17, 800, '#ffe9c2')).setOrigin(0.5, 0)
+    const pill = this.add.text(cx, y + (art ? 4 : 0), '', font(this.fz(17), 800, '#ffe9c2')).setOrigin(0.5, 0)
       .setPadding(12, 6, 12, 6).setAlpha(0);
     if (!art) pill.setBackgroundColor('#1c1440');
     if (bubble) this.items.push(bubble);
@@ -157,8 +159,13 @@ export class SeasonPart {
     const show = (items, i) => {
       if (!pill.active || this.section !== section || !items.length) return;
       const text = items[i % items.length].text;
-      pill.setText(text.length > 44 ? `${text.slice(0, 43)}…` : text);
-      if (pill.width > w - 24) pill.setScale((w - 24) / pill.width); else pill.setScale(1);
+      // Не влезла — обрезаем с «…», а не мельчим
+      let cut = text;
+      pill.setText(cut);
+      while (pill.width > w - 24 && cut.length > 8) {
+        cut = cut.slice(0, -2);
+        pill.setText(`${cut.trimEnd()}…`);
+      }
       if (bubble) {
         // Ширина пузыря — по надписи, шагом 24: текстур немного, и они общие
         const bw = Math.min(w + 12, Math.ceil((pill.displayWidth + 40) / 24) * 24), bh = 64;
@@ -199,10 +206,10 @@ export class SeasonPart {
       : add(this.add.circle(cx, cy, 96, L.color).setStrokeStyle(10, 0xffffff, 0.9));
     const crown = drawn ? add(this.add.zone(cx, cy, 1, 1)) : add(this.add.text(cx, cy, '🏅', { fontSize: '96px' }).setOrigin(0.5));
     const badgeScale = drawn ? fitScale(this, shieldKey, 240) : 1;
-    add(this.add.text(cx, cy - 190, 'Новая лига!', font(46, 900, '#ffffff')).setOrigin(0.5).setStroke('#10131a', 8));
-    const title = add(this.add.text(cx, cy + 140, L.name, font(56, 900, L.text)).setOrigin(0.5).setStroke('#10131a', 8));
+    add(this.add.text(cx, cy - 190, 'Новая лига!', font(this.fz(46), 900, '#ffffff')).setOrigin(0.5).setStroke('#10131a', 8));
+    const title = add(this.add.text(cx, cy + 140, L.name, font(this.fz(56), 900, L.text)).setOrigin(0.5).setStroke('#10131a', 8));
     const gift = [p.boxes ? `🎁 ×${p.boxes}` : '', p.coins ? `+${p.coins} 🪙` : ''].filter(Boolean).join('   ');
-    if (gift) add(this.add.text(cx, cy + 210, gift, font(34, 900, '#8ef0a0')).setOrigin(0.5));
+    if (gift) add(this.add.text(cx, cy + 210, gift, font(this.fz(34), 900, '#8ef0a0')).setOrigin(0.5));
     for (const o of [crown, title]) o.setScale(0.2);
     badge.setScale(badgeScale * 0.2);
     this.tweens.add({ targets: [crown, title], scale: 1, duration: 520, ease: 'Back.easeOut' });
@@ -251,14 +258,14 @@ export class SeasonPart {
       const g = add(this.add.graphics());
       g.fillStyle(0x161c2e, 0.98).fillRoundedRect(cx - pw / 2, top, pw, ph, 22);
       g.lineStyle(3, 0xffd166, 0.85).strokeRoundedRect(cx - pw / 2, top, pw, ph, 22);
-      add(this.add.text(cx, top + 26, `🏁 Сезон ${last.n} окончен`, font(34, 900, UI.accent)).setOrigin(0.5, 0));
+      add(this.add.text(cx, top + 26, `🏁 Сезон ${last.n} окончен`, font(this.fz(34), 900, UI.accent)).setOrigin(0.5, 0));
       const lname = s.leagues.find((l) => l.id === last.league)?.name ?? last.league;
-      add(this.add.text(cx, top + 84, `${last.rank}-е место · ${lname}`, font(30, 900, UI.text)).setOrigin(0.5, 0));
-      if (last.title) add(this.add.text(cx, top + 132, last.title, font(24, 900, '#ffd166')).setOrigin(0.5, 0));
+      add(this.add.text(cx, top + 84, `${last.rank}-е место · ${lname}`, font(this.fz(30), 900, UI.text)).setOrigin(0.5, 0));
+      if (last.title) add(this.add.text(cx, top + 132, last.title, font(this.fz(24), 900, '#ffd166')).setOrigin(0.5, 0));
       const gift = [last.boxes ? `🎁 ×${last.boxes}` : '', last.coins ? `+${last.coins} 🪙` : ''].filter(Boolean).join('   ');
-      add(this.add.text(cx, top + 186, gift || 'в этот раз без награды', font(30, 900, '#8ef0a0')).setOrigin(0.5, 0));
+      add(this.add.text(cx, top + 186, gift || 'в этот раз без награды', font(this.fz(30), 900, '#8ef0a0')).setOrigin(0.5, 0));
       add(this.add.text(cx, top + 236, 'новый сезон уже идёт: рейтинг сжат к 1000 — рвани наверх',
-        font(17, 700, UI.textDim)).setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(pw - 40));
+        font(this.fz(17), 700, UI.textDim)).setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(pw - 40));
       this._button('season-ok', cx, top + ph - 56, 'Забрать', '', () => {
         try { localStorage.setItem('worms.seasonSeen', String(last.n)); } catch { /* инкогнито */ }
         haptic('win');

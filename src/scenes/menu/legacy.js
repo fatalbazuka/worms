@@ -136,7 +136,7 @@ export class LegacyPart {
     const y = 168;
     let ty = y + 24;
     const lines = mission.brief.map((line) => {
-      const t = this.add.text(cx, ty, line, font(this.fs(15), 700))
+      const t = this.add.text(cx, ty, line, font(this.fz(this.fs(15)), 700))
         .setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(w - 48);
       ty += t.height + 10;
       this.items.push(t);
@@ -148,7 +148,7 @@ export class LegacyPart {
     this.items.push(panel);
     for (const t of lines) t.setDepth(1);
     this.items.push(this.add.text(cx, y + h + 14,
-      `Задача: ${objectiveText(mission.objective)}`, font(this.fs(14), 800, UI.accent))
+      `Задача: ${objectiveText(mission.objective)}`, font(this.fz(this.fs(14)), 800, UI.accent))
       .setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(w));
 
     this._button('start', cx, y + h + (this.roomy ? 110 : 74), 'В бой', '',

@@ -65,38 +65,38 @@ export class OnlinePart {
     const me = player();
     this._title('Онлайн', leagueLabel(me.rating));
     const cx = this.W / 2;
-
-    this._leagueBar(cx, 132, me.rating);
+    // Крупно и просторно: в портрете — столбиком, в ландшафте столы справа.
+    // Полоса лиги отсюда убрана — она на главном (мелкие подписи не читались)
+    const p = this.portrait;
 
     // Профиль — Telegram-аккаунт; кабинет со статистикой по кнопке
-    this._button('profile', cx, 186, `${me.name} · кабинет`, '', () => this.openAccount(), { w: 300, h: 44 });
-    this.items.push(this.add.text(cx, 214,
-      `побед ${me.wins} · поражений ${me.losses}`, font(this.fs(12), 700, UI.textDim))
+    this._button('profile', cx, p ? 180 : 168, `${me.name} · кабинет`, '', () => this.openAccount(), { w: 440, h: p ? 60 : 52 });
+    this.items.push(this.add.text(cx, p ? 222 : 200,
+      `побед ${me.wins} · поражений ${me.losses}`, font(this.fz(this.fs(12)), 700, UI.textDim))
       .setOrigin(0.5, 0));
 
     // Режим: на рейтинг или без. У каждого свои столы и своя очередь
     // поиска; выбор запоминается.
-    const casual = this.onlineQueue === 'casual';
-    const tab = (key, label, queue) => this._button(key, cx + (queue === 'casual' ? 106 : -106), 262,
+    const tab = (key, label, queue) => this._button(key, cx + (queue === 'casual' ? 126 : -126), p ? 296 : 260,
       label, '', () => { this.onlineQueue = queue; this.showOnline(); },
-      { w: 208, h: 40, variant: this.onlineQueue === queue ? 'active' : 'normal' });
+      { w: 244, h: p ? 58 : 50, variant: this.onlineQueue === queue ? 'active' : 'normal' });
     tab('mode-rated', 'Рейтинг', 'rated');
     tab('mode-casual', 'Без рейтинга', 'casual');
 
-    const y0 = 322, step = 74;
-    this._button('create', cx, y0, 'Создать игру',
-      casual ? 'без рейтинга · стол увидят все в лобби' : 'на рейтинг · стол увидят все в лобби',
-      () => this.createGame(), { variant: 'primary' });
+    const y0 = p ? 396 : 336, step = p ? 112 : 88;
+    const big = { w: Math.min(this.W - 64, 620), h: p ? 96 : 78, titleSize: 30, hintSize: 26 };
+    this._button('create', cx, y0, 'Создать игру', 'стол увидят все в лобби',
+      () => this.createGame(), { ...big, variant: 'primary' });
     this._button('quickmatch', cx, y0 + step, 'Быстрый бой', this._searchHint(),
-      () => this.startSearch());
+      () => this.startSearch(), big);
     // Втроём-вчетвером, комната по коду (menu/party.js)
-    this._button('company', cx, y0 + step * 2, '👥 Компания (3–4)', 'живой бой втроём или вчетвером · без рейтинга',
-      () => this.showCompany());
+    this._button('company', cx, y0 + step * 2, '👥 Компания (3–4)', 'втроём или вчетвером',
+      () => this.showCompany(), big);
     // Код от друга — редкий путь, кнопка маленькая и внизу
-    this._button('join', this.W - 108, this.bottomY(46), 'по коду', '',
-      () => this.askCode(), { w: 180, h: 50 });
-    this._button('top', this.W - 300, this.bottomY(46), '🏆 Топ', '',
-      () => { this.topFrom = 'online'; this.showTop(); }, { w: 170, h: 50 });
+    this._button('join', this.W - 108, this.bottomY(48), 'по коду', '',
+      () => this.askCode(), { w: 180, h: 56 });
+    this._button('top', this.W - 300, this.bottomY(48), '🏆 Топ', '',
+      () => { this.topFrom = 'online'; this.showTop(); }, { w: 170, h: 56 });
 
     this._back(() => this.showModes());
     this._ensureLobby();
@@ -161,33 +161,35 @@ export class OnlinePart {
     const rows = this.playerRows;
 
     const cx = this.W / 2;
-    const x = cx - 210;
-    const top = 520;
+    // Портрет — под кнопками; ландшафт — справа от них
+    const p = this.portrait;
+    const x = p ? cx - 300 : Math.min(cx + 340, this.W - 520);
+    const top = p ? 730 : 150;
     const online = (this.lobby?.list().length ?? 0) + 1;
     const casual = this.onlineQueue === 'casual';
     tables = this.lobby ? this.lobby.tables(this.onlineQueue) : tables;
     // Счётчик ищущих живёт в подсказке «Быстрого боя» и обновляется с лобби
     const hint = this.buttonTexts?.quickmatch?.sub;
     if (hint?.active) this._fitHint(hint.setText(this._searchHint()));
-    const head = this.add.text(x, top,
+    const head = this._fit(this.add.text(x, top,
       `Открытые игры${casual ? ' без рейтинга' : ' на рейтинг'} · в сети ${online}`,
-      font(this.fs(13), 800, UI.accent)).setOrigin(0, 0);
+      font(this.fz(this.fs(13)), 800, UI.accent)).setOrigin(0, 0), 600);
     rows.push(head);
 
     if (!tables.length) {
-      rows.push(this.add.text(x, top + 28, this.lobbyNote || 'пока никто не создал игру — создай свою',
-        font(this.fs(12), 700, UI.textDim)).setOrigin(0, 0));
+      rows.push(this._fit(this.add.text(x, top + 44, this.lobbyNote || 'пока никто не создал игру — создай свою',
+        font(this.fz(this.fs(12)), 700, UI.textDim)).setOrigin(0, 0), 600));
     }
 
-    const step = 40;
-    const maxRows = Math.max(1, Math.floor((this.bottomY(70) - (top + 28)) / step));
+    const step = 70;
+    const maxRows = Math.max(1, Math.floor((this.bottomY(96) - (top + 44)) / step));
     tables.slice(0, maxRows).forEach((t, i) => {
-      const y = top + 28 + i * step;
-      rows.push(this.add.text(x, y, t.name, font(this.fs(14), 800, UI.text)).setOrigin(0, 0));
-      rows.push(this.add.text(x, y + 17, leagueLabel(t.rating),
-        font(this.fs(11), 700, leagueOf(t.rating).text)).setOrigin(0, 0));
-      this._button(`join-${t.id}`, cx + 160, y + 15, 'Войти', '',
-        () => this.joinTable(t.id), { w: 100, h: 34, into: rows });
+      const y = top + 44 + i * step;
+      rows.push(this.add.text(x, y, t.name, font(this.fz(this.fs(14)), 800, UI.text)).setOrigin(0, 0));
+      rows.push(this.add.text(x, y + 30, leagueLabel(t.rating),
+        font(this.fz(this.fs(11)), 700, leagueOf(t.rating).text)).setOrigin(0, 0));
+      this._button(`join-${t.id}`, x + 520, y + 28, 'Войти', '',
+        () => this.joinTable(t.id), { w: 140, h: 52, into: rows });
     });
     // Строки — и в playerRows (их сменит следующий удар лобби), и в items
     // (их уберёт _clear, когда уйдём с раздела)
@@ -218,19 +220,19 @@ export class OnlinePart {
     // впритык или уже согласен на любого.
     // Сколько человек ищут прямо сейчас — вместе с тобой. Главная строка
     // экрана: по ней видно, есть ли вообще с кем играть.
-    this.searchCount = this.add.text(cx, 168, 'подключаемся к лобби…', font(24, 800, UI.text)).setOrigin(0.5, 0);
+    this.searchCount = this.add.text(cx, 168, 'подключаемся к лобби…', font(this.fz(24), 800, UI.text)).setOrigin(0.5, 0);
     this.items.push(this.searchCount);
     this.searchStatus = this.add.text(cx, 214, 'Ищем соперника…',
-      font(this.fs(16), 800, UI.accent)).setOrigin(0.5, 0);
+      font(this.fz(this.fs(16)), 800, UI.accent)).setOrigin(0.5, 0);
     this.items.push(this.searchStatus);
     this.items.push(this.add.text(cx, 244, casual
       ? 'Подойдёт любой, кто тоже ищет бой без рейтинга.'
       : 'Круг поиска расширяется каждые пять секунд ожидания.',
-      font(this.fs(13), 700, UI.textDim)).setOrigin(0.5, 0));
+      font(this.fz(this.fs(13)), 700, UI.textDim)).setOrigin(0.5, 0));
     // Пока людей мало, ждать можно долго. Через FALLBACK_AFTER секунд — бой
     // с ботом, честно подписанный и без рейтинга; можно и не ждать
     if (!resume) this.searchStarted = performance.now();
-    this.fallbackText = this.add.text(cx, 284, '', font(this.fs(14), 700, UI.textDim)).setOrigin(0.5, 0);
+    this.fallbackText = this.add.text(cx, 284, '', font(this.fz(this.fs(14)), 700, UI.textDim)).setOrigin(0.5, 0);
     this.items.push(this.fallbackText);
 
     this._button('cancel', cx, 360, 'Отменить поиск', '', () => {
@@ -329,9 +331,9 @@ export class OnlinePart {
     this._ensureLobby();
     this.lobby?.host(room);
 
-    const code = this.add.text(cx, 176, room, font(72, 800, UI.accent)).setOrigin(0.5, 0);
+    const code = this.add.text(cx, 176, room, font(this.fz(72), 800, UI.accent)).setOrigin(0.5, 0);
     this.items.push(code);
-    this.items.push(this.add.text(cx, 268, 'код для друга', font(this.fs(12), 700, UI.textDim)).setOrigin(0.5, 0));
+    this.items.push(this.add.text(cx, 268, 'код для друга', font(this.fz(this.fs(12)), 700, UI.textDim)).setOrigin(0.5, 0));
 
     const link = this.inviteLink(room);
     // В Telegram зовём родным выбором чата: в башню — карточкой «вызов на
@@ -347,11 +349,11 @@ export class OnlinePart {
         copyText(link);
         // Подтверждение одно на все нажатия: иначе оно множится стопкой
         if (this.copiedLabel) return;
-        this.copiedLabel = this.add.text(cx, 372, 'ссылка скопирована', font(this.fs(13), 700, '#8ef0a0'))
+        this.copiedLabel = this.add.text(cx, 372, 'ссылка скопирована', font(this.fz(this.fs(13)), 700, '#8ef0a0'))
           .setOrigin(0.5, 0);
         this.items.push(this.copiedLabel);
       }, { w: 340, h: 58, variant: 'primary' });
-    this.items.push(this.add.text(cx, 404, 'ждём соперника…', font(this.fs(15), 800, UI.accent)).setOrigin(0.5, 0));
+    this.items.push(this.add.text(cx, 404, 'ждём соперника…', font(this.fz(this.fs(15)), 800, UI.accent)).setOrigin(0.5, 0));
     // Запасной путь, если лобби не поднялось: ждать внутри комнаты
     this._button('enter', cx, 462, 'Войти в комнату самому', 'ждать соперника внутри',
       () => this.startOnline(room), { w: 340, h: 56 });

@@ -6,7 +6,8 @@
  * сеть — net/party.js (PartySession), сцена боя — game/net.js _setupParty.
  *
  * Экспорт: PartyPart — методы для MenuScene.prototype (src/core/mixin.js).
- * Зовут: «Онлайн» (кнопка «👥 Компания (3–4)» → showCompany), «по коду»
+ * Зовут: карточка «Компания 3–4» на главном и «Онлайн» (кнопка «👥 Компания
+ * (3–4)») → showCompany, «по коду»
  * (askCode: код ZP… → joinParty), ссылка-приглашение startapp=party_КОД
  * или ?party=КОД (MenuScene._routeLink → joinParty), возврат из боя
  * (RETURN_TO 'party' → showPartyRoom), тесты (createParty, joinParty,
@@ -44,17 +45,18 @@ export class PartyPart {
     if (this.party) { this.showPartyRoom(); return; }
     this.section = this.showCompany;
     this._clear();
-    this._title('👥 Компания', 'живой бой на 3–4 · каждый со своего телефона · без рейтинга');
+    this._title('👥 Компания', 'бой на 3–4 · каждый со своего телефона');
     const cx = this.W / 2;
     const w = Math.min(this.W - 64, 560);
-    this._button('party-create', cx, 236, 'Создать комнату', 'получишь код и ссылку для друзей',
-      () => this.createParty(), { w, h: 92, variant: 'primary' });
-    this._button('party-join', cx, 348, 'Войти по коду', 'код показывает тот, кто создал комнату',
-      () => this.askPartyCode(), { w, h: 92 });
-    this.items.push(this.add.text(cx, 430,
-      'Начать можно вдвоём: пустые места займут боты «Боец».\nКто вылетел из боя — за него доиграет бот.',
-      font(this.fs(13), 700, UI.textDim)).setOrigin(0.5, 0).setAlign('center'));
-    this._back(() => this.showOnline());
+    this._button('party-create', cx, 236, 'Создать комнату', 'получишь код для друзей',
+      () => this.createParty(), { w, h: 104, variant: 'primary', titleSize: 32, hintSize: 26 });
+    this._button('party-join', cx, 362, 'Войти по коду', 'код — у того, кто создал',
+      () => this.askPartyCode(), { w, h: 104, titleSize: 32, hintSize: 26 });
+    this.items.push(this.add.text(cx, 448,
+      ['Пустые места займут боты.', 'Вылетел — доиграет бот.'],
+      font(this.fz(this.fs(13)), 700, UI.textDim)).setOrigin(0.5, 0).setAlign('center').setLineSpacing(6));
+    // С главного (карточка «Компания») — внизу вкладки, возврат — «Играть»
+    this._tabs('battle');
   }
 
   /** Окно с кодом «Компании». */
@@ -162,12 +164,12 @@ export class PartyPart {
     const cx = this.W / 2;
     const w = Math.min(this.W - 64, 560);
 
-    this.items.push(this.add.text(cx, 146, room, font(56, 800, UI.accent)).setOrigin(0.5, 0));
-    this.items.push(this.add.text(cx, 212, 'код для друзей', font(this.fs(12), 700, UI.textDim)).setOrigin(0.5, 0));
+    this.items.push(this.add.text(cx, 146, room, font(this.fz(56), 800, UI.accent)).setOrigin(0.5, 0));
+    this.items.push(this.add.text(cx, 212, 'код для друзей', font(this.fz(this.fs(12)), 700, UI.textDim)).setOrigin(0.5, 0));
     this._button('party-invite', cx, 268, 'Позвать', 'ссылка в чат — друзья зайдут прямо сюда', () => {
       shareParty(room).then((shared) => {
         if (shared || this.copiedLabel || this.section !== this.showPartyRoom) return;
-        this.copiedLabel = this.add.text(cx, 304, 'ссылка скопирована', font(this.fs(12), 700, '#8ef0a0')).setOrigin(0.5, 0);
+        this.copiedLabel = this.add.text(cx, 304, 'ссылка скопирована', font(this.fz(this.fs(12)), 700, '#8ef0a0')).setOrigin(0.5, 0);
         this.items.push(this.copiedLabel);
       });
     }, { w, h: 64, variant: 'primary' });
@@ -187,16 +189,16 @@ export class PartyPart {
           this.items.push(this.add.sprite(x + 42, y + 34, sheet, 0).setOrigin(0.5, 0.92).setScale(0.4).setFlipX(true));
         }
         const tags = [p.me ? 'ты' : '', p.host ? 'создатель' : '', p.gone ? 'не в сети' : ''].filter(Boolean).join(' · ');
-        this.items.push(this.add.text(x + 74, y + 4, p.name, font(this.fs(16), 800, p.me ? UI.accent : UI.text)).setOrigin(0, 0));
-        if (tags) this.items.push(this.add.text(cx + w / 2 - 10, y + 8, tags, font(this.fs(11), 700, UI.textDim)).setOrigin(1, 0));
+        this.items.push(this.add.text(x + 74, y + 4, p.name, font(this.fz(this.fs(16)), 800, p.me ? UI.accent : UI.text)).setOrigin(0, 0));
+        if (tags) this.items.push(this.add.text(cx + w / 2 - 10, y + 8, tags, font(this.fz(this.fs(11)), 700, UI.textDim)).setOrigin(1, 0));
       } else {
-        this.items.push(this.add.text(x + 74, y + 4, '🤖 бот «Боец»', font(this.fs(15), 700, UI.textDim)).setOrigin(0, 0));
+        this.items.push(this.add.text(x + 74, y + 4, '🤖 бот «Боец»', font(this.fz(this.fs(15)), 700, UI.textDim)).setOrigin(0, 0));
       }
     }
 
     const yb = top + n * step + 30;
     if (!party) {
-      this.items.push(this.add.text(cx, yb, this.partyNote || 'подключаемся…', font(this.fs(14), 800, UI.accent)).setOrigin(0.5, 0));
+      this.items.push(this.add.text(cx, yb, this.partyNote || 'подключаемся…', font(this.fz(this.fs(14)), 800, UI.accent)).setOrigin(0.5, 0));
     } else if (host) {
       const bw = (w - 14) / 2;
       const humans = people.length;
@@ -212,7 +214,7 @@ export class PartyPart {
         : party.game && !party.game.over && party.myTeam === null ? 'бой уже идёт — сыграешь в следующем'
           : !people.some((p) => p.me) ? 'ищем создателя комнаты…'
             : 'ждём, когда создатель начнёт…';
-      this.items.push(this.add.text(cx, yb, text, font(this.fs(15), 800, UI.accent)).setOrigin(0.5, 0));
+      this.items.push(this.add.text(cx, yb, text, font(this.fz(this.fs(15)), 800, UI.accent)).setOrigin(0.5, 0));
     }
     this._back(() => this._leaveParty());
   }

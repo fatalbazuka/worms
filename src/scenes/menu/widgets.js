@@ -45,6 +45,7 @@ export class WidgetsPart {
     for (const o of this.items) o.destroy();
     // Новый раздел — снова сверху и без прокрутки, пока он сам не попросит
     this.scrollMax = 0;
+    this.footH = null;
     this._setScroll?.(0);
     this.items = [];
     this.buttons = {};
@@ -61,12 +62,13 @@ export class WidgetsPart {
    * @returns {Phaser.GameObjects.Text} заголовок
    */
   _title(text, sub = '') {
-    const t = this.add.text(this.W / 2, TITLE_Y, text, font(44, 800, UI.accent)).setOrigin(0.5, 0);
+    const t = this.add.text(this.W / 2, TITLE_Y, text, font(this.fz(44), 800, UI.accent)).setOrigin(0.5, 0);
     this.items.push(t);
     this.titleSub = null;
     if (sub) {
-      this.titleSub = this.add.text(this.W / 2, SUB_Y, sub, font(this.fs(15), 700, UI.textDim))
+      this.titleSub = this.add.text(this.W / 2, SUB_Y, sub, font(this.fz(this.fs(15)), 700, UI.textDim))
         .setOrigin(0.5, 0);
+      this._fit(this.titleSub, this.W - 48);
       this.items.push(this.titleSub);
     }
     return t;
@@ -94,10 +96,12 @@ export class WidgetsPart {
     const art = hasArt(this, variant);
 
     // big — главная кнопка экрана: надпись вдвое крупнее обычной
+    const tSize = this.fz(titleSize ?? (big ? 42 : isDesktop() ? (hint ? 20 : h < 50 ? 17 : 22) : (hint ? 23 : h < 50 ? 20 : 25)));
     const title = this.add.text(x, big ? y - h * 0.13 : hint ? y - 10 : y, label,
-      font(titleSize ?? (big ? 42 : isDesktop() ? (hint ? 20 : h < 50 ? 17 : 22) : (hint ? 23 : h < 50 ? 20 : 25)),
-        800, enabled ? UI.text : UI.textDim))
+      font(tSize, 800, enabled ? UI.text : UI.textDim))
       .setOrigin(0.5).setAlpha(alpha);
+    // Крупный кегль на узкой кнопке: ужать до ширины, но не мельче tMin
+    if (title.width > w - 24) title.setScale(Math.max((w - 24) / title.width, this.tMin / tSize));
     if (!big && hint && h >= 80) title.setY(y - h * 0.16);
     this.items.push(img, title);
     into?.push(img, title);
@@ -150,8 +154,12 @@ export class WidgetsPart {
       const left = ic.x + ic.displayWidth / 2 + 8, right = x + w / 2 - 20;
       for (const t of [title, sub]) {
         if (!t || t.x - t.displayWidth / 2 >= left) continue;
-        if (t === sub) sub.fitRoom = Math.min(sub.fitRoom, right - left);
-        if (t.displayWidth > right - left) t.setScale((right - left) / t.width);
+        if (t === sub) {
+          sub.fitRoom = Math.min(sub.fitRoom, right - left);
+          this._fitHint(sub);
+        } else if (t.displayWidth > right - left) {
+          t.setScale(Math.max((right - left) / t.width, this.tMin / tSize));
+        }
         t.setX(Math.max(t.x, left + t.displayWidth / 2));
       }
     }
@@ -175,13 +183,29 @@ export class WidgetsPart {
     return img;
   }
 
+  /** Надпись не шире room: ужать не мельче tMin, дальше — «…» (_fitHint). */
+  _fit(text, room) {
+    text.fitRoom = room;
+    this._fitHint(text);
+    return text;
+  }
+
   /**
    * Подпись кнопки — не шире её места (sub.fitRoom): не влезла — ужимается.
    * Кто меняет подпись на лету (счётчик поиска, online.js), зовёт снова.
    */
   _fitHint(sub) {
     sub.setScale(1);
-    if (sub.fitRoom && sub.width > sub.fitRoom) sub.setScale(sub.fitRoom / sub.width);
+    if (!sub.fitRoom || sub.width <= sub.fitRoom) return;
+    // Ужимаем не мельче tMin; всё равно не влезла — обрезаем с «…»
+    const size = parseFloat(sub.style.fontSize);
+    const k = Math.max(sub.fitRoom / sub.width, Math.min(1, this.tMin / size));
+    sub.setScale(k);
+    let text = sub.text;
+    while (sub.width * k > sub.fitRoom && text.length > 4) {
+      text = text.slice(0, -2);
+      sub.setText(`${text.trimEnd()}…`);
+    }
   }
 
   /** Маленькая квадратная кнопка со значком (звук и музыка на главном). */
@@ -218,16 +242,17 @@ export class WidgetsPart {
 
   /**
    * Вкладки внизу экрана — как в любой игре на телефоне: большой палец
-   * достаёт до них без перехвата. Бой · Дуэли · Рейтинг · Скины — разделы
-   * меню, «Профиль» открывается окном поверх (openAccount).
+   * достаёт до них без перехвата. Играть · Скины · Рейтинг · Профиль;
+   * «Профиль» открывается окном поверх (openAccount). Дуэли — карточкой и
+   * плашкой «Твой ход» на «Играть», отдельной вкладки у них нет.
+   * Активная вкладка — приподнятая жёлтая плашка со значком.
+   * Ключ «Играть» — 'battle' (контракт с тестами, бывшая «Бой»).
    * @returns {number} высота полосы (с травой полки, если она нарисована)
    */
   _tabs(active) {
     const W = this.W;
     const n = this.items.length;
-    // Логический пиксель на телефоне — около половины экранного, поэтому
-    // подписи здесь 18: меньше уже не читается
-    const h = this.portrait ? 116 : 96;
+    const h = this.portrait ? 124 : 100;
     const y0 = this.bottomY(h);
     // Полоса — нарисованная деревянная полка с травой поверху (трава
     // свешивается над краем); без картинки — прежняя тёмная плашка
@@ -251,60 +276,77 @@ export class WidgetsPart {
       this._addingBackdrop = false;
       this.items.push(fill);
     }
-    // Главное в игре — дуэли, рейтинг и скины: у каждого своя вкладка.
-    // Задания, турниры и режимы — кнопками на «Бое»
     const tabs = [
-      ['battle', 'Бой', 'battle', () => this.showRoot()],
-      ['duels', 'Дуэли', 'scroll', () => { this.duelsFrom = 'tab'; this.showDuels(); }],
+      ['battle', 'Играть', 'battle', () => this.showRoot()],
+      ['skins', 'Скины', 'shirt', () => this.showShop()],
       // Топ и друзья — одна вкладка: сначала все и сезон, «Друзья» — переключателем
       ['top', 'Рейтинг', 'podium', () => this._openRating('all')],
-      ['skins', 'Скины', 'shirt', () => this.showShop()],
       ['account', 'Профиль', 'profile', () => this.openAccount()],
     ];
-    // Нарисованные значки вкладок: бой — базука с бомбой, дуэли — свиток,
-    // рейтинг — кубок, скины — плащ на вешалке, профиль — медаль-смайлик
-    const ART_TAB = { battle: 'ui_tab_battle', duels: 'ui_tab_duels', top: 'ui_tab_rating', skins: 'ui_tab_skins', account: 'ui_tab_profile' };
-    const span = Math.min(W, 960);
+    // Нарисованные значки вкладок: играть — базука с бомбой, скины — плащ
+    // на вешалке, рейтинг — кубок, профиль — медаль-смайлик
+    const ART_TAB = { battle: 'ui_tab_battle', top: 'ui_tab_rating', skins: 'ui_tab_skins', account: 'ui_tab_profile' };
+    const span = Math.min(W, 860);
     const cell = span / tabs.length;
     const x0 = (W - span) / 2;
-    tabs.forEach(([key, label, icon, onTap], i) => {
+    const label = Math.max(this.tMin, this.portrait ? 26 : 22);
+    tabs.forEach(([key, text, icon, onTap], i) => {
       const x = x0 + cell * (i + 0.5);
       const on = key === active;
       const drawn = this.textures.exists(ART_TAB[key]) ? ART_TAB[key] : null;
-      const size = drawn ? (this.portrait ? 60 : 50) * (on ? 1.15 : 1) : this.portrait ? 48 : 40;
-      const gy = y0 + h * (drawn ? 0.4 : 0.36) - (drawn && on ? 4 : 0);
-      if (drawn && on && this.textures.exists('ui_tab_glow')) {
-        const glow = this.add.image(x, gy, 'ui_tab_glow').setScale(fitScale(this, 'ui_tab_glow', size * 1.35)).setAlpha(0.7);
-        this.tweens.add({ targets: glow, alpha: 0.4, duration: 900, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
-        this.items.push(glow);
+      const size = (this.portrait ? 58 : 48) * (on ? 1.2 : 1);
+      // Активная — приподнята над полкой на жёлтой плашке
+      const lift = on ? (this.portrait ? 30 : 22) : 0;
+      const gy = y0 + h * 0.36 - lift;
+      if (on) {
+        const bs = Math.round(size * 1.42);
+        const bub = this.add.image(x, gy, ensureButton(this, `menu-tab-on-${bs}`, bs, bs, 'yellow'));
+        this.items.push(bub);
       }
       const glyph = drawn
         ? this.add.image(x, gy, drawn).setScale(fitScale(this, drawn, size))
-        : this.add.image(x, gy, ensureIcon(this, icon, size)).setAlpha(on ? 1 : 0.6);
-      if (!drawn && on) glyph.setTint(0xffc247);
+        : this.add.image(x, gy, ensureIcon(this, icon, size)).setAlpha(on ? 1 : 0.7);
       const baseScale = glyph.scale;
-      const text = this.add.text(x, y0 + h * 0.8, label,
-        font(18, 800, on ? '#ffd166' : drawn ? '#fff1d6' : UI.textDim)).setOrigin(0.5);
-      // Красная точка: на «Скинах» — неоткрытая коробка, на «Дуэлях» — твой ход.
-      // Только после первой победы: до неё новичку нужна одна «Играть»
-      if (!on && !isNewbie() && ((key === 'skins' && skinState().boxes > 0)
-        || (key === 'duels' && (this.duelsTurn ?? 0) > 0))) {
-        this.items.push(this.add.circle(x + size * 0.5, gy - size * 0.42, 10, 0xff4d4d)
-          .setStrokeStyle(3, 0x3a200c));
+      const t = this.add.text(x, y0 + h * 0.8, text,
+        font(label, 800, on ? '#ffffff' : '#fff1d6')).setOrigin(0.5);
+      if (t.width > cell - 8) t.setScale((cell - 8) / t.width);
+      // Красная точка: на «Скинах» — неоткрытая коробка, на «Играть» — число
+      // дуэлей, где твой ход. Только после первой победы: до неё новичку
+      // нужна одна «Играть»
+      const turns = this.duelsTurn ?? 0;
+      if (!on && !isNewbie()) {
+        if (key === 'skins' && skinState().boxes > 0) this._dot(x + size * 0.48, gy - size * 0.4);
+        if (key === 'battle' && turns > 0) this._dot(x + size * 0.48, gy - size * 0.4, String(turns));
       }
-      const zone = this.add.zone(x, y0 + h / 2, cell, h).setInteractive({ useHandCursor: true });
+      const zone = this.add.zone(x, y0 + h / 2 - lift / 2, cell, h + lift).setInteractive({ useHandCursor: true });
       zone.on('pointerdown', () => { glyph.setScale(baseScale * 0.9); haptic('tap'); });
       zone.on('pointerout', () => glyph.setScale(baseScale));
       // Палец протянул список и отпустил на полке — это прокрутка, не тап
       zone.on('pointerup', () => { glyph.setScale(baseScale); if (!this._dragging) onTap(); });
-      this.items.push(glyph, text, zone);
-      if (on && !drawn) this.items.push(this.add.rectangle(x, y0 + 3, 54, 4, 0xffc247).setOrigin(0.5, 0));
+      this.items.push(glyph, t, zone);
       this.buttons[key] = { x, y: y0 + h / 2 + this.oy, w: cell, h, enabled: true };
     });
     // Как «назад»: не уезжают, когда раздел прокручивается (топ друзей)
     this._pinToScreen(n);
     // Трава полки свешивается над ней — содержимое раздела держим выше
-    return shelf ? h + 22 : h;
+    const total = shelf ? h + 22 : h;
+    this.footH = total + 16;
+    return total;
+  }
+
+  /**
+   * Красная точка «есть новое» (с числом, если text): на вкладке, на
+   * плитке «Задания». @returns {Phaser.GameObjects.GameObject[]} её объекты
+   */
+  _dot(x, y, text = '') {
+    const r = text ? 19 : 13;
+    const c = this.add.circle(x, y, r, 0xff3b30).setStrokeStyle(3, 0xffffff);
+    this.items.push(c);
+    if (!text) return [c];
+    const t = this.add.text(x, y, text, font(Math.max(26, this.tMin - 2), 900, '#ffffff')).setOrigin(0.5).setStroke('#7a0d08', 4);
+    if (t.width > r * 2 + 6) c.setScale((t.width + 14) / (r * 2), 1);
+    this.items.push(t);
+    return [c, t];
   }
 
   /**
@@ -327,7 +369,7 @@ export class WidgetsPart {
    * stroke — тёмная обводка (на светлом фоне раздела).
    */
   _toast(text, { y = 150, size = 22, color = '#ff9a9a', stroke = false, hold = 1400 } = {}) {
-    const t = this.add.text(this.W / 2, y, text, font(size, 800, color)).setOrigin(0.5).setDepth(60);
+    const t = this.add.text(this.W / 2, y, text, font(this.fz(size), 800, color)).setOrigin(0.5).setDepth(60);
     if (stroke) t.setStroke('#140a20', 6);
     this.items.push(t);
     this.tweens.add({ targets: t, alpha: 0, delay: hold, duration: 400 });
@@ -369,14 +411,14 @@ export class WidgetsPart {
       this.items.push(this.add.rectangle(left, y, fill, h, cur.color).setOrigin(0, 0.5));
     }
 
-    this.items.push(this.add.text(left, y + 14, cur.name, font(size, 800, cur.text))
+    this.items.push(this.add.text(left, y + 14, cur.name, font(this.fz(size), 800, cur.text))
       .setOrigin(0, 0));
     // Почти дотянул — одна победа: так и сказать, ярко и с пульсом
     const gap = next ? toNextLeague(rating) : null;
     const close = gap != null && gap <= 24;
     const hint = this.add.text(left + w, y + 14,
       next ? (close ? `одна победа до «${next.name}»!` : `до «${next.name}» ещё ${gap}`) : 'выше некуда',
-      font(size, close ? 900 : 700, close ? '#ffd166' : UI.textDim)).setOrigin(1, 0);
+      font(this.fz(size), close ? 900 : 700, close ? '#ffd166' : UI.textDim)).setOrigin(1, 0);
     this.items.push(hint);
     if (close) this.tweens.add({ targets: hint, alpha: 0.55, duration: 650, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
   }
@@ -402,12 +444,19 @@ export class WidgetsPart {
   fs(n) { return isDesktop() ? n : Math.round(n * 1.3); }
 
   /**
-   * Наименьший кегль подписи кнопки (вторая строка): около 11 CSS-пикселей
-   * на экране. Логических пикселей на CSS-пиксель — displayScale: на
-   * телефоне 360 px в ширину их около двух, и fs(12) выходил в 8 точек.
-   * На большом мониторе displayScale < 1 — ограничение не мешает.
+   * Наименьший кегль текста меню: 14 CSS-пикселей на экране. Логических
+   * пикселей на CSS-пиксель — displayScale: на телефоне 360 px в ширину их
+   * два, и прежние fs(12) выходили в 8 точек. На большом мониторе
+   * displayScale < 1 — тогда не меньше 18 логических, чтобы не мельчить.
+   * Мельче нельзя нигде в меню: длинное поясняющее — убрать, а не ужать.
    */
-  get hintMin() { return Math.ceil(11 * (this.scale.displayScale?.x || 1)); }
+  get tMin() { return Math.max(18, Math.ceil(14 * (this.scale.displayScale?.y || 1))); }
+
+  /** Кегль n, но не мельче tMin. */
+  fz(n) { return Math.max(n, this.tMin); }
+
+  /** Наименьший кегль подписи кнопки (вторая строка) — тот же tMin. */
+  get hintMin() { return this.tMin; }
 
   /** Вертикальный телефон: кнопки во всю ширину и крупные, в столбик. */
   get roomy() { return this.portrait && !isDesktop(); }
@@ -488,7 +537,7 @@ export class WidgetsPart {
     // с россыпью монет: награда видна, а не просто другое число
     const prev = this.registry.get('coinsShown') ?? n;
     this.registry.set('coinsShown', n);
-    const t = this.add.text(x, y, `${prev}`, font(28, 800, '#ffe27a')).setOrigin(right ? 1 : 0, 0.5);
+    const t = this.add.text(x, y, `${prev}`, font(this.fz(28), 800, '#ffe27a')).setOrigin(right ? 1 : 0, 0.5);
     const icon = this.add.image(right ? x - t.width - 24 : x - 26, y, this._coinTexture()).setScale(0.9);
     this.items.push(icon, t);
     if (n > prev) {

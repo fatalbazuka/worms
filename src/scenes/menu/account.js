@@ -30,7 +30,7 @@ export class AccountPart {
     this._title('Прицел', 'как целиться и стрелять в бою');
     const W = this.W, cx = W / 2;
     const cur = aimScheme();
-    const w = Math.min(W - 48, 600), h = this.portrait ? 116 : 100;
+    const w = Math.min(W - 48, 620), h = this.portrait ? 150 : 140;
     const list = [
       ['sling', 'Рычаг', 'жёлтый рычаг у большого пальца: тяни от цели и отпусти'],
       ['anywhere', 'С любого места', 'тяни пальцем где угодно на поле · камера — двумя пальцами'],
@@ -38,11 +38,17 @@ export class AccountPart {
     ];
     list.forEach(([id, title, hint], i) => {
       const on = id === cur;
-      this._button(`aim-${id}`, cx, 212 + i * (h + 18), on ? `✓ ${title}` : title, hint, () => {
+      const y = 212 + i * (h + 18);
+      const key = `aim-${id}`;
+      this._button(key, cx, y, on ? `✓ ${title}` : title, hint, () => {
         setAimScheme(id);
         haptic('select');
         this.showAim();
-      }, { w, h, titleSize: 28, hintSize: 17, variant: on ? 'active' : 'normal' });
+      }, { w, h, titleSize: 30, hintSize: 26, variant: on ? 'active' : 'normal' });
+      // Как пользоваться — двумя строками крупно, а не одной мелкой
+      const { title: t, sub } = this.buttonTexts[key];
+      t.setY(y - h * 0.26);
+      sub.setScale(1).setText(hint).setWordWrapWidth(w - 56).setAlign('center').setOrigin(0.5, 0).setY(y - h * 0.08);
     });
     this._back(() => this._backToAccount());
     this._scrollable(212 + list.length * (h + 18) + 60);

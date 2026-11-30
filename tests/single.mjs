@@ -131,8 +131,11 @@ await page.evaluate(() => {
 });
 const rootButtons = await page.evaluate(
   () => Object.keys(window.__WORMS__.scene.getScene('Menu').buttons));
-check('на главном: «⚔️ ДУЭЛЬ», «Позвать друга», «Быстрый бой», задания, турниры, режимы; вкладки Бой·Дуэли·Рейтинг·Скины·Профиль',
-  ['duel', 'play', 'friend', 'tasks', 'tournaments', 'modes', 'battle', 'duels', 'top', 'skins', 'account'].every((k) => rootButtons.includes(k))
+// Главная — карточки режимов: «Позвать друга» теперь на экране дуэлей,
+// вкладки «Дуэли» нет (дуэли — карточкой и плашкой «Твой ход»)
+check('на главном карточки: Дуэль, Бой с ботом, Компания, Подъём, задания, Башня дня, турниры, ещё режимы; вкладки Играть·Скины·Рейтинг·Профиль',
+  ['duel', 'play', 'company', 'ascent-card', 'tasks', 'daily-card', 'tournaments', 'modes', 'battle', 'top', 'skins', 'account'].every((k) => rootButtons.includes(k))
+    && !rootButtons.includes('duels') && !rootButtons.includes('friend')
     && !rootButtons.includes('social') && !rootButtons.includes('tower') && !rootButtons.includes('aim-mode'),
   rootButtons.join(', '));
 await menuTap('modes');
