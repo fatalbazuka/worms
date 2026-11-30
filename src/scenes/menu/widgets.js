@@ -15,6 +15,8 @@
  *     из кода; _clear его НЕ сбрасывает (старые ключи живут дальше).
  *   - Палец протянул прокручиваемый раздел — это не тап: кнопки и вкладки
  *     смотрят на this._dragging (ставит MenuScene._initScroll).
+ *   - Подпись кнопки (вторая строка) не мельче hintMin (~11 CSS-пикселей) и
+ *     ужимается по месту (_fitHint): меняешь её setText — зови _fitHint.
  *   - Текстура 'menu-coin' (_coinTexture) нужна и экрану итога в GameScene.
  */
 import { UI, font, ensureButton, ensureIcon, hasArt, ensureArt } from '../../ui/theme.js';
@@ -120,10 +122,23 @@ export class WidgetsPart {
     }
     let sub = null;
     if (hint) {
+      // Не мельче hintMin: на узком телефоне 12-й кегль выходил в 8 точек
+      const base = hintSize ?? (big ? 20 : this.fs(12));
       sub = this.add.text(x, big ? y + h * 0.27 : h >= 80 ? y + h * 0.2 : y + 15, hint,
-        font(hintSize ?? (big ? 20 : this.fs(12)), 700,
+        font(Math.max(base, this.hintMin), 700,
           art ? '#fff1d6' : big ? '#ffe9c2' : variant === 'active' ? '#4a3408' : UI.textDim))
         .setOrigin(0.5).setAlpha(alpha);
+      // Крупнее — значит шире: не влезла в кнопку — ужимаем (у кнопки со
+      // значком сбоку место уже — его задаёт подгонка ниже)
+      sub.fitRoom = w - 60;
+      this._fitHint(sub);
+      // …и выше: на низкой кнопке обе строки чуть поднимаются, иначе
+      // подпись садилась на нижний край
+      const grow = Math.max(0, Math.max(base, this.hintMin) * sub.scaleY - base);
+      if (!big && h < 80 && grow) {
+        title.setY(title.y - Math.min(6, grow));
+        sub.setY(sub.y - Math.min(6, grow));
+      }
       this.items.push(sub);
       into?.push(sub);
     }
@@ -132,10 +147,11 @@ export class WidgetsPart {
     // подпись шире места рядом со значком. Только тогда надпись встаёт в
     // свободную часть справа от значка и, если не влезает, ужимается.
     if (ic && Boolean(hint) && !big) {
-      const left = ic.x + ic.displayWidth / 2 + 8, right = x + w / 2 - 14;
+      const left = ic.x + ic.displayWidth / 2 + 8, right = x + w / 2 - 20;
       for (const t of [title, sub]) {
         if (!t || t.x - t.displayWidth / 2 >= left) continue;
-        if (t.width > right - left) t.setScale((right - left) / t.width);
+        if (t === sub) sub.fitRoom = Math.min(sub.fitRoom, right - left);
+        if (t.displayWidth > right - left) t.setScale((right - left) / t.width);
         t.setX(Math.max(t.x, left + t.displayWidth / 2));
       }
     }
@@ -157,6 +173,15 @@ export class WidgetsPart {
     // Координаты для тестов — экранные (раздел прокручен на oy)
     this.buttons[key] = { x, y: y + this.oy, w, h, enabled };
     return img;
+  }
+
+  /**
+   * Подпись кнопки — не шире её места (sub.fitRoom): не влезла — ужимается.
+   * Кто меняет подпись на лету (счётчик поиска, online.js), зовёт снова.
+   */
+  _fitHint(sub) {
+    sub.setScale(1);
+    if (sub.fitRoom && sub.width > sub.fitRoom) sub.setScale(sub.fitRoom / sub.width);
   }
 
   /** Маленькая квадратная кнопка со значком (звук и музыка на главном). */
@@ -375,6 +400,14 @@ export class WidgetsPart {
    * isDesktop() — выбранный игроком режим управления, а не тип устройства.
    */
   fs(n) { return isDesktop() ? n : Math.round(n * 1.3); }
+
+  /**
+   * Наименьший кегль подписи кнопки (вторая строка): около 11 CSS-пикселей
+   * на экране. Логических пикселей на CSS-пиксель — displayScale: на
+   * телефоне 360 px в ширину их около двух, и fs(12) выходил в 8 точек.
+   * На большом мониторе displayScale < 1 — ограничение не мешает.
+   */
+  get hintMin() { return Math.ceil(11 * (this.scale.displayScale?.x || 1)); }
 
   /** Вертикальный телефон: кнопки во всю ширину и крупные, в столбик. */
   get roomy() { return this.portrait && !isDesktop(); }
