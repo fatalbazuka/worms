@@ -454,13 +454,15 @@ export function addToHomeScreen() {
  * cloudGet/cloudSet никогда не отклоняются: не ответил клиент за 1.5 с или
  * вернул ошибку — null/false. На этом держится запуск (main.js ждёт облака).
  *
- * Не проверено на живом клиенте: по документации ключ CloudStorage — только
- * [A-Za-z0-9_-] до 128 символов, значение — до 4096 символов, а ключи у нас
- * вида 'worms.skins.v1'. SDK (telegram-web-app.js, ноябрь 2026) ни ключ, ни
- * длину не проверяет и отдаёт их клиенту как есть; что делает сервер
- * Telegram — неизвестно. Если ключи с точкой там отвергаются, ошибка
- * приходит в колбэк и здесь тихо становится null/false.
+ * Ключ CloudStorage по документации — только [A-Za-z0-9_-] до 128
+ * символов, значение — до 4096. Наши ключи вида 'worms.skins.v1' (их же
+ * держит localStorage — данные игроков, не переименовывать), поэтому в
+ * облако они идут под cloudKey: 'worms_skins_v1'. Читаем сначала его, а
+ * если пусто — прежний ключ с точками (вдруг клиент его всё-таки хранил);
+ * следующая запись ляжет уже под новым. Ошибка клиента — тихо null/false.
  */
+export const cloudKey = (key) => String(key).replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 128);
+
 function cloud() {
   const tg = tgApi();
   return tg && tgSupports('6.9') ? tg.CloudStorage : null;
@@ -471,6 +473,12 @@ export function cloudGet(key) {
   if (!cs?.getItem) {
     try { return Promise.resolve(localStorage.getItem(key)); } catch { return Promise.resolve(null); }
   }
+  const ck = cloudKey(key);
+  return cloudRead(cs, ck).then((v) => (v !== null || ck === key ? v : cloudRead(cs, key)));
+}
+
+/** Одно чтение CloudStorage: значение или null (ошибка, пусто, нет ответа за 1.5 с). */
+function cloudRead(cs, key) {
   return new Promise((resolve) => {
     // Хранилище может не ответить (нет сети, старый клиент): игра не
     // должна ждать его вечно
@@ -496,7 +504,7 @@ export function cloudSet(key, value) {
   return new Promise((resolve) => {
     const timer = setTimeout(() => resolve(false), 1500);
     try {
-      cs.setItem(key, String(value), (err, ok) => {
+      cs.setItem(cloudKey(key), String(value), (err, ok) => {
         clearTimeout(timer);
         resolve(!err && ok !== false);
       });
