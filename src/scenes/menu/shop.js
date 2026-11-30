@@ -169,7 +169,8 @@ export class ShopPart {
         const yy = y + Math.floor(i / cols) * rowH + bh / 2;
         const own = st.owned[kind].includes(it.id);
         const on = st.equipped[kind] === it.id;
-        this._button(`cos-${kind}-${it.id}`, x, yy, it.name, on ? 'надето' : own ? 'надеть' : `${it.price} монет`, () => {
+        const key = `cos-${kind}-${it.id}`;
+        this._button(key, x, yy, it.name, on ? 'надето' : own ? 'надеть' : `${it.price} монет`, () => {
           if (own) { equipCosmetic(kind, it.id); haptic('select'); this.showCosmetics(); return; }
           const res = buyCosmetic(kind, it.id);
           if (res === 'ok') { haptic('win'); sfx.play('pickup'); this.showCosmetics(); this._toast(`«${it.name}» куплено и надето`, { color: '#8ef0a0' }); return; }
@@ -178,6 +179,8 @@ export class ShopPart {
           w: bw, h: bh, titleSize: this.portrait ? 21 : 18, hintSize: 15,
           variant: on ? 'active' : 'normal', enabled: own || coins >= it.price,
         });
+        // Не по карману: бледные плашка и цена, название — ярким, его читают
+        if (!own && coins < it.price) this._brightTitle(key);
         // Образец цвета у троса и следа
         if (it.color || it.rainbow) {
           const c = it.rainbow ? 0xff7ad9 : it.color;
@@ -194,9 +197,18 @@ export class ShopPart {
         if (buyStreakFreeze()) { haptic('win'); sfx.play('pickup'); this.showCosmetics(); this._toast('заморозка в запасе', { color: '#8fe3ff' }); return; }
         haptic('warn'); this._toast(full ? 'запас полон' : 'не хватает монет');
       }, { w: Math.min(W - 48, 620), h: 84, titleSize: 24, hintSize: 14, enabled: !full && d.coins >= FREEZE_PRICE });
+    if (!full && d.coins < FREEZE_PRICE) this._brightTitle('freeze');
     // Украшения — вкладка рядом со скинами: туда и обратно одной кнопкой
     this._button('to-skins', 92, 80, 'Скины', '', () => this.showSkins(), { w: 150, h: 52, titleSize: 20 });
     this._back(() => (this.fromShop ? this.showShop() : this.showRoot()));
+  }
+
+  /**
+   * Недоступная кнопка (не хватает монет) бледнеет целиком (alpha 0.45) —
+   * название товара на ней возвращаем ярким, бледными остаются плашка и цена.
+   */
+  _brightTitle(key) {
+    this.buttonTexts[key]?.title.setAlpha(1).setColor(UI.text);
   }
 
   /** Купить коробку и сразу открыть; назад — в раздел, откуда покупали. */
