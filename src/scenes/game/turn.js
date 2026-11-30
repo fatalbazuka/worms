@@ -32,6 +32,8 @@ export const Turn = {
    * Ход чужой команды в сети сюда не попадает: там действует соперник.
    */
   canAct() {
+    // Сцена ждёт боевые картинки (GameScene.preload) — хода ещё нет
+    if (!this.turn) return false;
     if (this.turn.state !== STATE.AIM) return false;
     if (this.replaying) return false;         // идёт показ чужого хода
     if (this.net?.isDuel && !this.net.ready) return false;   // дуэль: история ещё восстанавливается
@@ -55,7 +57,7 @@ export const Turn = {
 
   /** Кто-то ещё спускается на парашюте: ход не начинается и часы стоят. */
   landing() {
-    return this.worms.some((w) => w.alive && w.parachuting);
+    return Boolean(this.worms?.some((w) => w.alive && w.parachuting));
   },
 
   /** Ветер хода (rollWind; по сети и в дуэли — из снимка соперника). */
