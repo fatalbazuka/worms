@@ -167,6 +167,8 @@ export const Result = {
     this.rig.ui(sub);
 
     this.gameOverUi = [shade, title, sub];
+    // Плашки (в портрете они по центру) не ложатся на заголовок итога
+    this.fx.raiseBanners();
     this.koLog?.clear();
     // За что победа или поражение — одной строкой под заголовком (с
     // рейтингом под заголовком тесно — тогда над ним)
