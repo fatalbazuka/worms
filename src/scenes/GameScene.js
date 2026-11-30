@@ -188,6 +188,8 @@ export default class GameScene extends Phaser.Scene {
     this.hud = new Hud(this);
     this.hud.setHelp(help);
     this.hud.setWeaponIndex(this.turn.weaponIndex);
+    // Новый HUD — снова с «☺» и «⋯»: на экране итога им не место
+    if (this.gameOverUi) this.hud.hideServiceButtons();
     // Строка статуса — в новый HUD, с прежним цветом (в дуэли room нет, а
     // строка есть). Плашку ожидания — заново под новый размер
     if (this.room || this.net?.isDuel) this._netStatus(undefined, this.netStatusColor);

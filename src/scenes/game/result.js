@@ -35,6 +35,8 @@ export const Result = {
   onGameOver(winner) {
     if (this.gameOverUi) return;
     this.tips?.destroy();
+    // «☺» и «⋯» не висят поверх итога (рестарт собирает HUD с ними заново)
+    this.hud.hideServiceButtons();
     if (this.net?.isDuel && !this.fastForward) {
       this.time.delayedCall(1800, () => this.tips?.show('duel_rating',
         '🏆 За победы в дуэлях растёт рейтинг: лига и место в топе — в разделе «Рейтинг»'));
