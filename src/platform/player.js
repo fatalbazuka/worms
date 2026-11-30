@@ -25,7 +25,7 @@
  * titles, серия…) живут в памяти до следующего adoptAccount.
  */
 
-import { tgApi, inTelegram, cloudGet, cloudSet } from './telegram.js';
+import { tgApi, inTelegram, cloudGet, cloudSet, setRefIdSource } from './telegram.js';
 
 const KEY = 'worms.player.v1';
 
@@ -101,6 +101,16 @@ function telegramUser() {
  * Профиль игрока. Telegram главнее сохранённого: если человек зашёл под
  * своим аккаунтом, имя должно быть его, а не выдуманное когда-то в браузере.
  */
+/**
+ * Как игрока видят другие (лобби, сетевой бой, ссылки ref_): публичный id с
+ * сервера, а без входа — местный. Telegram ID наружу не уходит.
+ */
+export function publicPid() {
+  const p = player();
+  return p.publicId ?? p.id;
+}
+setRefIdSource(() => player().publicId ?? null);
+
 export function player() {
   if (cached) return cached;
 
@@ -150,7 +160,8 @@ export function adoptAccount(row) {
   p.rank = Number.isFinite(row.rank) ? row.rank : null;
   // Кабинет: аватар, серии, турниры, титулы — всё, что прислал сервер
   // email, login, hasTelegram — как ещё можно войти (кабинет на сайте)
-  for (const k of ['photo', 'streak', 'bestStreak', 'tourneyWins', 'winrate', 'email', 'login', 'hasTelegram']) {
+  // publicId — как тебя видят другие (топ, лобби, ссылки): Telegram ID наружу не уходит
+  for (const k of ['photo', 'streak', 'bestStreak', 'tourneyWins', 'winrate', 'email', 'login', 'hasTelegram', 'publicId']) {
     if (row[k] !== undefined) p[k] = row[k];
   }
   if (Array.isArray(row.titles)) p.titles = row.titles;
@@ -177,7 +188,7 @@ export function dropAccount() {
   p.losses = 0;
   p.rank = null;
   p.account = false;
-  p.email = null; p.login = null; p.hasTelegram = false;
+  p.email = null; p.login = null; p.hasTelegram = false; p.publicId = null;
   // Поля кабинета прошлого аккаунта (adoptAccount): иначе аноним видел бы
   // чужие титулы и серию, а бывший админ — админские кнопки турниров
   for (const k of ['admin', 'streak', 'bestStreak', 'tourneyWins', 'winrate', 'titles', 'code']) delete p[k];

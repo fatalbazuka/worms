@@ -337,9 +337,15 @@ export function inviteLink(room) {
  * Ссылка «приходи в игру» с меткой пригласившего: новичку и другу — по
  * коробке со скином (сервер, shop.referral). null — нет бота или не в Telegram.
  */
+let refIdOf = () => null;
+/** Откуда брать публичный id игрока для ref_ (ставит platform/player.js — без цикла импортов). */
+export function setRefIdSource(fn) { refIdOf = fn; }
+
 export function refLink() {
   const cfg = telegramConfig();
-  const id = tgApi()?.initDataUnsafe?.user?.id;
+  // Публичный id (сервер: players.publicId) — Telegram ID в ссылке видел бы
+  // каждый, кому её переслали. Сервер принимает и старые ref_<Telegram ID>
+  const id = refIdOf() ?? tgApi()?.initDataUnsafe?.user?.id;
   if (!cfg.bot || !id) return null;
   return `${appBase(cfg)}?startapp=ref_${id}`;
 }
