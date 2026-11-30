@@ -3,25 +3,45 @@
  * потом старт Menu — или сразу Game, если открыли по ссылке на комнату
  * (?room= или startapp=КОД, platform/telegram.js startRoom).
  *
+ * ДВА ЗАХОДА. До меню грузится только то, что рисует меню (assets.js
+ * forMenu: UI-кит, эмодзи, скины, задник) — примерно половина файлов.
+ * Остальное (земля, фоны мест, оружие, снаряды, эффекты) догружается
+ * фоном, уже при показанном меню: Boot на это время остаётся запущенной,
+ * но невидимой, а в конце сама выключается. Бой (GameScene.preload) ждёт
+ * эту догрузку — экран «Загрузка…», если игрок нажал «в бой» раньше.
+ * Вход прямо в комнату грузит всё сразу, как раньше: бою нужно всё.
+ *
  * Отсутствие любого файла не ломает игру: ключ попадает в общий Set
  * missing (core/assets.js), и вместо спрайта рисуется плейсхолдер. Что не
- * догрузилось, грузится второй раз; не догрузились даже так бойцы —
- * экран с причиной и кнопками «Повторить» и «играть без них».
+ * догрузилось, грузится второй раз (в каждом заходе); не догрузились даже
+ * так бойцы — экран с причиной и кнопками «Повторить» и «играть без них».
  *
  * Размеры кадров спрайтшитов берутся из sprite-meta.js, который
  * генерирует tools/build_assets.py вместе с самими картинками.
  *
  * Подводные камни: create() вызывается повторно (после догрузки и по
- * «играть без них») — флаги retried и shownFail не дают зациклиться;
- * этап журнала запуска 'boot_scene' — из server/bootlog.mjs STAGES.
+ * «играть без них») — флаги retried, shownFail и started не дают
+ * зациклиться; анимации листа создаются, только когда лист загружен
+ * (_makeAnims зовётся после каждого захода); этап журнала запуска
+ * 'boot_scene' — из server/bootlog.mjs STAGES.
  */
-import { IMAGES, SHEETS, EMOJI, meta, missing } from '../core/assets.js';
+import { IMAGES, SHEETS, EMOJI, meta, missing, forMenu, reportBattleAssets } from '../core/assets.js';
 import { onlineMatch } from '../core/match.js';
 import { startRoom } from '../platform/telegram.js';
 
 // Шрифт экрана загрузки. Не UI.fontFamily: там запасной "Trebuchet MS", и
 // без приехавшего «Worms UI» экран загрузки выглядел бы иначе, чем всегда
 const FONT = '"Worms UI", system-ui, sans-serif';
+
+/** Все ключи манифеста по порядку: картинки, эмодзи, листы (с размерами кадра). */
+function manifestKeys() {
+  const keys = [...Object.keys(IMAGES), ...EMOJI.map((name) => `emoji_${name}`)];
+  for (const key of Object.keys(SHEETS)) {
+    if (!meta(key)) { console.warn(`[assets] нет размеров кадра для ${key}`); continue; }
+    keys.push(key);
+  }
+  return keys;
+}
 
 export default class BootScene extends Phaser.Scene {
   constructor() { super('Boot'); }
@@ -56,12 +76,12 @@ export default class BootScene extends Phaser.Scene {
     this.load.on('progress', (p) => label.setText(`Загрузка… ${Math.round(p * 100)}%`));
     this.label = label;
 
-    for (const key of Object.keys(IMAGES)) this._queue(key);
-    for (const name of EMOJI) this._queue(`emoji_${name}`);
-    for (const key of Object.keys(SHEETS)) {
-      if (!meta(key)) { console.warn(`[assets] нет размеров кадра для ${key}`); continue; }
-      this._queue(key);
-    }
+    // Прямо в комнату — бою нужно всё, грузим разом. Иначе — то, что
+    // рисует меню; боевое догрузит _loadBattle при показанном меню
+    const all = manifestKeys();
+    this.direct = Boolean(startRoom());
+    this.battleKeys = this.direct ? [] : all.filter((key) => !forMenu(key));
+    for (const key of this.direct ? all : all.filter(forMenu)) this._queue(key);
   }
 
   /**
@@ -82,27 +102,8 @@ export default class BootScene extends Phaser.Scene {
       this.load.start();
       return;
     }
-    for (const [key, def] of Object.entries(SHEETS)) {
-      if (!def.anims || missing.has(key) || !this.textures.exists(key)) continue;
-      const total = this.textures.get(key).frameTotal - 1; // минус служебный __BASE
-      for (const [animKey, a] of Object.entries(def.anims)) {
-        if (this.anims.exists(animKey)) continue;
-        const start = a.start ?? 0;
-        const end = a.end ?? total - 1;
-        if (end < start) continue;
-        this.anims.create({
-          key: animKey,
-          // Либо отрезок кадров подряд, либо явный список номеров
-          frames: a.frames
-            ? a.frames.map((frame) => ({ key, frame }))
-            : this.anims.generateFrameNumbers(key, { start, end }),
-          frameRate: a.frameRate,
-          repeat: a.repeat,
-        });
-      }
-    }
+    this._makeAnims();
 
-    const total = Object.keys(IMAGES).length + Object.keys(SHEETS).length;
     // Не загрузились даже со второго раза бойцы — не молчим: на экране
     // строка, что и почему, и кнопка «Повторить». Так видно причину на
     // телефоне, где у нас нет консоли
@@ -124,17 +125,88 @@ export default class BootScene extends Phaser.Scene {
       go.on('pointerup', () => this.create());
       return;
     }
-    if (missing.size) {
-      console.info(
-        `[assets] загружено ${total - missing.size}/${total}. ` +
-        `Плейсхолдеры для: ${[...missing].join(', ')}`,
-      );
-    }
+    if (this.started) return;
+    this.started = true;
 
     // Ссылка-приглашение ведёт прямо в партию, минуя меню: открыл — играешь
     const room = startRoom();
     const online = Boolean(room);
     if (online) this.registry.set('match', onlineMatch(room));
-    this.scene.start(online ? 'Game' : 'Menu');
+    if (!this.battleKeys.length) {
+      this._reportMissing();
+      reportBattleAssets(1, true);
+      this.scene.start(online ? 'Game' : 'Menu');
+      return;
+    }
+    // Меню — поверх, Boot остаётся грузить боевое (невидимой: под меню
+    // её прямоугольник только зря рисовался бы). Первый кадр меню — без
+    // соперников за сеть и разбор картинок, догрузка — со следующего
+    this.scene.launch('Menu');   // в комнату (online) всё грузилось разом — выше
+    this.scene.setVisible(false);
+    this.input.enabled = false;   // кнопки экрана сбоя бойцов — уже под меню
+    this.time.delayedCall(0, () => this._loadBattle());
+  }
+
+  /**
+   * Фоновый заход: боевые картинки, со своим повтором того, что не
+   * доехало. В конце — анимации их листов, сигнал «готово» для
+   * GameScene.preload (reportBattleAssets) и выключение Boot.
+   */
+  _loadBattle() {
+    const keys = this.battleKeys;
+    let retried = false;
+    const onProgress = (p) => reportBattleAssets(retried ? 0.99 : Math.min(p, 0.99));
+    const done = () => {
+      const failed = keys.filter((key) => missing.has(key));
+      if (failed.length && !retried) {
+        retried = true;
+        for (const key of failed) { missing.delete(key); this._queue(key); }
+        this.load.once('complete', done);
+        this.load.start();
+        return;
+      }
+      this.load.off('progress', onProgress);
+      this._makeAnims();
+      this._reportMissing();
+      reportBattleAssets(1, true);
+      this.scene.stop();
+    };
+    this.load.on('progress', onProgress);
+    for (const key of keys) this._queue(key);
+    this.load.once('complete', done);
+    this.load.start();
+  }
+
+  /** Анимации загруженных листов (ещё не созданные): после каждого захода. */
+  _makeAnims() {
+    for (const [key, def] of Object.entries(SHEETS)) {
+      if (!def.anims || missing.has(key) || !this.textures.exists(key)) continue;
+      const total = this.textures.get(key).frameTotal - 1; // минус служебный __BASE
+      for (const [animKey, a] of Object.entries(def.anims)) {
+        if (this.anims.exists(animKey)) continue;
+        const start = a.start ?? 0;
+        const end = a.end ?? total - 1;
+        if (end < start) continue;
+        this.anims.create({
+          key: animKey,
+          // Либо отрезок кадров подряд, либо явный список номеров
+          frames: a.frames
+            ? a.frames.map((frame) => ({ key, frame }))
+            : this.anims.generateFrameNumbers(key, { start, end }),
+          frameRate: a.frameRate,
+          repeat: a.repeat,
+        });
+      }
+    }
+  }
+
+  /** Сводка в консоль: что так и не загрузилось (рисуется плейсхолдером). */
+  _reportMissing() {
+    if (!missing.size) return;
+    const total = Object.keys(IMAGES).length + Object.keys(SHEETS).length;
+    console.info(
+      `[assets] загружено ${total - missing.size}/${total}. ` +
+      `Плейсхолдеры для: ${[...missing].join(', ')}`,
+    );
   }
 }

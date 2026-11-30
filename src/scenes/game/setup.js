@@ -3,7 +3,8 @@
  * сцены (эффекты, HUD, очередь ходов, прицел…), жизнь башни, первый ход,
  * подписки. Сам порядок шагов — в GameScene.create(), здесь — их тела.
  *
- * Кто зовёт: только GameScene.create(); setGravityMul — аффикс «скачок
+ * Кто зовёт: GameScene.create() (и preload — _awaitBattleAssets: ждать
+ * фоновую догрузку боевых картинок); setGravityMul — аффикс «скачок
  * гравитации» (entities/Affixes.js).
  *
  * ДЕТЕРМИНИЗМ. От зерна (_chooseSeed) зависят карта, расстановка, ящики и
@@ -44,12 +45,62 @@ import { onAchievement } from '../../platform/achievements.js';
 import { ClipRecorder, canClip } from '../../platform/clip.js';
 import { setBattle } from '../../platform/telegram.js';
 import { isDesktop, aimScheme } from '../../platform/device.js';
+import { battleAssets, watchBattleAssets } from '../../core/assets.js';
 
 // Тяжесть и длина троса без правил партии: космос их меняет на один бой
 const BASE_GRAVITY = CFG.GRAVITY;
 const BASE_HOOK_RANGE = CFG.HOOK_RANGE;
 
+// Шрифт экрана «Загрузка…» — тот же, что у BootScene
+const LOADING_FONT = '"Worms UI", system-ui, sans-serif';
+
+/**
+ * Файл загрузчика Phaser, который ничего не качает, а ждёт фоновую догрузку
+ * боевых картинок (BootScene): пока он «в пути», сцена стоит в LOADING —
+ * ни create(), ни update(). Класс — при первом вызове: модуль читают и в
+ * node (tools/passability.mjs), где Phaser нет.
+ */
+let WaitFile = null;
+function waitFileClass() {
+  WaitFile ??= class extends Phaser.Loader.File {
+    constructor(loader, onProgress) {
+      super(loader, { type: 'battleAssets', key: 'battleAssets', url: '' });
+      this.onProgress = onProgress;
+    }
+
+    load() {
+      this.state = Phaser.Loader.FILE_LOADING;
+      let stop = null;
+      stop = watchBattleAssets((st) => {
+        // Сцену выключили, пока ждали: загрузчик сброшен, файл уже не в пути
+        if (!this.loader?.inflight?.contains(this)) { stop?.(); return; }
+        this.onProgress(st.progress);
+        if (st.ready) { stop?.(); this.loader.nextFile(this, true); }
+      });
+    }
+  };
+  return WaitFile;
+}
+
 export const Setup = {
+  /**
+   * GameScene.preload: боевые картинки ещё догружаются — ждать их в
+   * загрузчике сцены, с надписью «Загрузка… N%» (как у BootScene).
+   */
+  _awaitBattleAssets() {
+    if (battleAssets.ready) return;
+    const W = this.scale.width, H = this.scale.height;
+    const label = this.add.text(W / 2, H / 2, 'Загрузка…', {
+      fontFamily: LOADING_FONT, fontSize: '22px', fontStyle: '800', color: '#93a4bd',
+    }).setOrigin(0.5);
+    const show = (p) => label.setText(`Загрузка… ${Math.round(p * 100)}%`);
+    show(battleAssets.progress);
+    const Wait = waitFileClass();
+    this.load.addFile(new Wait(this.load, show));
+    // До create(): риг камер create() строит заново, надпись ему не нужна
+    this.load.once('complete', () => label.destroy());
+  },
+
   /**
    * Что за партия и по каким правилам. ДЕТЕРМИНИЗМ: зерно → rng и
    * turnRng → форма карты и размеры мира → вид башни и его правила →
