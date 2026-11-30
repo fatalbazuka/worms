@@ -6,13 +6,21 @@
  * день, днём (с 9 до 23 по поясу бота), равномерно по дню:
  *
  *   — между собой: партия не разыгрывается, считается только итог — по
- *     силе уровня и рейтингу, как обычная дуэль (Эло, победы, серии);
+ *     силе уровня и рейтингу, как обычная дуэль (Эло, победы, серии).
+ *     Соперник — бот с запасом партий, ближайший по рейтингу (с небольшим
+ *     разбросом), а не случайный: сильные не набирают очки на слабых;
  *   — с людьми: бот вызывает на дуэль новичка или того, у кого нет ни одной
  *     идущей дуэли, не чаще раза в сутки на человека и не больше
  *     BOT_CHALLENGES_PER_DAY (одного) вызова людям в день от каждого бота. Слабый бот — новичку,
  *     иначе — ближайший по рейтингу. Дальше это обычная дуэль на рейтинг
  *     (server/duels.mjs): ход бота наступает через несколько минут, и его
  *     разыгрывает у себя игра соперника — тем же ИИ, что в бою с ботом.
+ *
+ * Потолок рейтинга (SIM_LEVELS[].cap): выше бот своего уровня не поднимается
+ * ни в партии с ботом, ни после дуэли с человеком (duels.rateDuel — cappedWin);
+ * clampRatings() при запуске и каждый такт опускает уже задранные. Так боты не уходят в топ.
+ *
+ * Слоты дуэлей с ботами у человека — отдельные (server/duels.mjs, MAX_BOT_DUELS).
  *
  * Выключатель — команда /simbots у админа: off — боты больше не играют и не
  * вызывают (идущие дуэли доигрываются), hide — ещё и прячутся из таблицы.
@@ -38,10 +46,14 @@ export const SIMBOTS_HIDDEN_SQL = "exists (select 1 from setting where key = 'si
 
 /** Сила уровня для партий бот-бот и уровень ИИ в игре (src/ai/Bot.js). */
 export const SIM_LEVELS = {
-  weak: { strength: 0.6, ai: 'rookie' },
-  mid: { strength: 1.0, ai: 'fighter' },
-  strong: { strength: 1.6, ai: 'sniper' },
+  weak: { strength: 0.6, ai: 'rookie', cap: 1050 },
+  mid: { strength: 1.0, ai: 'fighter', cap: 1200 },
+  strong: { strength: 1.6, ai: 'sniper', cap: 1350 },
 };
+/** Потолок рейтинга бота уровня sim (у человека, sim = null, — нет). */
+export const simCap = (sim) => SIM_LEVELS[sim]?.cap ?? Infinity;
+/** Рейтинг победителя-бота после партии: не выше потолка, но и не ниже, чем был. */
+export const cappedWin = (sim, before, after) => Math.max(before, Math.min(after, simCap(sim)));
 
 // Десять русских имён и два дагестанских
 const ROSTER = [
@@ -68,6 +80,8 @@ const CHALLENGE_GAP = 24 * 3600_000;
 /** Кого вызывать: заходил в игру за последние столько. */
 const ACTIVE_MS = 3 * 86400_000;
 const TICK_MS = 30_000;
+/** Разброс при подборе соперника-бота: к разнице рейтингов прибавляется до стольких очков. */
+const FOE_SPREAD = 60;
 
 export function createSimBots({ db, players, duels, analytics, social = null, now = () => Date.now(), log = console, random = Math.random }) {
   const q = {
@@ -77,6 +91,7 @@ export function createSimBots({ db, players, duels, analytics, social = null, no
                      values (?, ?, null, null, null, ?, ?, ?, ?, ?, ?, ?, ?)`),
     skin: db.prepare(`insert or replace into save_kv (player_id, key, value, updated_at) values (?, 'worms.skins.v1', ?, ?)`),
     day: db.prepare('update player set sim_day = ?, sim_games = 0 where id = ?'),
+    clamp: db.prepare('update player set rating = ? where sim = ? and rating > ?'),
     played: db.prepare('update player set sim_games = sim_games + 1, seen_at = ? where id = ?'),
     setting: db.prepare('select value from setting where key = ?'),
     setSetting: db.prepare('insert or replace into setting (key, value) values (?, ?)'),
@@ -102,8 +117,17 @@ export function createSimBots({ db, players, duels, analytics, social = null, no
 
   const between = ([a, b]) => Math.round(a + random() * (b - a));
 
-  /** Завести ботов, если их ещё нет. @returns {number} сколько заведено */
+  /** Опустить рейтинг ботов до потолка уровня. @returns {number} скольких опустили */
+  function clampRatings() {
+    let n = 0;
+    for (const [level, { cap }] of Object.entries(SIM_LEVELS)) n += Number(q.clamp.run(cap, level, cap).changes);
+    return n;
+  }
+
+  /** Завести ботов, если их ещё нет (и опустить рейтинг заведённых до потолка). @returns {number} сколько заведено */
   function ensure() {
+    const clamped = clampRatings();
+    if (clamped) log.info?.(`[simbots] рейтинг опущен до потолка: ${clamped}`);
     if (q.count.get().n > 0) return 0;
     const t = now();
     const skins = SKIN_IDS.filter((s) => s !== 'classic');
@@ -131,12 +155,13 @@ export function createSimBots({ db, players, duels, analytics, social = null, no
     const p = 0.7 * byLevel + 0.3 * byRating;
     const [w, l] = random() < p ? [a, b] : [b, a];
     const r = settle(w.rating, l.rating);
-    players.rate(w.id, r.winner, l.id, r.loser);
-    social?.onRated({ winnerId: w.id, loserId: l.id, before: w.rating, after: r.winner, delta: r.delta });
+    const after = cappedWin(w.sim, w.rating, r.winner);
+    players.rate(w.id, after, l.id, r.loser);
+    social?.onRated({ winnerId: w.id, loserId: l.id, before: w.rating, after, delta: after - w.rating });
     const t = now();
     q.played.run(t, a.id);
     q.played.run(t, b.id);
-    return { winner: w.id, loser: l.id, delta: r.delta };
+    return { winner: w.id, loser: l.id, delta: after - w.rating };
   }
 
   /** Бот вызывает человека на дуэль. @returns {boolean} вызвал ли */
@@ -179,6 +204,8 @@ export function createSimBots({ db, players, duels, analytics, social = null, no
    */
   function tick() {
     const out = { bots: 0, humans: 0 };
+    // Дуэли с людьми доигрываются и при выключенных ботах — потолок всегда
+    clampRatings();
     if (!enabled()) return out;
     const hour = analytics.hourOf(now());
     if (hour < PLAY_FROM || hour >= PLAY_TO) return out;
@@ -193,8 +220,10 @@ export function createSimBots({ db, players, duels, analytics, social = null, no
       if (bot.left <= 0 || random() >= bot.left / ticksLeft) continue;
       try {
         if (random() < HUMAN_SHARE && challengeHuman(bot, bots)) { out.humans++; continue; }
-        const foes = bots.filter((b) => b.id !== bot.id && b.left > 0);
-        const foe = foes.length ? foes[Math.floor(random() * foes.length)] : bots.find((b) => b.id !== bot.id);
+        // Ближайший по рейтингу с разбросом FOE_SPREAD, чтобы пары менялись
+        const gap = (b) => Math.abs(b.rating - bot.rating) + random() * FOE_SPREAD;
+        const foes = bots.filter((b) => b.id !== bot.id && b.left > 0).map((b) => [gap(b), b]);
+        const foe = foes.length ? foes.reduce((x, y) => (y[0] < x[0] ? y : x))[1] : bots.find((b) => b.id !== bot.id);
         if (!foe) continue;
         const r = playBots(bot, foe);
         // Рейтинг в памяти — для следующих партий этого такта
@@ -222,5 +251,5 @@ export function createSimBots({ db, players, duels, analytics, social = null, no
     return true;
   }
 
-  return { ensure, tick, report, setMode, mode, enabled, playBots, quota };
+  return { ensure, tick, report, setMode, mode, enabled, playBots, quota, clampRatings };
 }

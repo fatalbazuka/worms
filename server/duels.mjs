@@ -38,6 +38,11 @@
  * одна идущая дуэль на пару, лимит duel в маршрутах (20 в час на игрока,
  * server/router.mjs) и /mute у получателя.
  *
+ * Слоты (slotsFull): у человека дуэли с людьми (и ссылки-вызовы) — не больше
+ * MAX_ACTIVE, с ботами — отдельно, не больше MAX_BOT_DUELS: боты не
+ * занимают места для друзей. У бота — не больше MAX_ACTIVE всего. Отказ
+ * из-за ботов звучит как «у соперника уже N дуэлей»: боты для игроков — люди.
+ *
  * Дуэль на рейтинг (миграция 15): победа — Эло обоим, как за бой по сети
  * (rateDuel, одно число на двоих, delta пишется один раз), потом onRated —
  * «обогнал друга», лента, лиги. Ничья и отменённая — без рейтинга.
@@ -57,6 +62,7 @@ import { skinSql } from './players.mjs';
 import { safeSkin } from './shop.mjs';
 import { settle } from './lib/elo.js';
 import { CODE_ABC } from './lib/rooms.js';
+import { cappedWin } from './simbots.mjs';
 
 /**
  * Версия правил новых дуэлей (клиент: src/net/duel.js duelMatch): 1 —
@@ -71,6 +77,8 @@ export const REMIND_BEFORE = 2 * 3600_000;
 export const BOT_THINK_MIN = 10;
 export const BOT_THINK_MAX = 20;
 export const MAX_ACTIVE = 5;
+/** Дуэлей с ботами у человека одновременно — сверх MAX_ACTIVE, отдельно от людей. */
+export const MAX_BOT_DUELS = 2;
 export const MAX_SKIPS = 3;
 export const OPEN_TTL = 7 * 86400_000;      // ссылку никто не принял за неделю — дуэль отменяется
 export const WATCH_MS = 25_000;             // опрос у смотрящего — раз в 10 секунд
@@ -88,6 +96,9 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
     byId: db.prepare('select * from duel where id = ?'),
     byCode: db.prepare('select * from duel where code = ?'),
     active: db.prepare(`select count(*) as n from duel where (p1 = $p or p2 = $p) and status in ('open', 'active')`),
+    // Идущие дуэли игрока с ботами (botActive) и с людьми/ссылкой (humanActive) — slotsFull
+    botActive: db.prepare(`select count(*) as n from duel d join player o on o.id = (case when d.p1 = $p then d.p2 else d.p1 end)
+                             where (d.p1 = $p or d.p2 = $p) and d.status in ('open', 'active') and o.sim is not null`),
     add: db.prepare(`insert into duel (p1, p2, code, seed, status, deadline, created_at, updated_at, rules)
                      values (?, ?, ?, ?, ?, ?, ?, ?, ${RULES})`),
     mine: db.prepare(`select * from duel where (p1 = $p or p2 = $p)
@@ -162,6 +173,19 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
   const otherOf = (d, id) => (d.p1 === id ? d.p2 : d.p1);
   const daytime = () => analytics.isDaytime();
   const activeCount = (id) => q.active.get({ p: id }).n;
+  const botCount = (id) => q.botActive.get({ p: id }).n;
+  /**
+   * Нет места для новой дуэли игрока id с соперником foeId (null — ссылка,
+   * соперник неизвестен). Бот — MAX_ACTIVE всего; человек с ботом — свои
+   * MAX_BOT_DUELS; человек с человеком — MAX_ACTIVE без дуэлей с ботами.
+   */
+  function slotsFull(id, foeId) {
+    if (simOf(id)) return activeCount(id) >= MAX_ACTIVE;
+    const bots = botCount(id);
+    if (foeId && simOf(foeId)) return bots >= MAX_BOT_DUELS;
+    return activeCount(id) - bots >= MAX_ACTIVE;
+  }
+  const busy = () => ({ status: 409, error: `дуэлей уже ${MAX_ACTIVE} — доиграй одну` });
   const isInvite = (d) => d.status === 'open' && d.turn === 1 && d.deadline === null;
 
   /** Игрок дуэли для игрока meId: чужой — под публичным id (players.idFor), свой — как есть. */
@@ -301,9 +325,11 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
     const w = players.byId(d.winner), l = players.byId(loserId);
     if (!w || !l) return null;
     const r = settle(w.rating, l.rating);
-    players.rate(w.id, r.winner, l.id, r.loser);
+    // Бот-победитель — не выше потолка своего уровня (simbots); delta — сколько потерял проигравший
+    const after = w.sim ? cappedWin(w.sim, w.rating, r.winner) : r.winner;
+    players.rate(w.id, after, l.id, r.loser);
     q.setDelta.run(r.delta, d.id);
-    return { winnerId: w.id, loserId: l.id, before: w.rating, after: r.winner, delta: r.delta };
+    return { winnerId: w.id, loserId: l.id, before: w.rating, after, delta: r.delta };
   }
 
   /** Победитель мог обогнать друзей и соперников: лента, лиги, сообщения (onRated из createApp). */
@@ -346,9 +372,9 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
       const open = q.openInvite.get(me.id, t - OPEN_TTL);
       if (open) return { duel: view(open, me.id) };
     }
-    if (activeCount(me.id) >= MAX_ACTIVE) return { status: 409, error: `дуэлей уже ${MAX_ACTIVE} — доиграй одну` };
     const seed = randomInt(1, 2 ** 31);
     if (link) {
+      if (slotsFull(me.id, null)) return busy();
       const id = q.add.run(me.id, null, code(), seed, 'open', theyFirst ? null : t + TURN_MS, t, t).lastInsertRowid;
       return { duel: view(q.byId.get(id), me.id) };
     }
@@ -361,7 +387,9 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
     if (f.id === me.id) return { status: 400, error: playerCode ? 'это твой собственный код' : 'нельзя вызвать себя' };
     const going = q.between.get({ a: me.id, b: f.id });
     if (going) return { duel: view(going, me.id), existing: true };
-    if (activeCount(f.id) >= MAX_ACTIVE) return { status: 409, error: `у ${f.name} уже ${MAX_ACTIVE} дуэлей` };
+    // Мои слоты с ботами кончились — для меня это «соперник занят»: бот выглядит человеком
+    if (slotsFull(me.id, f.id)) return simOf(f.id) && !simOf(me.id) ? { status: 409, error: `у ${f.name} уже ${MAX_ACTIVE} дуэлей` } : busy();
+    if (slotsFull(f.id, me.id)) return { status: 409, error: `у ${f.name} уже ${MAX_ACTIVE} дуэлей` };
     const [p1, p2] = theyFirst ? [f.id, me.id] : [me.id, f.id];
     const id = q.add.run(p1, p2, null, seed, 'active', t + TURN_MS, t, t).lastInsertRowid;
     const d = q.byId.get(id);
@@ -377,8 +405,9 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
    * включены. Ходит первым тот, кто нажал: он здесь и готов.
    */
   function random(me) {
-    if (activeCount(me.id) >= MAX_ACTIVE) return { status: 409, error: `дуэлей уже ${MAX_ACTIVE} — доиграй одну` };
-    const botsOn = !['off', 'hide'].includes(q.simMode.get()?.value);
+    if (slotsFull(me.id, null)) return busy();
+    // Бот — только пока свободны слоты дуэлей с ботами (MAX_BOT_DUELS)
+    const botsOn = !['off', 'hide'].includes(q.simMode.get()?.value) && botCount(me.id) < MAX_BOT_DUELS;
     const foe = q.pickHuman.get({ me: me.id, r: me.rating, since: now() - 86400_000 })
       ?? (botsOn ? q.pickBot.get({ me: me.id, r: me.rating }) : null);
     if (!foe) return { status: 404, error: 'сейчас некого подобрать — позови друга' };
@@ -390,7 +419,7 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
     const d = q.byCode.get(String(rawCode ?? '').toUpperCase());
     if (!d || d.status !== 'open') return { status: 404, error: 'дуэль уже началась или отменена' };
     if (d.p1 === me.id) return { duel: view(d, me.id) };
-    if (activeCount(me.id) >= MAX_ACTIVE) return { status: 409, error: `дуэлей уже ${MAX_ACTIVE} — доиграй одну` };
+    if (slotsFull(me.id, d.p1)) return busy();
     const t = now();
     // Создатель ещё не ходил (вызов «позвал и ушёл») — первым ходит принявший;
     // иначе первый ход уже сделан, и часы второго идут с этой минуты
