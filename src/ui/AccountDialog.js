@@ -30,6 +30,7 @@ import {
   inTelegram, canOfferHomeScreen, addToHomeScreen, openInvoice, haptic,
 } from '../platform/telegram.js';
 import { el, openOverlay, closeOverlay, closeButton } from './Overlay.js';
+import { openBugDialog } from './BugDialog.js';
 import { music } from '../audio/Music.js';
 import { achState } from '../platform/achievements.js';
 import { LANG } from '../i18n/index.js';
@@ -231,6 +232,9 @@ function profileView(box, { onTop, onTours, onAch, history }) {
     row2.append(el('button', { class: 'acc-btn', type: 'button',
       onclick: () => { forgetLogin(); location.reload(); } }, 'Выйти'));
   }
+  // Жалоба — сразу разработчику в Telegram (src/ui/BugDialog.js)
+  row2.append(el('button', { class: 'acc-btn', type: 'button',
+    onclick: () => { closeAccountDialog(); openBugDialog(); } }, '🐞 Сообщить о баге'));
   box.append(err, row, row2, siteLoginSection(p));
   return { summary, history: hist };
 }

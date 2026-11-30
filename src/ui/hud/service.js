@@ -3,7 +3,8 @@
  * обзор, меню, полный экран, ссылка-приглашение; эмоции; строка сети.
  *
  * У каждой раскладки свой ряд (набор и порядок кнопок разные):
- *   _buildCompactService — арена с крюком: «⋯» раскрывает столбик, рядом «☺»;
+ *   _buildCompactService — арена с крюком: «⋯» раскрывает столбик (подсказка,
+ *     звук, музыка, обзор, жалоба 🐞, домой), рядом «☺»;
  *   _buildDesktopBar     — ПК: полоса внизу слева с подсказкой при наведении;
  *   _buildTouchService   — обычный телефон: полоса между ходьбой и оружием.
  * Каждый пишет this.netText (строка сети и партии), ПК и телефон — ещё
@@ -22,6 +23,7 @@ import { sfx } from '../../audio/Sfx.js';
 import { music } from '../../audio/Music.js';
 import { EMOTES } from '../../core/emotes.js';
 import { TOP_H } from './layout.js';
+import { openBugDialog } from '../BugDialog.js';
 
 export const service = {
   /**
@@ -68,6 +70,8 @@ export const service = {
     // музыку, оставив звуки» в бою иначе было не сделать
     this.musicBtn = service(music.enabled ? 'music' : 'music-off', () => this.toggleMusic());
     service('overview', () => s.rig.toggleOverview());
+    // Жалоба разработчику: экран, версия и последние ошибки приложатся сами
+    service('bug', () => openBugDialog());
     // Домой — двумя касаниями: первое спрашивает, второе выходит. Одно
     // касание посреди хода бросало бой без вопроса
     service('home', () => this.askHome());

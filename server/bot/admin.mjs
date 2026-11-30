@@ -20,7 +20,7 @@ import { formatDuelLog } from './duellog.mjs';
  * @param {() => object|null} o.simbots геттер (как и o.seasons): эти модули заводятся позже бота
  * @returns {(cmd: string, args: string[], ctx: {chat, me}) => Promise<any>}
  */
-export function createAdminCommands({ db, players, tournaments, analytics, adminPanel, promos, bootlog, payments,
+export function createAdminCommands({ db, players, tournaments, analytics, adminPanel, promos, bootlog, reports = null, payments,
   simbots, seasons, publicUrl, send, playButton, fmtTime, parseStart }) {
   const q = {
     duel: db.prepare('select * from duel where id = ?'),
@@ -147,6 +147,10 @@ export function createAdminCommands({ db, players, tournaments, analytics, admin
     async '/boot'({ chat, args }) {
       const h = Math.min(24 * 14, Math.max(1, Number(args[0]) || 24));
       return send(chat, bootlog ? bootlog.report(h) : 'Журнал запусков не подключён.');
+    },
+    async '/errors'({ chat, args }) {
+      const h = Math.min(24 * 14, Math.max(1, Number(args[0]) || 24));
+      return send(chat, reports ? reports.summary(h) : 'Мониторинг не подключён.');
     },
     async '/newweb'({ chat, args }) {
       // Аккаунт для человека без Telegram: логин и придуманный пароль

@@ -11,7 +11,8 @@
  *   duels.tick       — просроченный ход — пропуск, за 2 часа — напоминание,
  *                      досылка «твой ход», ход бота наступил;
  *   simbots.tick     — партии ботов между собой и вызовы людям, днём;
- *   seasons.tick     — сезон кончился: награды, сброс, следующий.
+ *   seasons.tick     — сезон кончился: награды, сброс, следующий;
+ *   reports.tick     — накопленные ошибки сервера и утренняя сводка админу.
  *
  * keepSetupBot: настроить бота (вебхук, меню, команды); Telegram мог быть
  * недоступен при запуске — пробуем снова каждые RETRY_MS, пока не выйдет.
@@ -30,6 +31,7 @@ export function startTicker(handle, { log = console, every = TICK_MS } = {}) {
     handle.duels.tick().catch((e) => log.error('[duels] tick', e));
     try { handle.simbots.tick(); } catch (e) { log.error('[simbots] tick', e); }
     try { handle.seasons.tick(); } catch (e) { log.error('[seasons] tick', e); }
+    try { handle.reports?.tick(); } catch (e) { log.error('[reports] tick', e); }
   }, every);
   return () => clearInterval(timer);
 }

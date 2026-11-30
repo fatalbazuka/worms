@@ -7,6 +7,7 @@ import { STATE } from '../core/TurnManager.js';
 import { CFG } from '../config.js';
 import { fetchDuel, sendDuelTurn, sendDuelBotTurn, ApiError } from './server.js';
 import { Bot } from '../ai/Bot.js';
+import { reportProblem } from '../platform/report.js';
 
 /**
  * Дуэль по переписке на стороне игры (сервер — server/duels.mjs).
@@ -330,6 +331,8 @@ export class DuelSession {
     this.checks.push({ n: t.n, mine, theirs: t.hash });
     if (mine !== t.hash) {
       console.warn('[duel] состояние разошлось', `ход ${t.n}`, mine, '!=', t.hash);
+      // На сервер — для мониторинга (/errors у админа): дуэль, ход, правила
+      reportProblem('desync', 'дуэль: состояние разошлось', { duel: this.duel?.id, turn: t.n, rules: this.duel?.rules, mine, theirs: t.hash });
       this.scene.onDuelDiverge?.(t.n);
     }
   }

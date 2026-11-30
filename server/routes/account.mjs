@@ -11,6 +11,8 @@
  *   GET  /api/save · PUT /api/save {key, value} → {items} · {ok}   прогресс игры (тело PUT — до 80 КБ)
  *   POST /api/event {name, props}              → {ok}              статистика: open | battle | step
  *   POST /api/boot {outcome, stage, …}         → {ok}              журнал запусков, без входа (тело до 8 КБ) · лимит boot по IP
+ *   POST /api/report {kind, message, …}        → {ok}              ошибка игры или рассинхрон, без входа · лимит report по IP
+ *   POST /api/bug {text, screen, version, …}   → {ok}              жалоба игрока, сразу админу · лимит bug по IP
  *   GET  /api/config                           → {bot, stars}
  *   GET  /api/health                           → {ok: true}
  * Подробности входа — server/auth.mjs.
@@ -18,7 +20,8 @@
 import { HttpError, readJson } from '../http.mjs';
 import { TOO_MANY_TRIES } from '../router.mjs';
 
-export function accountRoutes({ auth, limits, players, saves, matches, analytics, bootlog, bot, api }) {
+export function accountRoutes({ auth, limits, players, saves, matches, analytics, bootlog, reports, bot, api }) {
+  const viewer = (req) => { try { return auth.me(req); } catch { return null; } };
   const tooManyTries = (ip) => limits.check('login', ip, TOO_MANY_TRIES);
   return [
     { method: 'GET', path: '/api/health', run: () => ({ ok: true }) },
@@ -67,6 +70,20 @@ export function accountRoutes({ auth, limits, players, saves, matches, analytics
     { method: 'POST', path: '/api/boot', run: async ({ req, ip }) => {
       const body = await readJson(req, 8 * 1024);
       return { ok: limits.boot.hit(ip) && bootlog.record(body, ip) };
+    } },
+    // Мониторинг (server/reports.mjs): ошибка игры или рассинхрон — без входа
+    // можно, свой лимит по адресу (limits.report), сверх него молча не пишется
+    { method: 'POST', path: '/api/report', run: async ({ req, ip }) => {
+      const body = await readJson(req, 12 * 1024);
+      return { ok: limits.report.hit(ip) && reports.record(body, viewer(req)?.id ?? null) };
+    } },
+    // «Сообщить о баге»: жалоба сразу уходит админу в Telegram
+    { method: 'POST', path: '/api/bug', run: async ({ req, ip }) => {
+      const body = await readJson(req, 12 * 1024);
+      limits.check('bug', ip, 'жалоб слишком много — подожди немного');
+      const r = reports.bug(body, viewer(req));
+      if (!r.ok) throw new HttpError(400, r.error);
+      return { ok: true };
     } },
   ];
 }

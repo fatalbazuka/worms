@@ -17,7 +17,8 @@
  * Аккаунты и рейтинг — отдельный процесс: node server/index.mjs
  * (systemd-юнит в deploy/worms-api.service).
  */
-import { cpSync, mkdirSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { cpSync, mkdirSync, rmSync, writeFileSync, existsSync, readdirSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -58,12 +59,25 @@ const ui = (['desktop', 'touch'].includes(env.WORMS_UI)
   ? `window.WORMS_UI = window.WORMS_UI || ${str(env.WORMS_UI)};\n` : '')
   + (env.WORMS_API ? `window.WORMS_API = window.WORMS_API || ${str(env.WORMS_API)};\n` : '');
 
+// Версия сборки — отпечаток кода игры (как deploy/40-worms-env.sh): видна в
+// отчётах об ошибках и жалобах (src/platform/report.js)
+const verHash = createHash('md5');
+const walkVer = (dir) => {
+  for (const e of readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+    const p = join(dir, e.name);
+    if (e.isDirectory()) walkVer(p); else verHash.update(readFileSync(p));
+  }
+};
+walkVer(join(out, 'src'));
+verHash.update(readFileSync(join(out, 'index.html')));
+const version = `window.WORMS_VERSION = ${str(verHash.digest('hex').slice(0, 8))};\n`;
+
 writeFileSync(join(out, 'env.js'), [
   `// Сгенерировано npm run build (${new Date().toISOString()}).`,
   'window.WORMS_NET = Object.assign({', net, '}, window.WORMS_NET || {});',
   'window.WORMS_TG = Object.assign({', tg, '}, window.WORMS_TG || {});',
   '',
-].filter((l) => l !== '').join('\n') + '\n' + ui);
+].filter((l) => l !== '').join('\n') + '\n' + ui + version);
 
 if (!existsSync(join(out, 'vendor', 'phaser.min.js'))) {
   console.error('нет vendor/phaser.min.js — игра не запустится без CDN');

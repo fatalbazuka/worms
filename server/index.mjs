@@ -72,6 +72,7 @@ import { createTournaments } from './tournaments.mjs';
 import { createBot, webhookSecret } from './bot.mjs';
 import { createAnalytics } from './analytics.mjs';
 import { createBootLog } from './bootlog.mjs';
+import { createReports, SERVER_VERSION } from './reports.mjs';
 import { createShop, SKIN_NAMES } from './shop.mjs';
 import { createDailyTower } from './dailytower.mjs';
 import { createSaves } from './saves.mjs';
@@ -138,6 +139,8 @@ export function createApp({
   });
   const analytics = createAnalytics({ db, now, tz });
   const bootlog = createBootLog({ db, now, log });
+  // Мониторинг багов (server/reports.mjs): админу — через бота, он заводится ниже
+  const reports = createReports({ db, notifyAdmins: (...a) => bot?.notifyAdmins(...a), analytics, now, log });
   const shop = createShop({ db, now });
   const promos = createPromos({ db, now });
   const saves = createSaves({ db, now });
@@ -145,7 +148,7 @@ export function createApp({
   const admin = createAdmin({ db, players, analytics, tournaments, shop, saves, api, now, log });
   // Дуэли заводятся ниже (им нужны друзья, а друзьям — бот): боту — ссылка
   bot = createBot({ db, api, players, tournaments, analytics, admin, adminIds: admins, publicUrl, tz, now, log, appName, promos,
-    duels: () => duels, bootlog, simbots: () => simbots, seasons: () => seasons, shop });
+    duels: () => duels, bootlog, reports, simbots: () => simbots, seasons: () => seasons, shop });
   const notify = (...a) => bot.notify(...a);
   weekly = createWeekly({ db, tournaments, shop, notify, tz, now, log });
   const friends = createFriends({ db, players, analytics, now, log, notify, invite: (...a) => bot.inviteDuel(...a) });
@@ -185,7 +188,7 @@ export function createApp({
   const hookSecret = botToken ? webhookSecret(botToken, secret) : '';
 
   const app = {
-    db, api, bot, players, tournaments, analytics, bootlog, shop, promos, saves, daily, admin, media, weekly,
+    db, api, bot, players, tournaments, analytics, bootlog, reports, shop, promos, saves, daily, admin, media, weekly,
     friends, seasons, social, duels, simbots, auth, matches, limits, log,
   };
   const dispatch = createRouter([
@@ -230,6 +233,7 @@ export function createApp({
           if (e instanceof HttpError) send(res, e.status, { error: e.message, ...e.extra });
           else {
             log.error?.('[api]', req.method, url.pathname, e);
+            reports.serverError(`${req.method} ${url.pathname}`, e);
             send(res, 500, { error: 'ошибка сервера' });
           }
         }
@@ -241,6 +245,7 @@ export function createApp({
       // Ошибка вне JSON-диспетчера (копия базы, отдача файла): ответить и
       // жить дальше — необработанный отказ промиса уронил бы весь процесс
       log.error?.('[http]', req.method, url.pathname, e);
+      reports.serverError(`${req.method} ${url.pathname}`, e);
       if (!res.headersSent) send(res, 500, { error: 'ошибка сервера' });
       else res.destroy();
     }
@@ -250,6 +255,7 @@ export function createApp({
   handle.weekly = weekly;
   handle.analytics = analytics;
   handle.bootlog = bootlog;
+  handle.reports = reports;
   handle.bot = bot;
   handle.players = players;
   handle.admin = admin;
@@ -293,7 +299,20 @@ if (isMain) {
       + `${env.TELEGRAM_BOT_TOKEN ? ', бот включён' : ', без бота'}`
       + `${env.STATIC_DIR ? `, игра из ${env.STATIC_DIR}` : ''}`);
     keepSetupBot(handle);
+    // Админу — что сервер перезапустился и какой он версии (бот к этому
+    // времени может ещё настраиваться — сообщение уходит через минуту)
+    setTimeout(() => handle.bot.notifyAdmins?.(`🟢 Сервер запущен · версия ${SERVER_VERSION}`)?.catch?.(() => {}), 60_000).unref();
   });
+  // Необработанная ошибка: в журнал, в отчёты и админу — и выйти, как Node
+  // вышел бы сам: процесс в неизвестном состоянии лучше перезапустить
+  // (Docker поднимет его снова, админу придёт «Сервер запущен»)
+  const fatal = (where) => (e) => {
+    console.error(`[${where}]`, e);
+    try { handle.reports.serverError(where, e); } catch { /* — */ }
+    setTimeout(() => process.exit(1), 2000).unref();
+  };
+  process.on('uncaughtException', fatal('uncaught'));
+  process.on('unhandledRejection', fatal('unhandled'));
   const stopTicker = startTicker(handle);
   const stop = () => {
     stopTicker();
