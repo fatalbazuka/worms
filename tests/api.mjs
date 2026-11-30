@@ -677,7 +677,10 @@ check('«твой ход» бот не пишет', !calls('sendMessage').some((
       JSON.stringify(fr.known?.map((x) => [x.name, x.via])));
   }
   // Друга зовут по публичному id из списка; повтор — по прежнему tg-id (выкаченный клиент)
+  const sentBefore = calls('sendMessage').length;
   let ch = await call('POST', '/api/friends/challenge', { id: guest.player.publicId, room: 'ZWFR12' }, host.token);
+  // Сообщение бот шлёт фоном — под нагрузкой оно уходит чуть позже ответа
+  for (let i = 0; i < 40 && calls('sendMessage').length <= sentBefore; i++) await new Promise((r) => setTimeout(r, 25));
   const inv = calls('sendMessage').at(-1)?.params;
   check('«Вызвать»: бот пишет другу, кнопка — сразу в комнату башни',
     ch.data?.sent === true && inv?.chat_id === 6002 && inv.reply_markup.inline_keyboard[0][0].web_app.url.endsWith('?room=ZWFR12'),
