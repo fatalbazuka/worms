@@ -350,7 +350,8 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
           { command: 'stars', description: 'Звёзды' },
           { command: 'metrics', description: 'Статистика игры' },
           { command: 'boot', description: 'Запуски: где застревают' },
-          { command: 'errors', description: 'Ошибки и жалобы' }],
+          { command: 'errors', description: 'Ошибки и жалобы' },
+          { command: 'season', description: 'Сезон: сводка' }],
       });
     }
     if (!hooked) { log.warn?.('[bot] вебхук не поставлен — повторю позже'); return false; }

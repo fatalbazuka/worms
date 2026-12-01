@@ -15,8 +15,9 @@
  *   у снаряда centerY нет, поэтому CameraRig берёт y ?? centerY.
  * - frameTurn не прыгает, а плывёт ~300 мс (CameraRig.frame, glide):
  *   проверка «боец в кадре» сразу после начала хода видит середину перехода.
- * - Башня: rig.freeY ставит _applyBaseZoom (по shape.world); от него
- *   зависят вертикаль пальцем и «не прятать бойца под шапкой» (CameraRig).
+ * - Башня и «Островки»: rig.freeY ставит _applyBaseZoom (по shape.world);
+ *   от него зависят вертикаль пальцем и «не прятать бойца под шапкой»
+ *   (CameraRig). Масштаб островков — shape.world.zoom (1 в любой ориентации).
  */
 import { CFG } from '../../config.js';
 import { STATE } from '../../core/TurnManager.js';
@@ -29,9 +30,13 @@ export const Camera = {
    */
   _applyBaseZoom() {
     const rig = this.rig;
-    rig.baseZoom = this.shape.world
+    // У формы бывает свой масштаб (world.zoom): «Островки» шире и выше
+    // экрана в любой ориентации — бойцы того же размера, что на башне, а
+    // карта ведётся по обеим осям
+    const own = Number(this.shape.world?.zoom) || 0;
+    rig.baseZoom = own || (this.shape.world
       ? Phaser.Math.Clamp(rig.W / CFG.WORLD_W, 0.6, 1)
-      : 1;
+      : 1);
     rig.freeY = Boolean(this.shape.world);
     rig.setZoom(rig.baseZoom);
     if (this.turn?.activeWorm) rig.focus(this.turn.activeWorm);

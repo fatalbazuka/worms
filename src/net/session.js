@@ -1,4 +1,6 @@
 import { captureState, applyState, stateHash } from './protocol.js';
+import { COMPAT } from './compat.js';
+import { mustUpdate } from '../platform/update.js';
 import { MovePlayback } from './playback.js';
 import { reportProblem } from '../platform/report.js';
 import { sessionIdFor, storedSeed, rememberSeed, forgetSession } from './sessionStore.js';
@@ -41,7 +43,7 @@ export { sessionIdFor, pendingSession, forgetSession } from './sessionStore.js';
  *
  * Сообщения комнаты 'worms:<room>' (общие с уже выпущенными клиентами —
  * новое только добавочным полем; from проставляет транспорт):
- *   hello{id,seed,name,rating,skin,cos,pid,paired,team}  ping{turn,over}
+ *   hello{id,seed,v,name,rating,skin,cos,pid,paired,team}  (v — net/compat.js)  ping{turn,over}
  *   sync{}  move{m,at}  shot{cmd}  split{turn,t}  state{state,hash}
  *   rematch{}  emote{emote}
  *
@@ -156,6 +158,7 @@ export class NetSession {
   _hello() {
     this.transport.send({
       type: 'hello', id: this.id, seed: this.seed,
+      v: COMPAT,   // номер совместимости (net/compat.js): разные версии вместе не играют
       name: this.me.name, rating: this.me.rating,
       skin: equippedSkin().id,   // в чём я выхожу — чтобы соперник видел меня таким же
       cos: myCosmetics(),        // и с какими украшениями (трос, след, надгробие)
@@ -226,6 +229,11 @@ export class NetSession {
   }
 
   _onHello(msg) {
+    // Другая версия игры посчитает бой иначе. Соперник новее — перезапускаемся;
+    // старше (до номеров v нет) — не начинаем с ним партию
+    const v = Number(msg.v) || 1;
+    if (v > COMPAT) { mustUpdate(); return; }
+    if (v < COMPAT) { this._status('у соперника старая версия игры — пусть перезапустит её'); return; }
     if (this.paired) {
       // Соперник вернулся (перезапуск, свернули и развернули): отвечаем,
       // чтобы он спарился заново; состояние он попросит сам, когда его

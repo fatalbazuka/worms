@@ -216,6 +216,11 @@ export class PartyPart {
             : 'ждём, когда создатель начнёт…';
       this.items.push(this.add.text(cx, yb, text, font(this.fz(this.fs(15)), 800, UI.accent)).setOrigin(0.5, 0));
     }
+    // Кто-то стучится со старой версией игры (net/party.js) — его не берём
+    if (party?.outdated) {
+      this.items.push(this.add.text(cx, yb - 30, 'у кого-то старая версия игры — пусть перезапустит её',
+        font(this.fz(this.fs(14)), 700, UI.accent)).setOrigin(0.5, 1));
+    }
     this._back(() => this._leaveParty());
   }
 }

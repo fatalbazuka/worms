@@ -57,13 +57,15 @@ for (const a of [100, 800, 1000, 1200, 1500, 2000]) {
 }
 check('Эло сервера совпадает с клиентским на сетке значений', same);
 
-const s = settle(1000, 1000);
-check('равные: победитель +12, проигравший −12', s.delta === 12 && s.winner === 1012 && s.loser === 988,
+const s = settle(1100, 1100);
+check('равные: победитель +10, проигравший −10', s.delta === 10 && s.winner === 1110 && s.loser === 1090,
   JSON.stringify(s));
-const up = settle(1000, 1400);
-check('победа над сильным даёт больше', up.delta > 12, `+${up.delta}`);
-const floor = settle(1000, MIN_RATING);
-check('рейтинг не уходит ниже минимума', floor.loser === MIN_RATING && floor.delta >= 1, JSON.stringify(floor));
+const up = settle(1100, 1300), down = settle(1300, 1100);
+check('над сильным на 200 — +15, над слабым — +5 (проигравший сильному теряет меньше)',
+  up.delta === 15 && down.delta === 5, `+${up.delta} +${down.delta}`);
+const floor = settle(1005, 1000);
+check('рейтинг не уходит ниже 1000; loss — сколько проигравший потерял на самом деле', MIN_RATING === 1000 && floor.loser === 1000 && floor.delta >= 1
+  && floor.loss === 0 && settle(1000, 1005).loss === 5 && s.loss === 10, JSON.stringify(floor));
 
 console.log(failures.length ? `\nПРОВАЛЕНО: ${failures.length} — ${failures.join(', ')}` : '\nпроверки сервера пройдены');
 process.exit(failures.length ? 1 : 0);

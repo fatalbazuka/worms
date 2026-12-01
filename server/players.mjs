@@ -42,6 +42,8 @@ export const PUB_ID = /^p[0-9a-f]{16}$/;
 
 export function createPlayers({ db, now = () => Date.now(), adminIds = new Set() }) {
   const q = {
+    // Медали сезонов (server/seasons.mjs, миграция 27) — в кабинет игрока
+    medals: db.prepare('select season_id as season, medal from season_result where player_id = ? and medal is not null order by season_id desc limit 40'),
     byId: db.prepare('select * from player where id = ?'),
     byTg: db.prepare('select * from player where tg_id = ?'),
     markApp: db.prepare('update player set app_at = ? where id = ? and app_at is null'),
@@ -208,6 +210,8 @@ export function createPlayers({ db, now = () => Date.now(), adminIds = new Set()
       out.email = p.email ?? null;
       out.login = p.name_key ?? null;
       out.hasTelegram = Boolean(p.tg_id);
+      // Медали прошлых сезонов: [{season, medal}] — кабинет рисует «S1» поверх
+      out.medals = q.medals.all(p.id).map((r) => ({ season: r.season, medal: r.medal }));
     }
     return out;
   }

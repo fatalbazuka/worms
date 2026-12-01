@@ -29,6 +29,12 @@ export function createAdminCommands({ db, players, tournaments, analytics, admin
   };
   const site = () => (publicUrl ? `\nСайт: ${publicUrl}` : '');
 
+  /** Закрыть сезон и ответить админу (/finish season, /season end). */
+  function finishSeason(chat, ss) {
+    const r = ss.finish();
+    return send(chat, r ? `🏁 Сезон ${r.season} закрыт, наград: ${r.rewarded}. Рейтинг всем — 1000.\n${ss.report()}` : 'Не вышло закрыть.');
+  }
+
   const COMMANDS = {
     async '/newpromo'({ chat, args }) {
       if (!promos) return send(chat, 'промокоды недоступны');
@@ -125,14 +131,18 @@ export function createAdminCommands({ db, players, tournaments, analytics, admin
       return send(chat, analytics ? analytics.report() : 'Статистика не подключена.');
     },
     async '/season'({ chat, args }) {
-      // Сезон рейтинга: сколько осталось; end — закрыть сейчас (награды, сброс)
+      // Сезон рейтинга: сводка; end — закрыть (то же, что /finish season)
       const ss = seasons();
       if (!ss) return send(chat, 'Сезоны не подключены.');
-      if (args[0] === 'end') {
-        const r = ss.finish();
-        return send(chat, r ? `Сезон ${r.season} закрыт, наград: ${r.rewarded}.\n${ss.report()}` : 'Не вышло закрыть.');
-      }
+      if (args[0] === 'end') return finishSeason(chat, ss);
       return send(chat, ss.report());
+    },
+    // Закрыть сезон: награды, медали, рейтинг всем 1000 — и сразу новый сезон
+    async '/finish'({ chat, args }) {
+      const ss = seasons();
+      if (!ss) return send(chat, 'Сезоны не подключены.');
+      if (args[0] !== 'season') return send(chat, '/finish season — закрыть сезон: награды, медали, рейтинг всем 1000');
+      return finishSeason(chat, ss);
     },
     async '/simbots'({ chat, args }) {
       // Боты-игроки: сводка; on — играют, off — не играют, hide — и не видны в топе

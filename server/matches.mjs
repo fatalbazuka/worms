@@ -29,7 +29,7 @@ export function createMatches({ db, players, tournaments, duels, onRated = () =>
   const q = {
     match: db.prepare('select * from match where room = ? and seed = ?'),
     matchAdd: db.prepare('insert into match (room, seed, p1, p2, p1_claim, created_at) values (?, ?, ?, ?, ?, ?)'),
-    matchClose: db.prepare('update match set p2_claim = ?, status = ?, delta = ?, settled_at = ? where id = ?'),
+    matchClose: db.prepare('update match set p2_claim = ?, status = ?, delta = ?, loss = ?, settled_at = ? where id = ?'),
   };
 
   /**
@@ -63,8 +63,9 @@ export function createMatches({ db, players, tournaments, duels, onRated = () =>
         q.matchAdd.run(room, seed, me.id, opponent, claim, t);
         return { status: 'pending', player: view() };
       }
+      // Проигравшему — сколько он потерял на самом деле (loss: у пола 1000 меньше)
       const mine = (s) => ({ status: s, delta: m.delta == null ? undefined
-        : (claim === 'win' ? m.delta : -m.delta), player: view() });
+        : (claim === 'win' ? m.delta : -(m.loss ?? m.delta)), player: view() });
       if (m.status !== 'pending') {
         if (m.p1 !== me.id && m.p2 !== me.id) throw new HttpError(403, 'это не ваш бой');
         return mine(m.status);
@@ -73,7 +74,7 @@ export function createMatches({ db, players, tournaments, duels, onRated = () =>
       if (m.p2 !== me.id || m.p1 !== opponent) throw new HttpError(403, 'это не ваш бой');
 
       if (m.p1_claim === claim) {
-        q.matchClose.run(claim, 'disputed', null, t, m.id);
+        q.matchClose.run(claim, 'disputed', null, null, t, m.id);
         return { status: 'disputed', player: view() };
       }
       const winnerId = m.p1_claim === 'win' ? m.p1 : m.p2;
@@ -82,7 +83,7 @@ export function createMatches({ db, players, tournaments, duels, onRated = () =>
       const l = players.byId(loserId);
       const s = settle(w.rating, l.rating);
       players.rate(w.id, s.winner, l.id, s.loser);
-      q.matchClose.run(claim, 'confirmed', s.delta, t, m.id);
+      q.matchClose.run(claim, 'confirmed', s.delta, s.loss, t, m.id);
       m = q.match.get(room, seed);
       rated = { winnerId: w.id, loserId: l.id, before: w.rating, after: s.winner, delta: s.delta };
       return mine('confirmed');

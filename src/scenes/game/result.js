@@ -28,7 +28,7 @@ import { isDesktop } from '../../platform/device.js';
 import { leagueOf, nextLeague, toNextLeague } from '../../platform/league.js';
 import { gainXp } from '../../platform/levels.js';
 import { markWon } from '../../platform/onboard.js';
-import { eloDelta, player, recordResult } from '../../platform/player.js';
+import { eloDelta, player, recordResult, START_RATING } from '../../platform/player.js';
 import { grantBoxes, syncCampaignBoxes, grantChapterSkins } from '../../platform/skins.js';
 import { SKIN_BY_ID } from '../../core/skins.js';
 import { canStory } from '../../platform/story.js';
@@ -132,7 +132,8 @@ export const Result = {
     } else if (this.net?.connected && winner >= 0 && this.net.opponent) {
       const me = player();
       const before = leagueOf(me.rating);
-      const delta = eloDelta(me.rating, this.net.opponent.rating, winner === mine);
+      // Ниже 1000 рейтинг не опускается: у пола проигрыш меньше (вплоть до 0)
+      const delta = Math.max(eloDelta(me.rating, this.net.opponent.rating, winner === mine), START_RATING - me.rating);
       const after = recordResult(winner === mine, delta);
       ratingLine = `рейтинг ${after.rating} (${delta >= 0 ? '+' : ''}${delta})`;
 

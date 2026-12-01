@@ -10,7 +10,8 @@
  * ДЕТЕРМИНИЗМ: _chooseBiome тратит this.rng ровно один раз (pickBiome) и
  * только когда биом не задан; Terrain в _buildTerrain тратит this.rng;
  * форма — от shapeRng(seed), звёзды — subRng(seed, 0x57a2). applyFlood —
- * чистая функция номера хода и правит общий CFG.WATER_Y/DROWN_Y.
+ * функция номера хода (и, у «Островков», хода первой гибели — floodDeath)
+ * и правит общий CFG.WATER_Y/DROWN_Y.
  * tools/passability.mjs повторяет _buildTerrain вручную.
  */
 import { CFG, DEPTH, canvasSize } from '../../config.js';
@@ -154,7 +155,8 @@ export const World = {
         ? this.textures.get(`${biome.id}_grass`).getSourceImage() : null,
     });
     // Форма башни — от места: карнизы, вулкан, астероиды (shapes.js)
-    this.terrain.layout = this.variant?.layout ?? null;
+    // У «Островков» — их раскладка (setup.js isleLayout)
+    this.terrain.layout = this.isleLayout?.id ?? this.variant?.layout ?? null;
     // Стены по краям — у некоторых мест; у остальных за краем обрыв в воду
     this.terrain.walls = Boolean(this.variant?.walls);
     // Ступеньки между этажами — правило партии (match.js climb)
@@ -196,6 +198,8 @@ export const World = {
     if (space) this._buildStars();
     this.waterBase = CFG.WATER_Y;
     this.floodLevel = 0;
+    // Ход, начавшийся с первым погибшим (правило flood.death, applyFlood)
+    this.floodDeath = null;
   },
 
   /** Космос: небо темнее и в звёздах — от зерна, у всех одинаково. */
@@ -214,15 +218,29 @@ export const World = {
    * Без него бой на башне мог тянуться, пока двое прячутся по этажам;
    * с ним партия сама сжимается к верху и кончается за несколько минут.
    * Уровень — функция от номера хода, поэтому в сети он у обоих один.
+   *
+   * flood.death («Островки»): вода идёт вверх и раньше — сразу с хода,
+   * который начался с погибшим (floodDeath; что раньше — то и считается).
+   * Кто жив к началу хода, у обоих одинаково: у ходившего — итог его хода
+   * (TurnManager.next), у второго и в повторе дуэли — снимок (applyState
+   * до forceTurn), так что и floodDeath у всех один. Запоминается один раз.
    * ДЕТЕРМИНИЗМ: правит общий CFG.WATER_Y/DROWN_Y; зовёт resetAim.
    */
   applyFlood() {
     const f = this.rules.flood;
     if (!f || !this.waterBody) return;
     const turn = this.turn?.turnNumber ?? 0;
-    const level = Math.max(0, turn - f.after) * f.step;
     const lava = this.rules.liquid === 'lava';
-    if (turn === f.after && !this.fastForward) {
+    let start = f.after;
+    let byDeath = false;
+    if (f.death) {
+      const first = this.floodDeath == null && this.worms.some((w) => !w.alive);
+      if (first) this.floodDeath = turn;
+      if (this.floodDeath != null) start = Math.min(start, this.floodDeath - 1);
+      byDeath = first && start < f.after;
+    }
+    const level = Math.max(0, turn - start) * f.step;
+    if (turn === f.after && start === f.after && !this.fastForward) {
       this.fx.banner(lava ? 'Со следующего хода лава пойдёт вверх' : 'Со следующего хода вода пойдёт вверх',
         lava ? '#ffb37a' : '#9fd8ff', 1800);
     }
@@ -237,7 +255,10 @@ export const World = {
       return;
     }
     this.tweens.add({ targets: [this.waterBody, this.waterLine], y: CFG.WATER_Y, duration: 900, ease: 'Sine.easeInOut' });
-    this.fx.banner(lava ? 'Лава поднимается!' : 'Вода поднимается!', lava ? '#ffb37a' : '#9fd8ff', 1300, 'splash');
+    const text = byDeath
+      ? (lava ? 'Первая потеря — лава пошла вверх!' : 'Первая потеря — вода пошла вверх!')
+      : (lava ? 'Лава поднимается!' : 'Вода поднимается!');
+    this.fx.banner(text, lava ? '#ffb37a' : '#9fd8ff', byDeath ? 1800 : 1300, 'splash');
     this.rig.shake(260, 0.004);
   },
 };

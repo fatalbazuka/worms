@@ -1,20 +1,22 @@
 /**
- * Сезоны рейтинга: две недели, потом награды и мягкий сброс.
+ * Сезоны рейтинга: сезон закрывает админ (бот: /finish season или
+ * /season end), следующий начинается сразу. Сам по времени сезон не
+ * кончается (ends_at в базе — заглушка, игре уходит endsAt: null).
+ * При закрытии:
  *
- * Сезон кончается в понедельник в 00:00 по поясу бота. Первый — тот, что
- * завёлся при запуске: до первого понедельника, до которого не меньше
- * недели; дальше — ровно по SEASON_DAYS. В конце сезона:
- *
- *   — все, кто сыграл за сезон хотя бы MIN_GAMES партий на рейтинг
- *     (дуэли и бои по сети; боты тоже), выстраиваются по рейтингу;
+ *   — все, кто сыграл за сезон хотя бы MIN_GAMES партий на рейтинг (дуэли и
+ *     бои по сети), выстраиваются по рейтингу; боты (server/simbots.mjs)
+ *     места занимают, но наград и медалей не получают;
+ *   — каждому человеку — медаль сезона (medalFor: топ-1, топ-3, дальше по рейтингу —
+ *     бриллиант, золото, серебро, бронза), в season_result.medal (миграция 27);
+ *     игра рисует её с номером сезона «S1» поверх картинки;
  *   — людям — награда: по лиге (монеты и коробки) и за место (коробки,
  *     монеты, титул «Чемпион сезона N» и т. п.). Награда ложится подарком
  *     (таблица bonus — как подарки из админки): игра заберёт её сама, а
  *     бот напишет итог — кроме отписавшихся (/mute); сезон кончается в
  *     полночь, поэтому ночью (вне DAY_FROM–DAY_TO) итог приходит без звука;
  *   — трём, кто привёл за сезон больше друзей (INVITE_PRIZES), — подарок;
- *   — рейтинг всех, кто играл, сжимается к 1000 вдвое: 1300 → 1150,
- *     800 → 900. Новичок догоняет, но верх остаётся верхом.
+ *   — рейтинг всех (и ботов) — снова 1000 (START_RATING): сезон с чистого листа.
  *
  * Лиги — те же, что в игре (src/platform/league.js); их границы здесь
  * повторены, потому что сервер собирается без кода игры (теста сверки нет —
@@ -25,19 +27,41 @@
  * Чистые: leagueOf(rating), rewardFor(rank, rating, n); LEAGUES, PLACES.
  *
  * Известное расхождение: при /simbots hide место на экране (info, запрос
- * above) ботов не считает, а finish() ранжирует всех, включая ботов
- * («места занимают, награды — нет»). Игрок мог видеть «место 1», а в итоге
- * получить 2-е. Какое правило верное — решение продукта; пока не трогаем.
+ * above) спрятанных ботов не считает, а finish() ранжирует всех, включая
+ * ботов. Пока боты видны (on/off) — совпадает.
  */
 import { tx } from './db.mjs';
-import { tzParts, zonedTime } from './lib/tz.js';
+import { tzParts } from './lib/tz.js';
 import { SIMBOTS_HIDDEN_SQL } from './simbots.mjs';
 import { DAY_FROM, DAY_TO } from './analytics.mjs';
 
-export const SEASON_DAYS = 14;
 export const MIN_GAMES = 3;
-/** Во сколько раз сжимается расстояние до 1000 в конце сезона. */
-export const RESET = 0.5;
+/** Рейтинг всех после закрытия сезона. */
+export const RESET_RATING = 1000;
+/** Сезон не кончается сам — ends_at в базе ставится так далеко. */
+const FAR = 3650 * 86400_000;
+
+/**
+ * Медали сезона: топ-1 и топ-3 — за место (боты места занимают), остальные — по
+ * рейтингу в конце сезона (min). Картинки — assets/ui/medal_<id>.png, номер
+ * сезона игра пишет поверх (src/ui/AccountDialog.js).
+ */
+export const MEDALS = [
+  { id: 'top1', name: 'Чемпион' },
+  { id: 'top3', name: 'Призёр' },
+  { id: 'diamond', name: 'Бриллиант', min: 1400 },
+  { id: 'gold', name: 'Золото', min: 1250 },
+  { id: 'silver', name: 'Серебро', min: 1100 },
+  { id: 'bronze', name: 'Бронза', min: 0 },
+];
+
+/** Медаль за место rank и рейтинг. */
+export function medalFor(rank, rating) {
+  if (rank === 1) return 'top1';
+  if (rank <= 3) return 'top3';
+  return MEDALS.find((m) => m.min != null && rating >= m.min).id;
+}
+const medalName = (id) => MEDALS.find((m) => m.id === id)?.name ?? id;
 
 export const LEAGUES = [
   { id: 'wood', name: 'Дерево', min: 0, coins: 50, boxes: 0 },
@@ -91,10 +115,12 @@ export function createSeasons({ db, notify = async () => null, post = () => {}, 
     last: db.prepare('select * from season where finished_at is not null order by id desc limit 1'),
     add: db.prepare('insert into season (starts_at, ends_at) values (?, ?)'),
     done: db.prepare('update season set finished_at = ? where id = ? and finished_at is null'),
+    // Боты (sim) места занимают, награды и медали — только людям (finish)
     ranked: db.prepare(`select * from player where season_games >= ? and banned_at is null
                         order by rating desc, wins desc, created_at asc`),
-    result: db.prepare(`insert or ignore into season_result (season_id, player_id, rank, rating, league, boxes, coins, title)
-                        values (?, ?, ?, ?, ?, ?, ?, ?)`),
+    result: db.prepare(`insert or ignore into season_result (season_id, player_id, rank, rating, league, boxes, coins, title, medal)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+    medals: db.prepare('select season_id, medal, rank, rating from season_result where player_id = ? and medal is not null order by season_id desc'),
     gift: db.prepare(`insert into bonus (player_id, boxes, coins, skin, reason, ref, created_at)
                       values (?, ?, ?, null, 'season', ?, ?)`),
     titles: db.prepare('update player set titles = ? where id = ?'),
@@ -107,8 +133,7 @@ export function createSeasons({ db, notify = async () => null, post = () => {}, 
                              and created_at >= ? and created_at < ?`),
     inviteGift: db.prepare(`insert into bonus (player_id, boxes, coins, skin, reason, ref, created_at)
                             values (?, ?, ?, null, 'season-invite', ?, ?)`),
-    reset: db.prepare(`update player set rating = cast(round(1000 + (rating - 1000) * ?) as integer), season_games = 0
-                       where wins + losses > 0`),
+    reset: db.prepare('update player set rating = ?, season_games = 0'),
     resetGames: db.prepare('update player set season_games = 0'),
     myResult: db.prepare('select * from season_result where player_id = ? order by season_id desc limit 1'),
     me: db.prepare('select season_games, rating from player where id = ?'),
@@ -120,23 +145,16 @@ export function createSeasons({ db, notify = async () => null, post = () => {}, 
 
   // ------------------------------------------------------------ время
 
-  /** Ближайший понедельник 00:00 (в поясе бота) не раньше, чем через minDays дней. */
-  function mondayAfter(ms, minDays) {
-    const p = tzParts(ms + minDays * 86400_000, tz);
-    const ahead = (8 - p.wd) % 7 || 7;
-    return zonedTime(tz, p.y, p.m, p.d + ahead);
-  }
-
   // ------------------------------------------------------------ сезоны
 
-  /** Идущий сезон; нет — заводим (первый — до понедельника через неделю с лишним). */
+  /** Идущий сезон; нет — заводим: с конца прошлого (его закрытия) или с этой минуты. */
   function current() {
     const s = q.current.get();
     if (s) return s;
     const t = now();
     const prev = q.last.get();
-    const start = prev ? prev.ends_at : t;
-    const end = prev ? start + SEASON_DAYS * 86400_000 : mondayAfter(t, 7);
+    const start = prev ? prev.finished_at : t;
+    const end = start + FAR;                          // сам не кончается: закрывает админ
     const id = q.add.run(start, end).lastInsertRowid;
     if (!prev) q.resetGames.run();
     return { id: Number(id), starts_at: start, ends_at: end, finished_at: null };
@@ -154,9 +172,10 @@ export function createSeasons({ db, notify = async () => null, post = () => {}, 
       if (q.done.run(t, s.id).changes === 0) return false;
       q.ranked.all(MIN_GAMES).forEach((p, i) => {
         const rank = i + 1;
-        if (p.sim) return;                           // боты (server/simbots.mjs) места занимают, награды — нет
+        if (p.sim) return;                           // боты (server/simbots.mjs) места занимают, награды и медали — нет
         const r = rewardFor(rank, p.rating, s.id);
-        q.result.run(s.id, p.id, rank, p.rating, r.league, r.boxes, r.coins, r.title);
+        const medal = medalFor(rank, p.rating);
+        q.result.run(s.id, p.id, rank, p.rating, r.league, r.boxes, r.coins, r.title, medal);
         if (r.boxes || r.coins) q.gift.run(p.id, r.boxes, r.coins, String(s.id), t);
         if (r.title) {
           let titles = [];
@@ -164,7 +183,7 @@ export function createSeasons({ db, notify = async () => null, post = () => {}, 
           titles.unshift({ title: r.title, at: t });
           q.titles.run(JSON.stringify(titles.slice(0, 20)), p.id);
         }
-        if (p.tg_id) prizes.push({ id: p.id, rank, muted: !p.remind || p.blocked_at != null, ...r });
+        if (p.tg_id) prizes.push({ id: p.id, rank, medal, muted: !p.remind || p.blocked_at != null, ...r });
         if (rank === 1) post('season', p.id, `🏆 ${p.name} — чемпион сезона ${s.id}`);
       });
       q.inviters.all(s.starts_at, t, INVITE_PRIZES.length).forEach((p, i) => {
@@ -172,7 +191,7 @@ export function createSeasons({ db, notify = async () => null, post = () => {}, 
         q.inviteGift.run(p.id, r.boxes, r.coins, String(s.id), t);
         if (p.tg_id) invites.push({ id: p.id, place: i + 1, n: p.n, muted: !p.remind || p.blocked_at != null, ...r });
       });
-      q.reset.run(RESET);
+      q.reset.run(RESET_RATING);
       return true;
     });
     if (!ok) return null;
@@ -186,8 +205,9 @@ export function createSeasons({ db, notify = async () => null, post = () => {}, 
         if (p.muted) continue;
         const gift = [p.boxes ? `🎁 ×${p.boxes}` : '', p.coins ? `+${p.coins} монет` : ''].filter(Boolean).join(', ');
         const text = `🏁 Сезон ${s.id} окончен!\nТвоё место: ${p.rank} · лига ${p.leagueName}.`
+          + `\n🏅 Медаль сезона: ${medalName(p.medal)} — она в профиле.`
           + `${p.title ? `\nТитул: ${p.title}` : ''}${gift ? `\nНаграда: ${gift} — уже в игре.` : ''}`
-          + '\n\nНовый сезон начался: рейтинг сжат к 1000 — самое время рвануть наверх.';
+          + `\n\nСезон ${s.id + 1} начался: у всех снова 1000 — самое время рвануть наверх.`;
         await notify(p.id, text, { button: '🏆 Открыть рейтинг', params: '?top=1', silent }).catch(() => null);
       }
       for (const p of invites) {
@@ -200,11 +220,15 @@ export function createSeasons({ db, notify = async () => null, post = () => {}, 
     return { season: s.id, rewarded: prizes.length };
   }
 
-  /** Раз в полминуты: сезон кончился — закрываем и заводим следующий. */
+  /** Раз в полминуты: идущий сезон есть (сам сезон не кончается — его закрывает админ). */
   function tick() {
-    const s = current();
-    if (now() < s.ends_at) return null;
-    const r = finish(s);
+    current();
+    return null;
+  }
+
+  /** Закрыть идущий сезон (админ: /finish season) и сразу начать следующий. */
+  function finishNow() {
+    const r = finish(current());
     current();
     return r;
   }
@@ -213,7 +237,9 @@ export function createSeasons({ db, notify = async () => null, post = () => {}, 
   function info(meId = null) {
     const s = current();
     const out = {
-      n: s.id, startsAt: s.starts_at, endsAt: s.ends_at, minGames: MIN_GAMES,
+      // endsAt: null — сезон кончается, когда его закроет админ
+      n: s.id, startsAt: s.starts_at, endsAt: null, minGames: MIN_GAMES,
+      medals: MEDALS,
       leagues: LEAGUES.map(({ id, name, min, coins, boxes }) => ({ id, name, min, coins, boxes })),
       places: PLACES,
       invite: {
@@ -225,13 +251,15 @@ export function createSeasons({ db, notify = async () => null, post = () => {}, 
       const me = q.me.get(meId);
       if (me) {
         const eligible = me.season_games >= MIN_GAMES;
-        out.me = { games: me.season_games, eligible, rank: eligible ? q.above.get(MIN_GAMES, me.rating).n + 1 : null };
+        const rank = eligible ? q.above.get(MIN_GAMES, me.rating).n + 1 : null;
+        // medal — какая будет, если сезон закроют сейчас
+        out.me = { games: me.season_games, eligible, rank, medal: eligible ? medalFor(rank, me.rating) : null };
       }
       out.invite.me = q.myInvited.get(meId, s.starts_at, now() + 1).n;
       const last = q.myResult.get(meId);
       if (last) {
         out.last = { n: last.season_id, rank: last.rank, rating: last.rating, league: last.league,
-          boxes: last.boxes, coins: last.coins, title: last.title };
+          boxes: last.boxes, coins: last.coins, title: last.title, medal: last.medal ?? null };
       }
     }
     return out;
@@ -240,11 +268,14 @@ export function createSeasons({ db, notify = async () => null, post = () => {}, 
   /** Сводка для админа. */
   function report() {
     const s = current();
-    const left = Math.max(0, s.ends_at - now());
-    const d = Math.floor(left / 86400_000), h = Math.floor((left % 86400_000) / 3600_000);
+    const days = Math.floor(Math.max(0, now() - s.starts_at) / 86400_000);
     const n = q.ranked.all(MIN_GAMES).length;
-    return `Сезон ${s.id}: до конца ${d} д ${h} ч, в зачёте (≥${MIN_GAMES} партий): ${n}.\n/season end — закрыть сейчас`;
+    return `Сезон ${s.id}: идёт ${days} д, в зачёте (≥${MIN_GAMES} партий): ${n}.`
+      + '\n/finish season — закрыть: награды, медали, рейтинг всем 1000, сразу новый сезон';
   }
 
-  return { current, tick, finish: () => finish(current()), info, report };
+  /** Медали игрока за прошлые сезоны: [{season, medal, rank, rating}], свежие первыми. */
+  const medalsOf = (playerId) => q.medals.all(playerId).map((r) => ({ season: r.season_id, medal: r.medal, rank: r.rank, rating: r.rating }));
+
+  return { current, tick, finish: finishNow, info, report, medalsOf };
 }

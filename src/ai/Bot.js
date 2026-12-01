@@ -325,7 +325,7 @@ export class Bot {
   decide(worm, { allowMove = false } = {}) {
     // Вода подходит к ногам — сперва наверх, стрелять потом
     const flood = this.scene.rules?.flood;
-    const drowning = !!flood && worm.y > CFG.WATER_Y - flood.step * 2 - 40;
+    const drowning = !!flood && this.floodNear() && worm.y > CFG.WATER_Y - flood.step * 2 - 40;
     if (drowning && !this.noHook && this.scene.hooksLeft > 0 && this.scene.canHook?.()) {
       // Из-под плиты прямо вверх не уйти — лучи пускаем по всему кругу
       let up = null;
@@ -382,6 +382,20 @@ export class Bot {
       if (tp) return this.withError(tp);
     }
     return this.withError(here);
+  }
+
+  /**
+   * Пойдёт ли вода вверх в ближайшие ход-два. У башни потоп — по номеру
+   * хода, и бот лез наверх заранее, с первых ходов: так и оставлено. У
+   * «Островков» (flood.death) нижняя земля — поле боя, пока вода стоит: бот
+   * лезет наверх, только когда подъём начался или вот-вот начнётся.
+   */
+  floodNear() {
+    const flood = this.scene.rules?.flood;
+    if (!flood) return false;
+    if (!flood.death) return true;
+    const turn = this.scene.turn?.turnNumber ?? 0;
+    return (this.scene.floodLevel ?? 0) > 0 || turn >= flood.after - 1;
   }
 
   /** Живые враги, ближние и раненые первыми. */

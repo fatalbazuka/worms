@@ -165,6 +165,8 @@ export function adoptAccount(row) {
     if (row[k] !== undefined) p[k] = row[k];
   }
   if (Array.isArray(row.titles)) p.titles = row.titles;
+  // Медали сезонов [{season, medal}] (server/seasons.mjs MEDALS)
+  if (Array.isArray(row.medals)) p.medals = row.medals;
   // Код игрока — вызвать на дуэль без общего чата (server/players.mjs codeOf)
   if (typeof row.code === 'string' && row.code) p.code = row.code;
   p.admin = row.admin === true;
@@ -191,7 +193,7 @@ export function dropAccount() {
   p.email = null; p.login = null; p.hasTelegram = false; p.publicId = null;
   // Поля кабинета прошлого аккаунта (adoptAccount): иначе аноним видел бы
   // чужие титулы и серию, а бывший админ — админские кнопки турниров
-  for (const k of ['admin', 'streak', 'bestStreak', 'tourneyWins', 'winrate', 'titles', 'code']) delete p[k];
+  for (const k of ['admin', 'streak', 'bestStreak', 'tourneyWins', 'winrate', 'titles', 'medals', 'code']) delete p[k];
   p.photo = tg?.photo ?? null;
   p.telegram = Boolean(tg);
   save(p);
@@ -201,18 +203,20 @@ export function dropAccount() {
 /** Записать итог боя. Возвращает изменение рейтинга. */
 export function recordResult(won, delta) {
   const p = player();
-  p.rating = Math.max(100, Math.round(p.rating + delta));
+  p.rating = Math.max(START_RATING, Math.round(p.rating + delta));
   if (won) p.wins += 1; else p.losses += 1;
   save(p);
   return p;
 }
 
 /**
- * Эло. K=24 — сдвиг заметный, но не швыряет рейтинг после одного боя.
+ * Эло. K=20: за победу над равным +10, над сильным больше, над слабым меньше
+ * (как server/lib/elo.js — tests/server.mjs сверяет). Ниже 1000 рейтинг не
+ * опускается (recordResult).
  * Считают обе стороны у себя, независимо: формула симметричная, и при
  * одинаковых входных данных результат совпадает без всякой сверки.
  */
 export function eloDelta(mine, theirs, won) {
   const expected = 1 / (1 + 10 ** ((theirs - mine) / 400));
-  return Math.round(24 * ((won ? 1 : 0) - expected));
+  return Math.round(20 * ((won ? 1 : 0) - expected));
 }

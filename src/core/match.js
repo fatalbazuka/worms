@@ -10,7 +10,7 @@ import { isTowerRoom } from '../net/rooms.js';
  * заход по адресу (или тест) описания не даёт — тогда берётся обычный
  * хотсит, ровно как было до всяких меню.
  *
- * ЭКСПОРТЫ — фабрики описаний: HOTSEAT, quickMatch, towerMatch, partyMatch,
+ * ЭКСПОРТЫ — фабрики описаний: HOTSEAT, quickMatch, towerMatch, islandsMatch, partyMatch,
  * partyOnlineMatch (живая «Лобби», net/party.js),
  * rookieMatch, tutorialMatch, campaignMatch, dailySeed/dailyMatch,
  * ascentMatch, challengeMatch, onlineMatch, fallbackMatch; QUICK_OPTIONS.
@@ -24,8 +24,8 @@ import { isTowerRoom } from '../net/rooms.js';
  *               (MODES), core/loadout.js loadoutApplies и GameScene;
  *   teams     — [{ worms, control: 'human' | 'bot', level? (id BOT_LEVELS) }];
  *   rules     — { turnTime, hook (тросов за ход), walk (запас шагов),
- *               tactics, crateChance, bounce, roll, flood: { after, step } |
- *               null, wind, windRange, ammo, enemyAmmo, only, loadout,
+ *               tactics, crateChance, bounce, roll, flood: { after, step,
+ *               death? } | null, wind, windRange, ammo, enemyAmmo, only, loadout,
  *               gravity, hookRange, groundFriction, liquid } — часть полей
  *               дописывает вид башни (shapes.js TOWER_VARIANTS);
  *   seed, shape ('tower', 'island'…), variant (вид башни), biome;
@@ -104,12 +104,33 @@ export function towerMatch(botLevel = null) {
     // в дуэлях — с правил 5, net/duel.js)
     // tactics — тактические правила (GameScene): запас шагов на ход, ракета вплотную не взводится, прямое попадание сильнее,
     // отброс слабее, отход после выстрела, «Окопаться», честный первый ход
+    // walk — запас шагов на ход, px: 440 (было 260 — бегать по этажам было
+    // тесно); в дуэлях — с правил 6, начатые раньше — 260 (net/duel.js)
     // climb — ступеньки между этажами (towerLayouts.js addSteps): кто внизу,
     // забирается легче, а сидящий наверху меньше выигрывает
     rules: {
-      turnTime: 25, hook: 2, walk: 260, tactics: true, crateChance: 0.3, bounce: 0.5, roll: 0.7,
+      turnTime: 25, hook: 2, walk: 440, tactics: true, crateChance: 0.3, bounce: 0.5, roll: 0.7,
       flood: { after: 8, step: 85 }, climb: true,
     },
+  };
+}
+
+/**
+ * «Островки» — карта дуэлей по переписке с правил 6 (net/duel.js
+ * duelMatch): правила башни, но карта shapes.js islands — широкая земля
+ * внизу и ярусы островков над ней, старт на земле по разные стороны.
+ * flood.death — вода идёт вверх с хода after+1 ИЛИ сразу со следующего
+ * хода после первой гибели (что раньше; World.applyFlood). step 80: от
+ * исходной воды (1440) до верхнего яруса (~350) — около 14 ходов.
+ * Аффиксов нет: им хватает башни. Протокол дуэли — не менять без версии.
+ */
+export function islandsMatch(botLevel = null) {
+  const m = towerMatch(botLevel);
+  return {
+    ...m,
+    shape: 'islands',
+    affixes: [],
+    rules: { ...m.rules, flood: { after: 9, step: 80, death: true } },
   };
 }
 

@@ -180,7 +180,7 @@ export const Turn = {
     }
     // В дуэли плашку показываем только в начале партии: открывают её десятки раз
     if (this.match.mode === 'duel' && (this.registry.get('duel')?.turns?.length ?? 0) >= 2) return;
-    this.time.delayedCall(this.variant?.intro ? 3300 : 700, () => this._announceLoadout());
+    this.time.delayedCall(this.variant?.intro || this.isleLayout ? 3300 : 700, () => this._announceLoadout());
   },
 
   /** Плашка «Арсенал боя: …» с иконками — на пару секунд, бою не мешает. */
