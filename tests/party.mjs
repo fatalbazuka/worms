@@ -1,5 +1,5 @@
 /**
- * «Компания»: три браузера в одной комнате по коду, четвёртое место — бот.
+ * «Лобби»: три браузера в одной комнате по коду, четвёртое место — бот.
  *
  *   node tests/run.mjs party
  *   node tests/party.mjs http://127.0.0.1:5173   (против уже поднятого сервера)
@@ -74,7 +74,7 @@ const menu = (p, fn, arg) => p.evaluate(fn, arg);
 await menu(A, () => window.__WORMS__.scene.getScene('Menu').createParty());
 await A.waitForFunction(() => window.__WORMS__.scene.getScene('Menu').party?.room, null, { timeout: 15000 });
 const room = await menu(A, () => window.__WORMS__.scene.getScene('Menu').party.room);
-check('код компании — ZP и пять знаков', /^ZP[A-Z0-9]{5}$/.test(room), room);
+check('код лобби — ZP и пять знаков', /^ZP[A-Z0-9]{5}$/.test(room), room);
 await menu(B, (r) => window.__WORMS__.scene.getScene('Menu').joinParty(r), room);
 await B.waitForTimeout(400);
 await menu(C, (r) => window.__WORMS__.scene.getScene('Menu').joinParty(r), room);
@@ -234,5 +234,5 @@ check('нет ошибок и расхождений', errors.length === 0, erro
 await Promise.all(browsers.slice(0, 2).map((br) => br.close()));
 console.log(failures.length
   ? `\nПРОВАЛЕНО: ${failures.length} — ${failures.join(', ')}`
-  : '\nпроверки компании пройдены');
+  : '\nпроверки лобби пройдены');
 process.exit(failures.length ? 1 : 0);

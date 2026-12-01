@@ -1,12 +1,12 @@
 /**
- * «Компания»: живой бой на 3–4 человека в комнате по коду, пустые места —
+ * «Лобби»: живой бой на 3–4 человека в комнате по коду, пустые места —
  * боты «Боец», без рейтинга. Здесь — вход в режим (showCompany: создать
  * комнату или войти по коду) и комната ожидания (showPartyRoom: код,
  * кто зашёл, «Позвать», у создателя — число мест и «Начать»). Сам бой и
  * сеть — net/party.js (PartySession), сцена боя — game/net.js _setupParty.
  *
  * Экспорт: PartyPart — методы для MenuScene.prototype (src/core/mixin.js).
- * Зовут: карточка «Компания 3–4» на главном и «Онлайн» (кнопка «👥 Компания
+ * Зовут: карточка «Лобби 3–4» на главном и «Онлайн» (кнопка «👥 Лобби
  * (3–4)») → showCompany, «по коду»
  * (askCode: код ZP… → joinParty), ссылка-приглашение startapp=party_КОД
  * или ?party=КОД (MenuScene._routeLink → joinParty), возврат из боя
@@ -31,7 +31,7 @@ import { shareParty } from '../../net/invite.js';
 import { askText } from '../../ui/Overlay.js';
 
 export class PartyPart {
-  /** Текущая сессия «Компании» или null. */
+  /** Текущая сессия «Лобби» или null. */
   get party() {
     const p = this.registry.get('party');
     return p && !p.dead ? p : null;
@@ -45,7 +45,7 @@ export class PartyPart {
     if (this.party) { this.showPartyRoom(); return; }
     this.section = this.showCompany;
     this._clear();
-    this._title('👥 Компания', 'бой на 3–4 · каждый со своего телефона');
+    this._title('👥 Лобби', 'бой на 3–4 · каждый со своего телефона');
     const cx = this.W / 2;
     const w = Math.min(this.W - 64, 560);
     this._button('party-create', cx, 236, 'Создать комнату', 'получишь код для друзей',
@@ -55,16 +55,16 @@ export class PartyPart {
     this.items.push(this.add.text(cx, 448,
       ['Пустые места займут боты.', 'Вылетел — доиграет бот.'],
       font(this.fz(this.fs(13)), 700, UI.textDim)).setOrigin(0.5, 0).setAlign('center').setLineSpacing(6));
-    // С главного (карточка «Компания») — внизу вкладки, возврат — «Играть»
+    // С главного (карточка «Лобби») — внизу вкладки, возврат — «Играть»
     this._tabs('battle');
   }
 
-  /** Окно с кодом «Компании». */
+  /** Окно с кодом «Лобби». */
   askPartyCode() {
     askText({
-      title: 'Войти в компанию', label: 'Код комнаты', placeholder: 'например, ZPK7QX2',
+      title: 'Войти в лобби', label: 'Код комнаты', placeholder: 'например, ZPK7QX2',
       maxLength: 10, upper: true, okText: 'Войти',
-      validate: (v) => (isPartyRoom(v) ? null : 'код компании — ZP и ещё пять знаков'),
+      validate: (v) => (isPartyRoom(v) ? null : 'код лобби — ZP и ещё пять знаков'),
     }).then((code) => { if (code) this.joinParty(code); });
   }
 
@@ -98,7 +98,7 @@ export class PartyPart {
       try {
         transport = await makeTransport();
       } catch (e) {
-        console.warn('[компания] сеть недоступна', e);
+        console.warn('[лобби 3–4] сеть недоступна', e);
         this.partyNote = 'сеть недоступна — попробуй ещё раз';
         if (this.section === this.showPartyRoom) this.showPartyRoom();
         return null;
@@ -109,7 +109,7 @@ export class PartyPart {
       try {
         await party.start();
       } catch (e) {
-        console.warn('[компания] не подключились', e);
+        console.warn('[лобби 3–4] не подключились', e);
         party.destroy();
         this.registry.set('party', null);
         this.partyNote = 'сеть недоступна — попробуй ещё раз';
@@ -144,7 +144,7 @@ export class PartyPart {
     };
   }
 
-  /** Уйти из комнаты: остальным — bye, назад к «Компании». */
+  /** Уйти из комнаты: остальным — bye, назад к «Лобби». */
   _leaveParty() {
     this.party?.destroy();
     this.registry.set('party', null);
@@ -160,7 +160,7 @@ export class PartyPart {
     this._clear();
     const room = party?.room ?? this.partyPending;
     const host = Boolean(party?.host);
-    this._title('👥 Компания', 'без рейтинга · пустые места — боты «Боец»');
+    this._title('👥 Лобби', 'без рейтинга · пустые места — боты «Боец»');
     const cx = this.W / 2;
     const w = Math.min(this.W - 64, 560);
 

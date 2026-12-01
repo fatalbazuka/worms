@@ -133,7 +133,7 @@ const rootButtons = await page.evaluate(
   () => Object.keys(window.__WORMS__.scene.getScene('Menu').buttons));
 // Главная — карточки режимов: «Позвать друга» теперь на экране дуэлей,
 // вкладки «Дуэли» нет (дуэли — карточкой и плашкой «Твой ход»)
-check('на главном карточки: Дуэль, Бой с ботом, Компания, Подъём, задания, Башня дня, турниры, ещё режимы; вкладки Играть·Скины·Рейтинг·Профиль',
+check('на главном карточки: Дуэль, Бой с ботом, Лобби, Подъём, задания, Башня дня, турниры, ещё режимы; вкладки Играть·Скины·Рейтинг·Профиль',
   ['duel', 'play', 'company', 'ascent-card', 'tasks', 'daily-card', 'tournaments', 'modes', 'battle', 'top', 'skins', 'account'].every((k) => rootButtons.includes(k))
     && !rootButtons.includes('duels') && !rootButtons.includes('friend')
     && !rootButtons.includes('social') && !rootButtons.includes('tower') && !rootButtons.includes('aim-mode'),

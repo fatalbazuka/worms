@@ -9,7 +9,7 @@ import { inTelegram, shareMessage, shareLink, duelLink, partyLink } from '../pla
  *
  * Экспорты: CHESS_SHARE_TEXT (ключ перевода в src/i18n/en.js — ни символа не
  * менять), shareChessInvite (MenuScene), inviteToChess (GameScene),
- * shareParty — позвать в «Компанию» (menu/party.js, GameScene).
+ * shareParty — позвать в «Лобби» (menu/party.js, GameScene).
  */
 export const CHESS_SHARE_TEXT = 'Зову на дуэль в Smiles ⚔️ Ходим по очереди, когда удобно — твой ход первый';
 
@@ -39,14 +39,14 @@ export async function inviteToChess() {
 }
 
 /**
- * Позвать в «Компанию» (живой бой на 3–4, net/party.js): ссылка
+ * Позвать в «Лобби» (живой бой на 3–4, net/party.js): ссылка
  * startapp=party_КОД выбором чата в Telegram, снаружи — в буфер обмена.
- * Текст — ключ перевода «Го в Smiles компанией! Комната {0}».
+ * Текст — ключ перевода «Заходи в лобби Smiles! Код {0}».
  * @returns {Promise<boolean>} true — ушло в чат, false — ссылка скопирована
  */
 export async function shareParty(room) {
   const link = partyLink(room);
-  if (shareLink(link, `Го в Smiles компанией! Комната ${room}`)) return true;
+  if (shareLink(link, `Заходи в лобби Smiles! Код ${room}`)) return true;
   copyText(link);
   return false;
 }

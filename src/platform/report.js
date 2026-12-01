@@ -35,7 +35,7 @@ export function gameContext() {
     const g = game?.scene?.getScene('Game');
     if (g?.sys?.isActive()) {
       const m = g.match ?? {};
-      return `бой ${m.mode ?? '?'}${m.party ? ' компания' : ''}${m.shape ? ` ${m.shape}` : ''} · ход ${g.turn?.turnNumber ?? '?'}`;
+      return `бой ${m.mode ?? '?'}${m.party ? ' лобби' : ''}${m.shape ? ` ${m.shape}` : ''} · ход ${g.turn?.turnNumber ?? '?'}`;
     }
     const menu = game?.scene?.getScene('Menu');
     return `меню ${menu?.section?.name ?? '?'}`;

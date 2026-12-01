@@ -8,7 +8,7 @@
  *
  *   Z… — без рейтинга;  ZW… — башня (без рейтинга);  T… — турнирный матч
  *   (коды выдаёт сервер);  всё остальное — на рейтинг (M… — быстрый подбор).
- *   ZP и пять знаков (семь всего) — «Компания»: живой бой на 3–4
+ *   ZP и пять знаков (семь всего) — «Лобби»: живой бой на 3–4
  *   (net/party.js). Длина отличает её от комнат подбора (roomFor — шесть
  *   знаков, может начаться на «ZP») и от randomRoom (шесть знаков).
  *
@@ -16,7 +16,7 @@
  * tests/match.mjs сверяет, что они согласны. Меняются только вместе.
  *
  * Экспорты: CASUAL_PREFIX, TOWER_PREFIX, PARTY_PREFIX, isTournamentRoom,
- * isCasualRoom, isTowerRoom, isPartyRoom, randomPartyRoom (компания), queueOf (только tests/match.mjs), randomRoom (ссылки
+ * isCasualRoom, isTowerRoom, isPartyRoom, randomPartyRoom (лобби 3–4), queueOf (только tests/match.mjs), randomRoom (ссылки
  * приглашений; реэкспорт и из transport.js), roomFor (подбор в лобби;
  * реэкспорт из lobby.js).
  */
@@ -27,7 +27,7 @@ export const CASUAL_PREFIX = 'Z';
 // правила, ни о чём не договариваясь. Для сервера это обычная комната
 // без рейтинга.
 export const TOWER_PREFIX = 'ZW';
-// Компания на 3–4 (net/party.js): без рейтинга, «Z» впереди — и сервер
+// Лобби на 3–4 (net/party.js): без рейтинга, «Z» впереди — и сервер
 // такой бой не засчитает, даже если клиент что-то пришлёт
 export const PARTY_PREFIX = 'ZP';
 const ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -49,12 +49,12 @@ export function isTowerRoom(room) {
   return String(room ?? '').toUpperCase().startsWith(TOWER_PREFIX);
 }
 
-/** Комната «Компании» (живой бой на 3–4): ZP и ровно пять знаков. */
+/** Комната «Лобби» (живой бой на 3–4): ZP и ровно пять знаков. */
 export function isPartyRoom(room) {
   return /^ZP[A-Z0-9]{5}$/.test(String(room ?? '').toUpperCase());
 }
 
-/** Новый код «Компании»: ZP и пять случайных знаков. */
+/** Новый код «Лобби»: ZP и пять случайных знаков. */
 export function randomPartyRoom() {
   let out = PARTY_PREFIX;
   while (out.length < 7) out += ABC[Math.floor(Math.random() * ABC.length)];

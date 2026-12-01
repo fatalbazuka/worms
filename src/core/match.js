@@ -11,7 +11,7 @@ import { isTowerRoom } from '../net/rooms.js';
  * хотсит, ровно как было до всяких меню.
  *
  * ЭКСПОРТЫ — фабрики описаний: HOTSEAT, quickMatch, towerMatch, partyMatch,
- * partyOnlineMatch (живая «Компания», net/party.js),
+ * partyOnlineMatch (живая «Лобби», net/party.js),
  * rookieMatch, tutorialMatch, campaignMatch, dailySeed/dailyMatch,
  * ascentMatch, challengeMatch, onlineMatch, fallbackMatch; QUICK_OPTIONS.
  * Зовут: MenuScene, BootScene (onlineMatch), GameScene (fallbackMatch,
@@ -33,7 +33,7 @@ import { isTowerRoom } from '../net/rooms.js';
  *               false), bossHp; affixes (null — по виду башни, [] — нет);
  *   missionId / challengeId / ascentId / day / duelId — откуда бой;
  *   tutorial, party, fallback — флаги особых режимов;
- *   partyRoom, partySeats, partyTeam — живая «Компания»: код комнаты,
+ *   partyRoom, partySeats, partyTeam — живая «Лобби»: код комнаты,
  *               места [{id,name,skin,cos}|null] (null — бот) и своё место
  *               этого клиента (только вид: скины, «моя команда» до сессии).
  * Вложенные объекты (flood, ammo) бывают общими с данными кампаний —
@@ -134,7 +134,7 @@ export function partyMatch(seats = ['human', 'human', 'human']) {
 }
 
 /**
- * Живая «Компания» по коду (net/party.js): правила «Вечеринки» на 3–4
+ * Живая «Лобби» по коду (net/party.js): правила «Вечеринки» на 3–4
  * команды, но каждый человек — со своего телефона, пустые места — боты
  * «Боец». mode 'online': арсенал как с человеком, бой без рейтинга (код
  * комнаты на «Z»). Описание у всех клиентов одно и то же, кроме partyTeam —

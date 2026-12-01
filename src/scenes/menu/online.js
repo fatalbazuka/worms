@@ -1,8 +1,8 @@
 /**
  * Бой по сети вживую: экран «Онлайн» (лобби со столами), поиск соперника с
  * отсчётом до боя с ботом, свой стол с кодом и ссылкой, вход по коду и
- * переход в комнату (startOnline). Кнопка «👥 Компания (3–4)» и код ZP… в
- * «по коду» ведут в «Компанию» (menu/party.js: showCompany, joinParty).
+ * переход в комнату (startOnline). Кнопка «👥 Лобби (3–4)» и код ZP… в
+ * «по коду» ведут в «Лобби» (menu/party.js: showCompany, joinParty).
  *
  * Экспорт: OnlinePart — методы для MenuScene.prototype (через src/core/mixin.js).
  * Зовут: «Режимы» → «Бой по сети», турниры (startOnline), «Вернуться в
@@ -85,12 +85,12 @@ export class OnlinePart {
 
     const y0 = p ? 396 : 336, step = p ? 112 : 88;
     const big = { w: Math.min(this.W - 64, 620), h: p ? 96 : 78, titleSize: 30, hintSize: 26 };
-    this._button('create', cx, y0, 'Создать игру', 'стол увидят все в лобби',
+    this._button('create', cx, y0, 'Создать игру', 'стол увидят все в списке игр',
       () => this.createGame(), { ...big, variant: 'primary' });
     this._button('quickmatch', cx, y0 + step, 'Быстрый бой', this._searchHint(),
       () => this.startSearch(), big);
     // Втроём-вчетвером, комната по коду (menu/party.js)
-    this._button('company', cx, y0 + step * 2, '👥 Компания (3–4)', 'втроём или вчетвером',
+    this._button('company', cx, y0 + step * 2, '👥 Лобби (3–4)', 'втроём или вчетвером',
       () => this.showCompany(), big);
     // Код от друга — редкий путь, кнопка маленькая и внизу
     this._button('join', this.W - 108, this.bottomY(48), 'по коду', '',
@@ -220,7 +220,7 @@ export class OnlinePart {
     // впритык или уже согласен на любого.
     // Сколько человек ищут прямо сейчас — вместе с тобой. Главная строка
     // экрана: по ней видно, есть ли вообще с кем играть.
-    this.searchCount = this.add.text(cx, 168, 'подключаемся к лобби…', font(this.fz(24), 800, UI.text)).setOrigin(0.5, 0);
+    this.searchCount = this.add.text(cx, 168, 'загружаем список игр…', font(this.fz(24), 800, UI.text)).setOrigin(0.5, 0);
     this.items.push(this.searchCount);
     this.searchStatus = this.add.text(cx, 214, 'Ищем соперника…',
       font(this.fz(this.fs(16)), 800, UI.accent)).setOrigin(0.5, 0);
@@ -306,7 +306,7 @@ export class OnlinePart {
       validate: (v) => (/^[A-Z0-9]{4,10}$/.test(v) ? null : 'код — от 4 до 10 букв и цифр'),
     }).then((code) => {
       if (!code) return;
-      // Код «Компании» — в комнату ожидания, а не в бой на двоих
+      // Код «Лобби» — в комнату ожидания, а не в бой на двоих
       if (isPartyRoom(code)) this.joinParty(code);
       else this.startOnline(code);
     });
@@ -323,8 +323,8 @@ export class OnlinePart {
     this._title('Игра создана', isTowerRoom(room)
       ? 'башня · без рейтинга'
       : isCasualRoom(room)
-        ? 'без рейтинга · стол виден всем в лобби'
-        : 'на рейтинг · стол виден всем в лобби');
+        ? 'без рейтинга · стол виден всем в списке игр'
+        : 'на рейтинг · стол виден всем в списке игр');
     const cx = this.W / 2;
 
     this.hosting = room;

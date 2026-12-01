@@ -14,7 +14,7 @@
  * рвёт; сцена при каждом create() заново вешает на неё свои колбэки. Форма
  * сообщений — забота net/protocol.js и net/session.js, не этого файла.
  * Дуэль по переписке — game/duelUi.js (там тоже this.net, но DuelSession).
- * «Компания» на 3–4 (match.partySeats) — тоже здесь: _setupParty берёт
+ * «Лобби» на 3–4 (match.partySeats) — тоже здесь: _setupParty берёт
  * PartySession (net/party.js) из registry 'party', ждать ли ход — по
  * net.drives(команда), обрыв решает сама сессия (команду ушедшего ведёт
  * бот старшего), итог — без рейтинга, «Ещё раз» — у создателя (backToParty).
@@ -100,7 +100,7 @@ export const Net = {
   },
 
   /**
-   * «Компания»: сессия уже поднята в комнате ожидания (menu/party.js) и
+   * «Лобби»: сессия уже поднята в комнате ожидания (menu/party.js) и
    * живёт в registry 'party'. Нет её (вкладку перезагрузили посреди
    * запуска) — бой без сети не имеет смысла, обратно в меню.
    */
@@ -119,7 +119,7 @@ export const Net = {
     if (!party.synced) party.requestSync();
   },
 
-  /** Из итога «Компании» — обратно в комнату ожидания, сессия остаётся. */
+  /** Из итога «Лобби» — обратно в комнату ожидания, сессия остаётся. */
   backToParty() {
     this.net?.detachScene?.();
     this.registry.set('seed', null);
@@ -258,7 +258,7 @@ export const Net = {
     if (text !== this.netStatusText) this._netStatus(text, color);
   },
 
-  /** Строка «чей ход» в «Компании»: твой, имя игрока, бот; кто не в сети. */
+  /** Строка «чей ход» в «Лобби»: твой, имя игрока, бот; кто не в сети. */
   _partyStatus() {
     const net = this.net, cur = this.turn.currentTeam;
     if (cur === net.myTeam && net.drives(cur)) return ['ваш ход', '#8ef0a0'];
@@ -381,7 +381,7 @@ export const Net = {
   holdForPeer() {
     const net = this.net;
     if (!net?.connected) return false;
-    // Компания: ушедшего заменяет бот старшего (net/party.js), партию не отдаём
+    // Лобби 3–4: ушедшего заменяет бот старшего (net/party.js), партию не отдаём
     if (net.isParty) return true;
     if (net.peerLost && net.peerSilence >= CFG.NET_GONE) { this.onPeerGone(); return false; }
     return true;
@@ -399,7 +399,7 @@ export const Net = {
     if (this.net.isDuel && this.net.phase === 'replay') return this.checkVictory() === null;
     // Ход соперника-бота разыгрывается здесь же — ждать некого
     if (this.net.isDuel && this.net.phase === 'botplay') return false;
-    // Компания: ждём, если эту команду ведёт не это устройство
+    // Лобби 3–4: ждём, если эту команду ведёт не это устройство
     if (this.net.isParty) return !this.net.drives(this.turn.currentTeam) && this.checkVictory() === null;
     if (this.turn.currentTeam === this.net.myTeam) return false;
     return this.checkVictory() === null;

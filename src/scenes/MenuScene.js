@@ -45,7 +45,7 @@
  * ?tour=ID|list — турниры; ?rival=ID — вызов «обидчика» на дуэль; ?top=1 —
  * рейтинг, ?top=friends — топ друзей; ?duel=ID — сразу в дуэль; код дуэли
  * из startapp Telegram — принять вызов; startapp=party_КОД или ?party=КОД —
- * в комнату «Компании» (joinParty). Шлёт их бот (server/: сообщения
+ * в комнату «Лобби» (joinParty). Шлёт их бот (server/: сообщения
  * про сезон, обгон друга, «твой ход», карточка вызова).
  *
  * Координаты. Портрет: W = 720 (CFG.VIEW_BASE), H ≥ 720; ландшафт: H = 720
@@ -92,7 +92,7 @@ import { AccountPart } from './menu/account.js';
  */
 const RETURN_TO = {
   challenges: 'showChallenges', daily: 'showDailyTower', ascent: 'showAscent', duels: 'showDuels',
-  // Из итога «Компании» — обратно в комнату ожидания
+  // Из итога «Лобби» — обратно в комнату ожидания
   party: 'showPartyRoom',
   // «Что дальше» с экрана итога — в свой раздел
   tasks: 'showTasks', skins: 'showSkins', road: 'showRoad', achievements: 'showAchievements',
@@ -201,7 +201,7 @@ export default class MenuScene extends Phaser.Scene {
       this.registry.set('duelLinkUsed', true);
       this.time.delayedCall(100, () => this.joinDuelByCode(startDuelCode()));
     } else if (startPartyCode() && !this.registry.get('partyLinkUsed')) {
-      // Ссылка в «Компанию» от друга — сразу в комнату ожидания
+      // Ссылка в «Лобби» от друга — сразу в комнату ожидания
       this.registry.set('partyLinkUsed', true);
       this.time.delayedCall(100, () => this.joinParty(startPartyCode()));
     }

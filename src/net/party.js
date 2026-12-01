@@ -9,7 +9,7 @@ import { cleanEquipped } from '../core/cosmetics.js';
 import { CFG } from '../config.js';
 
 /**
- * «Компания»: живой бой на 3–4 человека в комнате по коду (PartySession).
+ * «Лобби»: живой бой на 3–4 человека в комнате по коду (PartySession).
  * Сервер игры не участвует — тот же широковещательный транспорт, что у
  * боя на двоих (net/connect.js), канал 'worms:<код ZP…>' (net/rooms.js).
  * Бой без рейтинга: на сервер ничего не уходит.
@@ -128,7 +128,7 @@ export class PartySession {
     this.ctl = [];                  // ctl[team] — id того, кто ведёт команду
     this.gone = new Set();          // кого считаем ушедшим
     this.lastSeen = new Map();      // id → Date.now() последнего сообщения
-    this.opponent = null;           // у компании одного соперника нет (контракт BattleNet)
+    this.opponent = null;           // у лобби одного соперника нет (контракт BattleNet)
     this.scene = null;
     this.sceneReady = false;
     this.synced = false;
@@ -602,7 +602,7 @@ export class PartySession {
     if (mine !== msg.hash) {
       console.warn('[net] состояние разошлось', mine, '!=', msg.hash);
       // Сервер копит отчёты о рассинхроне: сообщение без чисел (по нему склеиваются), данные — отдельно
-      reportProblem('desync', 'компания: состояние разошлось', {
+      reportProblem('desync', 'лобби: состояние разошлось', {
         room: this.room, turn: this.scene.turn?.turnNumber, mine, theirs: msg.hash,
       });
       this.onDiverge?.(mine, msg.hash);
