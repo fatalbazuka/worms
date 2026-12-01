@@ -88,6 +88,8 @@ export function duelMatch(duel) {
     ...m, mode: 'duel', seed: duel.seed, duelId: duel.id,
     rules: {
       ...m.rules, turnTime: DUEL_TURN_TIME, loadout: (duel.rules ?? 1) >= 2,
+      // Запас шагов 440 — с правил 6; начатые раньше — прежние 260
+      ...((duel.rules ?? 1) >= 6 ? {} : { walk: 260 }),
       // Тактика — с правил 3; начатые раньше доигрываются по старым
       ...((duel.rules ?? 1) >= 3 ? {} : { tactics: false, hook: 3, walk: null }),
       // Ступеньки и трос 560 — с правил 4: у начатых раньше карта и трос прежние
