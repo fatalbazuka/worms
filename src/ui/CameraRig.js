@@ -193,8 +193,15 @@ export class CameraRig {
   /** Указатель (координаты канваса) → координаты интерфейса. */
   uiPoint(pointer) { return { x: pointer.x - CFG.FRAME.left, y: pointer.y - CFG.FRAME.top }; }
 
+  /**
+   * Самый мелкий масштаб: CFG.ZOOM_MIN, а у высокой арены (freeY), которая
+   * и при нём не влезает («Островки» 2000 px в портрете — 720 px экрана), —
+   * масштаб, при котором влезает: «Обзор» показывает всю карту.
+   */
+  get minZoom() { return this.freeY ? Math.min(CFG.ZOOM_MIN, this.fitZoom) : CFG.ZOOM_MIN; }
+
   setZoom(z, anchorX = null, anchorY = null) {
-    const next = Phaser.Math.Clamp(z, CFG.ZOOM_MIN, CFG.ZOOM_MAX);
+    const next = Phaser.Math.Clamp(z, this.minZoom, CFG.ZOOM_MAX);
     if (next === this.zoom) return;
     // Переход кадра считан под прежний масштаб
     this.glide = null;
@@ -219,11 +226,11 @@ export class CameraRig {
    * в полосе между шапкой и пультом.
    */
   get overviewZoom() {
-    const fit = Math.max(CFG.ZOOM_MIN, this.fitZoom);
+    const fit = Math.max(this.minZoom, this.fitZoom);
     if (fit < this.baseZoom * 0.95) return fit;
     const f = CFG.FRAME;
     const free = this.H - f.top - CFG.CAM_HUD_TOP - f.bottom - CFG.CAM_BOTTOM_PAD;
-    return Math.max(CFG.ZOOM_MIN, Math.min(fit, free / CFG.WORLD_H));
+    return Math.max(this.minZoom, Math.min(fit, free / CFG.WORLD_H));
   }
 
   toggleOverview() {

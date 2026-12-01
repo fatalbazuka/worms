@@ -14,7 +14,9 @@
  *   • в конце оба браузера собирают всю дуэль заново — свёртки по ходам
  *     совпадают ход в ход;
  *   • партия не пустая: земля изрыта, здоровье убавилось;
- *   • ждущий видит ход соперника сам, без перезахода (опрос сервера).
+ *   • ждущий видит ход соперника сам, без перезахода (опрос сервера);
+ *   • правила 6: карта «Островки», старт на земле; первая гибель поднимает
+ *     воду со следующего хода — у обоих одинаково (floodDeath).
  *
  * Сервер и поддельный Telegram — в этом же процессе, на одном порту
  * (DUEL_PORT, по умолчанию любой свободный).
@@ -107,15 +109,16 @@ const waitPhase = (p, want, timeout = 180000) => p.waitForFunction((w) => {
  * тем же просчётом полёта, что у бота (ai/ballistics.js): нужен настоящий
  * урон, иначе сверять было бы нечего. Ждём, пока ход уйдёт.
  */
-async function playTurn(p, k) {
+async function playTurn(p, k, { kill = false } = {}) {
   await p.waitForFunction(() => window.__WORMS__.scene.getScene('Game').canPlayerAct(), null, { timeout: 120000 });
-  await p.evaluate(() => {
+  await p.evaluate((kill) => {
     const s = window.__WORMS__.scene.getScene('Game');
     s.hud.setHelp?.(false);
     const w = s.turn.activeWorm;
+    if (kill) s.worms.find((o) => o.alive && o.team !== w.team)?.kill('тест');
     const e = s.worms.find((o) => o.alive && o.team !== w.team);
     s.moveInput[e && e.x < w.x ? 'left' : 'right'] = true;
-  });
+  }, kill);
   await p.waitForTimeout(600);
   await p.evaluate(async (k) => {
     const { simulateShot, muzzle } = await import('/src/ai/ballistics.js');
@@ -203,6 +206,19 @@ const arsenal = await pages[1].evaluate(() => {
 });
 check('дуэль: арсенал боя — пять оружий сверх базовых, у обеих сторон поровну',
   arsenal.ids.length === 5 && arsenal.ammo.every(Boolean), JSON.stringify(arsenal));
+// Правила 6: карта «Островки», старт на нижней земле по разные стороны,
+// в первый ход троса нет, запас шагов 440
+const map = await pages[1].evaluate(() => {
+  const s = window.__WORMS__.scene.getScene('Game');
+  const W = s.terrain.width, floor = s.terrain.groundY - 150;
+  return {
+    shape: s.shape.id, hooks: s.hooksLeft, walk: s.walkPerTurn, death: s.rules.flood?.death,
+    ground: s.worms.every((w) => w.y > floor),
+    sides: s.worms.every((w) => (w.team === 0 ? w.x < W / 2 : w.x > W / 2)),
+  };
+});
+check('дуэль правил 6: «Островки», все на земле по разные стороны, в первый ход без троса, шагов 440',
+  map.shape === 'islands' && map.ground && map.sides && map.hooks === 0 && map.walk === 440 && map.death, JSON.stringify(map));
 // Часы стоят, пока игрок не тронул экран, и идут после первого касания
 await pages[1].waitForTimeout(1500);
 const idle = await pages[1].evaluate(() => window.__WORMS__.scene.getScene('Game').turn.timeLeft);
@@ -329,7 +345,9 @@ for (let k = 2; k <= 7; k++) {
     check('отпустил палец над «Пересмотреть ход» — свой ход не сбрасывается; начал ходить — кнопки нет',
       btn.visible && kept.same && kept.phase === 'play' && !kept.btn, `${JSON.stringify(btn)} ${JSON.stringify(kept)}`);
   }
-  await playTurn(p, k);
+  // Ход 6: первая гибель (Аня сбивает бойца Бори) — со следующего хода вода
+  // пойдёт вверх у обоих и в повторе; сверка в конце (floodDeath)
+  await playTurn(p, k, { kill: k === 6 });
   turns++;
   if ((await phase(p)) === 'over') break;
   // Сходил — закрыл игру, как живой игрок; последний ждёт с открытой дуэлью
@@ -380,6 +398,14 @@ for (let i = 0; i < 2; i++) {
   finalChecks.push(await checksOf(pages[i]));
 }
 const [fa, fb] = finalChecks;
+const floods = await Promise.all(pages.map((p) => p.evaluate(async () => {
+  const { CFG } = await import('/src/config.js');
+  const s = window.__WORMS__.scene.getScene('Game');
+  return { death: s.floodDeath, level: s.floodLevel, water: CFG.WATER_Y, turn: s.turn.turnNumber };
+})));
+check('первая гибель на 6-м ходу: вода пошла вверх с 7-го, у обоих собравших одинаково',
+  floods[0].death === 7 && floods[1].death === 7 && floods[0].level === floods[1].level && floods[0].level > 0
+    && floods[0].water === floods[1].water, JSON.stringify(floods));
 const serverTurns = db.prepare('select n, kind, hash, seen_hash from duel_turn where duel_id = ? order by n').all(duelId);
 const moves = serverTurns.filter((t) => t.kind === 'move');
 check('оба браузера, собрав дуэль с нуля, получили одни и те же свёртки по всем ходам',

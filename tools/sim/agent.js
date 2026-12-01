@@ -4,7 +4,7 @@
  * поэтому файл обычный браузерный модуль: только пути от корня сайта.
  *
  * window.__sim:
- *   start(cfg)            — собрать бой {kind: tower|classic|ascent|challenge|
+ *   start(cfg)            — собрать бой {kind: tower|islands|classic|ascent|challenge|
  *                           campaign|daily, id, level0, level1, variant, shape,
  *                           seed, rand} и обвесить сцену счётчиками;
  *   run(кадров, {fps})    — прокрутить кадры виртуального времени; ответ
@@ -349,6 +349,7 @@ function stepFrame(dt, render) {
 function buildMatch(cfg) {
   let m;
   if (cfg.kind === 'tower') m = M.towerMatch(cfg.level1);
+  else if (cfg.kind === 'islands') m = M.islandsMatch(cfg.level1);
   else if (cfg.kind === 'classic') m = M.quickMatch(cfg.level1, { shape: cfg.shape, worms: cfg.worms ?? 2 });
   else if (cfg.kind === 'ascent') m = M.ascentMatch(cfg.id);
   else if (cfg.kind === 'challenge') m = M.challengeMatch(cfg.id);

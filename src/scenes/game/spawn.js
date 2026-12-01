@@ -10,12 +10,14 @@
  * вызовов rng (перемешивание, окно расселения, высота десанта) не менять.
  * tools/passability.mjs повторяет _findFloorSpots, _findSpawnSpots и
  * _spawnMonsters вручную (а _findTeamSpots — нет: он берёт точки этажей,
- * хотя партии с тактикой на башне стартуют с _findTeamSpots).
+ * хотя партии с тактикой на башне стартуют с _findTeamSpots), и
+ * _findIslandSpots («Островки»: обе команды на нижней земле, по краям).
  */
 import { CFG } from '../../config.js';
 import { subRng } from '../../core/rng.js';
 import { Worm } from '../../entities/Worm.js';
 import { Monster, isBoss } from '../../entities/Monster.js';
+import { pickIslandStarts } from '../../core/islandsLayout.js';
 
 /**
  * Перемешать массив на месте (Фишер — Йетс) генератором rng: по одному
@@ -48,7 +50,9 @@ export const Spawn = {
     // посадил бы всех на крышу
     if (this.terrain.tops) {
       // Тренировка — со старых мест: под них подобраны мишень, флажок и трос
-      const spots = this.tactics && !this.match.tutorial ? this._findTeamSpots(order) : this._findFloorSpots(order.length);
+      // Островки — на нижней земле, команды по разные стороны
+      const spots = this.terrain.islands ? this._findIslandSpots(order)
+        : this.tactics && !this.match.tutorial ? this._findTeamSpots(order) : this._findFloorSpots(order.length);
       order.forEach(({ team, idx }, i) => {
         const p = spots[i] ?? { x: CFG.WORLD_W / 2, y: 100 };
         const worm = new Worm(this, p.x, p.y, team, idx);
@@ -92,9 +96,24 @@ export const Spawn = {
     return this._findFloorSpots(order.length);
   },
 
+  /**
+   * Островки: обе команды на нижней земле — команда 0 слева, соперник
+   * справа (islandsLayout.js pickIslandStarts). Перемешивание то же, что
+   * в _findFloorSpots; не нашлось — точки этажей из того же списка.
+   * tools/passability.mjs повторяет это дословно.
+   */
+  _findIslandSpots(order) {
+    const all = shuffleInPlace(this.terrain.standSpots(), this.rng);
+    return pickIslandStarts(this.terrain, all, order) ?? this._pickFloorSpots(all, order.length);
+  },
+
   /** Точки старта на этажах: случайные, но подальше друг от друга. */
   _findFloorSpots(count) {
-    const all = shuffleInPlace(this.terrain.standSpots(), this.rng);
+    return this._pickFloorSpots(shuffleInPlace(this.terrain.standSpots(), this.rng), count);
+  },
+
+  /** Из перемешанных точек — count подальше друг от друга (без генератора). */
+  _pickFloorSpots(all, count) {
     for (let minDist = 420; minDist >= 60; minDist -= 40) {
       const picked = [];
       for (const p of all) {

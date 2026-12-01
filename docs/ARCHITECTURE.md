@@ -51,6 +51,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | core/rng.js | ГПСЧ mulberry32, производные потоки `subRng`, value-noise |
 | core/Terrain.js + terrainPaint.js | маска земли: генерация, разрушение, запросы; видимая текстура |
 | core/shapes.js, shapeGeometry.js, towerLayouts.js | формы карты, куски башни, раскладка этажей |
+| core/islandsLayout.js | «Островки» — карта дуэлей с правил 6: земля, ярусы островков, старты по краям |
 | core/terrainDetails.js | камешки и корни в теле земли (только вид) |
 | core/TurnManager.js | очередь ходов: `STATE` AIM → FLYING → RESOLVE → (OVER); таймер, ветер, победа |
 | entities/Worm.js + WormView.js | боец: состояние, пиксельная коллизия, падение; картинка |
@@ -142,7 +143,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
   `server`, `api`, `weapons`. В Chromium: `smoke` (игровой цикл), `desktop` (мышь и клавиатура),
   `single` (меню и бот), `net` и `lobby` (два браузера), `party` (три браузера, «Лобби»), `tower`, `supabase`, `telegram` и `tgapp`
   (поддельный Telegram), `duel` (дуэли по переписке). Общие хелперы — tests/browser.mjs.
-* **tools/** — `passability.mjs` (проходимость башен), `sim/` (бои ботов, кривая «Подъёма»,
+* **tools/** — `passability.mjs` (проходимость башен и «Островков»), `sim/` (бои ботов, кривая «Подъёма»,
   замеры, общий harness), `build.mjs` (dist/ без Docker), `build_*.py` (сборка ассетов),
   `ads/`, `record_promo.mjs`, `store_shots.mjs` (материалы для каталогов).
 * **deploy/** — nginx, Caddy, systemd-юнит, `40-worms-env.sh`, `agent-prompt.md` (бриф агенту

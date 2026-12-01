@@ -16,12 +16,14 @@
  *            совсем, «впритык» — пролезает без запаса;
  *   ловушки — места, куда можно попасть, но откуда не вернуться к
  *            стартам ходьбой, прыжком и (на башне) тросом;
- *   запертые старты — стартовая точка, с которой не добраться до других.
+ *   запертые старты — стартовая точка, с которой не добраться до других;
+ *   островки без входа — («Островки») островок, на который не встать ни с
+ *            одного старта (unreachedIslands).
  *
  * Запуск: node tools/passability.mjs [--seeds 200] [--only tower,ascent,...]
  *         [--render <папка>] [--json <файл>] [--no-traps] [--shard i/n]
- *   --only   — группы по началу имени: tower, tower:ice, ascent, challenge,
- *              daily, classic, campaign;
+ *   --only   — группы по началу имени: tower, tower:ice, islands, ascent,
+ *              challenge, daily, classic, campaign;
  *   --render — картинки первых 40 плохих мест (PNG, щель красным, рядом
  *              корпус бойца зелёной рамкой);
  *   --no-traps — без графа ходьбы и троса (быстро: только щели и карманы);
@@ -244,7 +246,8 @@ globalThis.location ??= { search: '' };
 // Модули игры — после заглушки: Terrain создаёт холсты в конструкторе
 const { CFG, applyWorld } = await import('../src/config.js');
 const { Terrain } = await import('../src/core/Terrain.js');
-const { pickShape, towerVariant, shapeRng, TOWER_VARIANTS, SHAPES } = await import('../src/core/shapes.js');
+const { pickShape, shapeVariant, shapeRng, TOWER_VARIANTS, SHAPES } = await import('../src/core/shapes.js');
+const { pickIslandStarts } = await import('../src/core/islandsLayout.js');
 const { BIOMES, pickBiome } = await import('../src/core/biomes.js');
 const { makeRng, subRng } = await import('../src/core/rng.js');
 const { Props } = await import('../src/entities/Props.js');
@@ -277,7 +280,7 @@ function propsScene(terrain) {
 function makeTerrain(match, seed) {
   const shape = pickShape(seed, match.shape ?? (match.mode === 'campaign' ? 'island' : null));
   applyWorld(shape.world);
-  const variant = shape.id === 'tower' ? towerVariant(seed, match.variant ?? null) : null;
+  const variant = shapeVariant(shape, seed, match.variant ?? null);
   let rules = match.rules ?? {};
   if (variant) {
     const v = variant.rules;
@@ -313,10 +316,10 @@ export function buildMap(match, seed = match.seed) {
   const phys = new Physics(terrain, rules);
   const spawns = [];
   if (terrain.tops) {
-    // _findFloorSpots
+    // _findIslandSpots (островки) или _findFloorSpots
     const all = terrain.standSpots();
     for (let i = all.length - 1; i > 0; i--) { const j = rng.int(0, i); [all[i], all[j]] = [all[j], all[i]]; }
-    let picked = null;
+    let picked = terrain.islands ? pickIslandStarts(terrain, all, order) : null;
     for (let minDist = 420; minDist >= 60 && !picked; minDist -= 40) {
       const got = [];
       for (const p of all) {
@@ -872,7 +875,21 @@ export function debugGaps(map) {
 }
 
 /**
- * Полный разбор одной карты: { gaps, tight, traps, sealed, split, nodes }.
+ * Островки, на которые не встать ни с одного старта (ходьбой, прыжком,
+ * тросом): по ярусам. Встал — есть стояние над островком не выше его
+ * верха на 80 px (валун на нём тоже считается).
+ * @returns {{tier:number, x:number, y:number}[]}
+ */
+function unreachedIslands(map, r) {
+  const stands = [...r.reachable].map(r.g.unkey).filter((p) => !p.hang);
+  return map.terrain.islands
+    .filter((i) => !stands.some((p) => p.x >= i.x0 && p.x <= i.x1 && p.y <= i.y + 20 && p.y >= i.y - 80))
+    .map((i) => ({ tier: i.tier, x: Math.round((i.x0 + i.x1) / 2), y: Math.round(i.y) }));
+}
+
+/**
+ * Полный разбор одной карты: { gaps, tight, traps, sealed, split, nodes,
+ * unreached (островки, куда не встать, — только у «Островков» с графом) }.
  * traps: false — без графа ходьбы и троса (долгий): только щели и старты
  * в закрытых карманах. Клетки щелей из ответа убраны.
  */
@@ -885,6 +902,7 @@ export function analyze(map, { traps = true } = {}) {
     for (const s of r.sealed) if (!res.sealed.some((q) => q.x === s.x && q.y === s.y)) res.sealed.push(s);
     res.split = r.split;
     res.nodes = r.nodes;
+    if (map.terrain.islands) res.unreached = unreachedIslands(map, r);
   }
   for (const g of [...res.gaps, ...res.tight]) delete g.cells;
   return res;
@@ -971,6 +989,12 @@ export function catalog(seeds = 200) {
       out.push({ group: `tower:${v.id}`, label: `${v.id} #${seed}`, match: { ...base, variant: v.id }, seed });
     }
   }
+  // Островки — карта дуэлей с правил 6
+  const isl = M.islandsMatch('fighter');
+  for (let i = 0; i < Math.max(10, Math.round(seeds * 0.25)); i++) {
+    const seed = 300000 + i * 6007;
+    out.push({ group: 'islands', label: `islands #${seed}`, match: isl, seed });
+  }
   for (const a of ASCENT) out.push({ group: 'ascent', label: `${a.id} (${a.seed})`, match: M.ascentMatch(a.id), seed: a.seed });
   for (const c of CHALLENGES) out.push({ group: 'challenge', label: `${c.id} (${c.seed})`, match: M.challengeMatch(c.id), seed: c.seed });
   // Башня дня: 60 дней подряд
@@ -1016,7 +1040,7 @@ async function main() {
     if (n % 20 === 0) process.stderr.write(`${n}/${list.length} ${Math.round((Date.now() - t0) / 1000)} с\n`);
     const map = buildMap(e.match, e.seed);
     const res = analyze(map, { traps: !noTraps });
-    const g = groups.get(e.group) ?? { maps: 0, withGap: 0, gaps: 0, withTight: 0, tight: 0, withTrap: 0, traps: 0, sealed: 0, split: 0, examples: [] };
+    const g = groups.get(e.group) ?? { maps: 0, withGap: 0, gaps: 0, withTight: 0, tight: 0, withTrap: 0, traps: 0, sealed: 0, split: 0, unreached: 0, examples: [] };
     groups.set(e.group, g);
     g.maps++;
     if (res.gaps.length) g.withGap++;
@@ -1027,12 +1051,14 @@ async function main() {
     g.traps += res.traps.length;
     g.sealed += res.sealed.length;
     if (res.split) g.split++;
-    const bad = res.gaps.length || res.traps.length || res.sealed.length;
+    g.unreached += res.unreached?.length ?? 0;
+    const bad = res.gaps.length || res.traps.length || res.sealed.length || res.unreached?.length;
     if (bad && g.examples.length < 6) {
       g.examples.push(`${e.label}: ${[
         ...res.gaps.slice(0, 3).map((q) => `щель ${q.width}px @${q.x},${q.y}`),
         ...res.traps.slice(0, 2).map((q) => `ловушка @${q.x},${q.y} (${q.size})`),
         ...res.sealed.slice(0, 2).map((q) => `заперт старт @${Math.round(q.x)},${Math.round(q.y)} ${q.why}`),
+        ...(res.unreached ?? []).slice(0, 2).map((q) => `не встать на островок яруса ${q.tier} @${q.x},${q.y}`),
       ].join('; ')}`);
     }
     rows.push({ group: e.group, label: e.label, seed: e.seed, variant: map.variant, shape: map.shape, ...res });
@@ -1048,10 +1074,11 @@ async function main() {
     }
   }
   console.log(`карт: ${list.length}, ${Math.round((Date.now() - t0) / 1000)} с`);
-  console.log('группа'.padEnd(22), 'карт', 'со щелью', 'щелей', 'впритык', 'с ловушкой', 'запертых стартов', 'разрыв');
+  console.log('группа'.padEnd(22), 'карт', 'со щелью', 'щелей', 'впритык', 'с ловушкой', 'запертых стартов', 'разрыв', 'островков без входа');
   for (const [name, g] of groups) {
     console.log(name.padEnd(22), String(g.maps).padStart(4), String(g.withGap).padStart(8), String(g.gaps).padStart(6),
-      String(g.withTight).padStart(7), String(g.withTrap).padStart(10), String(g.sealed).padStart(16), String(g.split).padStart(6));
+      String(g.withTight).padStart(7), String(g.withTrap).padStart(10), String(g.sealed).padStart(16), String(g.split).padStart(6),
+      String(g.unreached).padStart(19));
   }
   for (const [name, g] of groups) {
     if (!g.examples.length) continue;

@@ -2,7 +2,7 @@ import { captureState, applyState, applyCommand, smoothable } from './protocol.j
 import { turnHashOf } from './hash.js';
 import { movesBudget, thin } from './duelRecord.js';
 import { setPending, refused, markRewarded, loadStats, saveStats } from './duelStore.js';
-import { towerMatch } from '../core/match.js';
+import { towerMatch, islandsMatch } from '../core/match.js';
 import { STATE } from '../core/TurnManager.js';
 import { CFG } from '../config.js';
 import { fetchDuel, sendDuelTurn, sendDuelBotTurn, ApiError } from './server.js';
@@ -50,7 +50,8 @@ import { reportProblem } from '../platform/report.js';
  *     state.team === turn % 2 (если не конец), cmds ≤ 600, тело ≤ 96 КБ;
  *   • записи cmds — duelRecord.js; server/bot.mjs (/duellog) читает shot и boom;
  *   • duelMatch: правила по версии дуэли (rules ≥ 2 — арсенал, ≥ 3 —
- *     тактика); начатая по старым правилам доигрывается по ним же;
+ *     тактика, ≥ 6 — карта «Островки»); начатая по старым правилам
+ *     доигрывается по ним же;
  *   • сессия живёт одну сцену: GameScene._shutdown её гасит, пересмотр и
  *     ход соперника перезапускают сцену с новой дуэлью в registry 'duel'.
  *     После destroy() ожидания (_wait) не кончаются, а сцену больше не зовут;
@@ -74,14 +75,19 @@ import { reportProblem } from '../platform/report.js';
 const SIM_AI = { weak: 'rookie', mid: 'fighter', strong: 'sniper' };
 
 /**
- * Дуэль — та же башня, но ход длиннее: никто не ждёт за экраном, а
+ * Дуэль — правила башни, но ход длиннее: никто не ждёт за экраном, а
  * открывают её между делом — осмотреться, пройти, прицелиться.
  */
 export const DUEL_TURN_TIME = 60;
 
-/** Описание партии для сцены: башня, как в онлайне, своё зерно и правила версии дуэли. */
+/**
+ * Описание партии для сцены: своё зерно и правила версии дуэли. С правил 6
+ * — карта «Островки» (земля внизу, ярусы островков, вода с 10-го хода или
+ * после первой гибели, core/match.js islandsMatch); начатые раньше
+ * доигрываются на башне, как в онлайне.
+ */
 export function duelMatch(duel) {
-  const m = towerMatch(null);
+  const m = (duel.rules ?? 1) >= 6 ? islandsMatch(null) : towerMatch(null);
   // Арсенал боя — в дуэлях по новым правилам (сервер: duel.rules >= 2):
   // начатая раньше доигрывается без него, её патроны уже в истории ходов
   return {

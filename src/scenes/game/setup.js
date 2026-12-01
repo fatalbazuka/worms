@@ -26,7 +26,7 @@
  */
 import { CFG, DEPTH, applyWorld } from '../../config.js';
 import { makeRng, subRng } from '../../core/rng.js';
-import { pickShape, towerVariant } from '../../core/shapes.js';
+import { pickShape, shapeVariant } from '../../core/shapes.js';
 import { TurnManager } from '../../core/TurnManager.js';
 import { HOTSEAT } from '../../core/match.js';
 import { Props } from '../../entities/Props.js';
@@ -128,10 +128,10 @@ export const Setup = {
       this.match.shape ?? (this.match.mode === 'campaign' ? 'island' : null));
     applyWorld(this.shape.world);
     // Вид башни (ледяная, лавовая, ветреная) — от зерна, у обоих в сети один.
-    // Его правило ложится поверх правил партии; миссия может задать свой
-    this.variant = this.shape.id === 'tower'
-      ? towerVariant(this.seed, this.match.variant ?? new URLSearchParams(location.search).get('variant'))
-      : null;
+    // Его правило ложится поверх правил партии; миссия может задать свой.
+    // У «Островков» — свой набор видов (ISLAND_VARIANTS), тоже от зерна
+    this.variant = shapeVariant(this.shape, this.seed,
+      this.match.variant ?? new URLSearchParams(location.search).get('variant'));
     if (this.variant) {
       const v = this.variant.rules;
       this.rules = { ...this.rules, ...v, flood: 'flood' in v ? v.flood : this.rules.flood };
@@ -293,7 +293,12 @@ export const Setup = {
         this.fx.banner(text, '#ffd166', 2600, null);
       });
     };
-    if (this.variant?.intro) later(this.match.fallback ? 3200 : 500, this.variant.intro);
+    // Правило карты («Островки»: когда пойдёт вода; у вида со своей плашкой —
+    // она). Дуэль показывает его только на первых ходах — каждому из двоих
+    // по разу, потом не новость. Плашка вида башни — как была, всегда
+    const fresh = !(this.match.mode === 'duel' && (this.registry.get('duel')?.turns?.length ?? 0) >= 2);
+    const intro = this.shape.intro ? (fresh ? this.variant?.intro ?? this.shape.intro : null) : this.variant?.intro;
+    if (intro) later(this.match.fallback ? 3200 : 500, intro);
     if (this.match.fallback) later(400, 'Соперник не нашёлся — бой с ботом, без рейтинга');
   },
 
