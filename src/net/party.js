@@ -7,6 +7,8 @@ import { equippedSkin } from '../platform/skins.js';
 import { myCosmetics } from '../platform/cosmetics.js';
 import { cleanEquipped } from '../core/cosmetics.js';
 import { CFG } from '../config.js';
+import { COMPAT } from './compat.js';
+import { mustUpdate } from '../platform/update.js';
 
 /**
  * «Лобби»: живой бой на 3–4 человека в комнате по коду (PartySession).
@@ -123,6 +125,7 @@ export class PartySession {
     this.hostId = this.host ? this.id : null;
     this.n = 3;                     // мест в бою (выбирает создатель)
     this.full = false;              // комната полна, нас не взяли
+    this.outdated = false;          // стучался игрок со старой версией игры (_onMessage)
     this.game = null;               // {no, seed, seats, n} — текущая или последняя партия
     this.myTeam = null;             // место в партии; null — не участвую
     this.ctl = [];                  // ctl[team] — id того, кто ведёт команду
@@ -231,7 +234,8 @@ export class PartySession {
 
   _send(msg) {
     if (this.dead) return;
-    this.transport.send({ ...msg, id: this.id, g: this.game?.no ?? 0 });
+    // v — номер совместимости (net/compat.js): разные версии вместе не играют
+    this.transport.send({ ...msg, id: this.id, g: this.game?.no ?? 0, v: COMPAT });
   }
 
   _hi() {
@@ -283,7 +287,7 @@ export class PartySession {
 
   /** Меню перерисовывает комнату, только когда видимое поменялось. */
   _changed() {
-    const key = JSON.stringify([this.roster, this.n, this.full, this.game?.no, this.game?.over, this.myTeam,
+    const key = JSON.stringify([this.roster, this.n, this.full, this.outdated, this.game?.no, this.game?.over, this.myTeam,
       [...this.gone], this.roster.map((id) => this.members.get(id)?.name)]);
     if (key === this._viewKey) return;
     this._viewKey = key;
@@ -295,6 +299,14 @@ export class PartySession {
   _onMessage(msg) {
     if (!msg || this.dead || !msg.id) return;
     const id = msg.id;
+    // Другая версия игры посчитает бой иначе. Новее нас — перезапускаемся;
+    // старше (до номеров v нет) — не берём в комнату, пусть перезапустит
+    const v = Number(msg.v) || 1;
+    if (v > COMPAT) { mustUpdate(); return; }
+    if (v < COMPAT) {
+      if (!this.outdated) { this.outdated = true; this._changed(); }
+      return;
+    }
     if (id === this.id) {
       // Две вкладки одного браузера взяли одну запись — эта берёт новый id
       if (msg.type === 'hi' && !this.connected) {

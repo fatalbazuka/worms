@@ -1620,4 +1620,8 @@ export const EN = {
  "Расширенный интерфейс: выкл": "Advanced home screen: off",
  "🔊 Звук: вкл": "🔊 Sound: on",
  "🔇 Звук: выкл": "🔇 Sound: off",
+ "Вышла новая версия игры — обновляю…": "A new version of the game is out — updating…",
+ "Вышла новая версия игры — перезапусти её": "A new version of the game is out — restart it",
+ "у соперника старая версия игры — пусть перезапустит её": "your opponent has an old version of the game — they need to restart it",
+ "у кого-то старая версия игры — пусть перезапустит её": "someone has an old version of the game — they need to restart it",
 };

@@ -34,6 +34,7 @@ import { initTelegram, startRoom, screenInsets, inTelegram, botLink } from './pl
 import { apiBase, loggedIn, telegramLogin, syncMe, track, fetchShop, onAccountChange } from './net/server.js';
 import { applyUiClass } from './platform/device.js';
 import { installErrorReports } from './platform/report.js';
+import { installUpdateCheck } from './platform/update.js';
 import { mountSiteAuth, siteAuthStyles } from './ui/SiteAuth.js';
 import { prefetchServerSave, serverSaveRead } from './platform/cloud.js';
 import { syncAllClouds, resyncServerSave } from './platform/sync.js';
@@ -49,6 +50,8 @@ initTelegram();
 applyUiClass();
 // Ошибки после загрузки — на сервер (до меню их ловит журнал запусков)
 installErrorReports();
+// Вышла новая версия — перезапуск в меню, чтобы бой не разошёлся с соперником
+installUpdateCheck();
 // Английский — до того, как появится первый текст (экран входа тоже)
 installI18n(globalThis.Phaser);
 

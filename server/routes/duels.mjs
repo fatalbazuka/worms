@@ -11,19 +11,26 @@
  * Ход — приказы и снимок: тело до 96 КБ. Ошибка дуэли — {status, error[, duel]}
  * из duels.mjs; вместе с ошибкой клиент получает свежую дуэль (поле duel).
  * Лимит duel (20 в час на игрока) общий с POST /api/room/knock.
+ * Новая дуэль, вход, просмотр и ход — только с текущей версии игры
+ * (server/lib/compat.js): старой — 426 {update: true}, игра перезапустится.
+ * Список дуэлей и сдача открыты всем.
  */
 import { HttpError, readJson } from '../http.mjs';
 import { notFound } from '../router.mjs';
+import { COMPAT, UPDATE_TEXT, clientCompat } from '../lib/compat.js';
 
 const TURN_BODY = 96 * 1024;
 
 export function duelRoutes({ auth, limits, duels }) {
   /** Ответ duels.* с полем error — в HttpError (status, текст, свежая дуэль). */
+  /** Старая версия игры посчитает дуэль по другим правилам — не пускаем. */
+  const fresh = (req) => { if (clientCompat(req) < COMPAT) throw new HttpError(426, UPDATE_TEXT, { update: true }); };
   const fail = (r) => { if (r.error) throw new HttpError(r.status ?? 400, r.error, r.duel ? { duel: r.duel } : {}); return r; };
   return [
     { method: 'GET', path: '/api/duels', run: ({ req }) => duels.list(auth.me(req).id) },
     ...['/api/duels', '/api/duels/join'].map((path) => ({ method: 'POST', path, run: async ({ req }) => {
       const me = auth.me(req);
+      fresh(req);
       limits.check('duel', me.id, 'слишком много дуэлей за час');
       const body = await readJson(req);
       const r = path.endsWith('/join') ? duels.join(me, body.code)
@@ -36,6 +43,7 @@ export function duelRoutes({ auth, limits, duels }) {
     { method: '*', path: /^\/api\/duels\/(\d+)(?:\/(turn|botturn|resign))?$/, run: async ({ req, match }) => {
       const me = auth.me(req);
       const [, id, action = ''] = match;
+      if (action !== 'resign') fresh(req);
       switch (`${req.method} ${action}`) {
         case 'GET ': {
           const d = duels.get(me.id, id);

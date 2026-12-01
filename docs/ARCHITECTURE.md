@@ -97,6 +97,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | net/transport.js, supabase.js, connect.js | транспорт (Supabase Realtime или подставной из тестов) и выбор канала для партии и лобби |
 | net/duel.js + duelRecord.js + duelStore.js | дуэль по переписке: запись хода с прореживанием, очередь отправки |
 | net/lobby.js, matchmaker.js, rooms.js, invite.js | лобби и столы, подбор по рейтингу, коды комнат и режим боя, приглашение в дуэль |
+| net/compat.js, platform/update.js | номер совместимости боя (заголовок API, hello/hi живого боя; то же число — server/lib/compat.js) и перезапуск игры, когда вышла новая версия |
 | net/server.js | клиент API игры (`/api/*`) |
 
 ### Платформа, звук, перевод

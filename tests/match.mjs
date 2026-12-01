@@ -18,6 +18,8 @@
 import { findMatch, band, BAND_OPEN_AFTER } from '../src/net/matchmaker.js';
 import { isCasualRoom, randomRoom, queueOf } from '../src/net/rooms.js';
 import { isCasualRoom as serverCasual } from '../server/lib/rooms.js';
+import { COMPAT as clientCompat, COMPAT_HEADER as clientCompatHeader } from '../src/net/compat.js';
+import { COMPAT as serverCompat, COMPAT_HEADER as serverCompatHeader } from '../server/lib/compat.js';
 import { checker } from './browser.mjs';
 
 const { check, failures } = checker();
@@ -93,6 +95,10 @@ check('после ожидания коридор снимается', band(BAND
 
 // --- одиночка не матчится сам с собой ---
 check('один в лобби никого не находит', findMatch(p('a', 1000, 99), []) === null);
+
+// --- номер совместимости боя: клиент и сервер согласны (иначе сервер не пустит в дуэль новую версию) ---
+check('номер совместимости и заголовок одинаковы у клиента и сервера',
+  clientCompat === serverCompat && clientCompatHeader === serverCompatHeader, `${clientCompat} ${serverCompat}`);
 
 // --- режим боя по коду комнаты: клиент и сервер согласны ---
 {

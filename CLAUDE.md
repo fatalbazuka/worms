@@ -65,7 +65,7 @@
 | Задача | Куда |
 |---|---|
 | Новое оружие | класс в src/weapons/{base,instant,placed,special,targeted}.js, экземпляр — **в конец** `WEAPONS` (src/weapons/index.js) |
-| Числа физики, мира, хода | src/config.js (`CFG`) — сломает совместимость с записанными дуэлями |
+| Числа физики, мира, хода | src/config.js (`CFG`) — сломает совместимость с записанными дуэлями; подними `COMPAT` в src/net/compat.js и server/lib/compat.js, иначе старая и новая версия сыграют вместе и разойдутся |
 | Экран меню | src/scenes/menu/*.js; общие кнопки/вкладки — menu/widgets.js |
 | Логика боя | src/scenes/game/*.js (ход — turn.js, выстрел и взрыв — combat.js, итог — result.js) |
 | Интерфейс боя | src/ui/hud/*.js; палитра, кнопки, 9-slice рисованных деталей — src/ui/theme.js |

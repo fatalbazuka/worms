@@ -12,6 +12,7 @@ import { openDb } from '../server/db.mjs';
 import { createApp } from '../server/index.mjs';
 import { signInitData, signLoginWidget } from '../server/lib/telegram.js';
 import { checker } from './browser.mjs';
+import { COMPAT, COMPAT_HEADER } from '../server/lib/compat.js';
 
 const { check, failures } = checker();
 
@@ -61,7 +62,7 @@ async function call(method, path, body, token, headers = {}, at = base) {
   const res = await fetch(at + path, {
     method,
     headers: { ...(body ? { 'content-type': 'application/json' } : {}),
-      ...(token ? { authorization: `Bearer ${token}` } : {}), ...headers },
+      ...(token ? { authorization: `Bearer ${token}` } : {}), [COMPAT_HEADER]: String(COMPAT), ...headers },
     body: body ? JSON.stringify(body) : undefined,
   });
   let data = null;
@@ -611,7 +612,7 @@ check('«твой ход» бот не пишет', !calls('sendMessage').some((
   const fsrv = createServer(fapp);
   await new Promise((res) => fsrv.listen(0, '127.0.0.1', res));
   const at = `http://127.0.0.1:${fsrv.address().port}`;
-  const call = (method, path, body, token) => callAt(method, path, body, token, {}, at);
+  const call = (method, path, body, token, headers = {}) => callAt(method, path, body, token, headers, at);
   const hook = (update) => callAt('POST', '/api/bot/webhook', update, null, { 'x-telegram-bot-api-secret-token': fapp.webhookSecret }, at);
   const login = async (id, first_name, extra = {}) => {
     const r = await call('POST', '/api/telegram', { initData: await signInitData({
@@ -726,7 +727,7 @@ check('«твой ход» бот не пишет', !calls('sendMessage').some((
   const dsrv = createServer(dapp);
   await new Promise((res) => dsrv.listen(0, '127.0.0.1', res));
   const at = `http://127.0.0.1:${dsrv.address().port}`;
-  const call = (method, path, body, token) => callAt(method, path, body, token, {}, at);
+  const call = (method, path, body, token, headers = {}) => callAt(method, path, body, token, headers, at);
   const hook = (update) => callAt('POST', '/api/bot/webhook', update, null, { 'x-telegram-bot-api-secret-token': dapp.webhookSecret }, at);
   const login = async (id, first_name, extra = {}) => (await call('POST', '/api/telegram', { initData: await signInitData({
     query_id: 'q', user: { id, first_name }, auth_date: String(Math.floor(clock / 1000)), ...extra,
@@ -744,6 +745,11 @@ check('«твой ход» бот не пишет', !calls('sendMessage').some((
   // Вызвать можно любого — и не друга (из рейтинга, по коду); одна идущая дуэль на пару
   let r = await call('POST', '/api/duels', { opponent: C.player.id }, A.token);
   const twice = await call('POST', '/api/duels', { opponent: C.player.id }, A.token);
+  // Старая версия игры (без номера совместимости или с меньшим) в дуэль не пускается
+  const oldGet = await call('GET', `/api/duels/${r.data.duel.id}`, null, A.token, { [COMPAT_HEADER]: '' });
+  const oldNew = await call('POST', '/api/duels', { opponent: C.player.id }, A.token, { [COMPAT_HEADER]: String(COMPAT - 1) });
+  check('дуэль: старая версия игры получает 426 и просьбу обновиться',
+    oldGet.status === 426 && oldGet.data?.update === true && oldNew.status === 426, `${oldGet.status} ${oldNew.status}`);
   check('дуэль по переписке: и не с другом можно; вторая с тем же — та же дуэль',
     r.status === 200 && twice.data?.existing === true && twice.data.duel.id === r.data.duel.id, `${r.status} ${JSON.stringify(twice.data)}`);
   await call('POST', `/api/duels/${r.data.duel.id}/resign`, null, A.token);
@@ -1050,7 +1056,7 @@ check('«твой ход» бот не пишет', !calls('sendMessage').some((
   const ssrv = createServer(sapp);
   await new Promise((res) => ssrv.listen(0, '127.0.0.1', res));
   const at = `http://127.0.0.1:${ssrv.address().port}`;
-  const call = (method, path, body, token) => callAt(method, path, body, token, {}, at);
+  const call = (method, path, body, token, headers = {}) => callAt(method, path, body, token, headers, at);
   const shook = (update) => callAt('POST', '/api/bot/webhook', update, null, { 'x-telegram-bot-api-secret-token': sapp.webhookSecret }, at);
   const realNow = clock;
   clock = Date.UTC(2026, 10, 21, 9, 0);              // 12:00 МСК — боты играют
@@ -1147,7 +1153,7 @@ check('«твой ход» бот не пишет', !calls('sendMessage').some((
   const zsrv = createServer(zapp);
   await new Promise((res) => zsrv.listen(0, '127.0.0.1', res));
   const at = `http://127.0.0.1:${zsrv.address().port}`;
-  const call = (method, path, body, token) => callAt(method, path, body, token, {}, at);
+  const call = (method, path, body, token, headers = {}) => callAt(method, path, body, token, headers, at);
   const zhook = (update) => callAt('POST', '/api/bot/webhook', update, null, { 'x-telegram-bot-api-secret-token': zapp.webhookSecret }, at);
   const realNow = clock;
   clock = Date.UTC(2026, 10, 25, 9, 0);              // среда
@@ -1216,7 +1222,7 @@ check('«твой ход» бот не пишет', !calls('sendMessage').some((
   const xsrv = createServer(xapp);
   await new Promise((res) => xsrv.listen(0, '127.0.0.1', res));
   const at = `http://127.0.0.1:${xsrv.address().port}`;
-  const call = (method, path, body, token) => callAt(method, path, body, token, {}, at);
+  const call = (method, path, body, token, headers = {}) => callAt(method, path, body, token, headers, at);
   const realNow = clock;
   clock = Date.UTC(2026, 10, 26, 10, 0);             // 13:00 МСК
   const login = async (id, name) => (await call('POST', '/api/telegram', { initData: await signInitData({
@@ -1271,7 +1277,7 @@ check('«твой ход» бот не пишет', !calls('sendMessage').some((
   const xsrv = createServer(xapp);
   await new Promise((res) => xsrv.listen(0, '127.0.0.1', res));
   const at = `http://127.0.0.1:${xsrv.address().port}`;
-  const call = (method, path, body, token) => callAt(method, path, body, token, {}, at);
+  const call = (method, path, body, token, headers = {}) => callAt(method, path, body, token, headers, at);
   const reg = await call('POST', '/api/register', { email: 'Site.User@Example.com ', password: 'secret77', name: '  Новый   игрок ' });
   check('регистрация по почте: аккаунт без Telegram, имя почищено, вход сразу',
     reg.status === 200 && reg.data.token && reg.data.player.name === 'Новый игрок' && reg.data.player.email === 'site.user@example.com'

@@ -1,5 +1,7 @@
 import { tgApi, inTelegram } from '../platform/telegram.js';
 import { adoptAccount, dropAccount, player } from '../platform/player.js';
+import { COMPAT, COMPAT_HEADER } from './compat.js';
+import { mustUpdate } from '../platform/update.js';
 
 /**
  * Свой сервер: аккаунт, рейтинг, турниры, звёзды (server/index.mjs).
@@ -99,6 +101,7 @@ async function call(method, path, body) {
       headers: {
         ...(body ? { 'content-type': 'application/json' } : {}),
         ...(token ? { authorization: `Bearer ${token}` } : {}),
+        [COMPAT_HEADER]: String(COMPAT),
       },
       body: body ? JSON.stringify(body) : undefined,
     });
@@ -108,6 +111,8 @@ async function call(method, path, body) {
   let data = null;
   try { data = await res.json(); } catch { data = null; }
   if (!res.ok || !data) {
+    // Сервер не пускает эту версию в бой (server/lib/compat.js) — перезапуск
+    if (res.status === 426 || data?.update) mustUpdate(data?.error);
     // Токен отозван или база пересоздана — выходим, чтобы не стучаться зря
     if (res.status === 401 && token && path !== '/login' && path !== '/register') signOutLocal();
     throw new ApiError(data?.error ?? `сервер ответил ${res.status}`, res.status, data?.field ?? null);
