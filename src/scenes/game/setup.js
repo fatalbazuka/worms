@@ -26,7 +26,7 @@
  */
 import { CFG, DEPTH, applyWorld } from '../../config.js';
 import { makeRng, subRng } from '../../core/rng.js';
-import { pickShape, shapeVariant } from '../../core/shapes.js';
+import { pickShape, shapeVariant, islandLayout, islandsIntro } from '../../core/shapes.js';
 import { TurnManager } from '../../core/TurnManager.js';
 import { HOTSEAT } from '../../core/match.js';
 import { Props } from '../../entities/Props.js';
@@ -132,6 +132,11 @@ export const Setup = {
     // У «Островков» — свой набор видов (ISLAND_VARIANTS), тоже от зерна
     this.variant = shapeVariant(this.shape, this.seed,
       this.match.variant ?? new URLSearchParams(location.search).get('variant'));
+    // Раскладка «Островков» (мелкие, крупные, смешанные, лестница) — тоже от
+    // зерна; World._buildTerrain отдаёт её земле (terrain.layout)
+    this.isleLayout = this.shape.id === 'islands'
+      ? islandLayout(this.seed, this.match.layout ?? new URLSearchParams(location.search).get('layout'))
+      : null;
     if (this.variant) {
       const v = this.variant.rules;
       this.rules = { ...this.rules, ...v, flood: 'flood' in v ? v.flood : this.rules.flood };
@@ -293,11 +298,11 @@ export const Setup = {
         this.fx.banner(text, '#ffd166', 2600, null);
       });
     };
-    // Правило карты («Островки»: когда пойдёт вода; у вида со своей плашкой —
-    // она). Дуэль показывает его только на первых ходах — каждому из двоих
-    // по разу, потом не новость. Плашка вида башни — как была, всегда
+    // Плашка места «Островков»: вид, раскладка и когда пойдёт вода. Дуэль
+    // показывает её только на первых ходах — каждому из двоих по разу,
+    // потом не новость. Плашка вида башни — как была, всегда
     const fresh = !(this.match.mode === 'duel' && (this.registry.get('duel')?.turns?.length ?? 0) >= 2);
-    const intro = this.shape.intro ? (fresh ? this.variant?.intro ?? this.shape.intro : null) : this.variant?.intro;
+    const intro = this.isleLayout ? (fresh ? islandsIntro(this.variant, this.isleLayout) : null) : this.variant?.intro;
     if (intro) later(this.match.fallback ? 3200 : 500, intro);
     if (this.match.fallback) later(400, 'Соперник не нашёлся — бой с ботом, без рейтинга');
   },

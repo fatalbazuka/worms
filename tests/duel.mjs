@@ -109,16 +109,49 @@ const waitPhase = (p, want, timeout = 180000) => p.waitForFunction((w) => {
  * тем же просчётом полёта, что у бота (ai/ballistics.js): нужен настоящий
  * урон, иначе сверять было бы нечего. Ждём, пока ход уйдёт.
  */
+/**
+ * Ход ушёл на сервер. Последний ход партии ставит фазу 'over' раньше, чем
+ * сервер его принял: закрой страницу сразу — ход доедет только со
+ * следующим заходом, и уже открытая другая страница пересоберёт партию
+ * посреди проверок. Поэтому после 'over' ещё ждём приёма (своего хода
+ * могло и не быть — тогда недолго).
+ */
+async function waitSent(p) {
+  await p.waitForFunction(() => { const n = window.__WORMS__.scene.getScene('Game').net; return n.uploaded || n.phase === 'over'; },
+    null, { timeout: 240000 });
+  await p.waitForFunction(() => window.__WORMS__.scene.getScene('Game').net.uploaded, null, { timeout: 15000 }).catch(() => {});
+}
+
 async function playTurn(p, k, { kill = false } = {}) {
-  await p.waitForFunction(() => window.__WORMS__.scene.getScene('Game').canPlayerAct(), null, { timeout: 120000 });
+  // Ход мог кончиться сам: на «Островках» вода, поднявшись в начале хода,
+  // топит бойца на нижней земле — тогда ход уходит без нас
+  await p.waitForFunction(() => {
+    const s = window.__WORMS__.scene.getScene('Game');
+    return s.canPlayerAct() || s.net.uploaded || s.net.phase === 'over';
+  }, null, { timeout: 120000 });
+  if (!(await p.evaluate(() => window.__WORMS__.scene.getScene('Game').canPlayerAct()))) {
+    await waitSent(p);
+    return;
+  }
   await p.evaluate((kill) => {
     const s = window.__WORMS__.scene.getScene('Game');
     s.hud.setHelp?.(false);
     const w = s.turn.activeWorm;
-    if (kill) s.worms.find((o) => o.alive && o.team !== w.team)?.kill('тест');
+    if (kill) {
+      // Сбить одного и не стрелять: партия должна дожить до следующего хода,
+      // где вода пойдёт вверх (иначе выстрел мог добить и второго)
+      s.worms.find((o) => o.alive && o.team !== w.team)?.kill('тест');
+      if (s.turn.state === 'aim') s.turn.endTurn();
+      return;
+    }
     const e = s.worms.find((o) => o.alive && o.team !== w.team);
     s.moveInput[e && e.x < w.x ? 'left' : 'right'] = true;
   }, kill);
+  if (kill) {
+    await waitSent(p);
+    await p.waitForTimeout(300);
+    return;
+  }
   await p.waitForTimeout(600);
   await p.evaluate(async (k) => {
     const { simulateShot, muzzle } = await import('/src/ai/ballistics.js');
@@ -151,10 +184,7 @@ async function playTurn(p, k, { kill = false } = {}) {
     if (!best) best = { vx: (k % 2 ? 1 : -1) * 400, vy: -340 };
     s.fireActiveWorm(best.vx, best.vy);
   }, k);
-  await p.waitForFunction(() => {
-    const n = window.__WORMS__.scene.getScene('Game').net;
-    return n.uploaded || n.phase === 'over';
-  }, null, { timeout: 240000 });
+  await waitSent(p);
   await p.waitForTimeout(300);
 }
 
@@ -390,6 +420,14 @@ check('каждый ход, восстановленный другим брау
 }
 
 // --- в конце оба собирают всю дуэль заново: свёртки ход в ход одинаковые ---
+// Ход у открытой страницы мог уйти и сам: на «Островках» поднявшаяся вода
+// топит бойца в начале хода — ждём, пока такой ход дойдёт до сервера
+for (const p of pages) {
+  await p?.waitForFunction(() => {
+    const n = window.__WORMS__.scene.getScene('Game').net;
+    return n.uploaded || n.phase === 'wait' || n.phase === 'over';
+  }, null, { timeout: 8000 }).catch(() => {});
+}
 const finalChecks = [];
 for (let i = 0; i < 2; i++) {
   await pages[i]?.close();
@@ -401,11 +439,16 @@ const [fa, fb] = finalChecks;
 const floods = await Promise.all(pages.map((p) => p.evaluate(async () => {
   const { CFG } = await import('/src/config.js');
   const s = window.__WORMS__.scene.getScene('Game');
-  return { death: s.floodDeath, level: s.floodLevel, water: CFG.WATER_Y, turn: s.turn.turnNumber };
+  return { death: s.floodDeath, level: s.floodLevel, water: CFG.WATER_Y, turn: s.turn.turnNumber, over: s.net.phase === 'over' };
 })));
-check('первая гибель на 6-м ходу: вода пошла вверх с 7-го, у обоих собравших одинаково',
-  floods[0].death === 7 && floods[1].death === 7 && floods[0].level === floods[1].level && floods[0].level > 0
-    && floods[0].water === floods[1].water, JSON.stringify(floods));
+// Гибель бывает и раньше 6-го хода — от настоящего выстрела: тогда вода
+// пошла с того хода, важно лишь, что у обоих одинаково. Партия могла и
+// кончиться той же гибелью (выбита команда) — нового хода, а с ним и
+// подъёма тогда нет
+const [fl0, fl1] = floods;
+check('первая гибель (не позже 6-го хода): со следующего хода вода пошла вверх, у обоих собравших одинаково',
+  fl0.death === fl1.death && fl0.level === fl1.level && fl0.water === fl1.water
+    && (fl0.death != null ? fl0.death <= 7 && fl0.level > 0 : fl0.over && fl1.over), JSON.stringify(floods));
 const serverTurns = db.prepare('select n, kind, hash, seen_hash from duel_turn where duel_id = ? order by n').all(duelId);
 const moves = serverTurns.filter((t) => t.kind === 'move');
 check('оба браузера, собрав дуэль с нуля, получили одни и те же свёртки по всем ходам',

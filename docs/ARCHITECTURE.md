@@ -51,7 +51,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | core/rng.js | ГПСЧ mulberry32, производные потоки `subRng`, value-noise |
 | core/Terrain.js + terrainPaint.js | маска земли: генерация, разрушение, запросы; видимая текстура |
 | core/shapes.js, shapeGeometry.js, towerLayouts.js | формы карты, куски башни, раскладка этажей |
-| core/islandsLayout.js | «Островки» — карта дуэлей с правил 6: земля, ярусы островков, старты по краям |
+| core/islandsLayout.js | «Островки» — карта дуэлей с правил 6: земля, ярусы островков (4 раскладки), валуны, старты по краям |
 | core/terrainDetails.js | камешки и корни в теле земли (только вид) |
 | core/TurnManager.js | очередь ходов: `STATE` AIM → FLYING → RESOLVE → (OVER); таймер, ветер, победа |
 | entities/Worm.js + WormView.js | боец: состояние, пиксельная коллизия, падение; картинка |

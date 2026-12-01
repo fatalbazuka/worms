@@ -155,7 +155,8 @@ export const World = {
         ? this.textures.get(`${biome.id}_grass`).getSourceImage() : null,
     });
     // Форма башни — от места: карнизы, вулкан, астероиды (shapes.js)
-    this.terrain.layout = this.variant?.layout ?? null;
+    // У «Островков» — их раскладка (setup.js isleLayout)
+    this.terrain.layout = this.isleLayout?.id ?? this.variant?.layout ?? null;
     // Стены по краям — у некоторых мест; у остальных за краем обрыв в воду
     this.terrain.walls = Boolean(this.variant?.walls);
     // Ступеньки между этажами — правило партии (match.js climb)

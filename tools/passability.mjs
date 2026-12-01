@@ -22,7 +22,7 @@
  *
  * Запуск: node tools/passability.mjs [--seeds 200] [--only tower,ascent,...]
  *         [--render <папка>] [--json <файл>] [--no-traps] [--shard i/n]
- *   --only   — группы по началу имени: tower, tower:ice, islands, ascent,
+ *   --only   — группы по началу имени: tower, tower:ice, islands, islands:small, ascent,
  *              challenge, daily, classic, campaign;
  *   --render — картинки первых 40 плохих мест (PNG, щель красным, рядом
  *              корпус бойца зелёной рамкой);
@@ -246,7 +246,7 @@ globalThis.location ??= { search: '' };
 // Модули игры — после заглушки: Terrain создаёт холсты в конструкторе
 const { CFG, applyWorld } = await import('../src/config.js');
 const { Terrain } = await import('../src/core/Terrain.js');
-const { pickShape, shapeVariant, shapeRng, TOWER_VARIANTS, SHAPES } = await import('../src/core/shapes.js');
+const { pickShape, shapeVariant, islandLayout, shapeRng, TOWER_VARIANTS, SHAPES, ISLAND_LAYOUTS } = await import('../src/core/shapes.js');
 const { pickIslandStarts } = await import('../src/core/islandsLayout.js');
 const { BIOMES, pickBiome } = await import('../src/core/biomes.js');
 const { makeRng, subRng } = await import('../src/core/rng.js');
@@ -296,7 +296,7 @@ function makeTerrain(match, seed) {
     biome = list?.length ? BIOMES.find((b) => b.id === list[BIOMES.indexOf(picked) % list.length]) ?? picked : picked;
   }
   const terrain = new Terrain(CFG.WORLD_W, CFG.WORLD_H, biome, rng);
-  terrain.layout = variant?.layout ?? null;
+  terrain.layout = (shape.id === 'islands' ? islandLayout(seed, match.layout ?? null).id : null) ?? variant?.layout ?? null;
   terrain.walls = Boolean(variant?.walls);
   terrain.climb = Boolean(rules.climb);
   terrain.generate(shape, shapeRng(seed));
@@ -989,11 +989,13 @@ export function catalog(seeds = 200) {
       out.push({ group: `tower:${v.id}`, label: `${v.id} #${seed}`, match: { ...base, variant: v.id }, seed });
     }
   }
-  // Островки — карта дуэлей с правил 6
-  const isl = M.islandsMatch('fighter');
-  for (let i = 0; i < Math.max(10, Math.round(seeds * 0.25)); i++) {
-    const seed = 300000 + i * 6007;
-    out.push({ group: 'islands', label: `islands #${seed}`, match: isl, seed });
+  // Островки — карта дуэлей с правил 6: каждая раскладка отдельно
+  for (const l of ISLAND_LAYOUTS) {
+    const isl = { ...M.islandsMatch('fighter'), layout: l.id };
+    for (let i = 0; i < Math.max(10, Math.round(seeds * 0.1)); i++) {
+      const seed = 300000 + i * 6007;
+      out.push({ group: `islands:${l.id}`, label: `islands:${l.id} #${seed}`, match: isl, seed });
+    }
   }
   for (const a of ASCENT) out.push({ group: 'ascent', label: `${a.id} (${a.seed})`, match: M.ascentMatch(a.id), seed: a.seed });
   for (const c of CHALLENGES) out.push({ group: 'challenge', label: `${c.id} (${c.seed})`, match: M.challengeMatch(c.id), seed: c.seed });

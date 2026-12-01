@@ -349,7 +349,7 @@ function stepFrame(dt, render) {
 function buildMatch(cfg) {
   let m;
   if (cfg.kind === 'tower') m = M.towerMatch(cfg.level1);
-  else if (cfg.kind === 'islands') m = M.islandsMatch(cfg.level1);
+  else if (cfg.kind === 'islands') m = { ...M.islandsMatch(cfg.level1), ...(cfg.layout ? { layout: cfg.layout } : {}) };
   else if (cfg.kind === 'classic') m = M.quickMatch(cfg.level1, { shape: cfg.shape, worms: cfg.worms ?? 2 });
   else if (cfg.kind === 'ascent') m = M.ascentMatch(cfg.id);
   else if (cfg.kind === 'challenge') m = M.challengeMatch(cfg.id);

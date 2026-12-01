@@ -23,13 +23,13 @@
  *   world                 — свои размеры мира (config.js, applyWorld); zoom —
  *                           обычный масштаб камеры (scenes/game/camera.js)
  *   hidden                — не показывать в выборе карты быстрой игры
- *   intro                 — плашка в начале боя (русская строка, i18n)
  *
  * Каждый вызов rng() внутри profile/carve/build — шаг потока формы; порядок
  * вызовов и есть карта. Сверка после правок: node tools/passability.mjs,
  * tests/terrain.mjs. Отсюда импортируют tools/passability.mjs и тесты
  * (SHAPES, TOWER_VARIANTS, pickShape, towerVariant, shapeVariant, shapeRng), Props (PASS).
- * «Островки» (islands, ISLAND_VARIANTS) — карта дуэлей с правил 6.
+ * «Островки» (islands, ISLAND_VARIANTS, ISLAND_LAYOUTS, islandLayout,
+ * islandsIntro) — карта дуэлей с правил 6.
  */
 import { CFG } from '../config.js';
 import { subRng, pickWeighted } from './rng.js';
@@ -196,7 +196,6 @@ export const SHAPES = [
     hidden: true,
     world: { w: 2000, h: 1500, ground: 1290, water: 1440, focus: 750, power: 1150, fallSafe: 190, zoom: 1 },
     build: buildIslands,
-    intro: 'Островки: вода пойдёт вверх с 10-го хода или сразу после первой потери — лезь наверх',
   },
 ];
 
@@ -244,7 +243,6 @@ export const TOWER_VARIANTS = [
  * Виды «Островков» — те же места, что у башни (фон, земля, укрытия,
  * атмосфера по id), но без формы башни (layout), стен и своего потопа:
  * вода у островков — правило партии (net/duel.js). Аффиксов нет (duelMatch).
- * intro вида заменяет общую плашку формы (у лавы — про лаву, а не воду).
  * Порядок и веса — часть карты по зерну: не переставлять.
  */
 export const ISLAND_VARIANTS = [
@@ -252,10 +250,40 @@ export const ISLAND_VARIANTS = [
   { id: 'ice', name: 'Ледяные островки', weight: 1, biome: 'snow', rules: { groundFriction: 0.9, landKeep: 0.85 }, intro: null },
   {
     id: 'lava', name: 'Лавовые островки', weight: 1, biome: 'hell', rules: { liquid: 'lava' },
-    intro: 'Лавовые островки: лава пойдёт вверх с 10-го хода или сразу после первой потери — лезь наверх',
+    intro: null,
   },
   { id: 'wind', name: 'Ветреные островки', weight: 1, biome: 'desert', rules: { windRange: [170, 300] }, intro: null },
 ];
+
+/**
+ * Раскладки «Островков» (геометрия — islandsLayout.js LAYOUTS по id): какие
+ * островки и как стоят. Выбор от зерна, у обоих игроков одна; name — в
+ * плашке места (islandsIntro). Порядок и веса — часть карты: не переставлять.
+ */
+export const ISLAND_LAYOUTS = [
+  { id: 'mixed', name: 'Смешанные', weight: 1 },
+  { id: 'small', name: 'Мелкие', weight: 1 },
+  { id: 'large', name: 'Крупные', weight: 1 },
+  { id: 'stairs', name: 'Лестница', weight: 1 },
+];
+
+/** Раскладка островков: явная (?layout=small, match.layout) или от зерна (поток SHAPE_SALT + 13). */
+export function islandLayout(seed, wanted = null) {
+  const forced = ISLAND_LAYOUTS.find((l) => l.id === wanted);
+  if (forced) return forced;
+  return pickWeighted(subRng(seed, SHAPE_SALT + 13), ISLAND_LAYOUTS);
+}
+
+/**
+ * Плашка места «Островков» в начале боя: вид и раскладка, когда пойдёт вода.
+ * Шаблоны — в i18n/en.js («{0}: …»), куски через « · » переводятся сами.
+ */
+export function islandsIntro(variant, layout) {
+  const place = `${variant?.name ?? 'Островки'} · ${layout.name}`;
+  return variant?.rules?.liquid === 'lava'
+    ? `${place}: лава пойдёт вверх с 10-го хода или сразу после первой потери — лезь наверх`
+    : `${place}: вода пойдёт вверх с 10-го хода или сразу после первой потери — лезь наверх`;
+}
 
 /** Вид островков для партии: от зерна (поток SHAPE_SALT + 11), у обоих игроков один. */
 export function islandVariant(seed) {
