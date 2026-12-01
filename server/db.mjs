@@ -482,6 +482,12 @@ const MIGRATIONS = [
   create index client_report_at on client_report (created_at);
   create index client_report_fp on client_report (kind, fp, created_at);
   `,
+  // 27: новая система рейтинга (server/lib/elo.js, seasons.mjs): ниже 1000 не
+  // бывает — кто был ниже, поднимается до 1000; медаль сезона в итогах
+  `
+  alter table season_result add column medal text;
+  update player set rating = 1000 where rating < 1000;
+  `,
 ];
 
 export function openDb(path) {

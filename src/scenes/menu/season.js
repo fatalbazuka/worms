@@ -25,6 +25,9 @@ import { applyServerOwned } from '../../platform/skins.js';
 import { fitScale } from '../../core/assets.js';
 import { SUB_Y } from './widgets.js';
 
+/** Имена медалей сезона (server/seasons.mjs MEDALS). */
+const MEDAL_NAMES = { top1: 'Чемпион', top3: 'Призёр', diamond: 'Бриллиант', gold: 'Золото', silver: 'Серебро', bronze: 'Бронза' };
+
 export class SeasonPart {
   /**
    * Сезон над топом: «🏁 Сезон 2 · до конца 5 д 3 ч · награды ›» на месте
@@ -33,12 +36,11 @@ export class SeasonPart {
   _seasonLine(still) {
     fetchSeason().then((s) => {
       if (!s || !still()) return;
-      const left = Math.max(0, s.endsAt - Date.now());
-      const d = Math.floor(left / 86400_000), h = Math.floor((left % 86400_000) / 3600_000);
       // Подзаголовок «рейтинг по боям…» уступает место сезону (_title
       // запомнил его в titleSub); теперь подзаголовок — строка сезона
       this.titleSub?.destroy();
-      const t = this.add.text(this.W / 2, SUB_Y, `🏁 Сезон ${s.n} · до конца ${d} д ${h} ч · награды ›`,
+      // Сезон без срока: его закрывает админ (server/seasons.mjs)
+      const t = this.add.text(this.W / 2, SUB_Y, `🏁 Сезон ${s.n} · награды и медали ›`,
         font(this.fz(this.fs(16)), 800, '#ffd166')).setOrigin(0.5, 0);
       this.titleSub = t;
       this.items.push(t);
@@ -61,7 +63,7 @@ export class SeasonPart {
     add(this.add.text(cx, top + 22, `🏁 Сезон ${s.n}`, font(this.fz(34), 900, UI.accent)).setOrigin(0.5, 0));
     const me = s.me;
     const mine = !me ? 'войди в игру через Telegram — и сезон засчитает твои бои'
-      : me.eligible ? `ты сейчас ${me.rank}-й · награда — по месту и лиге в конце сезона`
+      : me.eligible ? `ты сейчас ${me.rank}-й · медаль сейчас: ${MEDAL_NAMES[me.medal] ?? '—'}`
         : `сыграй ещё ${s.minGames - me.games} ${s.minGames - me.games === 1 ? 'бой' : 'боя'} на рейтинг — и ты в зачёте`;
     add(this.add.text(cx, top + 72, mine, font(this.fz(18), 800, me?.eligible ? '#8ef0a0' : '#ffe9c2'))
       .setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(pw - 40));
@@ -95,7 +97,7 @@ export class SeasonPart {
       add(this.add.text(cx + pw / 2 - 24, y, `${l.boxes ? `🎁 ×${l.boxes} · ` : ''}+${l.coins} 🪙`, font(this.fz(18), 800, '#ffe9c2')).setOrigin(1, 0));
       y += 30;
     }
-    add(this.add.text(cx, top + ph - 44, `в конце сезона рейтинг сжимается к 1000 вдвое · в зачёт — от ${s.minGames} боёв`,
+    add(this.add.text(cx, top + ph - 44, `в конце сезона — медаль, а рейтинг у всех снова 1000 · в зачёт — от ${s.minGames} боёв`,
       font(this.fz(15), 700, UI.textDim)).setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(pw - 40));
   }
 
@@ -127,8 +129,7 @@ export class SeasonPart {
     this.buttons.season = { x: cx, y: y + this.oy, w, h, enabled: true };
     const fill = (s) => {
       if (!s || !left.active) return;
-      const d = Math.max(0, Math.ceil((s.endsAt - Date.now()) / 86400_000));
-      left.setText(`${flag}Сезон ${s.n} · ещё ${d} д`);
+      left.setText(`${flag}Сезон ${s.n}`);
       const me = s.me;
       right.setText(me?.eligible ? `ты ${me.rank}-й ›` : me ? `в зачёт: ещё ${s.minGames - me.games} ›` : 'награды ›');
       right.setColor(me?.eligible ? '#b6ffc4' : '#fff1d6');
@@ -261,10 +262,12 @@ export class SeasonPart {
       add(this.add.text(cx, top + 26, `🏁 Сезон ${last.n} окончен`, font(this.fz(34), 900, UI.accent)).setOrigin(0.5, 0));
       const lname = s.leagues.find((l) => l.id === last.league)?.name ?? last.league;
       add(this.add.text(cx, top + 84, `${last.rank}-е место · ${lname}`, font(this.fz(30), 900, UI.text)).setOrigin(0.5, 0));
-      if (last.title) add(this.add.text(cx, top + 132, last.title, font(this.fz(24), 900, '#ffd166')).setOrigin(0.5, 0));
+      // Медаль сезона (а титул, если есть, — им и подписана): на месте строки титула
+      const medalLine = [last.medal ? `🏅 медаль: ${MEDAL_NAMES[last.medal] ?? last.medal}` : '', last.title ?? ''].filter(Boolean).join(' · ');
+      if (medalLine) add(this.add.text(cx, top + 132, medalLine, font(this.fz(22), 900, '#ffd166')).setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(pw - 40));
       const gift = [last.boxes ? `🎁 ×${last.boxes}` : '', last.coins ? `+${last.coins} 🪙` : ''].filter(Boolean).join('   ');
       add(this.add.text(cx, top + 186, gift || 'в этот раз без награды', font(this.fz(30), 900, '#8ef0a0')).setOrigin(0.5, 0));
-      add(this.add.text(cx, top + 236, 'новый сезон уже идёт: рейтинг сжат к 1000 — рвани наверх',
+      add(this.add.text(cx, top + 236, 'новый сезон уже идёт: у всех снова 1000 — рвани наверх',
         font(this.fz(17), 700, UI.textDim)).setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(pw - 40));
       this._button('season-ok', cx, top + ph - 56, 'Забрать', '', () => {
         try { localStorage.setItem('worms.seasonSeen', String(last.n)); } catch { /* инкогнито */ }

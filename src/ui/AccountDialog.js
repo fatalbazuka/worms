@@ -199,12 +199,43 @@ function profileSummary(p) {
       stat(`${p.streak ?? 0}`, `серия · лучшая ${p.bestStreak ?? 0}`),
       stat(p.tourneyWins ?? 0, 'турниров выиграно')),
   ];
+  if (p.medals?.length) nodes.push(el('div', { class: 'ov-sec' }, 'Медали сезонов'), medalsRow(p.medals));
   if (p.titles?.length) {
     nodes.push(el('div', { class: 'ov-sec' }, 'Титулы'),
       el('div', { class: 'ov-list' }, ...p.titles.slice(0, 5).map((t) => el('div', { class: 'ov-row' },
         el('span', {}, '🏆'), el('span', { class: 'grow' }, t.title), el('span', { class: 'sub' }, fmtDate(t.at))))));
   }
   return nodes;
+}
+
+/**
+ * Медали сезонов: картинка уровня (assets/ui/medal_<id>.png; пока её нет —
+ * цветной круг) и номер сезона «S1» поверх. Уровни — server/seasons.mjs MEDALS.
+ */
+const MEDAL_LOOK = {
+  top1: { name: 'Чемпион', color: '#ffcf3f', em: '👑' },
+  top3: { name: 'Призёр', color: '#ff8a3d', em: '🏆' },
+  diamond: { name: 'Бриллиант', color: '#6fd8ff', em: '💎' },
+  gold: { name: 'Золото', color: '#f5b400', em: '🥇' },
+  silver: { name: 'Серебро', color: '#c9d3df', em: '🥈' },
+  bronze: { name: 'Бронза', color: '#cd7f45', em: '🥉' },
+};
+function medalsRow(medals) {
+  const row = el('div', { style: 'display:flex; flex-wrap:wrap; gap:10px;' });
+  for (const m of medals.slice(0, 20)) {
+    const look = MEDAL_LOOK[m.medal] ?? MEDAL_LOOK.bronze;
+    const img = el('img', { src: `assets/ui/medal_${m.medal}.png`, alt: '', style: 'width:64px; height:64px; display:block;' });
+    const badge = el('div', { style: `position:relative; width:64px; height:64px; border-radius:50%; background:${look.color};`
+      + 'display:grid; place-items:center; font-size:30px;' }, look.em);
+    // Картинки нет — остаётся цветной круг с эмодзи
+    img.addEventListener('error', () => img.replaceWith(badge));
+    const holder = el('div', { style: 'position:relative; width:64px; height:64px;' }, img,
+      el('span', { style: 'position:absolute; left:0; right:0; top:50%; transform:translateY(-50%); text-align:center;'
+        + 'font-weight:900; font-size:17px; color:#fff; -webkit-text-stroke:3px #3a1d00; paint-order:stroke fill;' }, `S${m.season}`));
+    row.append(el('div', { style: 'display:flex; flex-direction:column; align-items:center; gap:2px; width:72px;' },
+      holder, el('span', { style: 'font-size:14px; font-weight:800; text-align:center;' }, look.name)));
+  }
+  return row;
 }
 
 /** Последние бои одним узлом; history === null — ещё грузится. */

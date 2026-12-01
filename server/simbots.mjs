@@ -62,7 +62,7 @@ const ROSTER = [
   ['Артём К.', 'strong'], ['Вова', 'strong'], ['Магомед', 'strong'], ['Egor_Pro', 'strong'],
 ];
 const START = {
-  weak: { rating: [930, 990], wins: [3, 8], losses: [5, 10] },
+  weak: { rating: [1000, 1040], wins: [3, 8], losses: [5, 10] },
   mid: { rating: [1030, 1090], wins: [8, 15], losses: [6, 12] },
   strong: { rating: [1150, 1240], wins: [15, 25], losses: [5, 10] },
 };
