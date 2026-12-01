@@ -308,14 +308,14 @@ export function applyState(scene, state) {
     // приходит снимком — молча. Со стороны выглядело, будто попадание не
     // нанесло урона. Показываем его так же, как при своём выстреле: цифрой
     // и вспышкой. Не при мгновенной сборке партии из истории (fastForward)
-    const lost = w.health - s.hp;
+    // Часть уже показана в миг взрыва (combat._replayHurt, Worm.showHurt) —
+    // здесь только остаток, иначе цифра выскочила бы дважды
+    const lost = w.health - s.hp - (w.shownHurt ?? 0);
+    w.shownHurt = 0;
     // и не при досинхронизации живой партии (там показа выстрела не было)
-    if (lost > 0 && w.alive && !scene.fastForward && (scene.replaying || scene.net?.isDuel) && scene.fx?.damageNumber) {
-      scene.fx.damageNumber(s.x, s.y - CFG.WORM_H / 2 - 10, lost);
-      w.hurtPose = 'worm_hurt';
-      w.hurtUntil = scene.time.now + 1300;
-      w.flashUntil = scene.time.now + 110;
-      w.squash = 0.8;
+    if (lost > 0 && w.alive && !scene.fastForward && (scene.replaying || scene.net?.isDuel) && w.showHurt) {
+      w.showHurt(lost);
+      w.shownHurt = 0;
     }
     w.health = s.hp;
     w.guard = Boolean(s.guard);

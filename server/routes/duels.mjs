@@ -2,6 +2,7 @@
  * Маршруты дуэлей по переписке (логика — server/duels.mjs).
  *
  *   GET  /api/duels                         → {items, myTurn, max}
+ *   GET  /api/duels/rivals                  → {rating, items}  соперники рядом по рейтингу («Кого вызвать»)
  *   POST /api/duels {opponent} | {code} | {link} | {random: true}, + theyFirst → {duel, existing?}  · лимит duel
  *   POST /api/duels/join {code}             → {duel}   принять по ссылке                           · лимит duel
  *   GET  /api/duels/:id                     → {duel}   с историей ходов; отмечает «смотрит сейчас»
@@ -28,6 +29,7 @@ export function duelRoutes({ auth, limits, duels }) {
   const fail = (r) => { if (r.error) throw new HttpError(r.status ?? 400, r.error, r.duel ? { duel: r.duel } : {}); return r; };
   return [
     { method: 'GET', path: '/api/duels', run: ({ req }) => duels.list(auth.me(req).id) },
+    { method: 'GET', path: '/api/duels/rivals', run: ({ req }) => duels.rivals(auth.me(req)) },
     ...['/api/duels', '/api/duels/join'].map((path) => ({ method: 'POST', path, run: async ({ req }) => {
       const me = auth.me(req);
       fresh(req);

@@ -81,6 +81,8 @@ export const BOT_THINK_MAX = 20;
 export const MAX_ACTIVE = 5;
 /** Дуэлей с ботами у человека одновременно — сверх MAX_ACTIVE, отдельно от людей. */
 export const MAX_BOT_DUELS = 2;
+/** Сколько соперников показать в «Кого вызвать» → «По рейтингу». */
+export const RIVALS_N = 6;
 export const MAX_SKIPS = 3;
 export const OPEN_TTL = 7 * 86400_000;      // ссылку никто не принял за неделю — дуэль отменяется
 export const WATCH_MS = 25_000;             // опрос у смотрящего — раз в 10 секунд
@@ -157,6 +159,16 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
                            and not exists (select 1 from duel d where d.status in ('open', 'active')
                                             and ((d.p1 = $me and d.p2 = p.id) or (d.p1 = p.id and d.p2 = $me)))
                          order by abs(p.rating - $r) + abs(random() % 60) limit 1`),
+    // «Кого вызвать» → «По рейтингу»: ближайшие по рейтингу, кто играл и
+    // заходил за две недели, плюс боты (если включены и мои слоты с ботами
+    // не кончились), без тех, с кем уже идёт дуэль, и без занятых
+    rivals: db.prepare(`select p.id, p.name, p.photo, p.rating, p.wins, p.losses, p.seen_at, ${skinSql('p.id')} as skin
+                          from player p where p.id != $me and p.banned_at is null
+                          and ((p.sim is null and p.seen_at > $since and p.wins + p.losses > 0) or (p.sim is not null and $bots = 1))
+                          and (select count(*) from duel d where (d.p1 = p.id or d.p2 = p.id) and d.status in ('open', 'active')) < ${MAX_ACTIVE}
+                          and not exists (select 1 from duel d where d.status in ('open', 'active')
+                                           and ((d.p1 = $me and d.p2 = p.id) or (d.p1 = p.id and d.p2 = $me)))
+                        order by abs(p.rating - $r), p.seen_at desc limit $n`),
     // Ход бота (server/simbots.mjs): когда он «сходит» и кому уже написали
     botDue: db.prepare('update duel set bot_due = ?, deadline = ? where id = ?'),
     botReady: db.prepare(`select * from duel where status = 'active' and bot_due is not null and bot_due <= ?
@@ -421,6 +433,22 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
     return create(me, { opponent: foe.id });
   }
 
+  /**
+   * «Кого вызвать» → «По рейтингу»: до RIVALS_N соперников ближе всех по
+   * рейтингу (люди, заходившие за две недели, и боты — они выглядят людьми).
+   */
+  function rivals(me) {
+    const bots = !['off', 'hide'].includes(q.simMode.get()?.value) && botCount(me.id) < MAX_BOT_DUELS;
+    const rows = q.rivals.all({ me: me.id, r: me.rating, since: now() - 14 * 86400_000, bots: bots ? 1 : 0, n: RIVALS_N });
+    return {
+      rating: me.rating,
+      items: rows.map((r) => ({
+        id: players.idFor(r.id, me.id), name: r.name, photo: r.photo ?? null, rating: r.rating,
+        wins: r.wins, losses: r.losses, skin: safeSkin(r.skin), seenAt: r.seen_at,
+      })),
+    };
+  }
+
   /** Принять дуэль по коду ссылки. */
   function join(me, rawCode) {
     const d = q.byCode.get(String(rawCode ?? '').toUpperCase());
@@ -618,7 +646,7 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
   }
 
   return {
-    list, create, random, join, get, submit, submitBot, resign, tick, view, history,
+    list, create, random, rivals, join, get, submit, submitBot, resign, tick, view, history,
     byId: (id) => q.byId.get(Number(id)),
     byCode: (c) => q.byCode.get(String(c ?? '').toUpperCase()) ?? null,
   };

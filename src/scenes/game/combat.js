@@ -114,6 +114,7 @@ export const Combat = {
       if (cfg.radius > 0) this.fx.explosion(x, y, cfg.radius); else this._pullFx(x, y, cfg.damageRadius);
       this.rig.shake(220, cfg.shake ?? 0.006);
       this.props?.hit(x, y, cfg.damageRadius * 0.9, false);
+      this._replayHurt(x, y, cfg, owner);
       return;
     }
     // Воронку режем ровно по целым: у соперника она восстанавливается из
@@ -139,6 +140,43 @@ export const Combat = {
     if (hit.felt === 2) haptic('hurt');
     else if (hit.felt === 1) haptic('hit');
     if (hit.felt) this._botReact(hit.felt === 2);
+  },
+
+  /**
+   * Показ чужого хода: урон и отброс принесёт снимок в конце хода, но
+   * реакция нужна в миг взрыва — иначе снаряд попал, а боец стоит, как ни
+   * в чём не бывало, и только через пару секунд у него меняется здоровье.
+   * Только картинка, по той же оценке урона, что в _blastWorms: цифра,
+   * вспышка, «больно» (Worm.showHurt), испуг рядом, стоп-кадр, вскрик и
+   * вибрация. Позиции и здоровье не трогаем — на свёртку хода не влияет.
+   */
+  _replayHurt(x, y, cfg, owner) {
+    if (!(cfg.damage > 0) || cfg.pull) return;
+    const mul = this.blastMul ?? 1;
+    const shooter = owner?.team ?? this.turn.currentTeam;
+    let ouch = null, ouchDmg = 0, foesHit = 0, felt = 0;
+    for (const w of this.worms) {
+      if (!w.alive) continue;
+      const d = Math.hypot(w.x - x, w.centerY - y);
+      if (d > cfg.damageRadius && d < cfg.damageRadius + 130) w.startle();
+      if (d > cfg.damageRadius) continue;
+      let dmg = Math.round(cfg.damage * (1 - d / cfg.damageRadius) * mul);
+      if (w.guard) dmg = Math.ceil(dmg / 2);
+      if (dmg <= 0) continue;
+      w.showHurt(dmg);
+      if (w.team !== shooter) foesHit++;
+      felt = Math.max(felt, this.isLocalTeam(w.team) ? 2 : 1);
+      if (dmg > ouchDmg) { ouch = w; ouchDmg = dmg; }
+    }
+    if (ouchDmg >= 15) {
+      this._stop = performance.now() + (ouchDmg >= 45 ? 120 : 70);
+      this.rig.punch(ouchDmg >= 45 ? 0.05 : 0.03, 170);
+    }
+    if (foesHit >= 2) this.fx.callout(x, y - 50, foesHit >= 3 ? 'Тройной!' : 'Дуплет!', foesHit >= 3 ? '#ff8ad4' : '#8ad4ff', 38);
+    else if (ouchDmg >= 45) this.fx.callout(x, y - 50, 'Бабах!', '#ffd166', 36);
+    if (ouch && ouchDmg >= 25 && !this.gameOverUi) voice.say('hurt', { team: ouch.team });
+    if (felt === 2) haptic('hurt');
+    else if (felt === 1) haptic('hit');
   },
 
   /**
@@ -298,7 +336,8 @@ export const Combat = {
   boomerangHit(w, dmg, vx, vy, owner, back = false) {
     this.fx.dust(w.x, w.centerY, 6);
     this.fx.sound('thunk');
-    if (this.replaying) return;
+    // Показ чужого хода: урон принесёт снимок, а реакция — сейчас (как _replayHurt)
+    if (this.replaying) { if (!(this.match?.tutorial && w.team === this.myTeamIndex)) w.showHurt(dmg); return; }
     // Задел врага на обратном пути — трюк «Возвращается!»
     if (back && owner && w.team !== owner.team && this._trickLive()) this._trick.back = true;
     w.applyImpulse(Math.sign(vx || 1) * 170, -150);
