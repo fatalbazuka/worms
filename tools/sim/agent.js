@@ -4,7 +4,7 @@
  * поэтому файл обычный браузерный модуль: только пути от корня сайта.
  *
  * window.__sim:
- *   start(cfg)            — собрать бой {kind: tower|islands|classic|ascent|challenge|
+ *   start(cfg)            — (async) собрать бой {kind: tower|islands|classic|ascent|challenge|
  *                           campaign|daily, id, level0, level1, variant, shape,
  *                           seed, rand} и обвесить сцену счётчиками;
  *   run(кадров, {fps})    — прокрутить кадры виртуального времени; ответ
@@ -369,7 +369,7 @@ window.__sim = {
     return g.scene.isActive('Menu');
   },
 
-  start(cfg) {
+  async start(cfg) {
     // Бой ещё открыт — сначала в меню: иначе перезапуск сцены встал бы
     // в очередь, и обёртки легли бы на старый бой
     if (g.scene.isActive('Game')) this.toMenu();
@@ -382,8 +382,16 @@ window.__sim = {
       mon: { worm: {}, stateKey: '', stateTime: 0, flyMax: 0 }, stuck: false, cfg,
     };
     menu.start(match);
-    // create отрабатывает на следующем шаге
+    // create отрабатывает на следующем шаге — если сцене боя не надо ничего
+    // догружать. Загрузчик сцены (картинки места) ждёт настоящих событий
+    // сети, а цикл Phaser тут усыплён: шагаем кадры и отдаём управление
+    // браузеру, пока сцена не поднимется (до 20 с настоящего времени)
     for (let i = 0; i < 3 && !game(); i++) stepFrame(1000 / 60, true);
+    const t0 = realNow();
+    while (!game() && realNow() - t0 < 20000) {
+      await new Promise((r) => setTimeout(r, 15));
+      stepFrame(1000 / 60, true);
+    }
     const s = game();
     if (!s) return { ok: false, error: 'сцена боя не поднялась' };
     instrument(s, cfg);
