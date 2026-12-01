@@ -161,6 +161,23 @@ export const WormView = {
     this.startleUntil = this.scene.time.now + 650;
   },
 
+  /**
+   * Только картинка попадания: цифра урона, белая вспышка, лицо «больно»,
+   * сжатие. Здоровье не трогает — так показывают урон в повторе чужого
+   * хода (GameScene._replayHurt, protocol.applyState), где настоящий урон
+   * приносит снимок. Показанное копится в shownHurt: снимок покажет только
+   * остаток, и цифра не выскочит дважды.
+   */
+  showHurt(amount) {
+    if (!this.alive || amount <= 0) return;
+    this.hurtPose = 'worm_hurt';
+    this.hurtUntil = this.scene.time.now + 1300;
+    this.flashUntil = this.scene.time.now + 110;
+    this.squash = 0.8;
+    this.scene.fx?.damageNumber?.(this.x, this.centerY - 10, amount);
+    this.shownHurt = (this.shownHurt ?? 0) + amount;
+  },
+
   /** Соперник промахнулся: посмеяться (поза на ms мс). */
   taunt(ms = 1400) {
     if (!this.alive || this.mood) return;
