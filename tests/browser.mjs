@@ -7,7 +7,8 @@
  *                      «фонового» режима;
  *   chromiumPath()   — где лежит Chromium (или null — пусть решает playwright);
  *   watchErrors()    — копить исключения страницы и ошибки консоли;
- *   waitMenu(), waitGame() — дождаться готового меню / боя.
+ *   waitMenu(), waitGame() — дождаться готового меню / боя;
+ *   advancedMenu()   — главная с карточками («Расширенный интерфейс»).
  *
  * Сам файл playwright не импортирует: его берут и наборы без браузера
  * (match, server, terrain, api) — ради checker().
@@ -110,3 +111,16 @@ export const waitGame = (page, timeout = 40000) => page.waitForFunction(
     && window.__WORMS__.scene.getScene('Game').turn?.activeWorm && !window.__WORMS__.scene.getScene('Game').landing(),
   null, { timeout },
 );
+
+/**
+ * Главная с карточками режимов («Расширенный интерфейс», worms.menu.v1):
+ * наборы жмут её кнопки по ключам (duel, play, company, tasks, modes…).
+ * По умолчанию у игрока простая главная — её проверяет single. Ставится
+ * только если ключа ещё нет: набор может выключить настройку и
+ * перезагрузить страницу. target — Page или BrowserContext; звать до goto.
+ */
+export const advancedMenu = (target) => target.addInitScript(() => {
+  try {
+    if (!localStorage.getItem('worms.menu.v1')) localStorage.setItem('worms.menu.v1', JSON.stringify({ advanced: true }));
+  } catch { /* about:blank — нет хранилища */ }
+});

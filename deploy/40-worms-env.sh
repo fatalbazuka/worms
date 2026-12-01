@@ -6,7 +6,8 @@
 # Переменные: SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_LEGACY_KEY →
 # window.WORMS_NET; TELEGRAM_BOT, TELEGRAM_APP → window.WORMS_TG; WORMS_API,
 # WORMS_UI (desktop|touch); TELEGRAM_ONLY (1 по умолчанию) →
-# window.WORMS_TELEGRAM_ONLY. WORMS_ENV_FILE — куда писать (для проверки
+# window.WORMS_TELEGRAM_ONLY; window.WORMS_VERSION — отпечаток src/ и
+# index.html (версия сборки для отчётов об ошибках). WORMS_ENV_FILE — куда писать (для проверки
 # вне контейнера). Сборка без Docker пишет тот же env.js в tools/build.mjs.
 set -eu
 
@@ -31,6 +32,10 @@ js() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e "s/'/\\\\'/g"; }
   case "${TELEGRAM_ONLY:-1}" in
     1|true|yes) echo "window.WORMS_TELEGRAM_ONLY = true;" ;;
   esac
+  # Версия сборки — отпечаток кода игры: видна в отчётах об ошибках и жалобах
+  # (src/platform/report.js), по ней понятно, на старой ли версии игрок
+  ver=$(cd "$(dirname "$OUT")" && find src index.html -type f 2>/dev/null | sort | xargs cat 2>/dev/null | md5sum | cut -c1-8)
+  [ -n "$ver" ] && echo "window.WORMS_VERSION = '$ver';"
   case "${WORMS_UI:-}" in
     desktop|touch) echo "window.WORMS_UI = window.WORMS_UI || '$WORMS_UI';" ;;
   esac

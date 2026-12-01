@@ -14,7 +14,7 @@
  */
 import { createServer } from 'node:http';
 import { chromium } from 'playwright';
-import { checker, launchOptions } from './browser.mjs';
+import { checker, launchOptions, advancedMenu } from './browser.mjs';
 import { openDb } from '../server/db.mjs';
 import { createApp } from '../server/index.mjs';
 import { signInitData } from '../server/lib/telegram.js';
@@ -57,6 +57,7 @@ const pages = [];
 /** Страница «внутри Telegram»: подписанный initData, мост сети между двумя страницами. */
 async function tgPage(i, user, { gateOnly = false } = {}) {
   const page = await browsers[i].newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await advancedMenu(page);
   page.on('pageerror', (e) => errors.push(`[${i}] pageerror: ${e.message}`));
   page.on('console', (m) => {
     const t = m.text();
@@ -309,6 +310,7 @@ check('башня дня в Telegram: попытка в таблице, мест
   const tgOwned = await A.evaluate(() => (JSON.parse(localStorage.getItem('worms.skins.v1') ?? '{}').owned ?? []).sort().join());
   db.prepare('update player set name_key = ?, pass_hash = ? where id = ?').run('admin.site', hashPassword('pw-12345'), `tg${ADMIN}`);
   const W = await browsers[1].newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await advancedMenu(W);
   W.on('pageerror', (e) => errors.push(`[сайт] pageerror: ${e.message}`));
   await W.addInitScript(() => { globalThis.WORMS_TELEGRAM_ONLY = true; });
   await W.goto(URL, { waitUntil: 'domcontentloaded' });
@@ -336,6 +338,7 @@ check('башня дня в Telegram: попытка в таблице, мест
 {
   app.players.createWeb('exs', 'Экс', hashPassword('exs123'));
   const X = await browsers[1].newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await advancedMenu(X);
   X.on('pageerror', (e) => errors.push(`[сайт без tg] pageerror: ${e.message}`));
   await X.addInitScript(() => { globalThis.WORMS_TELEGRAM_ONLY = true; });
   await X.goto(URL, { waitUntil: 'domcontentloaded' });

@@ -33,6 +33,7 @@ import GameScene from './scenes/GameScene.js';
 import { initTelegram, startRoom, screenInsets, inTelegram, botLink } from './platform/telegram.js';
 import { apiBase, loggedIn, telegramLogin, syncMe, track, fetchShop, onAccountChange } from './net/server.js';
 import { applyUiClass } from './platform/device.js';
+import { installErrorReports } from './platform/report.js';
 import { mountSiteAuth, siteAuthStyles } from './ui/SiteAuth.js';
 import { prefetchServerSave, serverSaveRead } from './platform/cloud.js';
 import { syncAllClouds, resyncServerSave } from './platform/sync.js';
@@ -46,6 +47,8 @@ import { installI18n } from './i18n/index.js';
 globalThis.__BOOT?.mark('modules');   // все файлы src/ загрузились
 initTelegram();
 applyUiClass();
+// Ошибки после загрузки — на сервер (до меню их ловит журнал запусков)
+installErrorReports();
 // Английский — до того, как появится первый текст (экран входа тоже)
 installI18n(globalThis.Phaser);
 

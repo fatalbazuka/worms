@@ -12,6 +12,7 @@
  *     (таблица bonus — как подарки из админки): игра заберёт её сама, а
  *     бот напишет итог — кроме отписавшихся (/mute); сезон кончается в
  *     полночь, поэтому ночью (вне DAY_FROM–DAY_TO) итог приходит без звука;
+ *   — трём, кто привёл за сезон больше друзей (INVITE_PRIZES), — подарок;
  *   — рейтинг всех, кто играл, сжимается к 1000 вдвое: 1300 → 1150,
  *     800 → 900. Новичок догоняет, но верх остаётся верхом.
  *
@@ -46,6 +47,16 @@ export const LEAGUES = [
   { id: 'gold', name: 'Золото', min: 1250, coins: 150, boxes: 2 },
   { id: 'ruby', name: 'Рубин', min: 1400, coins: 200, boxes: 3 },
   { id: 'legend', name: 'Легенда', min: 1600, coins: 300, boxes: 4 },
+];
+
+/**
+ * Кто привёл больше друзей за сезон (друг считается, когда сыграл первый бой
+ * на рейтинг: bonus reason 'ref-play-host', shop.friendPlayed) — трём лучшим.
+ */
+export const INVITE_PRIZES = [
+  { boxes: 3, coins: 500 },
+  { boxes: 2, coins: 300 },
+  { boxes: 1, coins: 200 },
 ];
 
 /** Награда за место — сверх награды лиги. */
@@ -87,6 +98,15 @@ export function createSeasons({ db, notify = async () => null, post = () => {}, 
     gift: db.prepare(`insert into bonus (player_id, boxes, coins, skin, reason, ref, created_at)
                       values (?, ?, ?, null, 'season', ?, ?)`),
     titles: db.prepare('update player set titles = ? where id = ?'),
+    // Кто привёл больше друзей, сыгравших первый бой (shop.friendPlayed)
+    inviters: db.prepare(`select b.player_id as id, p.name, p.tg_id, p.remind, p.blocked_at, count(*) as n
+                          from bonus b join player p on p.id = b.player_id
+                          where b.reason = 'ref-play-host' and b.created_at >= ? and b.created_at < ? and p.banned_at is null
+                          group by b.player_id order by n desc, max(b.created_at) asc limit ?`),
+    myInvited: db.prepare(`select count(*) as n from bonus where player_id = ? and reason = 'ref-play-host'
+                             and created_at >= ? and created_at < ?`),
+    inviteGift: db.prepare(`insert into bonus (player_id, boxes, coins, skin, reason, ref, created_at)
+                            values (?, ?, ?, null, 'season-invite', ?, ?)`),
     reset: db.prepare(`update player set rating = cast(round(1000 + (rating - 1000) * ?) as integer), season_games = 0
                        where wins + losses > 0`),
     resetGames: db.prepare('update player set season_games = 0'),
@@ -129,7 +149,7 @@ export function createSeasons({ db, notify = async () => null, post = () => {}, 
    */
   function finish(s) {
     const t = now();
-    const prizes = [];
+    const prizes = [], invites = [];
     const ok = tx(db, () => {
       if (q.done.run(t, s.id).changes === 0) return false;
       q.ranked.all(MIN_GAMES).forEach((p, i) => {
@@ -146,6 +166,11 @@ export function createSeasons({ db, notify = async () => null, post = () => {}, 
         }
         if (p.tg_id) prizes.push({ id: p.id, rank, muted: !p.remind || p.blocked_at != null, ...r });
         if (rank === 1) post('season', p.id, `🏆 ${p.name} — чемпион сезона ${s.id}`);
+      });
+      q.inviters.all(s.starts_at, t, INVITE_PRIZES.length).forEach((p, i) => {
+        const r = INVITE_PRIZES[i];
+        q.inviteGift.run(p.id, r.boxes, r.coins, String(s.id), t);
+        if (p.tg_id) invites.push({ id: p.id, place: i + 1, n: p.n, muted: !p.remind || p.blocked_at != null, ...r });
       });
       q.reset.run(RESET);
       return true;
@@ -164,6 +189,12 @@ export function createSeasons({ db, notify = async () => null, post = () => {}, 
           + `${p.title ? `\nТитул: ${p.title}` : ''}${gift ? `\nНаграда: ${gift} — уже в игре.` : ''}`
           + '\n\nНовый сезон начался: рейтинг сжат к 1000 — самое время рвануть наверх.';
         await notify(p.id, text, { button: '🏆 Открыть рейтинг', params: '?top=1', silent }).catch(() => null);
+      }
+      for (const p of invites) {
+        if (p.muted) continue;
+        const text = `👥 Сезон ${s.id}: ты ${p.place}-й по приглашённым друзьям (${p.n})!`
+          + `\nНаграда: 🎁 ×${p.boxes}, +${p.coins} монет — уже в игре.`;
+        await notify(p.id, text, { silent }).catch(() => null);
       }
     })();
     return { season: s.id, rewarded: prizes.length };
@@ -185,6 +216,10 @@ export function createSeasons({ db, notify = async () => null, post = () => {}, 
       n: s.id, startsAt: s.starts_at, endsAt: s.ends_at, minGames: MIN_GAMES,
       leagues: LEAGUES.map(({ id, name, min, coins, boxes }) => ({ id, name, min, coins, boxes })),
       places: PLACES,
+      invite: {
+        prizes: INVITE_PRIZES,
+        top: q.inviters.all(s.starts_at, now() + 1, INVITE_PRIZES.length).map((p) => ({ name: p.name, n: p.n })),
+      },
     };
     if (meId) {
       const me = q.me.get(meId);
@@ -192,6 +227,7 @@ export function createSeasons({ db, notify = async () => null, post = () => {}, 
         const eligible = me.season_games >= MIN_GAMES;
         out.me = { games: me.season_games, eligible, rank: eligible ? q.above.get(MIN_GAMES, me.rating).n + 1 : null };
       }
+      out.invite.me = q.myInvited.get(meId, s.starts_at, now() + 1).n;
       const last = q.myResult.get(meId);
       if (last) {
         out.last = { n: last.season_id, rank: last.rank, rating: last.rating, league: last.league,

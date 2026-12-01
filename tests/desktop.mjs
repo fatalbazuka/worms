@@ -12,7 +12,7 @@
  *   node tests/desktop.mjs http://127.0.0.1:5173   (против уже поднятого сервера)
  */
 import { chromium } from 'playwright';
-import { checker, launchOptions } from './browser.mjs';
+import { checker, launchOptions, advancedMenu } from './browser.mjs';
 
 const URL = process.argv[2] || 'http://127.0.0.1:5173';
 
@@ -20,6 +20,7 @@ const { check, failures } = checker();
 
 const browser = await chromium.launch(launchOptions());
 const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
+await advancedMenu(page);
 const errors = [];
 const requests = [];
 page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));

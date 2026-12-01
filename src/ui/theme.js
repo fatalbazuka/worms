@@ -22,6 +22,9 @@
  *
  * HTML-окна (Overlay.js, SiteAuth.js) повторяют палитру и «девятку» ART в
  * CSS вручную: поменял вставки ART или цвет — проверь и их.
+ *
+ * Виды дощечек: wood (normal), orange (active), red (primary), blue, green
+ * — картинки; purple и yellow — их перекраска на лету (DERIVED).
  */
 
 export const UI = {
@@ -117,6 +120,10 @@ export const ART = {
   blue: ['ui_btn_blue', [46, 40, 46, 44]],
   red: ['ui_btn_red', [46, 40, 46, 44]],
   green: ['ui_btn_green', [46, 40, 46, 44]],
+  // Фиолетовая и жёлтая — не отдельные PNG, а перекраска синей и оранжевой
+  // (DERIVED ниже): карточкам главного нужно больше цветов, чем нарисовано
+  purple: ['ui_btn_purple', [46, 40, 46, 44]],
+  yellow: ['ui_btn_yellow', [46, 40, 46, 44]],
   panel: ['ui_panel', [50, 48, 50, 48]],
   chip: ['ui_chip', [44, 34, 44, 36]],
   groove: ['ui_progress', [34, 30, 34, 30]],
@@ -135,10 +142,57 @@ export const ART = {
  */
 const VARIANT_ART = { normal: 'wood', active: 'orange', primary: 'red' };
 
+/**
+ * Дощечки-перекраски: ключ → [исходная картинка, середина оттенка исходной
+ * (градусы), сдвиг оттенка, множитель яркости]. Перекрашиваются только
+ * пиксели около исходного оттенка — золотые заклёпки и тёмная кайма
+ * остаются как есть. Пиксели — вручную, без ctx.filter: его нет в старом
+ * Safari (Telegram на iPhone).
+ */
+const DERIVED = {
+  ui_btn_purple: ['ui_btn_blue', 190, 88, 0.92],
+  ui_btn_yellow: ['ui_btn_orange', 30, 16, 1.1],
+};
+
+/** Собрать перекрашенную дощечку один раз (DERIVED). @returns {boolean} есть ли она */
+function ensureDerived(scene, key) {
+  if (scene.textures.exists(key)) return true;
+  const d = DERIVED[key];
+  if (!d || !scene.textures.exists(d[0])) return false;
+  const [from, hue, shift, light] = d;
+  const img = scene.textures.get(from).getSourceImage();
+  const tex = scene.textures.createCanvas(key, img.width, img.height);
+  const ctx = tex.getContext();
+  ctx.drawImage(img, 0, 0);
+  const data = ctx.getImageData(0, 0, img.width, img.height);
+  const px = data.data;
+  for (let i = 0; i < px.length; i += 4) {
+    if (!px[i + 3]) continue;
+    const r = px[i] / 255, g = px[i + 1] / 255, b = px[i + 2] / 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b), c = max - min;
+    if (c < 0.08) continue;
+    let h = max === r ? ((g - b) / c) % 6 : max === g ? (b - r) / c + 2 : (r - g) / c + 4;
+    h = (h * 60 + 360) % 360;
+    const off = Math.abs(((h - hue + 540) % 360) - 180);
+    if (off > 40) continue;
+    // HSV → HSV со сдвигом оттенка и яркостью
+    const v = Math.min(1, max * light), s = c / max;
+    const nh = ((h + shift) % 360) / 60;
+    const k = (n) => (n + nh) % 6;
+    const f = (n) => v - v * s * Math.max(0, Math.min(k(n), 4 - k(n), 1));
+    px[i] = Math.round(f(5) * 255);
+    px[i + 1] = Math.round(f(3) * 255);
+    px[i + 2] = Math.round(f(1) * 255);
+  }
+  ctx.putImageData(data, 0, 0);
+  tex.refresh();
+  return true;
+}
+
 /** Есть ли рисованная деталь для вида (картинка могла не загрузиться). */
 export function hasArt(scene, variant) {
   const a = ART[VARIANT_ART[variant] ?? variant];
-  return Boolean(a && scene.textures.exists(a[0]));
+  return Boolean(a && (scene.textures.exists(a[0]) || ensureDerived(scene, a[0])));
 }
 
 /**
@@ -194,8 +248,8 @@ export function ensureButton(scene, key, w, h, variant = 'normal') {
   const ctx = tex.getContext();
   const x = pad, y = pad;
 
-  const tops = { normal: UI.panelTop, primary: UI.primaryTop, active: UI.activeTop };
-  const bottoms = { normal: UI.panelBottom, primary: UI.primaryBottom, active: UI.activeBottom };
+  const tops = { normal: UI.panelTop, primary: UI.primaryTop, active: UI.activeTop, purple: '#b07cf5', yellow: '#ffd84a' };
+  const bottoms = { normal: UI.panelBottom, primary: UI.primaryBottom, active: UI.activeBottom, purple: '#5b2fae', yellow: '#c98a0c' };
   const borders = { normal: UI.panelBorder, primary: UI.primaryBorder, active: UI.panelBorder };
 
   // Тень

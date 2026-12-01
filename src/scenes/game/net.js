@@ -14,12 +14,17 @@
  * рвёт; сцена при каждом create() заново вешает на неё свои колбэки. Форма
  * сообщений — забота net/protocol.js и net/session.js, не этого файла.
  * Дуэль по переписке — game/duelUi.js (там тоже this.net, но DuelSession).
+ * «Лобби» на 3–4 (match.partySeats) — тоже здесь: _setupParty берёт
+ * PartySession (net/party.js) из registry 'party', ждать ли ход — по
+ * net.drives(команда), обрыв решает сама сессия (команду ушедшего ведёт
+ * бот старшего), итог — без рейтинга, «Ещё раз» — у создателя (backToParty).
  */
 import { CFG, DEPTH } from '../../config.js';
 import { STATE } from '../../core/TurnManager.js';
 import { fallbackMatch } from '../../core/match.js';
 import { captureMove, applyMove, smoothable, lerpMove } from '../../net/protocol.js';
 import { NetSession } from '../../net/session.js';
+import { shareParty } from '../../net/invite.js';
 import { knock } from '../../net/lobby.js';
 import { randomRoom, copyText } from '../../net/transport.js';
 import { isCasualRoom, isTournamentRoom } from '../../net/rooms.js';
@@ -45,6 +50,7 @@ export const Net = {
     this.netLocal = false;
     const duel = this.match.mode === 'duel' ? this.registry.get('duel') : null;
     if (duel) { this._setupDuel(duel); return; }
+    if (this.match.partySeats) { this._setupParty(); return; }
     const room = startRoom();
     if (!room) return;
     this.room = room;
@@ -91,6 +97,34 @@ export const Net = {
       this.net = null;
       this.registry.set('net', null);
     });
+  },
+
+  /**
+   * «Лобби»: сессия уже поднята в комнате ожидания (menu/party.js) и
+   * живёт в registry 'party'. Нет её (вкладку перезагрузили посреди
+   * запуска) — бой без сети не имеет смысла, обратно в меню.
+   */
+  _setupParty() {
+    const party = this.registry.get('party');
+    if (!party || party.dead) { this.time.delayedCall(0, () => this.toMenu()); return; }
+    this.room = party.room;
+    this.net = party;
+    party.scene = this;
+    this.myTeam = party.myTeam;
+    party.onStatus = (text) => this._netStatus(text);
+    party.onDiverge = () => this.fx.banner('земля разошлась · синхронизирую', '#ffd166', 1600);
+    party.sceneReady = true;
+    this._netStatus('');
+    // Опоздал или перезапустился — партию целиком у того, кто в ней
+    if (!party.synced) party.requestSync();
+  },
+
+  /** Из итога «Лобби» — обратно в комнату ожидания, сессия остаётся. */
+  backToParty() {
+    this.net?.detachScene?.();
+    this.registry.set('seed', null);
+    this.registry.set('returnTo', 'party');
+    this.scene.start('Menu');
   },
 
   /**
@@ -208,6 +242,11 @@ export const Net = {
       this.rewatchBtn?.setVisible(this.net.canRewatch && !this.duelUi?.length);
       return;
     }
+    if (this.net.isParty) {
+      const [text, color] = this._partyStatus();
+      if (text !== this.netStatusText) this._netStatus(text, color);
+      return;
+    }
     const mine = this.turn.currentTeam === this.net.myTeam;
     let text = mine ? 'ваш ход' : 'ход соперника';
     let color = mine ? '#8ef0a0' : '#ffd166';
@@ -217,6 +256,20 @@ export const Net = {
       color = '#ff9a9a';
     }
     if (text !== this.netStatusText) this._netStatus(text, color);
+  },
+
+  /** Строка «чей ход» в «Лобби»: твой, имя игрока, бот; кто не в сети. */
+  _partyStatus() {
+    const net = this.net, cur = this.turn.currentTeam;
+    if (cur === net.myTeam && net.drives(cur)) return ['ваш ход', '#8ef0a0'];
+    if (cur === net.myTeam) return ['за тебя ходит бот · вернёшься со следующего хода', '#ffd166'];
+    if (net.peerLost) {
+      const left = Math.max(0, Math.ceil(net.constructor.GONE_AFTER - net.peerSilence));
+      return [`${net.nameOf(cur)} не в сети · ждём ${left} с`, '#ff9a9a'];
+    }
+    const seat = net.game?.seats?.[cur];
+    if (!seat) return ['ход бота', '#ffd166'];
+    return [net.drives(cur) || net.gone.has(seat.id) ? `ход: ${seat.name} (бот)` : `ход: ${seat.name}`, '#ffd166'];
   },
 
   /** Спарились (net/session.js): перезапускаем партию с общим зерном. */
@@ -241,6 +294,12 @@ export const Net = {
    * код друга (пусто — создаём свою) и перезаходит уже в комнату.
    */
   shareInvite() {
+    if (this.net?.isParty) {
+      shareParty(this.room).then((shared) => {
+        if (!shared) this.fx.banner(`ссылка скопирована · комната ${this.room}`, '#ffd166', 2600);
+      });
+      return null;
+    }
     if (this.room) {
       const link = this.inviteLink();
       // В Telegram зовём родным выбором контакта, снаружи — буфером обмена
@@ -322,6 +381,8 @@ export const Net = {
   holdForPeer() {
     const net = this.net;
     if (!net?.connected) return false;
+    // Лобби 3–4: ушедшего заменяет бот старшего (net/party.js), партию не отдаём
+    if (net.isParty) return true;
     if (net.peerLost && net.peerSilence >= CFG.NET_GONE) { this.onPeerGone(); return false; }
     return true;
   },
@@ -338,6 +399,8 @@ export const Net = {
     if (this.net.isDuel && this.net.phase === 'replay') return this.checkVictory() === null;
     // Ход соперника-бота разыгрывается здесь же — ждать некого
     if (this.net.isDuel && this.net.phase === 'botplay') return false;
+    // Лобби 3–4: ждём, если эту команду ведёт не это устройство
+    if (this.net.isParty) return !this.net.drives(this.turn.currentTeam) && this.checkVictory() === null;
     if (this.turn.currentTeam === this.net.myTeam) return false;
     return this.checkVictory() === null;
   },

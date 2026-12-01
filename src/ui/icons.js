@@ -100,6 +100,26 @@ const ICONS = {
     ctx.fillStyle = UI.text;
     ctx.fill();
   },
+  // Жук: «Сообщить о баге» (src/platform/report.js)
+  bug: (ctx, s) => {
+    stroke(ctx, s);
+    ctx.lineCap = 'round';
+    const c = s / 2;
+    ctx.beginPath();
+    ctx.ellipse(c, c + s * 0.06, s * 0.15, s * 0.2, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(c, c - s * 0.2, s * 0.08, Math.PI, 0);
+    ctx.moveTo(c, c - s * 0.14);
+    ctx.lineTo(c, c + s * 0.26);
+    for (const y of [-0.04, 0.08, 0.2]) {
+      ctx.moveTo(c - s * 0.15, c + s * y);
+      ctx.lineTo(c - s * 0.3, c + s * (y - 0.05));
+      ctx.moveTo(c + s * 0.15, c + s * y);
+      ctx.lineTo(c + s * 0.3, c + s * (y - 0.05));
+    }
+    ctx.stroke();
+  },
   // Смайлик: эмоции в бою
   emote: (ctx, s) => {
     stroke(ctx, s);

@@ -1,0 +1,221 @@
+/**
+ * «Лобби»: живой бой на 3–4 человека в комнате по коду, пустые места —
+ * боты «Боец», без рейтинга. Здесь — вход в режим (showCompany: создать
+ * комнату или войти по коду) и комната ожидания (showPartyRoom: код,
+ * кто зашёл, «Позвать», у создателя — число мест и «Начать»). Сам бой и
+ * сеть — net/party.js (PartySession), сцена боя — game/net.js _setupParty.
+ *
+ * Экспорт: PartyPart — методы для MenuScene.prototype (src/core/mixin.js).
+ * Зовут: карточка «Лобби 3–4» на главном и «Онлайн» (кнопка «👥 Лобби
+ * (3–4)») → showCompany, «по коду»
+ * (askCode: код ZP… → joinParty), ссылка-приглашение startapp=party_КОД
+ * или ?party=КОД (MenuScene._routeLink → joinParty), возврат из боя
+ * (RETURN_TO 'party' → showPartyRoom), тесты (createParty, joinParty,
+ * startParty, party, showPartyRoom).
+ *
+ * Подводные камни:
+ *   - сессия живёт в registry 'party' и переживает уход меню в бой; уйти
+ *     из комнаты («назад», «Выйти») — значит destroy (остальным bye);
+ *   - бой запускает сессия, когда создатель начал (party.launch, ставит
+ *     _openParty): сцена в этот миг может быть и меню, и боем (итог);
+ *   - комната перерисовывается целиком на каждое изменение состава
+ *     (party.onChange) — только пока открыт именно этот раздел.
+ */
+import { UI, font } from '../../ui/theme.js';
+import { TEAM_COLORS } from '../../config.js';
+import { partyOnlineMatch } from '../../core/match.js';
+import { isPartyRoom, randomPartyRoom } from '../../net/rooms.js';
+import { makeTransport } from '../../net/connect.js';
+import { PartySession, PARTY_MAX } from '../../net/party.js';
+import { shareParty } from '../../net/invite.js';
+import { askText } from '../../ui/Overlay.js';
+
+export class PartyPart {
+  /** Текущая сессия «Лобби» или null. */
+  get party() {
+    const p = this.registry.get('party');
+    return p && !p.dead ? p : null;
+  }
+
+  /**
+   * Вход в режим: создать свою комнату или войти по коду друга. Отсюда же
+   * — в уже открытую комнату (если из неё не выходили).
+   */
+  showCompany() {
+    if (this.party) { this.showPartyRoom(); return; }
+    this.section = this.showCompany;
+    this._clear();
+    this._title('👥 Лобби', 'бой на 3–4 · каждый со своего телефона');
+    const cx = this.W / 2;
+    const w = Math.min(this.W - 64, 560);
+    this._button('party-create', cx, 236, 'Создать комнату', 'получишь код для друзей',
+      () => this.createParty(), { w, h: 104, variant: 'primary', titleSize: 32, hintSize: 26 });
+    this._button('party-join', cx, 362, 'Войти по коду', 'код — у того, кто создал',
+      () => this.askPartyCode(), { w, h: 104, titleSize: 32, hintSize: 26 });
+    this.items.push(this.add.text(cx, 448,
+      ['Пустые места займут боты.', 'Вылетел — доиграет бот.'],
+      font(this.fz(this.fs(13)), 700, UI.textDim)).setOrigin(0.5, 0).setAlign('center').setLineSpacing(6));
+    // С главного (карточка «Лобби») — внизу вкладки, возврат — «Играть»
+    this._tabs('battle');
+  }
+
+  /** Окно с кодом «Лобби». */
+  askPartyCode() {
+    askText({
+      title: 'Войти в лобби', label: 'Код комнаты', placeholder: 'например, ZPK7QX2',
+      maxLength: 10, upper: true, okText: 'Войти',
+      validate: (v) => (isPartyRoom(v) ? null : 'код лобби — ZP и ещё пять знаков'),
+    }).then((code) => { if (code) this.joinParty(code); });
+  }
+
+  /** Своя комната: случайный код, я — создатель. */
+  createParty() {
+    return this._openParty(randomPartyRoom(), true);
+  }
+
+  /** Войти в чужую комнату по коду (вручную или по ссылке). */
+  joinParty(code) {
+    return this._openParty(String(code).toUpperCase(), false);
+  }
+
+  /** Создатель жмёт «Начать». @returns {boolean} */
+  startParty() {
+    return this.party?.startGame() ?? false;
+  }
+
+  /**
+   * Поднять сессию комнаты (или взять уже открытую) и показать комнату.
+   * Другая комната открыта — из неё уходим.
+   */
+  async _openParty(room, host) {
+    let party = this.party;
+    if (party && party.room !== room) { party.destroy(); party = null; this.registry.set('party', null); }
+    if (!party) {
+      this.partyNote = 'подключаемся…';
+      this.partyPending = room;
+      this.showPartyRoom();
+      let transport;
+      try {
+        transport = await makeTransport();
+      } catch (e) {
+        console.warn('[лобби 3–4] сеть недоступна', e);
+        this.partyNote = 'сеть недоступна — попробуй ещё раз';
+        if (this.section === this.showPartyRoom) this.showPartyRoom();
+        return null;
+      }
+      party = new PartySession(transport, room, { host });
+      party.launch = this._partyLauncher();
+      this.registry.set('party', party);
+      try {
+        await party.start();
+      } catch (e) {
+        console.warn('[лобби 3–4] не подключились', e);
+        party.destroy();
+        this.registry.set('party', null);
+        this.partyNote = 'сеть недоступна — попробуй ещё раз';
+        if (this.section === this.showPartyRoom) this.showPartyRoom();
+        return null;
+      }
+      this.partyNote = '';
+      this.partyPending = null;
+    }
+    party.onChange = () => { if (this.section === this.showPartyRoom) this.showPartyRoom(); };
+    if (this.scene.isActive()) this.showPartyRoom();
+    return party;
+  }
+
+  /**
+   * Запуск боя по описанию партии из сессии. Живёт дольше меню (зовётся и
+   * с экрана итога), поэтому ходит через Phaser.Game, а не через эту сцену.
+   */
+  _partyLauncher() {
+    const game = this.game;
+    return () => {
+      const party = game.registry.get('party');
+      if (!party?.game || party.myTeam === null) return;
+      game.registry.set('match', partyOnlineMatch(party.game, party.room, party.myTeam));
+      game.registry.set('seed', party.game.seed);
+      game.registry.set('forceBiome', null);
+      party.sceneReady = false;
+      const sm = game.scene;
+      if (sm.isActive('Game')) sm.getScene('Game').scene.restart();
+      else if (sm.isActive('Menu')) sm.getScene('Menu').scene.start('Game');
+      else sm.start('Game');
+    };
+  }
+
+  /** Уйти из комнаты: остальным — bye, назад к «Лобби». */
+  _leaveParty() {
+    this.party?.destroy();
+    this.registry.set('party', null);
+    this.partyPending = null;
+    this.showCompany();
+  }
+
+  /** Комната ожидания: код, «Позвать», места, у создателя — число мест и «Начать». */
+  showPartyRoom() {
+    const party = this.party;
+    if (!party && !this.partyPending) { this.showCompany(); return; }
+    this.section = this.showPartyRoom;
+    this._clear();
+    const room = party?.room ?? this.partyPending;
+    const host = Boolean(party?.host);
+    this._title('👥 Лобби', 'без рейтинга · пустые места — боты «Боец»');
+    const cx = this.W / 2;
+    const w = Math.min(this.W - 64, 560);
+
+    this.items.push(this.add.text(cx, 146, room, font(this.fz(56), 800, UI.accent)).setOrigin(0.5, 0));
+    this.items.push(this.add.text(cx, 212, 'код для друзей', font(this.fz(this.fs(12)), 700, UI.textDim)).setOrigin(0.5, 0));
+    this._button('party-invite', cx, 268, 'Позвать', 'ссылка в чат — друзья зайдут прямо сюда', () => {
+      shareParty(room).then((shared) => {
+        if (shared || this.copiedLabel || this.section !== this.showPartyRoom) return;
+        this.copiedLabel = this.add.text(cx, 304, 'ссылка скопирована', font(this.fz(this.fs(12)), 700, '#8ef0a0')).setOrigin(0.5, 0);
+        this.items.push(this.copiedLabel);
+      });
+    }, { w, h: 64, variant: 'primary' });
+
+    // Места: люди по порядку прихода, дальше — боты до выбранного числа
+    const people = party?.people() ?? [];
+    const n = Math.max(party?.n ?? 3, Math.min(PARTY_MAX, people.length));
+    const top = 330, step = this.portrait ? 50 : 44;
+    for (let i = 0; i < n; i++) {
+      const y = top + i * step;
+      const p = people[i];
+      const x = cx - w / 2 + 30;
+      this.items.push(this.add.circle(x, y + 16, 12, TEAM_COLORS[i]).setStrokeStyle(2, 0x0b1018));
+      if (p) {
+        const sheet = this._skinSheet(p.skin);
+        if (this.textures.exists(sheet)) {
+          this.items.push(this.add.sprite(x + 42, y + 34, sheet, 0).setOrigin(0.5, 0.92).setScale(0.4).setFlipX(true));
+        }
+        const tags = [p.me ? 'ты' : '', p.host ? 'создатель' : '', p.gone ? 'не в сети' : ''].filter(Boolean).join(' · ');
+        this.items.push(this.add.text(x + 74, y + 4, p.name, font(this.fz(this.fs(16)), 800, p.me ? UI.accent : UI.text)).setOrigin(0, 0));
+        if (tags) this.items.push(this.add.text(cx + w / 2 - 10, y + 8, tags, font(this.fz(this.fs(11)), 700, UI.textDim)).setOrigin(1, 0));
+      } else {
+        this.items.push(this.add.text(x + 74, y + 4, '🤖 бот «Боец»', font(this.fz(this.fs(15)), 700, UI.textDim)).setOrigin(0, 0));
+      }
+    }
+
+    const yb = top + n * step + 30;
+    if (!party) {
+      this.items.push(this.add.text(cx, yb, this.partyNote || 'подключаемся…', font(this.fz(this.fs(14)), 800, UI.accent)).setOrigin(0.5, 0));
+    } else if (host) {
+      const bw = (w - 14) / 2;
+      const humans = people.length;
+      this._button('party-n3', cx - bw / 2 - 7, yb, '3 места', '', () => party.setSeats(3),
+        { w: bw, h: 48, titleSize: 20, variant: n === 3 ? 'active' : 'normal', enabled: humans <= 3 });
+      this._button('party-n4', cx + bw / 2 + 7, yb, '4 места', '', () => party.setSeats(4),
+        { w: bw, h: 48, titleSize: 20, variant: n === 4 ? 'active' : 'normal' });
+      this._button('party-start', cx, yb + 74, 'Начать',
+        party.canStart ? `людей: ${humans} · ботов: ${n - humans}` : 'нужно хотя бы двое — позови друзей',
+        () => this.startParty(), { w, h: 76, variant: 'primary', enabled: party.canStart });
+    } else {
+      const text = party.full ? 'комната заполнена — мест больше нет'
+        : party.game && !party.game.over && party.myTeam === null ? 'бой уже идёт — сыграешь в следующем'
+          : !people.some((p) => p.me) ? 'ищем создателя комнаты…'
+            : 'ждём, когда создатель начнёт…';
+      this.items.push(this.add.text(cx, yb, text, font(this.fz(this.fs(15)), 800, UI.accent)).setOrigin(0.5, 0));
+    }
+    this._back(() => this._leaveParty());
+  }
+}

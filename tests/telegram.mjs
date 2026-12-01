@@ -18,7 +18,7 @@
  *     и кнопка пропадает, когда иконка стоит.
  */
 import { chromium } from 'playwright';
-import { checker, launchOptions, waitGame, waitMenu, watchErrors } from './browser.mjs';
+import { checker, launchOptions, waitGame, waitMenu, watchErrors, advancedMenu } from './browser.mjs';
 
 const URL = process.argv[2] || 'http://127.0.0.1:5173';
 
@@ -36,6 +36,7 @@ async function openPage({ startParam = null, cloud = {}, local = null, viewport,
     viewport: viewport ?? { width: 932, height: 430 },   // iPhone в ландшафте
     hasTouch: true,
   });
+  await advancedMenu(page);
   watchErrors(page, errors);
   await page.route('**/telegram-web-app.js', (r) => r.abort());
 

@@ -13,7 +13,7 @@
  * протокола не нужен — сессия про транспорт ничего не знает.
  */
 import { chromium } from 'playwright';
-import { checker, launchOptions, waitGame, watchErrors } from './browser.mjs';
+import { checker, launchOptions, waitGame, watchErrors, advancedMenu } from './browser.mjs';
 
 const URL = process.argv[2] || 'http://127.0.0.1:5173';
 const ROOM = 'TESTRM';
@@ -33,6 +33,7 @@ for (let i = 0; i < 2; i++) {
   const page = await browsers[i].newPage({
     viewport: { width: 1280, height: 720 }, hasTouch: true,
   });
+  await advancedMenu(page);
   watchErrors(page, errors, `[${i}] `);
   page.on('console', (m) => {
     if (m.text().startsWith('[net] состояние разошлось')) errors.push(`[${i}] ${m.text()}`);

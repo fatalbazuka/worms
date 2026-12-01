@@ -70,7 +70,7 @@ const enOf = (from) => {
  * @param {object|null} o.shop server/shop.mjs: что у игрока уже куплено (проверка перед оплатой)
  */
 export function createBot({ db, api, players, tournaments, analytics = null, admin: adminPanel = null, adminIds = new Set(), publicUrl = '',
-  tz = 'Europe/Moscow', now = () => Date.now(), log = console, appName = '', promos = null, duels = () => null, bootlog = null,
+  tz = 'Europe/Moscow', now = () => Date.now(), log = console, appName = '', promos = null, duels = () => null, bootlog = null, reports = null,
   simbots = () => null, seasons = () => null, shop = null }) {
   let username = '';
   const appUrl = (params = '') => (publicUrl ? `${publicUrl.replace(/\/+$/, '')}/${params}` : '');
@@ -121,7 +121,7 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
     return at;
   }
 
-  const adminCommand = createAdminCommands({ db, players, tournaments, analytics, adminPanel, promos, bootlog, payments,
+  const adminCommand = createAdminCommands({ db, players, tournaments, analytics, adminPanel, promos, bootlog, reports, payments,
     simbots, seasons, publicUrl, send, playButton, fmtTime, parseStart });
 
   /**
@@ -191,11 +191,18 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
     '/id': ({ chat, en, from }) => send(chat, en ? `Your id: ${from.id}. The admin needs it to give you a website login.`
       : `Твой id: ${from.id}. Его спросит админ, чтобы выдать вход на сайт.`),
     '/help': ({ chat, en, admin }) => send(chat, (en
-      ? '/stats — your stats\n/top — top 10\n/tours — tournaments\n/promo CODE — activate a promo code\n/id — your id\n/mute — no reminders, friend or duel messages\n/unmute — turn them back on'
-      : '/stats — статистика\n/top — топ-10\n/tours — турниры\n/promo КОД — активировать промокод\n/id — твой id'
+      ? '/stats — your stats\n/top — top 10\n/tours — tournaments\n/promo CODE — activate a promo code\n/bug text — report a bug\n/id — your id\n/mute — no reminders, friend or duel messages\n/unmute — turn them back on'
+      : '/stats — статистика\n/top — топ-10\n/tours — турниры\n/promo КОД — активировать промокод\n/bug текст — сообщить о баге\n/id — твой id'
       + '\n/mute — не писать о серии, друзьях и дуэлях\n/unmute — снова писать'
       + '\n\n⚔️ Позвать друга на дуэль: в чате с ним напиши @' + (username || 'бот') + ', нажми пробел и выбери карточку.')
       + (admin ? `\n\n${ADMIN_HELP}` : ''), playAndInvite(en)),
+    // Жалоба: текст после /bug — админу (server/reports.mjs)
+    '/bug': ({ chat, me, en, args }) => {
+      if (!reports) return undefined;
+      if (!args.length) return send(chat, en ? 'Describe the bug: /bug what happened' : 'Опиши, что случилось: /bug текст');
+      const r = reports.bug({ text: args.join(' '), screen: 'бот' }, me);
+      return send(chat, r.ok ? (en ? '🐞 Thanks! The developer got it.' : '🐞 Спасибо! Разработчик уже получил.') : `❌ ${r.error}`);
+    },
     '/promo': ({ chat, me, en, args }) => {
       if (!promos) return undefined;
       if (!args[0]) return send(chat, en ? 'Usage: /promo CODE' : 'Напиши так: /promo КОД', play(en));
@@ -313,6 +320,7 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
       { command: 'top', description: 'Топ-10 по рейтингу' },
       { command: 'tours', description: 'Турниры' },
       { command: 'mute', description: 'Не писать о серии и друзьях' },
+      { command: 'bug', description: 'Сообщить о баге' },
     ];
     await api.call('setMyCommands', { commands: base });
     await api.call('setMyCommands', {
@@ -323,6 +331,7 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
         { command: 'top', description: 'Top 10 by rating' },
         { command: 'tours', description: 'Tournaments' },
         { command: 'mute', description: 'No reminders or friend messages' },
+        { command: 'bug', description: 'Report a bug' },
       ],
     });
     // Описание бота: видно до нажатия «Старт» и в каталогах
@@ -340,7 +349,8 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
           { command: 'settle', description: 'Решить спорный матч' },
           { command: 'stars', description: 'Звёзды' },
           { command: 'metrics', description: 'Статистика игры' },
-          { command: 'boot', description: 'Запуски: где застревают' }],
+          { command: 'boot', description: 'Запуски: где застревают' },
+          { command: 'errors', description: 'Ошибки и жалобы' }],
       });
     }
     if (!hooked) { log.warn?.('[bot] вебхук не поставлен — повторю позже'); return false; }

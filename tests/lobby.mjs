@@ -13,7 +13,7 @@
  * проверяется логика лобби, а не транспорт.
  */
 import { chromium } from 'playwright';
-import { checker, launchOptions, waitMenu, watchErrors } from './browser.mjs';
+import { checker, launchOptions, waitMenu, watchErrors, advancedMenu } from './browser.mjs';
 
 const URL = process.argv[2] || 'http://127.0.0.1:5173';
 const LAG = 40;
@@ -30,6 +30,7 @@ const pages = [];
 
 for (let i = 0; i < 2; i++) {
   const page = await browsers[i].newPage({ viewport: { width: 1280, height: 720 } });
+  await advancedMenu(page);
   watchErrors(page, errors, `[${i}] `);
 
   // Транспорт общий на все каналы: лобби и партия разведены по комнате,

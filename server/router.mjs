@@ -35,6 +35,8 @@ export const TOO_MANY_TRIES = 'слишком много попыток, под�
  *   boot  — 30 отчётов о запуске за 10 минут с адреса: /api/boot без входа, а живой
  *           запуск шлёт 1–3 отчёта; сверх лимита отчёт молча не пишется (иначе
  *           общим лимитом записи с одного адреса можно было писать ~250 МБ в сутки).
+ *   report — 30 отчётов об ошибках за 10 минут с адреса (/api/report без входа:
+ *           игра сама шлёт не больше 20 за запуск), bug — 5 жалоб за 10 минут.
  * check(bucket, key, message) — засчитать событие или бросить 429.
  */
 export function createLimits({ loginLimit = 10 } = {}) {
@@ -46,6 +48,8 @@ export function createLimits({ loginLimit = 10 } = {}) {
     duel: limiter(20, 3600_000),
     tg: limiter(30, 600_000),
     boot: limiter(30, 600_000),
+    report: limiter(30, 600_000),
+    bug: limiter(5, 600_000),
   };
   return {
     ...buckets,

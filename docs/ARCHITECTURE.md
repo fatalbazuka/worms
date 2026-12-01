@@ -33,8 +33,8 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | scenes/MenuScene.js + menu/ | одна сцена на всё вне боя; разделы — методы `showXxx` |
 | scenes/GameScene.js + game/ | сцена боя для всех режимов: хотсит, бот, кампании, сеть, дуэль |
 
-**menu/**: `widgets` (кнопки, вкладки, плашки — общие кирпичи), `root` (главная «Бой»),
-`duels` (дуэли по переписке), `online` (лобби и бой вживую), `rating` (топ, турниры),
+**menu/**: `widgets` (кнопки, вкладки, плашки, кегль `fz`/`tMin` — общие кирпичи), `root` (главная «Играть»: простая — боец, «Дуэль · Бот · Лобби» и «ИГРАТЬ»; расширенная — шапка и карточки режимов),
+`duels` (дуэли по переписке), `online` (лобби и бой вживую), `party` («Лобби» на 3–4), `rating` (топ, турниры),
 `season` (сезон и лента), `progress` (уровень, «Дорога наград», достижения), `shop` (скины,
 коробки, украшения), `modes` (режимы, «Подъём», испытания, «Башня дня»), `account` (профиль
 и окна), `legacy` (экраны только для тестов), `format` (склонения и подписи).
@@ -88,6 +88,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | Файл | Роль |
 |---|---|
 | net/session.js | живой бой на двоих: рукопожатие, ходы, снимки, переподключение |
+| net/party.js | «Лобби»: живой бой на 3–4 по коду, комната ожидания, ходы ботов у «старшего», замена ушедшего ботом |
 | net/protocol.js | снимок и применение состояния, команды хода |
 | net/hash.js | свёртки `stateHash`/`turnHash` — **формат заморожен** |
 | net/playback.js | очередь и проигрывание ходов соперника (джиттер-буфер по времени отправителя) |
@@ -106,6 +107,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | platform/cloud.js, sync.js | облако Telegram и копия на сервере; свод всех хранилищ |
 | platform/{achievements,ascent,challenges,cosmetics,daily,dailytower,levels,skins}.js | хранилища прогресса `worms.*.vN` |
 | platform/device.js | интерфейс для мыши или для пальцев |
+| platform/menu.js | главная простая или расширенная, режим «ИГРАТЬ» (`worms.menu.v1`) |
 | platform/story.js, clip.js | сторис и клипы |
 | platform/{league,onboard,path,nextgoal}.js | лиги, первые шаги, «Путь новичка», ближайшая цель |
 | audio/Sfx.js, Voice.js | звуки (синтез WebAudio), голоса смайликов |
@@ -138,7 +140,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 
 * **tests/** — `run.mjs` поднимает сервер и гоняет наборы. Без браузера: `match`, `terrain`,
   `server`, `api`, `weapons`. В Chromium: `smoke` (игровой цикл), `desktop` (мышь и клавиатура),
-  `single` (меню и бот), `net` и `lobby` (два браузера), `tower`, `supabase`, `telegram` и `tgapp`
+  `single` (меню и бот), `net` и `lobby` (два браузера), `party` (три браузера, «Лобби»), `tower`, `supabase`, `telegram` и `tgapp`
   (поддельный Telegram), `duel` (дуэли по переписке). Общие хелперы — tests/browser.mjs.
 * **tools/** — `passability.mjs` (проходимость башен), `sim/` (бои ботов, кривая «Подъёма»,
   замеры, общий harness), `build.mjs` (dist/ без Docker), `build_*.py` (сборка ассетов),

@@ -11,6 +11,7 @@ import { isTowerRoom } from '../net/rooms.js';
  * хотсит, ровно как было до всяких меню.
  *
  * ЭКСПОРТЫ — фабрики описаний: HOTSEAT, quickMatch, towerMatch, partyMatch,
+ * partyOnlineMatch (живая «Лобби», net/party.js),
  * rookieMatch, tutorialMatch, campaignMatch, dailySeed/dailyMatch,
  * ascentMatch, challengeMatch, onlineMatch, fallbackMatch; QUICK_OPTIONS.
  * Зовут: MenuScene, BootScene (onlineMatch), GameScene (fallbackMatch,
@@ -31,7 +32,10 @@ import { isTowerRoom } from '../net/rooms.js';
  *   monsters  — { slime, cactus } (только башня); boss (true | id босса |
  *               false), bossHp; affixes (null — по виду башни, [] — нет);
  *   missionId / challengeId / ascentId / day / duelId — откуда бой;
- *   tutorial, party, fallback — флаги особых режимов.
+ *   tutorial, party, fallback — флаги особых режимов;
+ *   partyRoom, partySeats, partyTeam — живая «Лобби»: код комнаты,
+ *               места [{id,name,skin,cos}|null] (null — бот) и своё место
+ *               этого клиента (только вид: скины, «моя команда» до сессии).
  * Вложенные объекты (flood, ammo) бывают общими с данными кампаний —
  * описание не менять на месте, только копией.
  *
@@ -126,6 +130,27 @@ export function partyMatch(seats = ['human', 'human', 'human']) {
       ? { worms: 2, control: 'human' }
       : { worms: 2, control: 'bot', level: s })),
     rules: { ...m.rules, flood: { after: 4 * n, step: 85 } },
+  };
+}
+
+/**
+ * Живая «Лобби» по коду (net/party.js): правила «Вечеринки» на 3–4
+ * команды, но каждый человек — со своего телефона, пустые места — боты
+ * «Боец». mode 'online': арсенал как с человеком, бой без рейтинга (код
+ * комнаты на «Z»). Описание у всех клиентов одно и то же, кроме partyTeam —
+ * его сцена берёт только для вида.
+ * @param {{seed:number, seats:Array<object|null>}} game — что разослал создатель
+ */
+export function partyOnlineMatch(game, room, myTeam) {
+  const seats = game.seats.map((s) => (s ? 'human' : 'fighter'));
+  const m = partyMatch(seats);
+  return {
+    ...m,
+    mode: 'online',
+    seed: game.seed,
+    partyRoom: room,
+    partySeats: game.seats.map((s) => (s ? { ...s } : null)),
+    partyTeam: myTeam,
   };
 }
 

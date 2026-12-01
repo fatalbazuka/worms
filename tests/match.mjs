@@ -214,11 +214,12 @@ check('один в лобби никого не находит', findMatch(p('a'
 {
   const K = await import('../src/core/skins.js');
   const D = await import('../src/core/daily.js');
-  const { SKIN_IDS, CHAPTER_SKIN_IDS, PROMO_SKIN_IDS } = await import('../server/shop.mjs');
+  const { SKIN_IDS, CHAPTER_SKIN_IDS, PROMO_SKIN_IDS, SKIN_RARITY } = await import('../server/shop.mjs');
   check('сервер и игра знают одни и те же скины',
     SKIN_IDS.join() === K.SKINS.filter((x) => x.id !== K.DEFAULT_SKIN && !x.chapter && !x.promo).map((x) => x.id).join()
       && CHAPTER_SKIN_IDS.join() === K.SKINS.filter((x) => x.chapter).map((x) => x.id).join()
-      && PROMO_SKIN_IDS.join() === K.SKINS.filter((x) => x.promo).map((x) => x.id).join(), SKIN_IDS.join());
+      && PROMO_SKIN_IDS.join() === K.SKINS.filter((x) => x.promo).map((x) => x.id).join()
+      && SKIN_IDS.every((id) => SKIN_RARITY[id] === K.SKIN_BY_ID[id].rarity), SKIN_IDS.join());
 
   const phone = { owned: ['classic', 'ice'], equipped: 'ice', boxes: 1, claimed: ['m0'], paidSeen: 0 };
   const cloud = { owned: ['classic', 'devil'], equipped: 'devil', boxes: 3, claimed: ['m2'], paidSeen: 5 };

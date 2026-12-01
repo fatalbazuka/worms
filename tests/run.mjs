@@ -51,7 +51,7 @@ console.log(`игра и API на http://127.0.0.1:${port}\n`);
 
 // Наборы: все (npm test, перед PR), быстрый (npm run test:quick — после
 // каждой правки) или перечисленные: node tests/run.mjs single net
-const ALL = ['match', 'terrain', 'server', 'api', 'weapons', 'smoke', 'desktop', 'single', 'net', 'tower', 'lobby',
+const ALL = ['match', 'terrain', 'server', 'api', 'weapons', 'smoke', 'desktop', 'single', 'net', 'party', 'tower', 'lobby',
   'supabase', 'telegram', 'tgapp', 'duel'];
 // Быстрые: без браузера или с коротким браузерным прогоном, всё вместе — пара минут
 const QUICK = ['match', 'terrain', 'server', 'api', 'weapons', 'smoke'];

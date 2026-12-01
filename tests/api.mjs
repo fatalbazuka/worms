@@ -733,6 +733,7 @@ check('«твой ход» бот не пишет', !calls('sendMessage').some((
   clock = Date.UTC(2026, 10, 20, 10, 0);            // 13:00 МСК — днём бот пишет со звуком
   const A = await login(7001, 'Хозяин'), B = await login(7002, 'Гость', { start_param: 'ref_7001' });
   const C = await login(7003, 'Чужой');
+  await call('GET', '/api/season', null, A.token);   // сезон идёт с этой минуты: в нём — приведённые друзья
   const msgsTo = (tg) => calls('sendMessage').filter((m) => m.params.chat_id === tg);
   // Ход как его шлёт игра: приказы для показа и снимок итога — очередь у соперника
   const turn = (n, extra = {}) => ({ turn: n, cmds: [{ k: 'shot', at: 900, cmd: { type: 'shot', turn: n, worm: 0, vx: 300, vy: -200 } }],
@@ -819,6 +820,19 @@ check('«твой ход» бот не пишет', !calls('sendMessage').some((
   check('три пропуска подряд — поражение; итог бот пишет обоим',
     t3.lost === 1 && d.status === 'finished' && d.winner === 1 && d.reason === 'timeout'
       && /проиграна/.test(finA) && /Победа в дуэли против Хозяин/.test(finB), `${d.status} ${d.reason} | ${finA} | ${finB}`);
+  {
+    // Гость пришёл по ссылке Хозяина и доиграл первый бой — обоим по скину, один раз
+    await new Promise((res) => setTimeout(res, 100));
+    const gifts = ddb.prepare("select player_id, skin, boxes, reason from bonus where reason like 'ref-play-%' order by reason").all();
+    const shopB = (await call('GET', '/api/shop', null, B.token)).data;
+    const season = (await call('GET', '/api/season', null, A.token)).data.season;
+    const gotMsg = msgsTo(7001).some((m) => /сыграл первый бой — тебе скин/.test(m.params.text))
+      && msgsTo(7002).some((m) => /Первый бой сыгран/.test(m.params.text));
+    check('друг сыграл первый бой: обоим по скину и сообщение; в сезоне счёт приведённых',
+      gifts.length === 2 && gifts.every((g) => g.skin) && shopB.owned.skins.includes(gifts[0].skin) && gotMsg
+        && season.invite?.me === 1 && season.invite.top[0]?.name === 'Хозяин',
+      `${JSON.stringify(gifts)} ${gotMsg} ${JSON.stringify(season.invite)}`);
+  }
 
   // Ссылкой: чужой принимает по коду после первого хода; потом с ним можно реванш
   const link = (await call('POST', '/api/duels', { link: true }, A.token)).data.duel;
@@ -988,6 +1002,37 @@ check('«твой ход» бот не пишет', !calls('sendMessage').some((
   check('/boot у админа', /Запуски за 24 ч/.test(calls('sendMessage').at(-1)?.params.text ?? ''));
   await hook({ message: { from: { id: 3 }, chat: { id: 3, type: 'private' }, text: '/boot' } });
   check('/boot не админу не показывается', !/Запуски/.test(calls('sendMessage').at(-1)?.params.text ?? ''));
+}
+
+// --- мониторинг: ошибка игры и рассинхрон без входа, жалоба — сразу админу, /errors — сводка ---
+{
+  const postR = (path, b, t) => fetch(`${base}/api${path}`, { method: 'POST',
+    headers: { 'content-type': 'application/json', ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: JSON.stringify(b) });
+  const T = (await call('POST', '/api/telegram', { initData: await signed({ id: 4301, first_name: 'Тестер' }) })).data?.token;
+  const e1 = await (await postR('/report', { kind: 'error', message: 'TypeError: x is undefined @ src/a.js:10:5', version: 'abc12345', screen: 'бой duel · ход 3' }, T)).json();
+  await postR('/report', { kind: 'error', message: 'TypeError: x is undefined @ src/a.js:11:7', version: 'abc12345' });
+  const junk = await (await postR('/report', { kind: 'hack', message: 'x' })).json();
+  await postR('/report', { kind: 'desync', message: 'дуэль: состояние разошлось', detail: { duel: 5, turn: 7 } }, T);
+  const before = calls('sendMessage').length;
+  const bug = await postR('/bug', { text: 'пропал мой ход в дуэли', version: 'abc12345', screen: 'меню showDuels' }, T);
+  const empty = await postR('/bug', { text: ' ' }, T);
+  const toAdmin = calls('sendMessage').slice(before).filter((m) => m.params.chat_id === ADMIN).map((m) => m.params.text).join(' | ');
+  await hook({ message: { from: { id: 4301 }, chat: { id: 4301, type: 'private' }, text: '/bug кнопка не нажимается' } });
+  const thanks = calls('sendMessage').at(-1)?.params.text ?? '';
+  await hook({ message: { from: { id: ADMIN }, chat: { id: ADMIN, type: 'private' }, text: '/errors' } });
+  const sum = calls('sendMessage').at(-1)?.params.text ?? '';
+  check('мониторинг: ошибки склеиваются, мусор отброшен, жалоба сразу админу с экраном и ошибками, /bug, /errors',
+    e1.ok === true && junk.ok === false && bug.status === 200 && empty.status === 400
+      && /Жалоба от Тестер/.test(toAdmin) && /пропал мой ход/.test(toAdmin) && /меню showDuels/.test(toAdmin) && /x is undefined/.test(toAdmin)
+      && /Спасибо/.test(thanks) && /2× \(1 игр\.\) TypeError/.test(sum) && /Рассинхрон/.test(sum) && /жалоб 2/.test(sum),
+    `${toAdmin.slice(0, 200)} || ${sum.slice(0, 300)}`);
+  // Ошибка сервера: админу одно сообщение, а не по штуке на ошибку
+  const b2 = calls('sendMessage').length;
+  app.reports.serverError('GET /api/x', new Error('boom'));
+  app.reports.serverError('GET /api/x', new Error('boom'));
+  await new Promise((res) => setTimeout(res, 300));        // сообщение уходит в Telegram без ожидания
+  const alerts = calls('sendMessage').slice(b2).filter((m) => /Ошибки сервера/.test(m.params.text));
+  check('ошибки сервера: админу одно оповещение на пачку', alerts.length === 1, String(alerts.length));
 }
 
 // --- игроки-боты: заводятся, играют между собой, вызывают человека, их ход разыгрывает соперник ---

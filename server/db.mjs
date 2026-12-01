@@ -31,6 +31,7 @@
  *   save_kv      player_id*+key* — прогресс игры строкой JSON (server/saves.mjs)
  *   promo, promo_use (code*, player_id*) — промокоды
  *   duel, duel_turn (duel_id*, n*) — дуэли по переписке (server/duels.mjs)
+ *   client_report мониторинг: ошибки игры, рассинхрон, жалобы, ошибки сервера (server/reports.mjs)
  *   friend_ping  журнал сообщений бота с лимитами: kind overtake|duel|duel_turn|rival
  *   room_owner   кто позвал в комнату башни (server/bot/rooms.mjs)
  *   boot_log     журнал запусков страницы; broadcast — рассылки админа
@@ -462,6 +463,24 @@ const MIGRATIONS = [
   // коду (shop.PROMO_SKIN_IDS). Если админ уже завёл такой код — не трогаем
   `
   insert or ignore into promo (code, skin, created_at) values ('skipper95', 'penguin', cast(strftime('%s','now') as integer) * 1000);
+  `,
+  // 26: мониторинг багов (server/reports.mjs): ошибки игры после загрузки,
+  // рассинхрон, жалобы игроков, ошибки сервера. Чистится через 14 дней
+  `
+  create table client_report (
+    id         integer primary key,
+    kind       text not null,                    -- error | desync | bug | server
+    fp         text not null,                    -- отпечаток: одинаковые склеиваются
+    message    text not null,
+    detail     text,                             -- стек, данные хода, последние ошибки
+    player_id  text,
+    version    text,
+    screen     text,
+    ua         text,
+    created_at integer not null
+  );
+  create index client_report_at on client_report (created_at);
+  create index client_report_fp on client_report (kind, fp, created_at);
   `,
 ];
 

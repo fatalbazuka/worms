@@ -3,7 +3,7 @@
  * дня и окно бонуса серии дней.
  *
  * Экспорт: ProgressPart — методы для MenuScene.prototype (через src/core/mixin.js).
- * Зовут: главный экран (плашка уровня, чип «Задания», окно серии),
+ * Зовут: главный экран (плашка уровня, плитка «Задания», окно серии),
  * профиль (достижения), возврат из боя по «Что дальше» (registry returnTo:
  * tasks, road, achievements).
  *
@@ -35,16 +35,16 @@ export class ProgressPart {
    */
   _levelBadge(x, y, w) {
     const lv = levelState();
-    const h = 58, cx = x + w / 2;
+    const h = 62, cx = x + w / 2;
     this.items.push(this._plate(x + w / 2, y, w, h, 0x8fe3ff));
-    const label = this.add.text(x + 22, y, `Ур. ${lv.level}`, font(24, 900, '#ffe27a')).setOrigin(0, 0.5);
+    const label = this.add.text(x + 22, y, `Ур. ${lv.level}`, font(this.fz(28), 900, '#ffe27a')).setOrigin(0, 0.5);
     this.items.push(label);
-    // Полоса — между надписью и значком подарка
-    const bx = x + 34 + label.width, bw = Math.max(40, x + w - 62 - bx);
-    this._bar(bx, y - 5, bw, 10, lv.progress, 0x8fe3ff);
-    this.items.push(this.add.text(bx, y + 13, `${lv.into}/${lv.need}`, font(15, 700, UI.textDim)).setOrigin(0, 0.5));
+    // Полоса — между надписью и значком подарка; число опыта не пишем:
+    // мелким не читалось, а полоса и так говорит «сколько ещё»
+    const bx = x + 34 + label.width, bw = Math.max(40, x + w - 66 - bx);
+    this._bar(bx, y, bw, 14, lv.progress, 0x8fe3ff);
     // Что дадут на следующем — маленьким значком в конце
-    const icon = this._rewardIcon(x + w - 32, y, rewardFor(lv.level + 1), 34);
+    const icon = this._rewardIcon(x + w - 32, y, rewardFor(lv.level + 1), 38);
     if (icon) this.tweens.add({ targets: icon, scale: icon.scale * 1.15, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     const zone = this.add.zone(cx, y, w, h).setInteractive({ useHandCursor: true });
     zone.on('pointerdown', () => { haptic('tap'); label.setScale(0.92); });
@@ -64,7 +64,7 @@ export class ProgressPart {
     if (r.boxes && this.textures.exists(this.boxKey)) {
       const img = push(this.add.image(x, y, this.boxKey).setScale(fitScale(this, this.boxKey, size)));
       if (r.boxes > 1) {
-        push(this.add.text(x + size * 0.45, y - size * 0.4, `×${r.boxes}`, font(Math.round(size * 0.42), 900, '#1a1408'))
+        push(this.add.text(x + size * 0.45, y - size * 0.4, `×${r.boxes}`, font(this.fz(Math.round(size * 0.42)), 900, '#1a1408'))
           .setOrigin(0.5).setPadding(4, 0, 4, 0).setBackgroundColor('#ffe27a'));
       }
       return img;
@@ -109,7 +109,7 @@ export class ProgressPart {
     if (r.cos) {
       const name = cosItem(r.cos.kind, r.cos.id)?.name ?? '';
       const kind = COS_LABEL[r.cos.kind];
-      return { title: `${kind[0].toUpperCase()}${kind.slice(1)} «${name}»`, hint: 'украшение · если уже есть — монетами' };
+      return { title: `${kind[0].toUpperCase()}${kind.slice(1)} «${name}»`, hint: 'украшение' };
     }
     return { title: `+${r.coins} монет`, hint: r.big ? 'куча монет' : '' };
   }
@@ -132,7 +132,7 @@ export class ProgressPart {
     // --- шапка и карточка уровня; в ландшафте — прибиты слева ---
     const pinFrom = this.items.length;
     const hx = wide ? Math.round(Math.min(W * 0.27, 380)) : W / 2;
-    this._title('Дорога наград', 'подарок на каждом уровне · опыт — за любой бой');
+    this._title('Дорога наград', 'подарок на каждом уровне');
     if (wide) for (const o of this.items.slice(pinFrom)) o.setX(hx);
     const hw = wide ? Math.min(W * 0.42, 560) : Math.min(W - 48, 640);
     const hTop = wide ? 150 : 146, hh = wide ? 246 : 236;
@@ -142,18 +142,15 @@ export class ProgressPart {
       card.lineStyle(4, 0xffc247, 0.85).strokeRoundedRect(hx - hw / 2, hTop, hw, hh, 26);
       this.items.push(card);
     }
-    this.items.push(this.add.text(hx, hTop + 50, `Уровень ${lv.level}`, font(46, 900, '#ffe27a'))
+    this.items.push(this.add.text(hx, hTop + 50, `Уровень ${lv.level}`, font(this.fz(46), 900, '#ffe27a'))
       .setOrigin(0.5).setStroke('#5a2a08', 7));
     const bw = hw - 64, bl = hx - bw / 2, by = hTop + 112;
     this._bar(bl, by, bw, 20, lv.progress, 0x8fe3ff, { min: 6 });
-    this.items.push(this.add.text(bl, by + 20, `${lv.into} из ${lv.need} опыта`, font(19, 800, UI.text)).setOrigin(0, 0));
-    this.items.push(this.add.text(bl + bw, by + 20, `до ур. ${lv.level + 1} ещё ${lv.need - lv.into}`,
-      font(19, 700, '#e9f6ff')).setOrigin(1, 0));
-    // Откуда берётся опыт — чтобы было понятно, что делать
-    this.items.push(this.add.text(hx, by + 62,
-      `опыт: бой +${XP.battle} · победа +${XP.win} · урон до +${XP.damageMax} · с человеком +${XP.online}`
-        + ` · новые звёзды и миссии — ещё больше`,
-      font(this.fs(14), 700, '#e9f6ff')).setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(hw - 48));
+    this.items.push(this.add.text(bl, by + 20, `${lv.into} из ${lv.need} опыта`, font(this.fz(19), 800, UI.text)).setOrigin(0, 0));
+    // Откуда берётся опыт — чтобы было понятно, что делать (коротко:
+    // полная раскладка крупным кеглем не влезала в карточку)
+    this.items.push(this._fit(this.add.text(hx, by + 70, `опыт: бой +${XP.battle} · победа +${XP.win}`,
+      font(this.fz(this.fs(14)), 700, '#e9f6ff')).setOrigin(0.5, 0), hw - 40));
     if (wide) {
       // Дорога крутится справа, а шапка и карточка стоят на месте
       this._pinToScreen(pinFrom, 40);
@@ -185,7 +182,7 @@ export class ProgressPart {
         .setStrokeStyle(4, now ? 0xffffff : 0x0b1018));
       // Тёмные буквы на светлом — без тёмной обводки, иначе они мажутся
       const dark = (t) => t.setStroke('#000000', 0);
-      const num = this.add.text(nodeX, y, `${level}`, font(24, 900, got || next ? '#2a1c06' : UI.textDim)).setOrigin(0.5);
+      const num = this.add.text(nodeX, y, `${level}`, font(this.fz(24), 900, got || next ? '#2a1c06' : UI.textDim)).setOrigin(0.5);
       if (got || next) dark(num);
       this.items.push(num);
       // Подарок: значок и подпись
@@ -194,25 +191,25 @@ export class ProgressPart {
       this._rewardIcon(x0 + 122, y, r, 50, got && !now ? 0.6 : 1);
       const tx = x0 + (r ? 164 : 100);
       const hint = now ? 'ты здесь' : next ? `ещё ${lv.need - lv.into} опыта` : label.hint;
-      const head = this.add.text(tx, hint ? y - 13 : y, label.title, font(this.portrait ? 25 : 23, 800, ink)).setOrigin(0, 0.5);
+      const head = this.add.text(tx, hint ? y - 13 : y, label.title, font(this.fz(this.portrait ? 25 : 23), 800, ink)).setOrigin(0, 0.5);
       this.items.push(now ? dark(head) : head);
       if (hint) {
         const sub = this.add.text(tx, y + 17, hint,
-          font(this.fs(14), 700, now ? '#5a3a08' : next ? '#8fe3ff' : UI.textDim)).setOrigin(0, 0.5);
+          font(this.fz(this.fs(14)), 700, now ? '#5a3a08' : next ? '#8fe3ff' : UI.textDim)).setOrigin(0, 0.5);
         this.items.push(now ? dark(sub) : sub);
       }
       // Справа: галочка за взятый, полоса — у следующего
       const rx = x0 + rw - 30;
       if (got && r) {
-        const tick = this.add.text(rx, y, '✓', font(34, 900, now ? '#2a1c06' : '#8ef0a0')).setOrigin(1, 0.5);
+        const tick = this.add.text(rx, y, '✓', font(this.fz(34), 900, now ? '#2a1c06' : '#8ef0a0')).setOrigin(1, 0.5);
         this.items.push(now ? dark(tick) : tick);
       } else if (next) {
         const pw = Math.min(120, rw * 0.2);
         this._bar(rx - pw, y, pw, 12, lv.progress, 0x8fe3ff);
       }
     }
-    this.items.push(this.add.text(lx, rowY(last) + rh / 2 + 24, 'дальше — тоже подарки: монеты, а каждый пятый уровень — коробка',
-      font(this.fs(14), 700, UI.textDim)).setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(rw));
+    this.items.push(this.add.text(lx, rowY(last) + rh / 2 + 24, 'дальше — тоже подарки',
+      font(this.fz(this.fs(14)), 700, UI.textDim)).setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(rw));
     this._back();
     this._scrollable(rowY(last) + rh / 2 + 90);
     // Открыли — свой уровень и следующий на виду: если они ниже экрана,
@@ -232,22 +229,24 @@ export class ProgressPart {
     this._clear();
     const W = this.W;
     const st = achState();
-    this._title('Достижения', `открыто ${st.got} из ${st.total} · награда — сразу, как откроешь`);
-    // На телефоне — два столбца, в ландшафте — сколько влезет, до четырёх
-    const cols = this.portrait ? 2 : Math.max(2, Math.min(4, Math.floor((W - 64) / 330)));
+    this._title('Достижения', `открыто ${st.got} из ${st.total}`);
+    // На телефоне — один столбец (крупный текст в два не влезал), в
+    // ландшафте — сколько влезет, до четырёх
+    const cols = this.portrait ? 1 : Math.max(2, Math.min(4, Math.floor((W - 64) / 380)));
     const gap = 14;
-    const cw = Math.floor((Math.min(W - 48, cols * 380) - gap * (cols - 1)) / cols);
-    const ch = this.portrait ? 196 : 166;
+    const cw = Math.floor((Math.min(W - 48, this.portrait ? W : cols * 440) - gap * (cols - 1)) / cols);
+    const ch = this.portrait ? 180 : 200;
     const span = cols * cw + gap * (cols - 1);
     const x0 = Math.round((W - span) / 2);
     let y = this.portrait ? 170 : 160;
     for (const g of GROUPS) {
       const list = st.list.filter((a) => a.group === g.id);
       const got = list.filter((a) => a.done).length;
-      this.items.push(this.add.text(x0, y, g.title, font(30, 900, UI.accent)).setOrigin(0, 0.5));
-      this.items.push(this.add.text(x0 + span, y, `${got}/${list.length} · ${g.hint}`,
-        font(this.fs(14), 700, UI.textDim)).setOrigin(1, 0.5));
-      y += 30;
+      const head = this.add.text(x0, y, g.title, font(this.fz(30), 900, UI.accent)).setOrigin(0, 0.5);
+      this.items.push(head);
+      this.items.push(this._fit(this.add.text(x0 + span, y, `${got}/${list.length} · ${g.hint}`,
+        font(this.fz(this.fs(14)), 700, UI.textDim)).setOrigin(1, 0.5), span - head.width - 24));
+      y += 36;
       list.forEach((a, i) => {
         this._achCard(a, x0 + (i % cols) * (cw + gap), y + Math.floor(i / cols) * (ch + gap), cw, ch);
       });
@@ -277,21 +276,21 @@ export class ProgressPart {
       if (!done) img.setTintFill(art ? 0x6b4526 : 0x3a4560);
       this.items.push(img);
     }
-    this.items.push(this.add.text(x + 88, y + 46, a.title, font(21, 800, done && !art ? '#ffe27a' : UI.text))
+    this.items.push(this.add.text(x + 88, y + 46, a.title, font(this.fz(21), 800, done && !art ? '#ffe27a' : UI.text))
       .setOrigin(0, 0.5).setWordWrapWidth(w - 100));
-    this.items.push(this.add.text(x + 16, y + 86, a.desc, font(this.fs(13), 700, art ? '#fff1d6' : done ? UI.text : UI.textDim))
+    this.items.push(this.add.text(x + 16, y + 86, a.desc, font(this.fz(this.fs(13)), 700, art ? '#fff1d6' : done ? UI.text : UI.textDim))
       .setOrigin(0, 0).setWordWrapWidth(w - 32));
     // Низ: когда открыто — или сколько набрано; справа — награда
     const by = y + h - 24;
     if (done) {
       const date = a.at > 1
         ? new Date(a.at).toLocaleDateString(LANG === 'en' ? 'en-GB' : 'ru-RU', { day: 'numeric', month: 'short' }) : '';
-      this.items.push(this.add.text(x + 16, by, date ? `✓ открыто ${date}` : '✓ открыто', font(this.fs(13), 800, '#8ef0a0'))
+      this.items.push(this.add.text(x + 16, by, date ? `✓ открыто ${date}` : '✓ открыто', font(this.fz(this.fs(13)), 800, '#8ef0a0'))
         .setOrigin(0, 0.5));
     } else if (a.target > 1) {
       const bw = Math.max(60, w - 190);
       this._bar(x + 16, by, bw, 12, a.n / a.target, 0x8fe3ff, { bgAlpha: 0.95, skipEmpty: true });
-      this.items.push(this.add.text(x + 24 + bw, by, `${a.n}/${a.target}`, font(this.fs(13), 800, '#8fe3ff')).setOrigin(0, 0.5));
+      this.items.push(this.add.text(x + 24 + bw, by, `${a.n}/${a.target}`, font(this.fz(this.fs(13)), 800, '#8fe3ff')).setOrigin(0, 0.5));
     }
     let rx = x + w - 14;
     if (a.boxes && this.textures.exists(this.boxKey)) {
@@ -300,7 +299,7 @@ export class ProgressPart {
       rx -= 34;
     }
     if (a.coins) {
-      const t = this.add.text(rx, by, `${a.coins}`, font(19, 800, done ? '#ffe27a' : '#c9b37a')).setOrigin(1, 0.5);
+      const t = this.add.text(rx, by, `${a.coins}`, font(this.fz(19), 800, done ? '#ffe27a' : '#c9b37a')).setOrigin(1, 0.5);
       this.items.push(t, this.add.image(rx - t.width - 16, by, this._coinTexture()).setScale(0.55).setAlpha(done ? 1 : 0.7));
     }
   }
@@ -333,12 +332,12 @@ export class ProgressPart {
       this.items.push(this.add.image(cx, y + ch / 2, key).setAlpha(t.claimed ? 0.5 : 1));
       const left = cx - cw / 2 + 24;
       const ink = done && !t.claimed ? '#2a1c06' : UI.text;
-      this.items.push(this.add.text(left, y + 20, def.text, font(25, 800, ink)).setOrigin(0, 0));
+      this.items.push(this.add.text(left, y + 20, def.text, font(this.fz(25), 800, ink)).setOrigin(0, 0));
       // Полоса прогресса и число
       const bw = cw - 230, by = y + ch - 48;
       const k = Math.min(1, t.progress / def.goal);
       this._bar(left, by, bw, 16, k, done ? 0x6ee36e : 0xffc247, { bgAlpha: 0.85, min: 6, skipEmpty: true });
-      this.items.push(this.add.text(left + bw + 12, by, `${t.progress}/${def.goal}`, font(19, 800, ink)).setOrigin(0, 0.5));
+      this.items.push(this.add.text(left + bw + 12, by, `${t.progress}/${def.goal}`, font(this.fz(19), 800, ink)).setOrigin(0, 0.5));
       // Справа — награда или кнопка «Забрать»
       const rx = cx + cw / 2 - 80;
       if (done && !t.claimed) {
@@ -350,7 +349,7 @@ export class ProgressPart {
       } else {
         this.items.push(this.add.image(rx - 34, y + ch / 2, this._coinTexture()).setScale(0.8).setAlpha(t.claimed ? 0.5 : 1));
         this.items.push(this.add.text(rx - 12, y + ch / 2, t.claimed ? '✓' : `${def.coins}`,
-          font(26, 800, t.claimed ? '#8ef0a0' : '#ffe27a')).setOrigin(0, 0.5));
+          font(this.fz(26), 800, t.claimed ? '#8ef0a0' : '#ffe27a')).setOrigin(0, 0.5));
       }
       y += ch + (wide ? 10 : 16);
     });
@@ -361,7 +360,7 @@ export class ProgressPart {
     this.items.push(this.add.text(cx, y, st.streak > 0
       ? `Серия: ${st.streak} ${plural(st.streak, 'день', 'дня', 'дней')} подряд · на ${STREAK_BOX_DAY}-й день — коробка · заморозок: ${st.freezes ?? 0}`
       : `Заходи каждый день: на ${STREAK_BOX_DAY}-й день подряд — коробка`,
-      font(19, 700, UI.textDim)).setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(wide ? W * 0.36 : cw));
+      font(this.fz(19), 700, UI.textDim)).setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(wide ? W * 0.36 : cw));
 
     // Только задания и серия: коробка и украшения — в магазине, достижения —
     // в профиле, позвать друга — на главном
@@ -384,9 +383,9 @@ export class ProgressPart {
     const pw = Math.min(W - 48, 640), ph = 420;
     ensureButton(this, `menu-streak-${pw}x${ph}`, pw, ph, 'blue');
     add(this.add.image(cx, cy, `menu-streak-${pw}x${ph}`));
-    add(this.add.text(cx, cy - 160, `День ${day} подряд`, font(36, 800, UI.accent)).setOrigin(0.5));
+    add(this.add.text(cx, cy - 160, `День ${day} подряд`, font(this.fz(36), 800, UI.accent)).setOrigin(0.5));
     add(this.add.text(cx, cy - 116, pre.frozen ? 'вчера пропустил — заморозка спасла серию!' : 'заходи каждый день — награда растёт',
-      font(18, 700, pre.frozen ? '#8fe3ff' : UI.textDim)).setOrigin(0.5));
+      font(this.fz(18), 700, pre.frozen ? '#8fe3ff' : UI.textDim)).setOrigin(0.5));
     // Семь кружков недели
     const n = STREAK_BOX_DAY, step = Math.min(78, (pw - 60) / n);
     const inWeek = ((day - 1) % n) + 1;
@@ -398,11 +397,11 @@ export class ProgressPart {
       if (i === n && this.textures.exists(this.boxKey)) {
         add(this.add.image(x, y, this.boxKey).setScale(fitScale(this, this.boxKey, now ? 40 : 32)));
       } else {
-        add(this.add.text(x, y, past ? '✓' : `${STREAK_COINS[i - 1]}`, font(now ? 20 : 16, 800, now ? '#2a1c06' : UI.text)).setOrigin(0.5));
+        add(this.add.text(x, y, past ? '✓' : `${STREAK_COINS[i - 1]}`, font(this.fz(now ? 20 : 16), 800, now ? '#2a1c06' : UI.text)).setOrigin(0.5));
       }
     }
     add(this.add.image(cx - 70, cy + 52, this._coinTexture()).setScale(1.3));
-    add(this.add.text(cx - 40, cy + 52, `+${coins}${box ? '  и коробка!' : ''}`, font(34, 800, '#ffe27a')).setOrigin(0, 0.5));
+    add(this.add.text(cx - 40, cy + 52, `+${coins}${box ? '  и коробка!' : ''}`, font(this.fz(34), 800, '#ffe27a')).setOrigin(0, 0.5));
     this._button('streak-claim', cx, cy + 140, 'Забрать', '', () => {
       this.streakShown = true;
       const res = claimDailyStreak();

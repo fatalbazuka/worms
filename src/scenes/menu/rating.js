@@ -43,20 +43,20 @@ export class RatingPart {
     this.topScope = scope;
     this._clear();
     const friends = scope === 'friends';
-    this._title(friends ? 'Друзья' : 'Топ игроков', friends ? 'кого ты позвал, кто позвал тебя и с кем ты сыграл на рейтинг'
-      : kind === 'tourney' ? 'по победам в турнирах' : 'рейтинг по боям по сети и дуэлям');
+    this._title(friends ? 'Друзья' : 'Топ игроков', friends ? 'позванные и соперники'
+      : kind === 'tourney' ? 'по победам в турнирах' : 'бои по сети и дуэли');
     const cx = this.W / 2;
     // Ряд: [Все][Друзья]  [Рейтинг][Турниры] — 652 в ширину, влезает и в портрет 720
     const bw = 150, x0 = cx - 326;
     const seg = (key, label, x, on, onTap) => this._button(key, x, 160, label, '', onTap,
-      { w: bw, h: 40, variant: on ? 'active' : 'normal' });
+      { w: bw, h: 52, variant: on ? 'active' : 'normal' });
     seg('top-all', 'Все', x0 + 75, !friends, () => this.showTop(kind, 'all'));
     seg('top-friends', 'Друзья', x0 + 233, friends, () => this.showTop(kind, 'friends'));
     if (!friends) {
       seg('top-rating', 'Рейтинг', x0 + 419, kind === 'rating', () => this.showTop('rating', 'all'));
       seg('top-tourney', 'Турниры', x0 + 577, kind === 'tourney', () => this.showTop('tourney', 'all'));
     }
-    const note = this.add.text(cx, 204, 'загружаю…', font(this.fs(14), 700, UI.textDim)).setOrigin(0.5, 0);
+    const note = this.add.text(cx, 204, 'загружаю…', font(this.fz(this.fs(14)), 700, UI.textDim)).setOrigin(0.5, 0);
     this.items.push(note);
     // Пришли со вкладки — внизу вкладки; из лобби — кнопка «назад» в лобби
     if (this.topFrom === 'tab') this._tabs('top');
@@ -65,7 +65,7 @@ export class RatingPart {
 
     if (friends) {
       // Сводка — на месте второго переключателя
-      this.friendsHead = this.add.text(x0 + 498, 160, '', font(this.fs(13), 800, UI.accent)).setOrigin(0.5);
+      this.friendsHead = this.add.text(x0 + 498, 160, '', font(this.fz(this.fs(13)), 800, UI.accent)).setOrigin(0.5);
       this.items.push(this.friendsHead);
       if (!loggedIn()) {
         note.destroy();
@@ -106,25 +106,24 @@ export class RatingPart {
     const add = (o) => { this.items.push(o); return o; };
     const rows = data?.friends ?? [];
     const others = rows.filter((r) => !r.me);
-    const tabs = this.topFrom === 'tab';
     const listTop = 200;
 
     if (!others.length) {
       this.friendsHead?.setText('');
       const lines = data
         ? ['Здесь пока только ты.',
-          'Позови друга по своей ссылке — он появится здесь, а вам обоим дадут по коробке со скином.',
+          'Позови друга по своей ссылке — он появится здесь, а вам обоим дадут по коробке со скином. Сыграет первый бой — ещё по скину.',
           'Сюда же попадает каждый, с кем ты доиграл бой по сети на рейтинг.']
         : ['Друзья видны в Telegram.', 'Открой игру в Telegram — и здесь появятся те, кого ты позвал и с кем сыграл.'];
       // В ландшафте по высоте тесно: плотнее строки и кнопки
       const p = this.portrait;
-      const t = add(this.add.text(cx, listTop + (p ? 40 : 14), lines, font(this.fs(15), 700, UI.text))
+      const t = add(this.add.text(cx, listTop + (p ? 40 : 14), lines, font(this.fz(this.fs(15)), 700, UI.text))
         .setOrigin(0.5, 0).setAlign('center').setLineSpacing(p ? 10 : 3).setWordWrapWidth(Math.min(W - 80, 640)));
       const y = t.y + t.height + (p ? 70 : 52);
       const w = Math.min(W - 64, 460);
       this._inviteButton(cx, y, w, p ? 90 : 80);
       const end = this._renderKnown(data?.known, y + (p ? 100 : 86));
-      this._scrollable(Math.max(y + 140, end + 30) + (tabs ? 40 : 0));
+      this._scrollable(Math.max(y + 140, end + 30));
       return;
     }
 
@@ -141,17 +140,17 @@ export class RatingPart {
       this._rowCard(add, g, lx0, y, lw, h, mine ? 'orange' : 'wood',
         mine ? 0x2a2a1a : 0x161d2e, mine ? [3, 0xffd166, 1] : [2, 0xffffff, 0.08]);
       const placeColor = r.place <= 3 ? ['#ffc93c', '#c9d4e6', '#d98c4a'][r.place - 1] : UI.textDim;
-      add(this.add.text(lx0 + 34, y + h / 2, `${r.place}`, font(this.fs(16), 800, placeColor)).setOrigin(0.5));
+      add(this.add.text(lx0 + 34, y + h / 2, `${r.place}`, font(this.fz(this.fs(16)), 800, placeColor)).setOrigin(0.5));
       this._rowHero(add, lx0 + 92, y + h - 2, h, r.skin, 0.95);
       const nx = lx0 + 140;
-      add(this.add.text(nx, y + h / 2 - 2, ellipsize(r.name, tall ? 14 : 20), font(this.fs(15), 800, mine ? UI.accent : UI.text))
+      add(this.add.text(nx, y + h / 2 - 2, ellipsize(r.name, tall ? 14 : 20), font(this.fz(this.fs(15)), 800, mine ? UI.accent : UI.text))
         .setOrigin(0, 1));
       const sub = [leagueOf(r.rating).name, `побед ${r.wins}`, mine ? '' : seenText(r.seenAt)].filter(Boolean).join(' · ');
-      add(this.add.text(nx, y + h / 2 + 4, sub, font(this.fs(11), 700, leagueOf(r.rating).text)).setOrigin(0, 0));
+      add(this.add.text(nx, y + h / 2 + 4, sub, font(this.fz(this.fs(11)), 700, leagueOf(r.rating).text)).setOrigin(0, 0));
       const bx = lx1 - 86;
-      add(this.add.text(bx - 92, y + h / 2, `${r.rating}`, font(this.fs(16), 800, UI.text)).setOrigin(1, 0.5));
+      add(this.add.text(bx - 92, y + h / 2, `${r.rating}`, font(this.fz(this.fs(16)), 800, UI.text)).setOrigin(1, 0.5));
       if (mine) {
-        add(this.add.text(bx, y + h / 2, 'это ты', font(this.fs(13), 800, UI.accent)).setOrigin(0.5));
+        add(this.add.text(bx, y + h / 2, 'это ты', font(this.fz(this.fs(13)), 800, UI.accent)).setOrigin(0.5));
       } else {
         // Одна кнопка: позвать на шахматную партию (он ходит первым)
         this._button(`duel-${r.id}`, bx, y + h / 2, '⚔️ Позвать', '', () => this.challengeFriend(r),
@@ -162,9 +161,9 @@ export class RatingPart {
     const endY = listTop + rows.length * rowH + 56;
     this._inviteButton(cx, endY, Math.min(lw, 460), 84);
     const knownEnd = this._renderKnown(data.known, endY + 70);
-    // Низ раздела — над вкладками (116/96 — их высота, как в _tabs) или над
-    // «назад», чтобы последняя строка не пряталась
-    this._scrollable(Math.max(endY + 42, knownEnd + 20) + (tabs ? (this.portrait ? 116 : 96) - 96 + 24 : 0));
+    // Низ раздела — над вкладками или «назад» (_scrollable знает footH),
+    // чтобы последняя строка не пряталась
+    this._scrollable(Math.max(endY + 42, knownEnd + 20));
   }
 
   /**
@@ -179,8 +178,8 @@ export class RatingPart {
     const tall = this.portrait;
     const lw = Math.min(W - 48, 980);
     const lx0 = cx - lw / 2, lx1 = cx + lw / 2;
-    add(this.add.text(cx, y0, 'Знакомые — друзья твоих друзей', font(this.fs(16), 800, UI.accent)).setOrigin(0.5, 0));
-    add(this.add.text(cx, y0 + 26, 'вызови · бот напишет ему сам, общий чат не нужен', font(this.fs(12), 700, UI.textDim)).setOrigin(0.5, 0));
+    add(this.add.text(cx, y0, 'Знакомые — друзья твоих друзей', font(this.fz(this.fs(16)), 800, UI.accent)).setOrigin(0.5, 0));
+    add(this.add.text(cx, y0 + 26, 'вызови · бот напишет ему сам, общий чат не нужен', font(this.fz(this.fs(12)), 700, UI.textDim)).setOrigin(0.5, 0));
     const top = y0 + 58;
     const rowH = tall ? 86 : 70;
     const g = add(this.add.graphics());
@@ -190,9 +189,9 @@ export class RatingPart {
       this._rowCard(add, g, lx0, y, lw, h, 'wood', 0x141a29, [2, 0xffffff, 0.06]);
       this._rowHero(add, lx0 + 46, y + h - 2, h, r.skin, 0.9);
       const nx = lx0 + 92;
-      add(this.add.text(nx, y + h / 2 - 2, ellipsize(r.name, tall ? 14 : 22), font(this.fs(15), 800, UI.text)).setOrigin(0, 1));
+      add(this.add.text(nx, y + h / 2 - 2, ellipsize(r.name, tall ? 14 : 22), font(this.fz(this.fs(15)), 800, UI.text)).setOrigin(0, 1));
       const sub = [r.via ? `через ${ellipsize(r.via, 12)}` : '', `${r.rating}`, seenText(r.seenAt)].filter(Boolean).join(' · ');
-      add(this.add.text(nx, y + h / 2 + 4, sub, font(this.fs(11), 700, UI.textDim)).setOrigin(0, 0));
+      add(this.add.text(nx, y + h / 2 + 4, sub, font(this.fz(this.fs(11)), 700, UI.textDim)).setOrigin(0, 0));
       this._button(`known-${r.id}`, lx1 - 86, y + h / 2, '⚔️ Позвать', '', () => this.duelChallenge(r),
         { w: 148, h: Math.min(48, h - 16), titleSize: 19, variant: 'primary' });
     });
@@ -236,11 +235,11 @@ export class RatingPart {
     const W = this.W, cx = W / 2;
     const me = player();
     const top = 196;
-    const bottom = this.bottomY(this.topFrom === 'tab' ? (this.portrait ? 170 : 140) : 110);
+    const bottom = this.bottomY(this.topFrom === 'tab' ? (this.footH ?? 96) + 52 : 110);
     if (!rows.length) {
       this.items.push(this.add.text(cx, top + 20, kind === 'tourney'
         ? 'пока ни одного чемпиона — турниры впереди' : 'пока пусто — сыграй первый бой по сети на рейтинг',
-      font(this.fs(14), 700, UI.textDim)).setOrigin(0.5, 0));
+      font(this.fz(this.fs(14)), 700, UI.textDim)).setOrigin(0.5, 0));
       return;
     }
     const score = (r) => (kind === 'tourney' ? `🏆 ${r.tourney_wins}` : `${r.rating}`);
@@ -271,9 +270,9 @@ export class RatingPart {
         g.lineStyle(mine ? 4 : 2, mine ? 0xffd166 : 0xffffff, mine ? 1 : 0.12).strokeRoundedRect(x - bw / 2, y, bw, h, 14);
       }
       this._tapToChallenge(r, x - bw / 2, y - 100, bw, h + 100);
-      add(this.add.text(x, y + 16, `${i + 1}`, font(this.fs(i ? 26 : 32), 800, `#${medal[i].toString(16).padStart(6, '0')}`)).setOrigin(0.5, 0));
-      add(this.add.text(x, y + h - 52, ellipsize(r.name, 11), font(this.fs(13), 800, mine ? UI.accent : UI.text)).setOrigin(0.5, 0));
-      add(this.add.text(x, y + h - 28, score(r), font(this.fs(12), 700, kind === 'tourney' ? UI.accent : leagueOf(r.rating).text)).setOrigin(0.5, 0));
+      add(this.add.text(x, y + 16, `${i + 1}`, font(this.fz(this.fs(i ? 26 : 32)), 800, `#${medal[i].toString(16).padStart(6, '0')}`)).setOrigin(0.5, 0));
+      add(this.add.text(x, y + h - 52, ellipsize(r.name, 11), font(this.fz(this.fs(13)), 800, mine ? UI.accent : UI.text)).setOrigin(0.5, 0));
+      add(this.add.text(x, y + h - 28, score(r), font(this.fz(this.fs(12)), 700, kind === 'tourney' ? UI.accent : leagueOf(r.rating).text)).setOrigin(0.5, 0));
       // Моделька на ступени: первый радуется, остальные стоят
       const sheet = this._skinSheet(r.skin);
       const k = (bw * (i ? 0.68 : 0.8)) / 100;
@@ -299,23 +298,23 @@ export class RatingPart {
       this._rowCard(add, g, x0, y, w, h, mine ? 'orange' : 'wood',
         mine ? 0x2a2a1a : 0x161d2e, mine ? [3, 0xffd166, 1] : [2, 0xffffff, 0.08]);
       this._tapToChallenge(r, x0, y, w, h);
-      add(this.add.text(x0 + 30, y + h / 2, `${place}`, font(this.fs(16), 800, UI.textDim)).setOrigin(0.5));
+      add(this.add.text(x0 + 30, y + h / 2, `${place}`, font(this.fz(this.fs(16)), 800, UI.textDim)).setOrigin(0.5));
       this._rowHero(add, x0 + 82, y + h - 2, h, r.skin, 0.95);
       // Лига — щитом у очков, а не подписью мелким: так строка читается сразу
       const shieldKey = `ui_league_${leagueOf(r.rating).id}`;
       const shield = kind !== 'tourney' && this.textures.exists(shieldKey);
-      add(this.add.text(x0 + 128, y + h / 2 - (shield ? 0 : 2), ellipsize(r.name, 16), font(this.fs(shield ? 16 : 14), 800, mine ? UI.accent : UI.text))
+      add(this.add.text(x0 + 128, y + h / 2 - (shield ? 0 : 2), ellipsize(r.name, 16), font(this.fz(this.fs(shield ? 16 : 14)), 800, mine ? UI.accent : UI.text))
         .setOrigin(0, shield ? 0.5 : 1));
-      if (!shield) add(this.add.text(x0 + 128, y + h / 2 + 2, leagueLabel(r.rating), font(this.fs(11), 700, leagueOf(r.rating).text)).setOrigin(0, 0));
-      const sc = add(this.add.text(lx1 - 18, y + h / 2, score(r), font(this.fs(15), 800, kind === 'tourney' ? UI.accent : UI.text)).setOrigin(1, 0.5));
+      if (!shield) add(this.add.text(x0 + 128, y + h / 2 + 2, leagueLabel(r.rating), font(this.fz(this.fs(11)), 700, leagueOf(r.rating).text)).setOrigin(0, 0));
+      const sc = add(this.add.text(lx1 - 18, y + h / 2, score(r), font(this.fz(this.fs(15)), 800, kind === 'tourney' ? UI.accent : UI.text)).setOrigin(1, 0.5));
       if (shield) add(this.add.image(sc.x - sc.width - 26, y + h / 2, shieldKey).setScale(fitScale(this, shieldKey, Math.min(44, h * 0.62))));
     });
 
     const rank = myRank(rows);
-    const foot = (rank ? `ты на ${rank} месте` : !loggedIn() ? 'открой игру в Telegram, чтобы попасть в таблицу'
-      : kind === 'tourney' ? 'выиграй турнир — и ты здесь' : 'тебя пока нет в десятке — побеждай в боях и дуэлях')
-      + (loggedIn() ? ' · нажми на игрока — позвать на дуэль' : '');
-    const ft = add(this.add.text(cx, bottom + 8, foot, font(this.fs(12), 700, UI.textDim)).setOrigin(0.5, 0));
-    if (ft.width > W - 32) ft.setScale((W - 32) / ft.width);
+    // Одна короткая строка: длинная (с «нажми на игрока…») мельчила до
+    // нечитаемого; вызов по тапу на строке работает и без подсказки
+    const foot = rank ? `ты на ${rank} месте` : !loggedIn() ? 'в таблицу — через Telegram'
+      : kind === 'tourney' ? 'выиграй турнир — и ты здесь' : 'побеждай — и ты в десятке';
+    this._fit(add(this.add.text(cx, bottom + 8, foot, font(this.fz(this.fs(12)), 700, UI.textDim)).setOrigin(0.5, 0)), W - 32);
   }
 }

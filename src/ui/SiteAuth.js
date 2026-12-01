@@ -147,7 +147,7 @@ export function siteAuthStyles() {
   .site-auth input:focus { outline: none; border-color: #e08a1e; }
   .site-auth button:disabled { opacity: 0.6; }
   .site-auth .sa-error { color: #b3261e; min-height: 1.2em; text-align: center; }
-  .site-auth .sa-note { color: #7a5a36; font-size: 13px; text-align: center; line-height: 1.4; }
+  .site-auth .sa-note { color: #7a5a36; font-size: 14px; text-align: center; line-height: 1.4; }
   `;
   document.head.append(css);
 }

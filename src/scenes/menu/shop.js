@@ -11,14 +11,15 @@
  *   - Что выпадет из коробки, решает openSkinBox() сразу; _openBox только
  *     показывает. Перерисовка раздела посреди шоу (поворот) его обрывает,
  *     но скин уже в коллекции.
- *   - fromShop: Скины и Украшения открыты из магазина — «назад» ведёт туда.
+ *   - fromShop: Украшения открыты из магазина — «назад» ведёт туда; у Скинов
+ *     внизу вкладки (в магазин — вкладка «Скины»).
  *   - showSkins/showShop перерисовываются после каждой примерки и покупки;
  *     trackStep('shop_open') при этом уходит повторно (сервер считает шаги
  *     воронки по разным игрокам, так что отчёт это не портит).
  *   - Текстуры 'fx-dot', 'fx-star', 'fx-rays' строит _fxTextures
  *     ('fx-dot' умеет строить и ui/Fx.js — ключ общий).
  */
-import { UI, font, ensureButton, ensureIcon } from '../../ui/theme.js';
+import { UI, font, ensureButton } from '../../ui/theme.js';
 import { trackStep, redeemPromo } from '../../net/server.js';
 import { askText } from '../../ui/Overlay.js';
 import { haptic } from '../../platform/telegram.js';
@@ -34,26 +35,28 @@ import { fitScale } from '../../core/assets.js';
 import { notePromo } from '../../platform/achievements.js';
 
 export class ShopPart {
-  /** Монеты на главном — кнопка магазина: плашка с монетами и «+». right — правый край. */
+  /**
+   * Монеты на главном — кнопка магазина: плашка с монетой, числом и
+   * зелёным «+», как в любой игре. right — правый край, y — середина.
+   * @returns {number} ширина плашки
+   */
   _coinShopLink(right, y) {
-    // Ширина — по числу монет: трёхзначная сумма наезжала значком на «Магазин»
+    // Ширина — по числу монет
     const digits = String(dailyState().coins).length;
-    const w = 262 + digits * 17, h = 58, x = right - w / 2;
+    const w = 112 + digits * 19, h = 62, x = right - w / 2;
     this.items.push(this._plate(x, y, w, h, 0xffc247));
-    const left = right - w;
-    this.items.push(this.add.image(left + 32, y, ensureIcon(this, 'shop', 34)).setTint(0xffc247));
-    this.items.push(this.add.text(left + 56, y, 'Магазин', font(21, 800, '#ffe27a')).setOrigin(0, 0.5));
-    const coin = this._coinBadge(right - 62, y, true);
-    const plus = this.add.circle(right - 28, y, 21, 0xffc247).setStrokeStyle(3, 0x5a2a08);
-    const sign = this.add.text(right - 28, y - 1, '+', font(34, 900, '#2a1c06')).setOrigin(0.5);
+    const coin = this._coinBadge(right - 58, y, true);
+    const plus = this.add.circle(right - 28, y, 20, 0x5ad13a).setStrokeStyle(3, 0x1d4d0e);
+    const sign = this.add.text(right - 28, y - 1, '+', font(this.fz(34), 900, '#ffffff')).setOrigin(0.5).setStroke('#1d4d0e', 5);
     this.tweens.add({ targets: [plus, sign], scale: 1.12, duration: 600, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     this.items.push(plus, sign);
     const zone = this.add.zone(x, y, w, h).setInteractive({ useHandCursor: true });
     zone.on('pointerdown', () => { haptic('tap'); coin.icon.setScale(0.8); });
     zone.on('pointerout', () => coin.icon.setScale(0.9));
-    zone.on('pointerup', () => this.showShop());
+    zone.on('pointerup', () => { coin.icon.setScale(0.9); if (!this._dragging) this.showShop(); });
     this.items.push(zone);
     this.buttons['coins-shop'] = { x, y: y + this.oy, w, h, enabled: true };
+    return w;
   }
 
   /**
@@ -73,11 +76,11 @@ export class ShopPart {
     const st = skinState();
     const coins = dailyState().coins;
     const full = BOX_SKINS.every((s) => st.owned.includes(s.id));
-    this._title('Магазин', 'монеты — за бои, задания дня и серию дней');
+    this._title('Магазин', 'монеты — за бои и задания');
 
     // Кошелёк
     const wy = 160;
-    const n = this.add.text(W / 2 + 26, wy, `${coins}`, font(46, 900, '#ffe27a')).setOrigin(0.5).setStroke('#5a2a08', 6);
+    const n = this.add.text(W / 2 + 26, wy, `${coins}`, font(this.fz(46), 900, '#ffe27a')).setOrigin(0.5).setStroke('#5a2a08', 6);
     const ic = this.add.image(n.x - n.width / 2 - 30, wy, this._coinTexture()).setScale(1.3);
     this.items.push(n, ic);
 
@@ -85,7 +88,7 @@ export class ShopPart {
     const cardW = Math.min(W - 40, 560);
     const cx = wide ? Math.max(cardW / 2 + 30, W * 0.3) : W / 2;
     const cardTop = wide ? 212 : 216;
-    const cardH = 400;
+    const cardH = 440;
     const card = this.add.graphics();
     card.fillStyle(0x1c1440, 0.92).fillRoundedRect(cx - cardW / 2, cardTop, cardW, cardH, 28);
     card.lineStyle(4, 0xffc247, 0.85).strokeRoundedRect(cx - cardW / 2, cardTop, cardW, cardH, 28);
@@ -105,25 +108,30 @@ export class ShopPart {
       });
       this.items.push(box);
       if (st.boxes > 0) {
-        this.items.push(this.add.text(cx + 70, by - 70, `×${st.boxes}`, font(28, 900, '#1a1408'))
+        this.items.push(this.add.text(cx + 70, by - 70, `×${st.boxes}`, font(this.fz(28), 900, '#1a1408'))
           .setOrigin(0.5).setPadding(10, 2, 10, 2).setBackgroundColor('#ffe27a'));
       }
     }
-    this.items.push(this.add.text(cx, cardTop + 240, 'Коробка-сюрприз', font(32, 900, '#ffffff'))
+    this.items.push(this.add.text(cx, cardTop + 236, 'Коробка-сюрприз', font(this.fz(32), 900, '#ffffff'))
       .setOrigin(0.5).setStroke('#140a20', 6));
     // Шансы — цветом редкости, в строку
-    const parts = RARITY_ORDER.map((k) => this.add.text(0, 0, `${RARITY[k].name} ${RARITY[k].odds}%`, font(17, 800, RARITY[k].color)));
+    const parts = RARITY_ORDER.map((k) => this.add.text(0, 0, `${RARITY[k].name} ${RARITY[k].odds}%`, font(this.fz(17), 800, RARITY[k].color)));
+    // Не влезли в строку крупным кеглем — двумя строками по две
     const gap = 14;
-    const total = parts.reduce((a, t) => a + t.width, 0) + gap * (parts.length - 1);
-    let px = cx - total / 2;
-    for (const t of parts) { t.setPosition(px, cardTop + 280).setOrigin(0, 0.5); px += t.width + gap; this.items.push(t); }
+    const width = (list) => list.reduce((a, t) => a + t.width, 0) + gap * (list.length - 1);
+    const lines = width(parts) > cardW - 30 ? [parts.slice(0, 2), parts.slice(2)] : [parts];
+    lines.forEach((line, i) => {
+      let px = cx - width(line) / 2;
+      const ly = cardTop + (lines.length > 1 ? 276 + i * 36 : 290);
+      for (const t of line) { t.setPosition(px, ly).setOrigin(0, 0.5); px += t.width + gap; this.items.push(t); }
+    });
     const bw = cardW - 60;
     if (st.boxes > 0) {
-      this._button('shop-open', cx, cardTop + 342, `Открыть коробку${st.boxes > 1 ? ` · ×${st.boxes}` : ''}`, '',
+      this._button('shop-open', cx, cardTop + 382, `Открыть коробку${st.boxes > 1 ? ` · ×${st.boxes}` : ''}`, '',
         () => this._openBox(() => this.showShop()), { w: bw, h: 76, variant: 'primary', titleSize: 27 });
     } else {
       const can = coins >= BOX_PRICE && !full;
-      this._button('shop-box', cx, cardTop + 342, `Купить · ${BOX_PRICE} 🪙`,
+      this._button('shop-box', cx, cardTop + 382, `Купить · ${BOX_PRICE} 🪙`,
         full ? 'все скины уже собраны' : can ? 'повтор — монеты назад' : `не хватает ${BOX_PRICE - coins}`,
         () => this._buyBox(), { w: bw, h: 76, variant: 'primary', titleSize: 27, hintSize: 15, enabled: can });
     }
@@ -136,9 +144,9 @@ export class ShopPart {
       this._button(key, lx, y, title, hint, onTap, { w: lw, h: 90, titleSize: 25, hintSize: 16, variant });
       y += 106;
     };
-    row('shop-skins', 'Скины', `собрано ${st.owned.length} из ${SKINS.length} · любой — поштучно`, () => this.showSkins());
-    row('shop-cosmetics', 'Украшения', 'трос, след, надгробие · заморозка серии', () => this.showCosmetics());
-    row('shop-promo', '🎟 Промокод', 'подарок от друга или из канала', () => this._askPromo());
+    row('shop-skins', 'Скины', `собрано ${st.owned.length} из ${SKINS.length}`, () => this.showSkins());
+    row('shop-cosmetics', 'Украшения', 'трос, след, надгробие', () => this.showCosmetics());
+    row('shop-promo', '🎟 Промокод', 'подарок от друга', () => this._askPromo());
     this._tabs('skins');
     this._scrollable(y + 20);
   }
@@ -159,7 +167,7 @@ export class ShopPart {
     let y = 176;
     const rowH = this.portrait ? 92 : 70;
     for (const kind of KINDS) {
-      this.items.push(this.add.text(cx, y, KIND_NAMES[kind], font(this.fs(15), 800, UI.accent)).setOrigin(0.5, 0));
+      this.items.push(this.add.text(cx, y, KIND_NAMES[kind], font(this.fz(this.fs(15)), 800, UI.accent)).setOrigin(0.5, 0));
       y += 34;
       const list = COSMETICS[kind];
       const cols = this.portrait ? 3 : list.length;
@@ -242,8 +250,8 @@ export class ShopPart {
     const W = this.W, cx = W / 2;
 
     // Промокод — в шапке: низ раздела на телефоне за краем экрана
-    this._button('promo', W - 92, 80, '🎟 Код', '', () => this._askPromo(), { w: 150, h: 52, titleSize: 20 });
-    this._button('to-cosmetics', 102, 80, 'Украшения', '', () => this.showCosmetics(), { w: 170, h: 52, titleSize: 20 });
+    this._button('promo', W - 92, 80, '🎟 Код', '', () => this._askPromo(), { w: 150, h: 56, titleSize: 24 });
+    this._button('to-cosmetics', 112, 80, 'Украшения', '', () => this.showCosmetics(), { w: 190, h: 56, titleSize: 24 });
 
     // --- коробки ---
     const full = BOX_SKINS.every((s) => st.owned.includes(s.id));
@@ -253,9 +261,9 @@ export class ShopPart {
       this.items.push(this.add.image(cx - 190, boxY, this.boxKey)
         .setScale(fitScale(this, this.boxKey, 72)).setAlpha(st.boxes > 0 ? 1 : 0.4));
     }
-    this.items.push(this.add.text(cx - 140, boxY - 24, `Коробок: ${st.boxes}`, font(24, 800)).setOrigin(0, 0));
+    this.items.push(this.add.text(cx - 140, boxY - 24, `Коробок: ${st.boxes}`, font(this.fz(24), 800)).setOrigin(0, 0));
     this.items.push(this.add.text(cx - 140, boxY + 8, `монет: ${coins}`,
-      font(17, 700, UI.accent)).setOrigin(0, 0));
+      font(this.fz(17), 700, UI.accent)).setOrigin(0, 0));
     if (st.boxes > 0) {
       this._button('open-box', cx + 190, boxY, 'Открыть', '', () => this._openBox(),
         { w: 170, h: 64, variant: 'primary', titleSize: 24 });
@@ -263,10 +271,9 @@ export class ShopPart {
       this._button('buy-box', cx + 190, boxY, `Коробка · ${BOX_PRICE}`, '', () => this._buyBox(),
         { w: 190, h: 64, enabled: coins >= BOX_PRICE && !full, titleSize: 21 });
     }
-    // Шансы коробки — на виду: игрок знает, на что тратит
-    const odds = RARITY_ORDER.map((k) => `${RARITY[k].name} ${RARITY[k].odds}%`).join(' · ');
-    this.items.push(this.add.text(cx, boxY + 50, `в коробке: ${odds}\nповтор — монеты назад`,
-      font(15, 700, UI.textDim)).setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(W - 40));
+    // Шансы коробки — в «Магазине» (витрина коробки); здесь одной строкой
+    this.items.push(this.add.text(cx, boxY + 52, 'повтор — монеты назад',
+      font(this.fz(15), 700, UI.textDim)).setOrigin(0.5, 0));
 
     // --- сетка скинов ---
     const cols = this.portrait ? 4 : 8;
@@ -291,9 +298,11 @@ export class ShopPart {
       const rar = RARITY[skin.rarity] ?? RARITY.common;
       // Закрытый: цена в монетах цветом редкости; тап — окно покупки
       const chapter = skin.chapter && CHAPTERS.find((c) => c.id === skin.chapter);
-      this.items.push(this.add.text(x, y + ch / 2 - 16,
-        owned ? (on ? 'надет' : skin.name) : chapter ? `за главу «${chapter.title}»` : skin.promo ? 'по промокоду' : `${skinPrice(skin.id)} 🪙`,
-        font((chapter || skin.promo) && !owned ? 14 : 17, 800, on ? '#2a1c06' : rar.color)).setOrigin(0.5));
+      // Подпись ячейки — коротко: «за главу …» целиком в узкую ячейку не
+      // влезала крупным кеглем; что за глава — скажет тап
+      this.items.push(this._fit(this.add.text(x, y + ch / 2 - 18,
+        owned ? (on ? 'надет' : skin.name) : chapter ? `🏔 ${chapter.title}` : skin.promo ? '🎟 код' : `${skinPrice(skin.id)} 🪙`,
+        font(this.fz(17), 800, on ? '#2a1c06' : rar.color)).setOrigin(0.5), cw - 20));
       plate.setInteractive({ useHandCursor: true });
       if (owned) plate.on('pointerup', () => { if (this._dragging) return; haptic('select'); equipSkin(skin.id); this.showSkins(); });
       else if (chapter) {
@@ -312,16 +321,17 @@ export class ShopPart {
     // --- магазин: коробка за монеты ---
     const rows = Math.ceil(SKINS.length / cols);
     const sy = y0 + rows * (ch + 10) - ch / 2 + 26;
-    this.items.push(this.add.text(cx, sy, 'Магазин', font(26, 800, UI.accent)).setOrigin(0.5, 0));
+    this.items.push(this.add.text(cx, sy, 'Магазин', font(this.fz(26), 800, UI.accent)).setOrigin(0.5, 0));
     trackStep('shop_open');
     this._button('shop-box', cx, sy + 92, `Коробка-сюрприз · ${BOX_PRICE} 🪙`,
       full ? 'все скины уже собраны' : coins >= BOX_PRICE ? 'случайный скин по шансам выше' : `не хватает ${BOX_PRICE - coins}`,
       () => this._buyBox(), { w: Math.min(W - 48, 520), h: 88, titleSize: 24, hintSize: 16, enabled: coins >= BOX_PRICE && !full });
     this.items.push(this.add.text(cx, sy + 148,
       'монеты — за бои, задания дня, серию дней и первое прохождение кампании',
-      font(16, 700, UI.textDim)).setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(W - 48));
-    // Ниже экрана на телефоне — крутится пальцем
-    this._back(this.fromShop ? () => this.showShop() : undefined);
+      font(this.fz(16), 700, UI.textDim)).setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(W - 48));
+    // Ниже экрана на телефоне — крутится пальцем. Внизу вкладки: в магазин
+    // — вкладка «Скины», на главный — «Играть»
+    this._tabs('skins');
     this._scrollable(sy + 210);
     this._setScroll(keep);
   }
@@ -348,7 +358,7 @@ export class ShopPart {
       (this.section === this.showShop ? this.showShop : this.showSkins).call(this);
       const parts = [got.boxes && `коробок: ${got.boxes}`, got.coins && `монет: ${got.coins}`,
         skin && `скин «${skin.name}»`].filter(Boolean).join(' · ');
-      const t = this.add.text(this.W / 2, 120, `🎁 ${parts}`, font(30, 800, UI.accent)).setOrigin(0.5).setScale(0.4);
+      const t = this.add.text(this.W / 2, 120, `🎁 ${parts}`, font(this.fz(30), 800, UI.accent)).setOrigin(0.5).setScale(0.4);
       this.items.push(t);
       this.tweens.add({ targets: t, scale: 1, duration: 300, ease: 'Back.easeOut' });
       this.tweens.add({ targets: t, alpha: 0, delay: 2200, duration: 500 });
@@ -373,9 +383,9 @@ export class ShopPart {
     add(this.add.circle(cx, cy - 110, 120, Phaser.Display.Color.HexStringToColor(rar.color).color, 0.12));
     add(this.add.sprite(cx, cy - 20, sheet, 0).setOrigin(0.5, 0.92).setScale(2.2).setFlipX(true)
       .setTintFill(0x3a4766).setAlpha(0.95));
-    add(this.add.text(cx, cy - 250, skin.name, font(40, 800, UI.text)).setOrigin(0.5));
-    add(this.add.text(cx, cy - 205, rar.name, font(24, 800, rar.color)).setOrigin(0.5));
-    add(this.add.text(cx, cy + 30, `у тебя ${coins} 🪙`, font(20, 700, UI.textDim)).setOrigin(0.5));
+    add(this.add.text(cx, cy - 250, skin.name, font(this.fz(40), 800, UI.text)).setOrigin(0.5));
+    add(this.add.text(cx, cy - 205, rar.name, font(this.fz(24), 800, rar.color)).setOrigin(0.5));
+    add(this.add.text(cx, cy + 30, `у тебя ${coins} 🪙`, font(this.fz(20), 700, UI.textDim)).setOrigin(0.5));
     this._button('skin-buy', cx, cy + 110, `Купить · ${price} 🪙`, coins >= price ? '' : `не хватает ${price - coins}`,
       () => this._buySkin(skin), { w: 320, h: 84, variant: 'primary', titleSize: 26, hintSize: 16, enabled: coins >= price, depth: 50 });
     this._button('skin-cancel', cx, cy + 210, 'Отмена', '', () => this.showSkins(), { w: 220, h: 64, titleSize: 22, depth: 50 });
@@ -503,11 +513,11 @@ export class ShopPart {
         .setOrigin(0.5).setStroke('#140a20', 10).setShadow(0, 6, '#000000', 12, true, true).setScale(2.4).setAlpha(0), 54);
       this.tweens.add({ targets: head, scale: 1, alpha: 1, duration: 360, ease: 'Back.easeOut' });
       this.tweens.add({ targets: head, scale: 1.08, duration: 520, delay: 400, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
-      const name = add(this.add.text(cx, cy + 130 * zoom, skin.name, font(50, 900, '#ffffff'))
+      const name = add(this.add.text(cx, cy + 130 * zoom, skin.name, font(this.fz(50), 900, '#ffffff'))
         .setOrigin(0.5).setStroke('#140a20', 8).setScale(0.3), 54);
       this.tweens.add({ targets: name, scale: 1, duration: 420, delay: 180, ease: 'Back.easeOut' });
       add(this.add.text(cx, cy + 180 * zoom, res.dup ? `уже есть — +${res.refund} монет назад` : 'новый скин в коллекции',
-        font(22, 800, res.dup ? '#ffe27a' : '#cfe8ff')).setOrigin(0.5).setStroke('#140a20', 6), 54);
+        font(this.fz(22), 800, res.dup ? '#ffe27a' : '#cfe8ff')).setOrigin(0.5).setStroke('#140a20', 6), 54);
 
       // Повтор — монеты сыплются вверх
       if (res.dup) {

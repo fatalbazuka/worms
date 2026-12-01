@@ -21,7 +21,7 @@
  */
 import { createServer } from 'node:http';
 import { chromium } from 'playwright';
-import { checker, launchOptions } from './browser.mjs';
+import { checker, launchOptions, advancedMenu } from './browser.mjs';
 import { openDb } from '../server/db.mjs';
 import { createApp } from '../server/index.mjs';
 import { signInitData } from '../server/lib/telegram.js';
@@ -58,6 +58,7 @@ const USERS = [{ id: 811, first_name: 'Аня' }, { id: 812, first_name: 'Бор
 /** Страница «в Telegram» у игрока i: подписанный initData, телефон в портрете. */
 async function open(i, query = '') {
   const page = await browsers[i].newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await advancedMenu(page);
   page.on('pageerror', (e) => errors.push(`[${i}] pageerror: ${e.message}`));
   page.on('console', (m) => {
     const t = m.text();

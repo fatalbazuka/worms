@@ -9,6 +9,11 @@
  * «Моя команда» — пять источников (см. шапку GameScene.js): здесь
  * myTeamIndex (главный), _myTeamHint() (до появления сессии), поле myTeam
  * (команда в сети, переживает рестарт сцены).
+ *
+ * «Лобби» (net/party.js, match.partySeats): скины и украшения — по
+ * местам из описания партии; бот есть у каждой команды, но играет только
+ * там, где эту команду ведёт это устройство (net.drives) и она не своя:
+ * пустые места и места ушедших — у старшего.
  */
 import { STATE } from '../../core/TurnManager.js';
 import { SKIN_BY_ID, rivalSkin } from '../../core/skins.js';
@@ -50,6 +55,7 @@ export const Teams = {
    * дуэли по переписке команда известна из самой дуэли.
    */
   _myTeamHint() {
+    if (this.match.partySeats) return this.match.partyTeam ?? -1;
     const duel = this.match.mode === 'duel' ? this.registry.get('duel') : null;
     if (duel) return duel.me;
     const net = this.registry.get('net');
@@ -73,7 +79,7 @@ export const Teams = {
   skinFor(team) {
     const mine = equippedSkin();
     if (team === this._myTeamHint()) return mine.sheet;
-    const theirs = this._peerHint()?.skin;
+    const theirs = this.match.partySeats ? this.match.partySeats[team]?.skin : this._peerHint()?.skin;
     const id = SKIN_BY_ID[theirs] ? theirs : rivalSkin(this.seed, team, mine.id);
     return SKIN_BY_ID[id].sheet;
   },
@@ -81,6 +87,7 @@ export const Teams = {
   /** Украшения команды: свои — надетые, соперник по сети — присланные, остальные — обычные. */
   cosmeticsFor(team) {
     if (team === this._myTeamHint() && this.match.teams[team]?.control !== 'bot') return myCosmetics();
+    if (this.match.partySeats) return this.match.partySeats[team]?.cos ?? DEFAULT_COS;
     return this._peerHint()?.cos ?? DEFAULT_COS;
   },
 
@@ -91,6 +98,11 @@ export const Teams = {
 
   /** Боты партии: bots[team] — Bot для команды бота, null — для людей. */
   _setupBots() {
+    // Лобби 3–4: бот у каждой команды — человека, ушедшего из боя, ведёт он
+    if (this.match.partySeats) {
+      this.bots = this.match.teams.map((t) => new Bot(this, t.level ?? 'fighter'));
+      return;
+    }
     this.bots = this.match.teams.map(
       (t) => (t.control === 'bot' ? new Bot(this, t.level) : null),
     );
@@ -103,7 +115,11 @@ export const Teams = {
   },
 
   /** Bot этой команды или null (человек). */
-  botFor(team) { return this.bots?.[team] ?? null; },
+  botFor(team) {
+    const net = this.net;
+    if (net?.isParty) return net.connected && net.drives(team) && team !== net.myTeam ? this.bots?.[team] ?? null : null;
+    return this.bots?.[team] ?? null;
+  },
 
   /** Сейчас целится бот: игроку кнопки и клавиши в это время молчат. */
   isBotTurn() {

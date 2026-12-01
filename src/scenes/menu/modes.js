@@ -4,8 +4,13 @@
  * вводные перед боем.
  *
  * Экспорт: ModesPart — методы для MenuScene.prototype (через src/core/mixin.js).
- * Зовут: чип «Режимы» на главном, возврат из боя (registry returnTo:
- * challenges, daily, ascent), тесты (showDailyTower — await, showTower…).
+ * Зовут: плитка «Ещё режимы», карточка «Подъём» и плитка «Башня дня» на
+ * главном, возврат из боя (registry returnTo: challenges, daily, ascent),
+ * тесты (showDailyTower — await, showTower…).
+ *
+ * Навигация: «Режимы», «Подъём» и «Башня дня» открываются с главного —
+ * внизу у них вкладки (возврат — «Играть»); бой с ботом, испытания,
+ * «Вечеринка» и вводные — второй уровень, у них «назад».
  *
  * Подводные камни:
  *   - showAscentBrief/showChallengeBrief кладут в section стрелку, а не
@@ -39,8 +44,8 @@ const startStyle = (portrait) => (portrait
 
 export class ModesPart {
   /**
-   * Режимы: бой с ботом, бой по сети, Подъём, Башня дня, Испытания.
-   * Секрет: пять тапов по заголовку за 2,5 с — «Вечеринка».
+   * Режимы: бой с ботом, бой по сети, Подъём, Башня дня, Испытания,
+   * «Вечеринка» (её же открывают пять тапов по заголовку за 2,5 с).
    */
   showModes() {
     this.section = this.showModes;
@@ -56,14 +61,14 @@ export class ModesPart {
     const cx = this.W / 2;
     const stars = totalStars(challengeStars());
     const done = ascentDone().size;
+    // Подписи — одной короткой строкой: длинные мельчили до нечитаемого
     const modes = [
-      // Бой с ботом с выбором силы и бой по сети — раньше «Соперник» и
-      // «С друзьями» на главном; теперь главное там — дуэль
-      ['tower', 'Бой с ботом', 'выбери силу: Новичок, Боец, Снайпер · или вдвоём', () => this.showTower()],
-      ['online', 'Бой по сети', 'живой соперник прямо сейчас · на рейтинг', () => this.showOnline()],
-      ['ascent', 'Кампания «Подъём»', `${ASCENT.length} боёв, монстры и боссы · пройдено ${done} из ${ASCENT.length}`, () => this.showAscent()],
-      ['daily', 'Башня дня', 'одна башня на всех · таблица дня', () => this.showDailyTower()],
-      ['challenges', 'Испытания', `задачи на три звезды · ★ ${stars} из ${CHALLENGES.length * 3}`, () => this.showChallenges()],
+      ['tower', 'Бой с ботом', 'выбери силу · или вдвоём', () => this.showTower()],
+      ['online', 'Бой по сети', 'живой соперник · на рейтинг', () => this.showOnline()],
+      ['ascent', 'Кампания «Подъём»', `пройдено ${done} из ${ASCENT.length}`, () => this.showAscent()],
+      ['daily', 'Башня дня', 'одна башня на всех', () => this.showDailyTower()],
+      ['challenges', 'Испытания', `★ ${stars} из ${CHALLENGES.length * 3}`, () => this.showChallenges()],
+      ['party', 'Вечеринка', '3–4 команды · один телефон', () => this.showParty()],
     ];
     // «Классика» и «Свои правила» убраны из списка: старые широкие карты
     // дублировали Подъём. Экраны остались для тестов (menu/legacy.js)
@@ -76,11 +81,12 @@ export class ModesPart {
       const x = cols === 1 ? cx : cx + ((i % 2) ? 1 : -1) * (w / 2 + 12);
       const y = y0 + Math.floor(i / cols) * step;
       const look = { tower: ['green', 'ui_ic_quick'], online: ['blue', 'ui_ic_duel'], ascent: ['wood', 'ui_ic_modes'],
-        daily: ['wood', 'ui_ic_tours'], challenges: ['wood', 'ui_ic_tasks'] }[key];
+        daily: ['wood', 'ui_ic_tours'], challenges: ['wood', 'ui_ic_tasks'], party: ['purple', 'ui_ic_friend'] }[key];
       this._button(key, x, y, title, hint, go,
-        { w, h, titleSize: 28, hintSize: 17, variant: look[0], icon: look[1] });
+        { w, h, titleSize: 30, hintSize: 26, variant: look[0], icon: look[1] });
     });
-    this._back();
+    // Открыты с главного («Ещё режимы») — внизу вкладки, возврат — «Играть»
+    this._tabs('battle');
   }
 
   /**
@@ -91,7 +97,7 @@ export class ModesPart {
   showParty() {
     this.section = this.showParty;
     this._clear();
-    this._title('🎉 Вечеринка', '3–4 команды на одной башне · тап по месту — человек или бот');
+    this._title('🎉 Вечеринка', 'тап по месту — человек или бот');
     const cx = this.W / 2;
     const kinds = ['human', 'rookie', 'fighter'];
     const label = { human: '🙂 Человек', rookie: '🤖 Бот-новичок', fighter: '🤖 Бот-боец' };
@@ -116,7 +122,7 @@ export class ModesPart {
     }, { w: bw, h: 52, titleSize: 20, variant: seats.length === 4 ? 'active' : 'normal' });
     const humans = seats.filter((k) => k === 'human').length;
     this._button('party-go', cx, yN + 96, 'В БОЙ',
-      humans ? `людей: ${humans} · ходят по очереди с этого телефона` : 'только боты — смотри, кто победит',
+      humans ? `людей: ${humans} · по очереди` : 'только боты — смотри, кто победит',
       () => this.start(partyMatch(seats)), { w, h: 96, variant: 'primary', big: true });
     this._back(() => this.showModes());
   }
@@ -149,10 +155,12 @@ export class ModesPart {
   async showDailyTower() {
     this.section = this.showDailyTower;
     this._clear();
-    this._title('Башня дня', 'одна башня на всех · меньше ходов — выше место');
+    this._title('Башня дня', 'меньше ходов — выше место');
     const cx = this.W / 2;
-    const wait = this.add.text(cx, 190, 'загружаю таблицу…', font(this.fs(14), 700, UI.textDim)).setOrigin(0.5, 0);
+    const wait = this.add.text(cx, 190, 'загружаю таблицу…', font(this.fz(this.fs(14)), 700, UI.textDim)).setOrigin(0.5, 0);
     this.items.push(wait);
+    // С главного (плитка «Башня дня») и из «Режимов» — внизу вкладки
+    this._tabs('battle');
     const local = (() => {
       const d = new Date();
       return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -165,30 +173,30 @@ export class ModesPart {
     let y = 186;
     if (res) {
       const head = res.players ? `сегодня сыграли: ${res.players}` : 'сегодня ещё никто не играл — будь первым';
-      this.items.push(this.add.text(cx, y, head, font(this.fs(14), 700, UI.textDim)).setOrigin(0.5, 0));
+      this.items.push(this.add.text(cx, y, head, font(this.fz(this.fs(14)), 700, UI.textDim)).setOrigin(0.5, 0));
       y += 34;
       // Планка дня — чтобы было что побить ещё до боя
       const best = res.top[0];
       if (best?.won) {
         this.items.push(this.add.text(cx, y, `лучший сегодня: ${best.turns} ${best.turns < 5 ? 'хода' : 'ходов'} — ${best.name}`,
-          font(this.fs(16), 800, '#ffe27a')).setOrigin(0.5, 0));
+          font(this.fz(this.fs(16)), 800, '#ffe27a')).setOrigin(0.5, 0));
         y += 36;
       }
       y += 6;
       res.top.slice(0, this.portrait ? 10 : 5).forEach((r, i) => {
         const what = r.won ? `${r.turns} ${r.turns < 5 ? 'хода' : 'ходов'} · ${r.hp} hp` : 'не взял';
-        this.items.push(this.add.text(cx - w / 2, y, `${i + 1}. ${r.name}`, font(this.fs(15), 800, i < 3 ? UI.accent : UI.text)).setOrigin(0, 0));
-        this.items.push(this.add.text(cx + w / 2, y, what, font(this.fs(15), 700, UI.textDim)).setOrigin(1, 0));
+        this.items.push(this.add.text(cx - w / 2, y, `${i + 1}. ${r.name}`, font(this.fz(this.fs(15)), 800, i < 3 ? UI.accent : UI.text)).setOrigin(0, 0));
+        this.items.push(this.add.text(cx + w / 2, y, what, font(this.fz(this.fs(15)), 700, UI.textDim)).setOrigin(1, 0));
         y += this.portrait ? 40 : 30;
       });
       if (res.me) {
         const me = res.me.won ? `${res.me.turns} ходов · ${res.me.hp} hp` : 'пока не взята';
         this.items.push(this.add.text(cx, y + 8, `ты: место ${res.me.place} · ${me} · попыток ${res.me.tries}`,
-          font(this.fs(15), 800, '#8ef0a0')).setOrigin(0.5, 0));
+          font(this.fz(this.fs(15)), 800, '#8ef0a0')).setOrigin(0.5, 0));
         y += 40;
       }
     } else {
-      this.items.push(this.add.text(cx, y, 'таблица дня — в Telegram', font(this.fs(14), 700, UI.textDim)).setOrigin(0.5, 0));
+      this.items.push(this.add.text(cx, y, 'таблица дня — в Telegram', font(this.fz(this.fs(14)), 700, UI.textDim)).setOrigin(0.5, 0));
       y += 40;
     }
     // Своя серия «Башни дня»: дни подряд с победой, бонус на 3-й и 7-й
@@ -199,14 +207,15 @@ export class ModesPart {
     const streakLine = streak
       ? `серия башни: ${streak} ${plural(streak, 'день', 'дня', 'дней')} · ещё ${left} ${plural(left, 'день', 'дня', 'дней')} — +${streakBonus(next)} монет`
       : `бери башню каждый день: на 3-й день подряд +${streakBonus(3)} монет`;
-    this.items.push(this.add.text(cx, y + 6, streakLine, font(this.fs(15), 800, streak ? '#8fe3ff' : UI.textDim)).setOrigin(0.5, 0));
-    y += 40;
+    const sl = this.add.text(cx, y + 6, streakLine, font(this.fz(this.fs(15)), 800, streak ? '#8fe3ff' : UI.textDim))
+      .setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(this.W - 60);
+    this.items.push(sl);
+    y += sl.height + 16;
     const won = dailyTowerWon(day);
     this._button('daily-go', cx, Math.max(y + 70, this.portrait ? 640 : 0), won ? 'Ещё попытка' : 'В бой',
       won ? 'в таблице — лучшая попытка дня' : 'первая победа дня — +60 монет',
       () => this.start(dailyMatch(day)),
-      this.portrait ? { variant: 'primary', w: 360, h: 96, titleSize: 30 } : { variant: 'primary', w: 320, h: 74 });
-    this._back(() => this.showModes());
+      this.portrait ? { variant: 'primary', w: Math.min(this.W - 48, 580), h: 104, titleSize: 34 } : { variant: 'primary', w: 480, h: 84 });
   }
 
   /**
@@ -231,7 +240,7 @@ export class ModesPart {
     if (skins.length) {
       haptic('win');
       const note = this.add.text(this.W / 2, 210 + this.oy, `🏆 Скин за главу: ${skins.join(', ')}!`,
-        font(22, 900, '#1a1408')).setOrigin(0.5).setPadding(16, 8, 16, 8).setBackgroundColor('#ffd166')
+        font(this.fz(22), 900, '#1a1408')).setOrigin(0.5).setPadding(16, 8, 16, 8).setBackgroundColor('#ffd166')
         .setScrollFactor(0).setDepth(50);
       this.items.push(note);
       this.tweens.add({ targets: note, alpha: 0, delay: 3600, duration: 500 });
@@ -243,7 +252,7 @@ export class ModesPart {
       // Плашка поверх карты — не крутится вместе с ней
       const note = this.add.text(this.W / 2, 150 + this.oy, fresh.length > 1
         ? `🎁 Главы пройдены — коробки со скином ×${fresh.length}` : '🎁 Глава пройдена — коробка со скином!',
-      font(22, 900, '#1a1408')).setOrigin(0.5).setPadding(16, 8, 16, 8).setBackgroundColor('#8ef0a0')
+      font(this.fz(22), 900, '#1a1408')).setOrigin(0.5).setPadding(16, 8, 16, 8).setBackgroundColor('#8ef0a0')
         .setScrollFactor(0).setDepth(50);
       this.items.push(note);
       this.tweens.add({ targets: note, alpha: 0, delay: 3200, duration: 500 });
@@ -301,11 +310,11 @@ export class ModesPart {
           this.items.push(this.add.image(ix, r.y, `emoji_${lk.icon}`).setScale(52 / 128).setAlpha(open ? 1 : 0.5));
         }
         const idx = CHAPTERS.indexOf(r.ch) + 1;
-        this.items.push(this.add.text(ix + 40, r.y - 12, `Глава ${idx} · ${r.ch.title}`, font(this.portrait ? 26 : 23, 800, open ? UI.text : UI.textDim))
+        this.items.push(this.add.text(ix + 40, r.y - 12, `Глава ${idx} · ${r.ch.title}`, font(this.fz(this.portrait ? 26 : 23), 800, open ? UI.text : UI.textDim))
           .setOrigin(0, 0.5));
         const sub = !open ? 'откроется после предыдущей главы'
           : got === n.length ? '✓ пройдена · коробка со скином получена' : `${got} из ${n.length} · вся глава — коробка со скином`;
-        this.items.push(this.add.text(ix + 40, r.y + 18, sub, font(this.fs(14), 700, got === n.length ? '#8ef0a0' : UI.textDim))
+        this.items.push(this.add.text(ix + 40, r.y + 18, sub, font(this.fz(this.fs(14)), 700, got === n.length ? '#8ef0a0' : UI.textDim))
           .setOrigin(0, 0.5));
         continue;
       }
@@ -327,7 +336,7 @@ export class ModesPart {
         if (!open) img.setTint(0x555a66);
         this.items.push(img);
       } else {
-        const num = this.add.text(r.x, r.y, `${i + 1}`, font(30, 900, open ? '#2a1c06' : UI.textDim)).setOrigin(0.5);
+        const num = this.add.text(r.x, r.y, `${i + 1}`, font(this.fz(30), 900, open ? '#2a1c06' : UI.textDim)).setOrigin(0.5);
         if (open) num.setStroke('#000000', 0);
         this.items.push(num);
       }
@@ -335,18 +344,18 @@ export class ModesPart {
       const st = stars[m.id] ?? 0;
       for (let k = 0; k < 3; k++) {
         this.items.push(this.add.text(r.x + (k - 1) * 26, r.y + rad + 16, '★',
-          font(24, 900, k < st ? '#ffd23f' : won ? '#5a5f70' : '#2c3242')).setOrigin(0.5));
+          font(this.fz(24), 900, k < st ? '#ffd23f' : won ? '#5a5f70' : '#2c3242')).setOrigin(0.5));
       }
       // Название — сбоку, со стороны центра экрана
       const right = r.x <= cx;
       const tx = r.x + (right ? 1 : -1) * (rad + 18);
-      const title = this.add.text(tx, r.y - 10, m.title, font(this.portrait ? 22 : 20, 800, open ? UI.text : UI.textDim))
+      const title = this.add.text(tx, r.y - 10, m.title, font(this.fz(this.portrait ? 22 : 20), 800, open ? UI.text : UI.textDim))
         .setOrigin(right ? 0 : 1, 0.5);
       this.items.push(title);
       const hint = now ? (won ? 'ещё звёзды?' : 'ты здесь') : !open ? '' : st < 3 ? `★ ${st} из 3` : 'все звёзды';
       if (hint) {
         this.items.push(this.add.text(tx, r.y + 18, m.boss ? `босс · ${hint}` : hint,
-          font(this.fs(13), 700, now ? '#8fe3ff' : UI.textDim)).setOrigin(right ? 0 : 1, 0.5));
+          font(this.fz(this.fs(13)), 700, now ? '#8fe3ff' : UI.textDim)).setOrigin(right ? 0 : 1, 0.5));
       }
       if (open) {
         node.setInteractive({ useHandCursor: true });
@@ -354,10 +363,11 @@ export class ModesPart {
       }
       this.buttons[`up-${m.id}`] = { x: r.x, y: r.y + this.oy, w: rad * 2, h: rad * 2, enabled: open };
     }
-    this._back(() => this.showModes());
+    // С главного (карточка «Подъём») и из «Режимов» — внизу вкладки
+    this._tabs('battle');
     this._scrollable(bottom + 40);
     // Открыли — текущий бой на виду, посередине экрана
-    const mid = (this.bottomY(96) + 160) / 2;
+    const mid = (this.bottomY(this.footH ?? 96) + 160) / 2;
     this._setScroll(keep ?? (current ? current.y - mid : 0));
   }
 
@@ -379,7 +389,7 @@ export class ModesPart {
     // Аффиксы уровня — что здесь особенного
     const affixes = (m.affixes ?? DEFAULT_AFFIXES[chapterOf(m).variant] ?? []).map((id) => AFFIXES[id]).filter(Boolean);
     const affixLines = affixes.length ? ['', ...affixes.map((a) => `◆ ${a.name}: ${a.desc}`)] : [];
-    const t = this.add.text(cx, 176, [m.brief, '', sides, parts.join(' · '), ...affixLines].join('\n'), font(this.fs(16), 700))
+    const t = this.add.text(cx, 176, [m.brief, '', sides, parts.join(' · '), ...affixLines].join('\n'), font(this.fz(this.fs(16)), 700))
       .setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(w - 40).setLineSpacing(6);
     this.items.push(t);
     this._button('start', cx, 176 + t.height + 90, 'В бой', '', () => this.start(ascentMatch(m.id)),
@@ -406,10 +416,10 @@ export class ModesPart {
       const x = x0 + (i % cols) * (w + 16), y = y0 + Math.floor(i / cols) * (h + gap);
       const next = open && n === 0;
       this._button(`ch-${c.id}`, x, y, `${i + 1}. ${c.title}`,
-        open ? `${'★'.repeat(n)}${'☆'.repeat(3 - n)}` : 'откроется после звезды в предыдущем',
+        open ? `${'★'.repeat(n)}${'☆'.repeat(3 - n)}` : 'нужна звезда в предыдущем',
         () => this.showChallengeBrief(c), {
           w, h, enabled: open, variant: next ? 'primary' : 'normal',
-          titleSize: tall ? 26 : 22, hintSize: open ? (tall ? 26 : 22) : (tall ? 16 : 14),
+          titleSize: tall ? 28 : 24, hintSize: 26,
         });
     });
     this._back(() => this.showModes());
@@ -430,7 +440,7 @@ export class ModesPart {
       `★★ — победить не дольше чем за ${c.stars.turns} своих ${c.stars.turns < 5 ? 'хода' : 'ходов'}`,
       '★★★ — и не потерять ни одного очка здоровья',
     ];
-    const t = this.add.text(cx, 176, lines.join('\n'), font(this.fs(16), 700))
+    const t = this.add.text(cx, 176, lines.join('\n'), font(this.fz(this.fs(16)), 700))
       .setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(w - 40).setLineSpacing(6);
     this.items.push(t);
     this._button('start', cx, 176 + t.height + 90, 'В бой', '', () => this.start(challengeMatch(c.id)),
