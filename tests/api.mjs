@@ -860,7 +860,8 @@ check('«твой ход» бот не пишет', !calls('sendMessage').some((
     const lostMsg = msgsTo(7001).slice(before).map((m) => m.params.text).join(' | ');
     check('дуэль по переписке на рейтинг: победителю +, проигравшему −, счёт побед; в итоге и в сообщении',
       d.delta > 0 && rC1.rating === rC0.rating + d.delta
-        && rC1.wins === rC0.wins + 1 && rA1.losses === rA0.losses + 1 && /Рейтинг −\d+/.test(lostMsg)
+        && rC1.wins === rC0.wins + 1 && rA1.losses === rA0.losses + 1
+        && (rA0.rating === 1000 ? /Рейтинг остаётся 1000/.test(lostMsg) : new RegExp(`Рейтинг −${rA0.rating - rA1.rating}\\.`).test(lostMsg))
         && rA1.rating === Math.max(1000, rA0.rating - d.delta),
       `${JSON.stringify(rA0)}→${JSON.stringify(rA1)} ${JSON.stringify(rC0)}→${JSON.stringify(rC1)} δ${d.delta} | ${lostMsg}`);
     const hist = (await call('GET', '/api/me/history', null, C.token)).data.items ?? [];

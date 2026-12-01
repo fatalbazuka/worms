@@ -128,7 +128,7 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
     seen2: db.prepare('update duel set seen2 = ? where id = ?'),
     reminded: db.prepare('update duel set reminded_turn = turn where id = ?'),
     notified: db.prepare('update duel set notified_turn = turn where id = ?'),
-    setDelta: db.prepare('update duel set delta = ? where id = ? and delta is null'),
+    setDelta: db.prepare('update duel set delta = ?, loss = ? where id = ? and delta is null'),
     done: db.prepare(`select * from duel where (p1 = $p or p2 = $p) and status = 'finished' and p2 is not null
                         order by finished_at desc limit $limit`),
     between: db.prepare(`select * from duel where status in ('open', 'active')
@@ -216,7 +216,7 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
     const out = {
       id: d.id, seed: d.seed, status: d.status, turn: d.turn, deadline: d.deadline, rules: d.rules ?? 1,
       // Сдвиг рейтинга для этого игрока: + победителю, − проигравшему
-      delta: d.delta == null ? null : (d.winner === meId ? d.delta : -d.delta),
+      delta: d.delta == null ? null : (d.winner === meId ? d.delta : -(d.loss ?? d.delta)),
       winner: d.winner ? (d.winner === d.p1 ? 0 : 1) : null, reason: d.reason ?? null,
       me: team, p1: pub(d.p1, meId), p2: pub(d.p2, meId), opponent: pub(team === 0 ? d.p2 : d.p1, meId),
       myTurn: !invite && (d.status === 'active' || d.status === 'open') && (mover === meId || botReadyFor(d, meId)),
@@ -305,7 +305,12 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
       let text;
       if (!d.winner) text = `🤝 Дуэль против ${foe} — ничья.`;
       else if (d.winner === id) text = `🏆 Победа в дуэли против ${foe}!${why ? ` Соперник ${why}.` : ''}${d.delta ? ` Рейтинг +${d.delta}.` : ''}`;
-      else text = `Дуэль против ${foe} проиграна${why ? `: ты ${why}` : ''}.${d.delta ? ` Рейтинг −${d.delta}.` : ''} Реванш?`;
+      else {
+        // Проигравший у пола 1000 теряет меньше (или ничего) — пишем как есть
+        const lost = d.loss ?? d.delta;
+        const rating = d.delta == null ? '' : lost > 0 ? ` Рейтинг −${lost}.` : ' Рейтинг остаётся 1000 — ниже он не опускается.';
+        text = `Дуэль против ${foe} проиграна${why ? `: ты ${why}` : ''}.${rating} Реванш?`;
+      }
       await ping(d, id, text, 'result', '🎬 Открыть дуэль');
     }
   }
@@ -328,7 +333,7 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
     // Бот-победитель — не выше потолка своего уровня (simbots); delta — сколько потерял проигравший
     const after = w.sim ? cappedWin(w.sim, w.rating, r.winner) : r.winner;
     players.rate(w.id, after, l.id, r.loser);
-    q.setDelta.run(r.delta, d.id);
+    q.setDelta.run(r.delta, r.loss, d.id);
     return { winnerId: w.id, loserId: l.id, before: w.rating, after, delta: r.delta };
   }
 
@@ -344,7 +349,7 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
       const won = d.winner ? d.winner === meId : null;
       return {
         kind: 'chess', at: d.finished_at, won, status: d.winner ? 'confirmed' : 'draw',
-        delta: d.delta == null ? null : (won ? d.delta : -d.delta),
+        delta: d.delta == null ? null : (won ? d.delta : -(d.loss ?? d.delta)),
         opponent: foe ? { id: foe.id, name: foe.name, photo: foe.photo } : null,
       };
     });

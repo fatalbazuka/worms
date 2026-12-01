@@ -25,9 +25,7 @@ export function eloDelta(mine, theirs, won) {
  */
 export function settle(winnerRating, loserRating) {
   const delta = Math.max(1, eloDelta(winnerRating, loserRating, true));
-  return {
-    delta,
-    winner: winnerRating + delta,
-    loser: Math.max(MIN_RATING, loserRating - delta),
-  };
+  const loser = Math.max(MIN_RATING, loserRating - delta);
+  // loss — сколько проигравший потерял на самом деле: у пола 1000 меньше delta
+  return { delta, winner: winnerRating + delta, loser, loss: loserRating - loser };
 }

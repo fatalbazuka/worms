@@ -488,6 +488,12 @@ const MIGRATIONS = [
   alter table season_result add column medal text;
   update player set rating = 1000 where rating < 1000;
   `,
+  // 28: сколько проигравший потерял на самом деле (у пола 1000 — меньше
+  // delta победителя, вплоть до 0): ему так и показываем (lib/elo.js settle)
+  `
+  alter table duel add column loss integer;
+  alter table match add column loss integer;
+  `,
 ];
 
 export function openDb(path) {

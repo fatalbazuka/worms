@@ -64,7 +64,8 @@ const up = settle(1100, 1300), down = settle(1300, 1100);
 check('над сильным на 200 — +15, над слабым — +5 (проигравший сильному теряет меньше)',
   up.delta === 15 && down.delta === 5, `+${up.delta} +${down.delta}`);
 const floor = settle(1005, 1000);
-check('рейтинг не уходит ниже 1000', MIN_RATING === 1000 && floor.loser === 1000 && floor.delta >= 1, JSON.stringify(floor));
+check('рейтинг не уходит ниже 1000; loss — сколько проигравший потерял на самом деле', MIN_RATING === 1000 && floor.loser === 1000 && floor.delta >= 1
+  && floor.loss === 0 && settle(1000, 1005).loss === 5 && s.loss === 10, JSON.stringify(floor));
 
 console.log(failures.length ? `\nПРОВАЛЕНО: ${failures.length} — ${failures.join(', ')}` : '\nпроверки сервера пройдены');
 process.exit(failures.length ? 1 : 0);
