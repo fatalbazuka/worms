@@ -209,7 +209,7 @@ function profileSummary(p) {
 }
 
 /**
- * Медали сезонов: картинка уровня (assets/ui/medal_<id>.png; пока её нет —
+ * Медали сезонов: картинка уровня (assets/ui/medal_<id>.png, tools/build_medals.py; нет —
  * цветной круг) и номер сезона «S1» поверх. Уровни — server/seasons.mjs MEDALS.
  */
 const MEDAL_LOOK = {
@@ -230,7 +230,7 @@ function medalsRow(medals) {
     // Картинки нет — остаётся цветной круг с эмодзи
     img.addEventListener('error', () => img.replaceWith(badge));
     const holder = el('div', { style: 'position:relative; width:64px; height:64px;' }, img,
-      el('span', { style: 'position:absolute; left:0; right:0; top:50%; transform:translateY(-50%); text-align:center;'
+      el('span', { style: 'position:absolute; left:0; right:0; top:59%; transform:translateY(-50%); text-align:center;'
         + 'font-weight:900; font-size:17px; color:#fff; -webkit-text-stroke:3px #3a1d00; paint-order:stroke fill;' }, `S${m.season}`));
     row.append(el('div', { style: 'display:flex; flex-direction:column; align-items:center; gap:2px; width:72px;' },
       holder, el('span', { style: 'font-size:14px; font-weight:800; text-align:center;' }, look.name)));
