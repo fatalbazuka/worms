@@ -13,7 +13,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
-import { checker, launchOptions } from './browser.mjs';
+import { checker, launchOptions, advancedMenu } from './browser.mjs';
 
 const BASE = process.argv[2] || 'http://127.0.0.1:5173';
 const { check, failures } = checker();
@@ -56,6 +56,7 @@ const browser = await chromium.launch(
   launchOptions(),
 );
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+await advancedMenu(page);
 const external = [];
 const attempts = [];
 page.on('request', (r) => {

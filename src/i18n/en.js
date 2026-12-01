@@ -1591,4 +1591,13 @@ export const EN = {
  "трос, след, надгробие": "rope, trail, headstone",
  "подарок от друга": "a gift from a friend",
  "🎟 код": "🎟 code",
+ "Бот": "Bot",
+ "Лобби": "Lobby",
+ "вдвоём на одном телефоне": "two players, one phone",
+ "с ботом: {0}": "vs bot: {0}",
+ "соперник по силе": "a matched rival",
+ "Расширенный интерфейс: вкл": "Advanced home screen: on",
+ "Расширенный интерфейс: выкл": "Advanced home screen: off",
+ "🔊 Звук: вкл": "🔊 Sound: on",
+ "🔇 Звук: выкл": "🔇 Sound: off",
 };

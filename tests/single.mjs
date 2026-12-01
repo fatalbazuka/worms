@@ -8,7 +8,7 @@
  * помешать и что миссии кампании собираются в играбельные карты.
  */
 import { chromium } from 'playwright';
-import { launchOptions } from './browser.mjs';
+import { launchOptions, advancedMenu } from './browser.mjs';
 
 const BASE = process.argv[2] || 'http://127.0.0.1:5173';
 
@@ -24,6 +24,7 @@ const browser = await chromium.launch(
   launchOptions(),
 );
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, hasTouch: true });
+await advancedMenu(page);
 page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
 page.on('console', (m) => {
   const t = m.text();
@@ -129,6 +130,48 @@ await page.evaluate(() => {
   m.streakShown = true;
   m.showRoot();
 });
+// --- простая главная (по умолчанию у игрока; остальные наборы включают
+// «Расширенный интерфейс» — browser.mjs advancedMenu) ---
+const rootKeys = () => page.evaluate(() => Object.keys(window.__WORMS__.scene.getScene('Menu').buttons));
+await page.evaluate(() => {
+  localStorage.removeItem('worms.menu.v1');
+  window.__WORMS__.scene.getScene('Menu').showRoot();
+});
+let simpleKeys = await rootKeys();
+check('простая главная: ИГРАТЬ и режимы Дуэль · Бот · Лобби, без карточек',
+  ['play', 'mode-duel', 'mode-bot', 'mode-lobby', 'battle', 'skins', 'top', 'account'].every((k) => simpleKeys.includes(k))
+    && !['company', 'ascent-card', 'tasks', 'duel', 'modes', 'level', 'sound', 'music'].some((k) => simpleKeys.includes(k)),
+  simpleKeys.join(', '));
+await menuTap('mode-bot');
+const simpleMode = await page.evaluate(() => ({
+  saved: JSON.parse(localStorage.getItem('worms.menu.v1') ?? '{}').mode,
+  hint: window.__WORMS__.scene.getScene('Menu').buttonTexts.play?.sub?.text,
+}));
+await page.evaluate(() => window.__WORMS__.scene.getScene('Menu').showRoot());
+const botStill = await page.evaluate(() => window.__WORMS__.scene.getScene('Menu').buttonTexts.play?.sub?.text);
+check('режим «Бот» запоминается (worms.menu.v1), подпись ИГРАТЬ — про бота',
+  simpleMode.saved === 'bot' && /бот/.test(simpleMode.hint ?? '') && botStill === simpleMode.hint,
+  `${simpleMode.saved} · ${simpleMode.hint} · ${botStill}`);
+// «Расширенный интерфейс» — переключатель в профиле: главная под окном
+// перерисовывается сразу, с карточками
+await menuTap('account');
+await page.waitForSelector('[data-set=advanced]', { timeout: 5000 });
+const advLabel = await page.evaluate(() => document.querySelector('[data-set=advanced]').textContent);
+await page.click('[data-set=advanced]');
+await page.waitForTimeout(300);
+const advAfter = await page.evaluate(() => ({
+  label: document.querySelector('[data-set=advanced]')?.textContent,
+  saved: JSON.parse(localStorage.getItem('worms.menu.v1') ?? '{}'),
+}));
+await page.click('.acc-close');
+await page.waitForSelector('.acc-shade', { state: 'detached', timeout: 5000 });
+await page.waitForTimeout(200);
+simpleKeys = await rootKeys();
+check('в профиле «Расширенный интерфейс» включает карточки (режим не теряется)',
+  /выкл/.test(advLabel) && /вкл$/.test(advAfter.label ?? '') && advAfter.saved.advanced === true && advAfter.saved.mode === 'bot'
+    && ['duel', 'company', 'ascent-card', 'tasks'].every((k) => simpleKeys.includes(k)) && !simpleKeys.includes('mode-bot'),
+  `${advLabel} → ${advAfter.label}; ${simpleKeys.join(', ')}`);
+
 const rootButtons = await page.evaluate(
   () => Object.keys(window.__WORMS__.scene.getScene('Menu').buttons));
 // Главная — карточки режимов: «Позвать друга» теперь на экране дуэлей,
@@ -765,6 +808,7 @@ check('прицел «кнопки»: на башне ▲▼ и «Огонь», 
 // --- новичок: первая «Играть» — обучение, после него «В бой!» с «Новичком» ---
 {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await advancedMenu(ctx);
   const p2 = await ctx.newPage();
   p2.on('pageerror', (e) => errors.push(`pageerror(новичок): ${e.message}`));
   await p2.addInitScript(() => {

@@ -16,7 +16,8 @@
  *   только на устройстве (на ноябрь 2026; искать — grep "'worms\."):
  *     онбординг — worms.onboard.v1, worms.path.v1, worms.play.v1,
  *       worms.slingUses, worms.hookUses, worms.tips.v1;
- *     настройки — worms.ui, worms.aim (device.js), worms.sound.v1,
+ *     настройки — worms.ui, worms.aim (device.js), worms.menu.v1
+ *       (menu.js: расширенный интерфейс, режим «ИГРАТЬ»), worms.sound.v1,
  *       worms.music.v1 (audio/), worms.lang.v1 (i18n);
  *     вход и сеть — worms.account.v1 (токен), worms.steps.v1
  *       (net/server.js), worms.session.v1, worms.duels.v1, worms.guest.v1;

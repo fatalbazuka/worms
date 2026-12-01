@@ -33,7 +33,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | scenes/MenuScene.js + menu/ | одна сцена на всё вне боя; разделы — методы `showXxx` |
 | scenes/GameScene.js + game/ | сцена боя для всех режимов: хотсит, бот, кампании, сеть, дуэль |
 
-**menu/**: `widgets` (кнопки, вкладки, плашки, кегль `fz`/`tMin` — общие кирпичи), `root` (главная «Играть»: шапка и карточки режимов),
+**menu/**: `widgets` (кнопки, вкладки, плашки, кегль `fz`/`tMin` — общие кирпичи), `root` (главная «Играть»: простая — боец, «Дуэль · Бот · Лобби» и «ИГРАТЬ»; расширенная — шапка и карточки режимов),
 `duels` (дуэли по переписке), `online` (лобби и бой вживую), `party` («Лобби» на 3–4), `rating` (топ, турниры),
 `season` (сезон и лента), `progress` (уровень, «Дорога наград», достижения), `shop` (скины,
 коробки, украшения), `modes` (режимы, «Подъём», испытания, «Башня дня»), `account` (профиль
@@ -107,6 +107,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | platform/cloud.js, sync.js | облако Telegram и копия на сервере; свод всех хранилищ |
 | platform/{achievements,ascent,challenges,cosmetics,daily,dailytower,levels,skins}.js | хранилища прогресса `worms.*.vN` |
 | platform/device.js | интерфейс для мыши или для пальцев |
+| platform/menu.js | главная простая или расширенная, режим «ИГРАТЬ» (`worms.menu.v1`) |
 | platform/story.js, clip.js | сторис и клипы |
 | platform/{league,onboard,path,nextgoal}.js | лиги, первые шаги, «Путь новичка», ближайшая цель |
 | audio/Sfx.js, Voice.js | звуки (синтез WebAudio), голоса смайликов |

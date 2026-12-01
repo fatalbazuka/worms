@@ -14,7 +14,7 @@
  * PartySession.GONE_AFTER укорачиваем до 6 с, иначе ждать ушедшего 40 с.
  */
 import { chromium } from 'playwright';
-import { checker, launchOptions, waitGame, waitMenu, watchErrors } from './browser.mjs';
+import { checker, launchOptions, waitGame, waitMenu, watchErrors, advancedMenu } from './browser.mjs';
 
 const URL = process.argv[2] || 'http://127.0.0.1:5173';
 const LAG = 40;
@@ -31,6 +31,7 @@ for (let i = 0; i < N; i++) {
   const browser = await chromium.launch(launchOptions());
   browsers.push(browser);
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, hasTouch: true });
+  await advancedMenu(page);
   watchErrors(page, errors, `[${i}] `);
   page.on('console', (m) => {
     if (m.text().startsWith('[net] состояние разошлось')) errors.push(`[${i}] ${m.text()}`);

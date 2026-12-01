@@ -1,11 +1,22 @@
 /**
- * Главный экран меню («Играть»): шапка игрока (боец, имя, лига, уровень,
- * монеты, звук и музыка), под ней столбец крупных цветных карточек — тап
- * сразу ведёт в режим: «Твой ход» (если есть), «Дуэль», «Бой с ботом»,
- * «Лобби 3–4», «Подъём», плитки «Задания» · «Башня дня» и «Турниры» ·
- * «Ещё режимы». Над карточками — плашки, когда они есть: сезон, «Путь
- * новичка», «Вернуться в бой», «На экран Домой». Внизу — лента событий.
- * У новичка до первого выстрела — одна большая «ИГРАТЬ» (обучение) и боец.
+ * Главный экран меню («Играть»). Два вида — настройка «Расширенный
+ * интерфейс» в профиле (src/platform/menu.js, worms.menu.v1):
+ *
+ *   простой (по умолчанию, _rootSimple) — шапка (боец, имя, «рейтинг ·
+ *     лига», монеты), крупный боец, над вкладками три переключателя режима
+ *     «Дуэль · Бот · Лобби» (выбор запоминается) и огромная жёлтая
+ *     «ИГРАТЬ» с красным числом дуэлей, где твой ход; оборвалась партия —
+ *     плашка «Вернуться в бой». Уровня, звука и музыки, сезона, «Пути
+ *     новичка», ленты и «На экран Домой» тут нет (звук и музыка — в профиле);
+ *   расширенный — шапка игрока (боец, имя, лига, уровень, монеты, звук и
+ *     музыка), под ней столбец крупных цветных карточек — тап сразу ведёт
+ *     в режим: «Твой ход» (если есть), «Дуэль», «Бой с ботом», «Лобби 3–4»,
+ *     «Подъём», плитки «Задания» · «Башня дня» и «Турниры» · «Ещё режимы».
+ *     Над карточками — плашки, когда они есть: сезон, «Путь новичка»,
+ *     «Вернуться в бой», «На экран Домой». Внизу — лента событий.
+ *
+ * У новичка до первого выстрела в обоих видах — одна большая «ИГРАТЬ»
+ * (обучение) и боец.
  *
  * Экспорт: RootPart — методы для MenuScene.prototype (через src/core/mixin.js).
  * Зовут: MenuScene.create, ESC, вкладка «Играть», «назад» из разделов, тесты
@@ -17,7 +28,9 @@
  *     (_refreshDuelBadge). Поэтому окна поверх главного (бонус серии, итог
  *     сезона) переживают перерисовку только потому, что умеют открыться
  *     снова; разовые действия сюда не класть.
- *   - Ключи кнопок — контракт с тестами: duel (карточка «Дуэль»), play
+ *   - Ключи кнопок — контракт с тестами. Простой: play («ИГРАТЬ»),
+ *     mode-duel, mode-bot, mode-lobby, rating, hero (крупный боец), resume.
+ *     Расширенный: duel (карточка «Дуэль»), play
  *     («Бой с ботом», у новичка — «ИГРАТЬ»), company, ascent-card, tasks,
  *     daily-card, tournaments, modes («Ещё режимы»), home, resume,
  *     duel-turn, hero (боец в шапке), box, path, level, coins-shop, sound,
@@ -25,6 +38,8 @@
  *   - Столбец длиннее экрана (маленький телефон, много плашек) —
  *     прокручивается (_scrollable); шапка и вкладки при этом уезжают /
  *     стоят как в любом разделе. В ландшафте карточки — сеткой в 4 колонки.
+ *   - Наборы тестов жмут карточки, поэтому browser.mjs (advancedMenu)
+ *     включает им расширенный вид; простой проверяет tests/single.mjs.
  *   - Пять тапов по имени — оверлей диагностики экрана (index.html, __diag).
  */
 import { UI, font, hasArt, ensureArt, ensureButton } from '../../ui/theme.js';
@@ -45,6 +60,7 @@ import { dailyState, rewardWaiting } from '../../platform/daily.js';
 import { ASCENT } from '../../campaign/ascent.js';
 import { ascentDone } from '../../platform/ascent.js';
 import { fitScale } from '../../core/assets.js';
+import { menuPrefs, setMenuPrefs } from '../../platform/menu.js';
 
 /** Поля главного экрана от краёв. */
 const PAD = 20;
@@ -79,6 +95,12 @@ export class RootPart {
     this._clear();
     const tabH = this._tabs('battle');
     const tutorial = onboardStage() === 'tutorial';
+    // По умолчанию — простая главная; карточки — «Расширенный интерфейс» (профиль)
+    if (!menuPrefs().advanced) {
+      this._rootSimple(tabH, tutorial);
+      this._rootLater(tutorial);
+      return;
+    }
     let y = this._rootHeader(tutorial);
     if (tutorial) {
       // Иконка на экран Домой нужна и новичку — плашкой под шапкой
@@ -100,11 +122,113 @@ export class RootPart {
   }
 
   /**
+   * Простая главная (по умолчанию): шапка (боец, имя, «рейтинг · лига»,
+   * монеты), крупный боец, над вкладками — три переключателя режима
+   * «Дуэль · Бот · Лобби» и огромная жёлтая «ИГРАТЬ» (ключ play) с красным
+   * числом дуэлей, где твой ход. Оборвалась партия — плашка «Вернуться в
+   * бой» над переключателями. Новичок до первого выстрела — как в
+   * расширенной: одна «ИГРАТЬ» с обучением.
+   */
+  _rootSimple(tabH, tutorial) {
+    const W = this.W, cx = W / 2;
+    const portrait = this.portrait;
+    const top = this._rootHeader(tutorial, true);
+    if (tutorial) {
+      const { playY, playH } = this._rootTutorial(tabH);
+      this._rootHero(top, this._rootStrips(playY - playH / 2 - 22, true));
+      return;
+    }
+    const { mode } = menuPrefs();
+    const dn = this.duelsTurn ?? 0;
+    const w = Math.min(W - PAD * 2 - 16, portrait ? 660 : 720);
+    const playH = portrait ? 156 : 124;
+    const playY = this.bottomY(0) - tabH - (portrait ? 30 : 14) - playH / 2;
+    this._button('play', cx, playY, 'ИГРАТЬ', this._simpleHint(mode), () => this._simplePlay(),
+      { w, h: playH, variant: 'yellow', big: true, titleSize: portrait ? 72 : 60, hintSize: 28 });
+    // На жёлтой доске — тёмные буквы, как на нарисованной кнопке
+    const { title, sub } = this.buttonTexts.play;
+    title.setColor('#3d1f00').setStroke('#ffe27a', 4);
+    sub?.setColor('#6b3a00').setStroke('#ffe27a', 3);
+    // Число дуэлей, где твой ход: на «ИГРАТЬ», когда она ведёт в дуэль,
+    // иначе — на переключателе «Дуэль» (тап по «ИГРАТЬ» запустит другое)
+    if (dn > 0 && mode === 'duel') this._dot(cx + w / 2 - 10, playY - playH / 2 + 8, String(dn));
+
+    const chipH = portrait ? 84 : 70, gap = 14;
+    const chipY = playY - playH / 2 - 20 - chipH / 2;
+    const cw = Math.floor((w - gap * 2) / 3);
+    const chips = [
+      ['mode-duel', 'duel', 'ui_ic_duel', 'Дуэль'],
+      ['mode-bot', 'bot', 'ui_ic_quick', 'Бот'],
+      ['mode-lobby', 'lobby', 'ui_ic_friend', 'Лобби'],
+    ];
+    chips.forEach(([key, m, icon, label], i) => {
+      const x = cx - w / 2 + cw / 2 + i * (cw + gap) + (w - cw * 3 - gap * 2) / 2;
+      this._button(key, x, chipY, label, '', () => {
+        if (menuPrefs().mode === m) return;
+        setMenuPrefs({ mode: m });
+        this.showRoot();
+      }, { w: cw, h: chipH, variant: m === mode ? 'blue' : 'wood', titleSize: portrait ? 32 : 28, icon });
+      if (m === 'duel' && m !== mode && dn > 0) this._dot(x + cw / 2 - 8, chipY - chipH / 2 + 6, String(dn));
+    });
+    let areaBottom = chipY - chipH / 2 - 18;
+
+    // Партия оборвалась — вернуться, пока соперник ждёт (спасение партии)
+    const pending = pendingSession();
+    if (pending && Date.now() - pending.at < 15 * 60 * 1000) {
+      const h = portrait ? 92 : 86, y = areaBottom - h / 2;
+      this._button('resume', cx - 40, y, 'Вернуться в бой', `комната ${pending.room} · соперник ждёт`,
+        () => this.startOnline(pending.room), { w: w - 80, h, variant: 'active', titleSize: 30, hintSize: 26 });
+      this._button('resume-no', cx + w / 2 - 34, y, '✕', '',
+        () => { forgetSession(pending.room); this.showRoot(); }, { w: 64, h: 64 });
+      areaBottom = y - h / 2 - 12;
+    }
+    this._rootHero(top + 8, areaBottom, 3.6);
+  }
+
+  /** Подпись под «ИГРАТЬ» простой главной: что запустится в этом режиме. */
+  _simpleHint(mode) {
+    if (mode === 'bot') {
+      const { level } = this.playChoice;
+      return level === null ? 'вдвоём на одном телефоне' : `с ботом: ${BOT_LEVELS[level]?.name ?? 'Боец'}`;
+    }
+    if (mode === 'lobby') return 'комната по коду для друзей';
+    const dn = this.duelsTurn ?? 0;
+    if (dn === 1 && this.duelsNext) return `Твой ход против ${this.duelsNext.name}`;
+    if (dn > 1) return `Твой ход в дуэлях: ${dn}`;
+    return loggedIn() ? 'соперник по силе' : 'друг или соперник по силе';
+  }
+
+  /**
+   * «ИГРАТЬ» простой главной. Дуэль: твой ход в одной — открыть её, в
+   * нескольких — список дуэлей; иначе соперник по силе (без входа — экран
+   * дуэлей, как карточка «Дуэль»). Бот — быстрый бой с последним ботом.
+   * Лобби — комната по коду.
+   */
+  _simplePlay() {
+    const { mode } = menuPrefs();
+    if (mode === 'bot') { this._quickBot(); return; }
+    if (mode === 'lobby') { this.showCompany(); return; }
+    const dn = this.duelsTurn ?? 0;
+    if (dn === 1 && this.duelsNext) { this.openDuel(this.duelsNext.id); return; }
+    this.duelsFrom = 'tab';
+    if (dn > 0 || !loggedIn()) { this.showDuels(); return; }
+    this.randomDuel();
+  }
+
+  /** Быстрый бой с ботом из playChoice («Бой с ботом», «ИГРАТЬ» в режиме Бот). */
+  _quickBot() {
+    const { level } = this.playChoice;
+    this.start(level === 'rookie' && onboardStage() === 'rookie' ? rookieMatch() : towerMatch(level));
+  }
+
+  /**
    * Шапка: боец в рамке (тап — к скинам), имя, щит лиги с рейтингом и
    * полосой лиги, монеты с «+» (магазин); вторым рядом — уровень, звук и
-   * музыка. В ландшафте всё одним рядом. @returns {number} низ шапки
+   * музыка. В ландшафте всё одним рядом. simple — шапка простой главной:
+   * боец, имя, «рейтинг · лига» и монеты, без второго ряда.
+   * @returns {number} низ шапки
    */
-  _rootHeader(tutorial) {
+  _rootHeader(tutorial, simple = false) {
     const W = this.W;
     const me = player();
     const top = this.topY(0);
@@ -155,6 +279,26 @@ export class RootPart {
     });
     this.items.push(name);
     const ly = row1 + 30;
+    // Простая главная: одной строкой «🏆 рейтинг · лига» — тап в рейтинг.
+    // Уровня, звука и музыки нет (звук и музыка — в профиле)
+    if (simple) {
+      const cup = this.textures.exists('ui_tab_rating') ? 'ui_tab_rating' : null;
+      let tx = nx;
+      if (cup) {
+        this.items.push(this.add.image(nx + 18, ly, cup).setScale(fitScale(this, cup, 38)));
+        tx = nx + 42;
+      }
+      const lg = leagueOf(me.rating);
+      const line = this.add.text(tx, ly, `${cup ? '' : '🏆 '}${me.rating} · ${lg.name}`, font(this.fz(28), 900, UI.accent)).setOrigin(0, 0.5);
+      if (line.width > room - (tx - nx)) line.setScale(Math.max((room - (tx - nx)) / line.width, this.tMin / this.fz(28)));
+      this.items.push(line);
+      const lw = tx - nx + line.displayWidth;
+      const lz = this.add.zone(nx + lw / 2, ly, lw + 16, 52).setInteractive({ useHandCursor: true });
+      lz.on('pointerup', () => { if (!this._dragging) { haptic('tap'); this._openRating('all'); } });
+      this.items.push(lz);
+      this.buttons.rating = { x: nx + lw / 2, y: ly + this.oy, w: lw + 16, h: 52, enabled: true };
+      return row1 + av / 2 + 6;
+    }
     const shieldKey = `ui_league_${leagueOf(me.rating).id}`;
     let rx = nx;
     if (this.textures.exists(shieldKey)) {
@@ -257,8 +401,7 @@ export class RootPart {
   _rootCards(y) {
     const W = this.W, cx = W / 2;
     const portrait = this.portrait;
-    const choice = this.playChoice;
-    const quick = () => this.start(choice.level === 'rookie' && onboardStage() === 'rookie' ? rookieMatch() : towerMatch(choice.level));
+    const quick = () => this._quickBot();
     const st = dailyState();
     const tasksDone = st.tasks.filter((t) => t.progress >= (TASK_BY_ID[t.id]?.goal ?? Infinity)).length;
     const done = ascentDone().size;
@@ -407,14 +550,15 @@ export class RootPart {
 
   /**
    * Новичок: боец в надетом скине крупно между шапкой и «ИГРАТЬ» (тап — к
-   * скинам; ключ hero у новичка — он, а не рамка в шапке).
+   * скинам; ключ hero у новичка и на простой главной — он, а не рамка в
+   * шапке). maxK — предел увеличения (простая главная — крупнее).
    */
-  _rootHero(areaTop, areaBottom) {
+  _rootHero(areaTop, areaBottom, maxK = 2.8) {
     const cx = this.W / 2;
     const areaH = areaBottom - areaTop;
     const sheet = this._skinSheet(equippedSkin().id);
     if (areaH <= 110 || !this.textures.exists(sheet)) return;
-    const k = Phaser.Math.Clamp(areaH / 175, 1, 2.8);
+    const k = Phaser.Math.Clamp(areaH / 175, 1, maxK);
     const fy = areaTop + areaH * 0.6;
     this.items.push(this.add.ellipse(cx, fy + 6 * k, 130 * k, 20 * k, 0x000000, 0.28));
     const hero = this.add.sprite(cx, fy, sheet, 0).setOrigin(0.5, 0.92).setScale(k).setFlipX(true);

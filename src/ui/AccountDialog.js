@@ -2,7 +2,8 @@
  * Личный кабинет (HTML-окно поверх игры, Overlay). Аккаунт — это Telegram:
  * имя и аватар оттуда, входить отдельно не нужно; на сайте — вход по почте
  * или виджетом Telegram (SiteAuth). Здесь статистика, титулы, история боёв,
- * кнопки к турнирам, таблице лидеров, достижениям и настройкам, музыка,
+ * кнопки к турнирам, таблице лидеров, достижениям и настройкам (в том
+ * числе «Расширенный интерфейс» главной), музыка и звуки,
  * иконка на рабочий стол, поддержка игры звёздами (Telegram) или выход
  * (сайт), почта и пароль для входа на сайте. Достижения живут на
  * устройстве и без входа — кнопка к ним есть и у гостя.
@@ -32,6 +33,7 @@ import {
 import { el, openOverlay, closeOverlay, closeButton } from './Overlay.js';
 import { openBugDialog } from './BugDialog.js';
 import { music } from '../audio/Music.js';
+import { sfx } from '../audio/Sfx.js';
 import { achState } from '../platform/achievements.js';
 import { LANG } from '../i18n/index.js';
 
@@ -63,6 +65,16 @@ function musicButton() {
   return btn;
 }
 
+/** Звуки вкл/выкл — как музыка: надпись меняется на месте. */
+function soundButton() {
+  const label = () => (sfx.muted ? '🔇 Звук: выкл' : '🔊 Звук: вкл');
+  const btn = el('button', {
+    class: 'acc-btn', type: 'button',
+    onclick: () => { sfx.setMuted(!sfx.muted); btn.textContent = label(); },
+  }, label());
+  return btn;
+}
+
 const initial = (p) => (p?.name ?? '?').trim().charAt(0).toUpperCase() || '?';
 
 // Дата — на языке интерфейса: словарь en.js переводит строки целиком, и
@@ -81,7 +93,7 @@ function achButton(onAch) {
 /**
  * Открыть кабинет. onTop — таблица лидеров, onTours — турниры, onAch —
  * витрина достижений (их меню показывает само); settings — кнопки настроек
- * { aim, lang, ui: { label, go } } (settingsRow).
+ * { advanced: { label, toggle }, aim, lang, ui: { label, go } } (settingsRow).
  */
 export function openAccountDialog({ onTop = null, onTours = null, onAch = null, settings = null } = {}) {
   const ov = openOverlay({ closed: () => { current = null; } });
@@ -126,16 +138,24 @@ function swapNodes(old, fresh) {
 }
 
 /**
- * Настройки — прицел, язык, управление. Раньше висели плашками на главном
- * экране и мешали «Играть».
+ * Настройки — расширенный интерфейс, прицел, язык, управление. Раньше
+ * висели плашками на главном экране и мешали «Играть». У переключателя с
+ * toggle() окно не закрывается: надпись меняется на месте (toggle
+ * возвращает новую).
  */
 function settingsRow(settings) {
   const row = el('div', { class: 'acc-row' });
   if (!settings) return row;
   const wrap = el('div', {}, el('div', { class: 'ov-sec' }, 'Настройки'), row);
-  for (const key of ['aim', 'lang', 'ui']) {
+  for (const key of ['advanced', 'aim', 'lang', 'ui']) {
     const s = settings[key];
     if (!s) continue;
+    if (s.toggle) {
+      const btn = el('button', { class: 'acc-btn', type: 'button', 'data-set': key,
+        onclick: () => { btn.textContent = s.toggle(); } }, s.label);
+      row.append(btn);
+      continue;
+    }
     row.append(el('button', { class: 'acc-btn', type: 'button', onclick: () => { closeAccountDialog(); s.go(); } }, s.label));
   }
   return wrap;
@@ -157,7 +177,7 @@ function guestView(box, render, onAch) {
       onclick: async () => { await telegramLogin(); render(); },
     }, 'Войти ещё раз')));
   }
-  const row = el('div', { class: 'acc-row' }, musicButton());
+  const row = el('div', { class: 'acc-row' }, musicButton(), soundButton());
   if (onAch) row.append(achButton(onAch));
   children.push(row);
   box.append(...children);
@@ -219,7 +239,7 @@ function profileView(box, { onTop, onTours, onAch, history }) {
   if (onTop) row.append(el('button', { class: 'acc-btn', type: 'button',
     onclick: () => { closeAccountDialog(); onTop(); } }, 'Таблица лидеров'));
   if (onAch) row.append(achButton(onAch));
-  const row2 = el('div', { class: 'acc-row' }, musicButton());
+  const row2 = el('div', { class: 'acc-row' }, musicButton(), soundButton());
   if (canOfferHomeScreen()) {
     row2.append(el('button', { class: 'acc-btn', type: 'button', onclick: () => addToHomeScreen() }, '📲 На рабочий стол'));
   }

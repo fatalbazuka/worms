@@ -1,6 +1,7 @@
 /**
  * Окна поверх меню и настройки: профиль (вкладка «Профиль» — DOM-окно
- * ui/AccountDialog.js с настройками прицела, языка и управления), турниры
+ * ui/AccountDialog.js с настройками главной — «Расширенный интерфейс»,
+ * прицела, языка и управления), турниры
  * (ui/Tournaments.js) и экран выбора прицела.
  *
  * Экспорт: AccountPart — методы для MenuScene.prototype (через src/core/mixin.js).
@@ -17,6 +18,10 @@ import { openTournaments } from '../../ui/Tournaments.js';
 import { haptic, inTelegram } from '../../platform/telegram.js';
 import { isDesktop, setUiMode, aimScheme, setAimScheme } from '../../platform/device.js';
 import { LANG, setLang } from '../../i18n/index.js';
+import { menuPrefs, setMenuPrefs } from '../../platform/menu.js';
+
+/** Надпись переключателя главной в профиле. */
+const advLabel = () => (menuPrefs().advanced ? 'Расширенный интерфейс: вкл' : 'Расширенный интерфейс: выкл');
 
 export class AccountPart {
   /**
@@ -68,6 +73,16 @@ export class AccountPart {
       onAch: () => { this.achFrom = 'account'; this.showAchievements(); },
       // Настройки переехали с главного экрана
       settings: {
+        // Простая главная или карточки; переключили — главная под окном
+        // перерисовывается сразу (если открыта она)
+        advanced: {
+          label: advLabel(),
+          toggle: () => {
+            setMenuPrefs({ advanced: !menuPrefs().advanced });
+            if (this.section === this.showRoot) this.showRoot();
+            return advLabel();
+          },
+        },
         aim: isDesktop() ? null : { label: `Прицел: ${{ sling: 'рычаг', anywhere: 'где угодно', buttons: 'классика' }[aimScheme()]}`, go: () => this.showAim() },
         lang: { label: LANG === 'en' ? 'Язык: English' : 'Язык: русский', go: () => setLang(LANG === 'en' ? 'ru' : 'en') },
         ui: inTelegram() ? null : { label: isDesktop() ? 'Управление: ПК' : 'Управление: сенсор',

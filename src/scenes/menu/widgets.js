@@ -343,7 +343,7 @@ export class WidgetsPart {
     const c = this.add.circle(x, y, r, 0xff3b30).setStrokeStyle(3, 0xffffff);
     this.items.push(c);
     if (!text) return [c];
-    const t = this.add.text(x, y, text, font(Math.max(26, this.tMin - 2), 900, '#ffffff')).setOrigin(0.5).setStroke('#7a0d08', 4);
+    const t = this.add.text(x, y, text, font(Math.max(26, this.tMin), 900, '#ffffff')).setOrigin(0.5).setStroke('#7a0d08', 4);
     if (t.width > r * 2 + 6) c.setScale((t.width + 14) / (r * 2), 1);
     this.items.push(t);
     return [c, t];
