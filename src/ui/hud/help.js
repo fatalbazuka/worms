@@ -8,11 +8,16 @@
  * и это касание дальше не идёт (_swallowDown).
  *
  * Строка подсказки (_updateHint) — жёлтая плашка под верхней панелью на
- * арене с крюком: «окопаться», «тапни — разделится», батут, рогатка, трос.
+ * арене с крюком: «окопаться», что сделает тап (weapon.tapHint), батут,
+ * рогатка, трос.
+ *
+ * Подсказка ствола (weaponTip) — на всех раскладках: взял оружие в руки —
+ * на пару секунд его строка weapon.hint («что делает»), а у стволов с тапом
+ * ещё и строка тапа, пока снаряд в полёте (_updateTapTip).
  *
  * Русские строки — ключи словаря src/i18n/en.js: менять только вместе с ним.
  */
-import { DEPTH } from '../../config.js';
+import { CFG, DEPTH } from '../../config.js';
 import { UI, font, ensureButton } from '../theme.js';
 import { TOP_H } from './layout.js';
 
@@ -131,7 +136,7 @@ export const help = {
     const sling = !!scene.slingHint;
     // Батут ведёт себя не как снаряд — подсказка, пока он в руках
     const spring = scene.slingAim && scene.turn.weapon?.id === 'spring';
-    // Своя сплит-ракета или овца в полёте: тап по экрану её взрывает
+    // Своя сплит-ракета, граната, магнит или овца в полёте: тап по экрану
     const splitting = !scene.replaying && !scene.isBotTurn?.() && scene.isLocalTeam?.(scene.turn.currentTeam)
       && scene.projectiles?.find((p) => p.alive && (p.weapon.projectile.split || p.weapon.projectile.tapBoom));
     // Пока висит баннер Fx, строка прячется: они на одной высоте
@@ -143,10 +148,8 @@ export const help = {
       && (spring || sling || (scene.hookHint && scene.hooksLeft > 0)));
     if (!show) return null;
     if (guard) return 'ещё тап по 🛡 — окопаться: урон ×½ до твоего хода';
-    if (splitting) {
-      return splitting.weapon.projectile.tapBoom ? 'тапни по экрану — овца взорвётся'
-        : 'тапни по экрану — ракета разделится на три';
-    }
+    // Что сделает тап — у каждого ствола своя строка (weapon.tapHint)
+    if (splitting) return splitting.weapon.tapHint || 'тапни по экрану — ракета разделится на три';
     if (spring) return 'батут: тяни рычаг — полетишь сам по дуге, пружина останется';
     if (sling) return scene.aimAnywhere ? 'тяни пальцем где угодно ОТ цели и отпусти' : 'тяни жёлтый рычаг от цели и отпусти';
     return 'коснись светящейся точки — трос подтянет туда';
@@ -159,5 +162,34 @@ export const help = {
     this.hintText.setVisible(Boolean(text));
     // Подсказка новичку стоит там же — строка партии уходит под неё
     if (this.netCompact && this.netText) this.netText.setY(TOP_H + (text ? 150 : 92));
+  },
+
+  // --------------------------------------------------- подсказка ствола
+
+  /**
+   * Взял оружие в руки — его строка weapon.hint на пару секунд: что оно
+   * делает, одной фразой. Зовут арсенал, лента и горячие клавиши — то есть
+   * только выбор игрока, не начало хода и не бот. Плашка над плашкой
+   * оружия (ПК, обычный телефон) или под верхней панелью (арена с крюком).
+   */
+  weaponTip(w) {
+    if (!w?.hint) return;
+    // Через « · »: перевод (i18n) найдёт название и строку по отдельности
+    this._showTip(`${w.name} · ${w.hint}`, 2600);
+  },
+
+  /** Плашка подсказки ствола: одна на HUD, новая строка заменяет старую. */
+  _showTip(text, ms) {
+    const s = this.scene;
+    if (!this.tipText) {
+      const W = CFG.VIEW_W;
+      const y = this.slot ? this.slot.y - 30 : TOP_H + (this.hintText ? 150 : 96);
+      this.tipText = this.fix(s.add.text(Math.round(W / 2), y, '', font(this.compact ? 20 : 16, 800, UI.ink))
+        .setOrigin(0.5, this.slot ? 1 : 0).setPadding(10, 5, 10, 5).setBackgroundColor(UI.hint)
+        .setWordWrapWidth(Math.max(240, W - 40)), DEPTH.HUD + 3);
+    }
+    s.tweens.killTweensOf(this.tipText);
+    this.tipText.setText(text).setAlpha(1).setVisible(true);
+    s.tweens.add({ targets: this.tipText, alpha: 0, delay: ms, duration: 400, onComplete: () => this.tipText?.setVisible(false) });
   },
 };

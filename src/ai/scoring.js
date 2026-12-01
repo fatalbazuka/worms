@@ -97,7 +97,9 @@ export const scoringMethods = {
     }
     let score = SCORE.BASE - gain;
     if (!gain) score += Math.max(0, miss - ex.damageRadius);
-    // Самоподрыв: попадание рядом со своими хуже промаха
+    // Самоподрыв: попадание рядом со своими хуже промаха. Святая своих не
+    // ранит (ex.spareOwn) — ей и рядом со своими можно
+    if (ex.spareOwn) return score;
     const R = ex.damageRadius;
     const k = this.level.selfRisk * 10 * Math.max(0.5, ex.damage / 45);
     for (const w of this.scene.worms) {

@@ -1,7 +1,7 @@
 /**
  * Реестр оружия: WEAPONS (индекс в массиве — номер оружия в сети),
- * WEAPONS_BY_ID, подснаряды (BOMBLET, SPLITLET, AIR_MISSILE) и редкости
- * ящиков WEAPON_RARITY.
+ * WEAPONS_BY_ID, подснаряды (BOMBLET, SPLITLET, AIR_MISSILE, поле магнита
+ * MAGNET_FIELD) и редкости ящиков WEAPON_RARITY.
  *
  * ТОЛЬКО ДОПИСЫВАТЬ В КОНЕЦ. Номер оружия — его индекс здесь, и он
  * зашит повсюду: в сетевых командах (cmd.weapon) и записях ходов, в строках
@@ -15,6 +15,8 @@
  * Новое оружие — чек-лист:
  *   • объект в конец WEAPONS (класс из Weapon.js или новый наследник);
  *   • name — русская строка интерфейса: перевод в src/i18n/en.js;
+ *   • hint — что делает, одной строкой (видна, когда берёшь в руки);
+ *     tapHint — если тап в полёте что-то делает; обе — тоже в en.js;
  *   • картинки: iconKey/spriteKey/shotKey или emojiIcon (BootScene рисует
  *     icon_<id> из эмодзи), острая ракета — projectile.pointed/tilt;
  *   • startAmmo (null — бесконечно, 0 — только из ящиков и арсенала),
@@ -38,6 +40,7 @@ import { CFG } from '../config.js';
 import {
   Weapon, ClusterWeapon, PlacedWeapon, InstantWeapon, BatWeapon, MineWeapon,
   AirstrikeWeapon, TeleportWeapon, SpringWeapon, LaserWeapon, SheepWeapon, GasWeapon, GuardWeapon,
+  HolyWeapon, MagnetWeapon,
 } from './Weapon.js';
 
 // ------------------------------------------------------------- подснаряды
@@ -91,6 +94,35 @@ const BEE = new Weapon({
   explosion: { radius: 7, damageRadius: 26, damage: 9, knockback: 70, shake: 0.002 },
 });
 
+/**
+ * Разряд магнита: взрыв без воронки, когда поле гаснет. Общий объект у
+ * магнита и его поля — по нему _noteHit и tools/sim узнают, чей удар.
+ */
+const MAGNET_ZAP = { radius: 0, damageRadius: 60, damage: 14, knockback: 0, pull: true, shake: 0.005 };
+
+/**
+ * Поле магнита: ставит MagnetWeapon.onDetonate там, где магнит лёг (или
+ * завис по тапу). Само не летит; полторы секунды (fuse) тянет бойцов и
+ * мины (ProjectileMotion._fieldStep), потом разряд MAGNET_ZAP.
+ *   radius — кого ловит, px; speed — тянет не быстрее, px/с; stiff — у самой
+ *   точки медленнее (скорость = расстояние × stiff); grip — как быстро
+ *   скорость бойца доводится до нужной, 1/с; lift — точка тяги выше
+ *   магнита (магнит на полу отрывает бойцов от земли); mineSpeed — мины, px/с.
+ */
+const MAGNET_FIELD = new Weapon({
+  id: 'magnetfield',
+  name: 'Магнит',
+  icon: '🧲',
+  emojiIcon: '🧲',
+  shotKey: 'emoji_magnet',
+  color: 0xff5a6e,
+  projectile: {
+    radius: 8, gravityScale: 0, windScale: 0, fuse: 1.6, trail: false,
+    field: { radius: 170, speed: 330, stiff: 5, grip: 9, lift: 22, mineSpeed: 150 },
+  },
+  explosion: MAGNET_ZAP,
+});
+
 // ---------------------------------------------------------------- реестр
 
 export const WEAPONS = [
@@ -105,8 +137,13 @@ export const WEAPONS = [
     iconKey: 'icon_bazooka',
     rotational: true,
     startAmmo: null,                       // базука всегда есть
-    projectile: { radius: 5, windScale: 1, gravityScale: 1, pointed: true },
+    // Реактивная: на вершине дуги (выстрел вниз — сразу) включается
+    // двигатель — рывок ×1.15 и почти полсекунды полёта по прямой без
+    // тяжести. Навесом — дуга с «полкой» наверху, настильно — прямой
+    // выстрел вдаль (ProjectileMotion._ignite)
+    projectile: { radius: 5, windScale: 1, gravityScale: 1, pointed: true, cruise: 0.45, cruiseBoost: 1.15 },
     explosion: { radius: 40, damageRadius: 72, damage: 45, knockback: 300, shake: 0.006 },
+    hint: 'на вершине дуги включается двигатель — дальше летит прямо',
   }),
 
   // 1
@@ -119,10 +156,14 @@ export const WEAPONS = [
     spriteKey: 'proj_grenade',
     iconKey: 'icon_grenade',
     startAmmo: 3,
+    // Секунды до взрыва видны цифрой над ней; тап по экрану — взрыв сразу,
+    // где бы ни была: в воздухе над головой врага или докатившись
     projectile: {
-      radius: 5, windScale: 0.35, bounciness: 0.45, friction: 0.72, fuse: 3,
+      radius: 5, windScale: 0.35, bounciness: 0.45, friction: 0.72, fuse: 3, tapBoom: true,
     },
     explosion: { radius: 46, damageRadius: 80, damage: 50, knockback: 340, shake: 0.007 },
+    hint: 'отскакивает, взрыв через 3 с — или тапни, и рванёт сразу',
+    tapHint: 'тапни по экрану — граната взорвётся',
   }),
 
   // 2
@@ -140,6 +181,7 @@ export const WEAPONS = [
     clusterCount: 5,
     clusterSpeed: 250,
     bombletWeapon: BOMBLET,
+    hint: 'взрыв и пять бомблетов веером',
   }),
 
   // 3
@@ -157,6 +199,7 @@ export const WEAPONS = [
       digRadius: 9, digTime: 0.55, pointed: true,
     },
     explosion: { radius: 52, damageRadius: 78, damage: 40, knockback: 260, shake: 0.008 },
+    hint: 'вгрызается в землю и рвётся в толще',
   }),
 
   // 4. Банан прыгуч до неприличия: попасть им — вопрос чтения рельефа,
@@ -177,11 +220,14 @@ export const WEAPONS = [
       radius: 5, windScale: 0.3, bounciness: 0.95, friction: 0.97, maxBounces: 5,
     },
     explosion: { radius: 46, damageRadius: 84, damage: 55, knockback: 420, shake: 0.009 },
+    hint: 'скачет от стен, рвётся о бойца или на пятом отскоке',
   }),
 
   // 5. Святая граната: три секунды ожидания и очень большая воронка.
-  // Дорогая по патронам намеренно — это оружие «на один раз».
-  new Weapon({
+  // Дорогая по патронам намеренно — это оружие «на один раз». Своих не
+  // ранит и не толкает (spareOwn), а лечит на 20 (HolyWeapon): её можно
+  // бросить в свалку, где стоят и свои
+  new HolyWeapon({
     id: 'holy',
     rarity: 'legendary',
     name: 'Святая',
@@ -194,7 +240,9 @@ export const WEAPONS = [
     projectile: {
       radius: 7, windScale: 0.3, bounciness: 0.45, friction: 0.7, fuse: 3,
     },
-    explosion: { radius: 88, damageRadius: 150, damage: 95, knockback: 620, shake: 0.02 },
+    explosion: { radius: 88, damageRadius: 150, damage: 95, knockback: 620, shake: 0.02, spareOwn: true },
+    heal: 20,
+    hint: 'огромный взрыв; своих не ранит, а лечит на 20',
   }),
 
   // 6. Динамит кладётся под ноги: сила заряда не важна, важно успеть отойти.
@@ -213,6 +261,7 @@ export const WEAPONS = [
       radius: 6, windScale: 0, drag: 4, fuse: 4, trail: false,
     },
     explosion: { radius: 72, damageRadius: 120, damage: 85, knockback: 520, shake: 0.016 },
+    hint: 'кладётся под ноги: 4 секунды, чтобы уйти',
   }),
 
   // 7. Сплит-ракета (id 'mortar' — от мортиры, что стояла на этом месте):
@@ -230,10 +279,13 @@ export const WEAPONS = [
     crateAmmo: 2,
     projectile: { radius: 5, windScale: 0.8, gravityScale: 1, split: SPLITLET, pointed: true },
     explosion: { radius: 36, damageRadius: 64, damage: 40, knockback: 280, shake: 0.006 },
+    hint: 'тапни в полёте — разделится на три',
+    tapHint: 'тапни по экрану — ракета разделится на три',
   }),
 
-  // 8. Дробовик: два выстрела за ход, попадание считается сразу. Ветер и
-  // дальность на него не влияют — это оружие ближней перестрелки.
+  // 8. Дробовик: два выстрела за ход, попадание считается сразу. Ветер на
+  // него не влияет. Дробь — три луча веером: вплотную в бойца ложатся все
+  // три (8 × 3), за пару сотен пикселей — одна. Оружие ближней перестрелки
   new InstantWeapon({
     id: 'shotgun',
     rarity: 'common',
@@ -245,7 +297,11 @@ export const WEAPONS = [
     startAmmo: 2,
     shots: 2,
     range: 700,
-    explosion: { radius: 16, damageRadius: 34, damage: 26, knockback: 190, shake: 0.003 },
+    pellets: 3,
+    spread: 0.07,
+    // Одна дробина; попавшие в одного бойца складываются (InstantWeapon.fire)
+    explosion: { radius: 7, damageRadius: 26, damage: 8, knockback: 80, shake: 0.003 },
+    hint: 'дробь веером, два выстрела: вплотную бьёт втрое сильнее',
   }),
 
   // 9. Магнитная мина: бросается рогаткой, где легла — там мина; взвелась —
@@ -262,6 +318,7 @@ export const WEAPONS = [
     crateAmmo: 2,
     projectile: { radius: 6, windScale: 0.4, deploy: 'mine' },
     explosion: { radius: 46, damageRadius: 84, damage: 50, knockback: 380, shake: 0.008 },
+    hint: 'ложится миной и ползёт к врагу рядом',
   }),
 
   // 10. Бита: земля цела, зато сосед летит. Дешёвый способ утопить.
@@ -276,6 +333,7 @@ export const WEAPONS = [
     startAmmo: 1,
     range: 60,
     explosion: { radius: 0, damageRadius: 46, damage: 24, knockback: 700, shake: 0.004 },
+    hint: 'сносит соседа далеко — в воду или с обрыва',
   }),
 
   // 11. Авиаудар: пять ракет почти отвесно на точку прицела. На широкой карте
@@ -295,6 +353,7 @@ export const WEAPONS = [
     missiles: 5,
     spacing: 28,
     missileWeapon: AIR_MISSILE,
+    hint: 'пять ракет с неба на точку прицела',
   }),
 
   // 12. Телепорт: туда, куда смотрит ствол, на расстояние по силе заряда.
@@ -312,6 +371,7 @@ export const WEAPONS = [
     crateAmmo: 1,
     reach: 900,
     explosion: { radius: 0, damageRadius: 0, damage: 0, knockback: 0, shake: 0 },
+    hint: 'перенос в точку прицела; на этом ход кончается',
   }),
 
   // --- Оружие башни: всё про этажи ---
@@ -329,6 +389,7 @@ export const WEAPONS = [
     crateAmmo: 1,
     projectile: { radius: 7, windScale: 0, gravityScale: 1.5, pierce: 64, trail: false },
     explosion: { radius: 36, damageRadius: 66, damage: 50, knockback: 280, shake: 0.009 },
+    hint: 'проламывает пол и рвётся этажом ниже',
   }),
 
   // 14. Липкая бомба: прилипает к первой поверхности — стене, потолку,
@@ -344,6 +405,7 @@ export const WEAPONS = [
     crateAmmo: 2,
     projectile: { radius: 6, windScale: 0.5, sticky: true, stickFuse: 3 },
     explosion: { radius: 42, damageRadius: 76, damage: 46, knockback: 320, shake: 0.007 },
+    hint: 'липнет к стене или потолку, взрыв через 3 с',
   }),
 
   // 15. Батут: пружина на полу. Свой — лифт на этаж выше, чужой — ловушка.
@@ -358,6 +420,7 @@ export const WEAPONS = [
     crateAmmo: 1,
     retreat: CFG.RETREAT_TIME,
     explosion: { radius: 0, damageRadius: 0, damage: 0, knockback: 0, shake: 0 },
+    hint: 'запускает тебя по прицелу, пружина остаётся',
   }),
 
   // 16. Бумеранг: летит по прицелу, тормозит и возвращается. Бьёт каждого на
@@ -373,6 +436,7 @@ export const WEAPONS = [
     crateAmmo: 2,
     projectile: { radius: 6, windScale: 0.15, gravityScale: 0, boomerang: 900, hitDamage: 28 },
     explosion: { radius: 0, damageRadius: 0, damage: 0, knockback: 0, shake: 0 },
+    hint: 'бьёт каждого по пути туда и обратно',
   }),
 
   // 17. Самонаводка: первые полсекунды летит по прицелу, потом сама
@@ -387,6 +451,7 @@ export const WEAPONS = [
     crateAmmo: 1,
     projectile: { radius: 5, windScale: 0.6, homing: 3.0, homeDelay: 0.6, pointed: true },
     explosion: { radius: 40, damageRadius: 72, damage: 45, knockback: 300, shake: 0.007 },
+    hint: 'через полсекунды сама летит к ближайшему врагу',
   }),
 
   // --- Новые стволы (после LEGACY_WEAPONS = 18) ---
@@ -409,6 +474,7 @@ export const WEAPONS = [
     clusterCount: 6,
     clusterSpeed: 230,
     bombletWeapon: BEE,
+    hint: 'улей: шесть пчёл сами летят к врагам',
   }),
 
   // 19. Бур: падает и прошивает до трёх перекрытий насквозь, взрывается ниже.
@@ -426,11 +492,14 @@ export const WEAPONS = [
     crateAmmo: 1,
     projectile: { radius: 6, windScale: 0.1, gravityScale: 1.3, pierce: 44, pierceTimes: 3, trail: false },
     explosion: { radius: 40, damageRadius: 68, damage: 44, knockback: 260, shake: 0.008 },
+    hint: 'прошивает до трёх перекрытий насквозь',
   }),
 
-  // 20. Магнит: не взрывает землю, а тянет бойцов к точке падения. Попал над
-  // краем этажа — соперник сам съезжает вниз, в воду или под удар.
-  new Weapon({
+  // 20. Магнит: где лёг — или где застал тап, хоть в воздухе, — там
+  // полторы секунды стоит поле: тянет к себе всех бойцов вокруг (и своих) и
+  // мины, отрывая от земли, потом разряд — и пойманные падают. Над водой у
+  // берега — топит, под потолком — роняет с высоты (MagnetWeapon)
+  new MagnetWeapon({
     id: 'magnet',
     rarity: 'rare',
     name: 'Магнит',
@@ -441,8 +510,11 @@ export const WEAPONS = [
     color: 0xff5a6e,
     startAmmo: 0,
     crateAmmo: 1,
-    projectile: { radius: 6, windScale: 0.6 },
-    explosion: { radius: 0, damageRadius: 150, damage: 6, knockback: -520, pull: true, shake: 0.004 },
+    projectile: { radius: 6, windScale: 0.6, tapBoom: true, armless: true },
+    explosion: MAGNET_ZAP,
+    fieldWeapon: MAGNET_FIELD,
+    hint: 'поле тянет всех рядом и роняет; тапни — зависнет в воздухе',
+    tapHint: 'тапни по экрану — магнит зависнет и потянет',
   }),
 
   // 21. Овца: бежит сама, рвётся от тапа, бойца или фитиля (SheepWeapon)
@@ -459,6 +531,8 @@ export const WEAPONS = [
     crateAmmo: 1,
     projectile: { radius: 7, windScale: 0.4, walker: true, walkSpeed: 75, tapBoom: true, fuse: 7, trail: false },
     explosion: { radius: 46, damageRadius: 78, damage: 52, knockback: 340, shake: 0.009 },
+    hint: 'бежит сама; тапни — взорвётся',
+    tapHint: 'тапни по экрану — овца взорвётся',
   }),
 
   // 22. Лазер: луч с рикошетами, каждый отскок больнее (LaserWeapon)
@@ -477,6 +551,7 @@ export const WEAPONS = [
     bounces: 3,
     bounceBonus: 10,
     explosion: { radius: 8, damageRadius: 22, damage: 28, knockback: 150, shake: 0.003 },
+    hint: 'луч с рикошетами: каждый отскок больнее',
   }),
 
   // 23. Ядовитый газ: облако травит несколько ходов (GasWeapon)
@@ -494,6 +569,7 @@ export const WEAPONS = [
     projectile: { radius: 6, windScale: 0.8 },
     explosion: { radius: 8, damageRadius: 24, damage: 4, knockback: 40, shake: 0.002 },
     gas: { radius: 72, turns: 3, damage: 10 },
+    hint: 'облако травит всех внутри три хода',
   }),
 
   // 24. Не оружие, а действие хода: в партиях с тактикой есть всегда
@@ -509,13 +585,14 @@ export const WEAPONS = [
     category: 'снаряжение',
     startAmmo: null,
     explosion: { radius: 0, damageRadius: 0, damage: 0, knockback: 0 },
+    hint: 'урон вдвое меньше до твоего хода',
   }),
 
   // Новое — только сюда, в конец (см. шапку)
 ];
 
 export const WEAPONS_BY_ID = Object.fromEntries(WEAPONS.map((w) => [w.id, w]));
-export { BOMBLET, AIR_MISSILE, SPLITLET };
+export { BOMBLET, AIR_MISSILE, SPLITLET, MAGNET_FIELD };
 
 /**
  * Редкость оружия: шанс в ящике (odds, %), цвет рамки ящика (color) и

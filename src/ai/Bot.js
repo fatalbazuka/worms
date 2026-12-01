@@ -233,11 +233,12 @@ export class Bot {
     if (!scene.charging) scene.beginCharge();
     if (scene.charge >= this.plan.power) {
       scene.releaseCharge();
-      // Сплит-ракета: «тап» в нужный момент полёта — тем же полем,
-      // каким делит ракету соперник по сети
+      // Сплит-ракета и граната: «тап» в нужный момент полёта — тем же
+      // полем, каким делит ракету соперник по сети (граната на тап рвётся)
       if (this.plan.splitAt != null) {
-        const p = scene.projectiles.find((x) => x.alive && x.weapon.projectile.split && x.owner === worm);
-        if (p) p.splitAt = this.plan.splitAt;
+        const p = scene.projectiles.find((x) => x.alive && (x.weapon.projectile.split || x.weapon.projectile.tapBoom)
+          && x.owner === worm);
+        if (p) { p.splitAt = this.plan.splitAt; p.splitSend = true; }
       }
       this.phase = 'done';
       this.timer = 0;

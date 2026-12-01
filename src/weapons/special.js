@@ -3,8 +3,11 @@
  *
  *   ClusterWeapon — кассета и улей: взрыв + веер бомблетов (пчёл);
  *   SheepWeapon   — овца: бег по земле целиком в Projectile (walker);
- *   GasWeapon     — колба: на месте подрыва остаётся облако газа.
+ *   GasWeapon     — колба: на месте подрыва остаётся облако газа;
+ *   HolyWeapon    — святая: своих не ранит, а лечит;
+ *   MagnetWeapon  — магнит: на месте подрыва — поле, которое тянет.
  */
+import { CFG } from '../config.js';
 import { Projectile } from '../entities/Projectile.js';
 import { Weapon } from './base.js';
 
@@ -72,5 +75,65 @@ export class GasWeapon extends Weapon {
     scene.explode(x, y, this.explosion, projectile.owner);
     scene.addGas(x, y - 12, this.gas, projectile.owner);
     return null;
+  }
+}
+
+/**
+ * Святая граната: кара врагам, благодать своим. Взрыв (explosion.spareOwn)
+ * команду стрелка не ранит и не толкает — combat._blastWorms пропускает её,
+ * — а своих в радиусе поражения ещё и лечит на heal hp. Землю рвёт у всех:
+ * упасть в собственную воронку можно. Лечение — только у того, кто ходит:
+ * при показе чужого хода здоровье приносит снимок, здесь — только «+20».
+ */
+export class HolyWeapon extends Weapon {
+  constructor(cfg) {
+    super(cfg);
+    this.heal = cfg.heal ?? 20;
+  }
+
+  onDetonate(scene, projectile, x, y) {
+    scene.explode(x, y, this.explosion, projectile.owner);
+    const team = projectile.owner?.team;
+    if (team == null) return null;
+    for (const w of scene.worms) {
+      if (!w.alive || w.team !== team) continue;
+      if (Math.hypot(w.x - x, w.centerY - y) > this.explosion.damageRadius) continue;
+      if (!scene.replaying) w.heal(this.heal);
+      scene.fx?.pickup?.(w.x, w.centerY - 24, `+${this.heal}`, '#8ef0a0');
+    }
+    return null;
+  }
+}
+
+/**
+ * Магнит: летит как обычный снаряд, а где коснулся земли или бойца — или
+ * где его застал тап по экрану (projectile.tapBoom) — там встаёт поле
+ * (fieldWeapon, снаряд с projectile.field). Поле полторы секунды тянет к
+ * себе всех бойцов в радиусе — и своих — и мины, потом разряд (взрыв без
+ * воронки), и пойманные падают. Над водой у берега — топит, под потолком —
+ * роняет с высоты, у края уступа — стаскивает вниз. Упал в воду — коротит,
+ * поля нет. Вся тяга — в
+ * ProjectileMotion._fieldStep, картинка — ProjectileView._drawField.
+ */
+export class MagnetWeapon extends Weapon {
+  constructor(cfg) {
+    super(cfg);
+    this.fieldWeapon = cfg.fieldWeapon;
+  }
+
+  onDetonate(scene, projectile, x, y) {
+    // Лёг на дно под водой — коротит: иначе одним броском к берегу
+    // утаскивало бы под воду всех в радиусе, без всякого умения
+    if (y > CFG.WATER_Y) {
+      scene.fx?.splash(x, CFG.WATER_Y);
+      scene.fx?.sound('splash');
+      return null;
+    }
+    const f = new Projectile(scene, x, y, 0, 0, this.fieldWeapon, projectile.owner);
+    f.insideGround = false;
+    f.ownerGrace = Infinity;
+    scene.fx?.sound('thunk');
+    scene.rig?.shake(120, 0.003);
+    return [f];
   }
 }

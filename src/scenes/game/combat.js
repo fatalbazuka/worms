@@ -157,6 +157,8 @@ export const Combat = {
     let ouch = null, ouchDmg = 0, foesHit = 0, felt = 0;
     for (const w of this.worms) {
       if (!w.alive) continue;
+      // Святая своих не трогает (explosion.spareOwn)
+      if (cfg.spareOwn && w.team === shooter) continue;
       const d = Math.hypot(w.x - x, w.centerY - y);
       if (d > cfg.damageRadius && d < cfg.damageRadius + 130) w.startle();
       if (d > cfg.damageRadius) continue;
@@ -229,7 +231,7 @@ export const Combat = {
 
   /**
    * Взрыв по бойцам: урон по линейному спаду от центра, отброс (магнит —
-   * тяга), испуг рядом. Пока идёт проход, _blastBy/_blastCfg говорят
+   * тяга), испуг рядом; команду стрелка святая (cfg.spareOwn) пропускает. Пока идёт проход, _blastBy/_blastCfg говорят
    * _noteHit (Worm.damage → onWormHurt), чей это взрыв и какого оружия.
    * ДЕТЕРМИНИЗМ: обход this.worms по порядку, урон — Math.round.
    * @returns {{felt:number, ouch:object|null, ouchDmg:number, foesHit:number,
@@ -254,6 +256,8 @@ export const Combat = {
     let near = Infinity;
     for (const w of this.worms) {
       if (!w.alive) continue;
+      // Святая своих не ранит и не толкает (explosion.spareOwn, HolyWeapon)
+      if (cfg.spareOwn && w.team === shooter) continue;
       const wx = w.x, wy = w.centerY;
       const d = Math.hypot(wx - x, wy - y);
       if (w.team !== shooter) near = Math.min(near, d);

@@ -64,23 +64,38 @@ export const solverMethods = {
     const cost = this.ammoCost(weapon);
 
     let best = null;
-    const plain = !weapon.projectile.bounciness && !weapon.projectile.fuse;
+    const wp = weapon.projectile;
+    const plain = !wp.bounciness && !wp.fuse;
+    // Граната рвётся от тапа (tapBoom): бот «тапает» в миг, когда она ближе
+    // всего к цели, — взрыв в воздухе над головой. Овца и магнит — нет:
+    // у овцы тап на бегу, у магнита — поле, а не взрыв
+    const airburst = wp.tapBoom && !wp.walker && !weapon.fieldWeapon;
     const top = [];      // лучшие кандидаты — для проверки на дрожь руки
-    const fly = (angle, power, splitAt = null) => {
+    const fly = (angle, power, splitAt = null, near = null) => {
       const dx = Math.cos(angle) * facing;
       const dy = -Math.sin(angle);
       const m = muzzle(this.scene, worm, dx, dy);
       const speed = power * CFG.AIM_MAX_POWER;
-      return simulateFlight(this.scene, m.x, m.y, dx * speed, dy * speed, weapon, worm,
-        splitAt != null ? { splitAt } : undefined);
+      const opts = splitAt != null ? { splitAt } : near ? { near } : undefined;
+      const res = simulateFlight(this.scene, m.x, m.y, dx * speed, dy * speed, weapon, worm, opts);
+      if (near && opts.nearT != null) res.burst = { kind: 'terrain', x: opts.nearPX, y: opts.nearPY, worm: null, time: opts.nearT };
+      return res;
     };
-    const tryShot = (angle, power) => {
-      const res = fly(angle, power);
-      const score = this.scoreShot(res, target, worm, weapon) + cost;
-      const shot = { angle, power, facing, weapon: weaponIndex, score, time: res.time };
-      if (!best || score < best.score) best = shot;
+    const aimAt = airburst ? { x: target.x, y: target.centerY } : null;
+    const keep = (shot) => {
+      if (!best || shot.score < best.score) best = shot;
       top.push(shot);
       if (top.length > 6) { top.sort((a, b) => a.score - b.score); top.length = 3; }
+    };
+    const tryShot = (angle, power) => {
+      const res = fly(angle, power, null, aimAt);
+      const score = this.scoreShot(res, target, worm, weapon) + cost;
+      keep({ angle, power, facing, weapon: weaponIndex, score, time: res.time });
+      // Тот же бросок, но подорванный тапом над целью
+      if (res.burst && res.burst.time > 0.15) {
+        const bs = this.scoreShot(res.burst, target, worm, weapon) + cost;
+        keep({ angle, power, facing, weapon: weaponIndex, score: bs, time: res.burst.time, splitAt: res.burst.time });
+      }
     };
 
     // Отскоки и фитиль считать дороже прямого полёта, а точнее от мелкой
@@ -121,7 +136,7 @@ export const solverMethods = {
         for (const [ja, jp] of [[da, 0], [-da, 0], [0, dp], [0, -dp]]) {
           const a = Math.min(hi, Math.max(lo, c.angle + ja));
           const p = Math.min(1, Math.max(0.2, c.power * (1 + jp)));
-          sum += this.scoreShot(fly(a, p), target, worm, weapon) + cost;
+          sum += this.scoreShot(fly(a, p, c.splitAt ?? null), target, worm, weapon) + cost;
         }
         const score = sum / 5;
         if (!robust || score < robust.score) robust = { ...c, score };
@@ -143,8 +158,9 @@ export const solverMethods = {
 
   /**
    * Дробовик: луч, ветра и дуги нет. Целимся в корпус, в голову и в ноги —
-   * что не перекрыто землёй. Два выстрела за ход: второй чаще всего тоже
-   * в цель, но толчок от первого может её сдвинуть.
+   * что не перекрыто землёй. Дробь — веером (weapon.pellets, pelletDirs):
+   * каждая дробина — свой луч, попадания складываются. Два выстрела за ход:
+   * второй чаще всего тоже в цель, но толчок от первого может её сдвинуть.
    */
   solveBeam(worm, target, weaponIndex) {
     const weapon = WEAPONS[weaponIndex];
@@ -158,14 +174,28 @@ export const solverMethods = {
       if (Math.abs(ang) > CFG.AIM_ANGLE_LIMIT) continue;
       const dx = Math.cos(ang) * facing, dy = -Math.sin(ang);
       const m = muzzle(this.scene, worm, dx, dy);
-      const hit = this.beamHit(m.x, m.y, dx, dy, weapon.range, worm);
-      const res = { kind: hit.out ? 'out' : hit.worm ? 'worm' : 'terrain', x: hit.x, y: hit.y, worm: hit.worm };
-      const one = this.scoreShot(res, target, worm, weapon);
+      const one = this.scoreImpacts(this.pelletHits(m.x, m.y, dx, dy, weapon, worm), target, worm, weapon.explosion);
       // Второй выстрел: ожидаемо ещё ~70% урона первого
       const score = one - (shots > 1 ? Math.max(0, SCORE.BASE - one) * 0.7 : 0) + this.ammoCost(weapon);
       if (!best || score < best.score) best = { angle: ang, power: 0.35, facing, weapon: weaponIndex, score };
     }
     return best;
+  },
+
+  /**
+   * Куда легла дробь — тем же веером, что InstantWeapon.fire: на дробину по
+   * исходу ('worm' — попала в бойца, в его центр, как в игре; 'out' — ушла
+   * за край). Попавшие в одного бойца scoreImpacts сложит сам.
+   */
+  pelletHits(x, y, dx, dy, weapon, owner) {
+    const out = [];
+    for (const d of weapon.pelletDirs ? weapon.pelletDirs(dx, dy) : [{ dx, dy }]) {
+      const hit = this.beamHit(x, y, d.dx, d.dy, weapon.range, owner);
+      if (hit.out) out.push({ kind: 'out', x: hit.x, y: hit.y, worm: null });
+      else if (hit.worm) out.push({ kind: 'worm', x: hit.worm.x, y: hit.worm.centerY, worm: hit.worm });
+      else out.push({ kind: 'terrain', x: hit.x, y: hit.y, worm: null });
+    }
+    return out;
   },
 
   /** Куда упрётся луч дробовика — тем же шагом, что InstantWeapon.fire. */
