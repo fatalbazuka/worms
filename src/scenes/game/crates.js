@@ -86,7 +86,9 @@ export const Crates = {
   /** Ящик взят: здоровье или патроны (ящик без начинки — оружие от turnRng). */
   _takeCrate(crate, worm) {
     crate.destroy();
-    if (worm.team === this.myTeamIndex) this.battleStats.crates++;
+    // Отброшен на ящик в показе чужого хода — не в счёт: итог (патроны,
+    // здоровье, ящики) всё равно приносит снимок
+    if (worm.team === this.myTeamIndex && !this.replaying) this.battleStats.crates++;
     if (crate.kind === 'health') {
       worm.heal(CFG.CRATE_HEALTH);
       this.fx.pickup(crate.x, crate.y, `+${CFG.CRATE_HEALTH} здоровья`, '#7de07d');

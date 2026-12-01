@@ -21,9 +21,11 @@ import { PASS } from '../core/shapes.js';
  * цепочка через бочки рядом. Пол под ними снесли — падают.
  *
  * Расстановка — от зерна партии, поэтому у обоих игроков по сети она
- * одинаковая. Ломает их взрыв; у смотрящего чужой ход взрывы приходят
- * снимком (protocol.applyState → hit), и бочки там не рвутся второй раз:
- * их взрыв уже лежит в журнале ходившего.
+ * одинаковая. Ломает их взрыв; у смотрящего чужой ход показ рвёт их так
+ * же, по-настоящему (бочки — цепочкой, GameScene._replayExplode), а снимок
+ * (protocol.applyState → hit без цепочки) добивает то, что задели взрывы
+ * ходившего. Бочка, отложенная показом, после снимка уже не рвётся
+ * (scene.replayId). Положение уцелевших предметов снимок не правит.
  */
 
 const SALT = 0x51ed;
@@ -206,7 +208,7 @@ export class Props {
 
   /**
    * Взрыв в (x, y) радиусом r: всё, что в нём, ломается. chain — бочки
-   * взрываются (кроме показа чужого хода и применения снимка).
+   * взрываются (снимок зовёт без цепочки: её взрывы уже в его журнале).
    */
   hit(x, y, r, chain = true) {
     for (const it of this.items) {
@@ -237,11 +239,18 @@ export class Props {
         duration: 520, ease: 'Quad.easeOut', onComplete: () => bit.destroy(),
       });
     }
-    if (it.name === 'barrel' && chain && !s.replaying) {
+    if (it.name === 'barrel' && chain) {
       // Не сразу: взрыв из взрыва в том же кадре ушёл бы в рекурсию
       const { x } = it;
       const y = it.y - it.size / 2;
-      s.time.delayedCall(140, () => s.explode(x, y, BARREL_BLAST, null));
+      // Бочка из показа чужого хода: снимок пришёл раньше её взрыва (или
+      // «Пропустить повтор») — взрыва уже нет, иначе он грянул бы у зрителя
+      // по-настоящему, мимо снимка
+      const show = s.replaying ? s.replayId : null;
+      s.time.delayedCall(140, () => {
+        if (show !== null && (!s.replaying || s.replayId !== show)) return;
+        s.explode(x, y, BARREL_BLAST, null);
+      });
       s.barrelsPending = (s.barrelsPending ?? 0) + 1;
       s.time.delayedCall(160, () => { s.barrelsPending -= 1; });
     }

@@ -86,8 +86,12 @@ export const BattleStats = {
 
   /** Бойцу досталось (Worm.damage): для трюков и «Ни царапины». */
   onWormHurt(w, amount, cause = '') {
-    if (this.replaying || amount <= 0) return;
+    if (amount <= 0) return;
+    // Кто задел — и в показе чужого хода: гибель по снимку назовёт причину
+    // («добит: Базука (соперник)»), а не безликое «выбыл». Трюки и «Ни
+    // царапины» — только свои
     this._noteHit(w, cause);
+    if (this.replaying) return;
     if (w.team === this.myTeamIndex) this._myHurt = true;
     else if (this._trickLive()) {
       const t = this._trick;

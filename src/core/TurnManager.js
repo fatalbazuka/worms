@@ -361,7 +361,8 @@ export class TurnManager {
           // Тактика: после выстрела — три секунды отойти в укрытие (трос,
           // если остался, тоже можно). Боту не нужно: он и так не стоит
           // под ответным огнём дольше хода, а людям ждать его незачем
-          if (scene.tactics && !this.retreated && !this.weapon.noRetreat && this.activeWorm?.alive
+          // (down — стрелок выбыл в показе чужого хода: у ходившего отхода нет)
+          if (scene.tactics && !this.retreated && !this.weapon.noRetreat && this.activeWorm?.alive && !this.activeWorm.down
             && !scene.isBotTurn?.() && !scene.fastForward) {
             this.retreated = true;
             this.state = STATE.AIM;

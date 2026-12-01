@@ -64,7 +64,7 @@ export class Spring {
       if (t - dt <= 0) this.cool.delete(w); else this.cool.set(w, t - dt);
     }
     for (const w of this.scene.worms) {
-      if (!w.alive || w.zip || w.hang || this.cool.has(w)) continue;
+      if (!w.alive || w.down || w.zip || w.hang || this.cool.has(w)) continue;
       if (Math.abs(w.x - this.x) > HALF) continue;
       // Ноги бойца на площадке: стоит на ней или падает на неё сверху
       const feet = w.y;

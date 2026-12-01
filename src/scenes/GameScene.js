@@ -44,7 +44,7 @@
  *     showEmote, onDuelSent/onDuelUpdate/onDuelDiverge, setWind, aimAngle,
  *     charging/charge, remoteAim/remoteCharge, followTarget, battleStats;
  *   • сущности и оружие — explode, addMine, addGas, addSpring, addMonster,
- *     boomerangHit, drawBeam, _countHit, onWormHurt, onWormDied,
+ *     boomerangHit, drawBeam, _countHit, onWormHurt, onWormDied, onWormDown,
  *     onMonsterDied, walkBudget, spendWalk, heldDirection, aimDirection,
  *     skinFor, cosmeticsFor, setGravityMul, myTeamIndex, turnRng; blastMul
  *     ставит Projectile.detonate, barrelsPending — Props;
@@ -59,8 +59,10 @@
  *     _impact (tools/record_promo.mjs и tools/ads/* подменяют на
  *     экземпляре), rewatchDuel, botFor, inviteLink; window.__WORMS__.
  *
- * ФЛАГИ ПОКАЗА. replaying — показываем чужой ход (только картинка: без
- * урона и разрушений, итог приносит снимок); fastForward — дуэль
+ * ФЛАГИ ПОКАЗА. replaying — показываем чужой выстрел настоящей физикой,
+ * но мимо журналов и своих счётчиков и без гибели (Worm.down/doomed), итог
+ * и земля — снимком (net/protocol.applyState); replayId — номер показа
+ * (отложенные взрывы показа после снимка не гремят); fastForward — дуэль
  * пересобирается из истории (без плашек и выкриков); net.showing/net.phase
  * — повтор хода в дуэли; waitingPeer — комната открыта, соперника ещё нет;
  * netLocal — сеть не поднялась, играем локально. DuelSession притворяется

@@ -202,7 +202,10 @@ export const Setup = {
     // обрыва: у него земля чистая, журнал одного хода ему не поможет
     this.explosionHistory = [];
     this.wind = 0;
-    this.replaying = false;   // показываем чужой ход: без урона и разрушений
+    // Показываем чужой ход: настоящая физика, но итог — снимком, гибели нет
+    // (net/protocol.applyCommand → applyState); replayId — номер показа
+    this.replaying = false;
+    this.replayId = 0;
     this.worms = [];
     this.projectiles = [];
     this.crates = [];

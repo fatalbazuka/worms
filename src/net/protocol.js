@@ -71,12 +71,16 @@ export function captureCommand(scene, vx, vy) {
 }
 
 /**
- * Показать чужой выстрел: без урона и разрушений, только картинка.
+ * Показать чужой выстрел — настоящей физикой сцены: воронки, отброс, урон,
+ * падения, ящики, мины, бочки. Итог всё равно приносит снимок (applyState).
  *
  * Состояние хода здесь навязывается приказом, а не сверяется с ним: часы
  * двух клиентов расходятся, и если наш таймер успел оборвать ход, чужой
- * выстрел всё равно обязан проиграться. Ставит scene.replaying: пока он
- * поднят, урон и разрушения не считаются — их принесёт снимок (applyState).
+ * выстрел всё равно обязан проиграться. Ставит scene.replaying (до снимка)
+ * и точку отката земли (Terrain.checkpoint). Пока показ идёт: взрывы — мимо
+ * журналов и счётчиков своего игрока (GameScene._replayExplode), гибели нет
+ * (смертельный урон или вода — Worm._downInShow: вид гибели, а боец жив) —
+ * её, как и землю, приносит снимок.
  * @returns {boolean} false — стрелок уже мёртв, показывать нечего
  */
 export function applyCommand(scene, cmd) {
@@ -101,7 +105,10 @@ export function applyCommand(scene, cmd) {
 
   scene.remoteAim = false;
   scene.remoteCharge = 0;
+  // Второй выстрел того же хода (дробовик) — тот же показ и та же точка отката
+  if (!scene.replaying) scene.replayId = (scene.replayId ?? 0) + 1;
   scene.replaying = true;
+  scene.terrain.checkpoint?.();
   scene.fireActiveWorm(cmd.vx, cmd.vy);
   return true;
 }
@@ -273,11 +280,16 @@ export function captureState(scene) {
 }
 
 /**
- * Привести партию к снимку. Взрывы применяются к земле здесь: во время
- * показа чужого хода они только рисовались. Снаряды показа уничтожаются,
- * ящики, мины, батуты и газ пересоздаются, очередь навязывается forceTurn.
- * Цифры урона — только после показа выстрела (scene.replaying) или в
- * дуэли (scene.net.isDuel), и никогда при перемотке истории (fastForward).
+ * Привести партию к снимку. Показ чужого хода резал землю по-настоящему,
+ * но под точкой отката: здесь земля сперва возвращается к ней
+ * (Terrain.rollback), потом режутся воронки снимка — итог тот же, что без
+ * показа, даже если у зрителя снаряд лёг на пиксель иначе. Снаряды показа
+ * уничтожаются, ящики, мины, батуты и газ пересоздаются, бойцы встают по
+ * снимку (погибшие — kill с причиной из показа, утонувшие в показе, но
+ * живые — всплывают), очередь навязывается forceTurn. Цифры урона —
+ * остаток, которого показ не насчитал сам, — только после показа
+ * выстрела (scene.replaying) или в дуэли (scene.net.isDuel), и никогда при
+ * перемотке истории (fastForward).
  */
 export function applyState(scene, state) {
   // Снаряд показа мог не долететь — например, вкладку свернули и кадры
@@ -285,6 +297,8 @@ export function applyState(scene, state) {
   for (const p of scene.projectiles) p.destroy();
   scene.projectiles.length = 0;
 
+  // Земля — как до показа: дальше её режут только воронки снимка
+  scene.terrain.rollback?.();
   for (const e of state.explosions ?? []) {
     scene.terrain.destroyCircle(e.x, e.y, e.r);
     scene.props?.hit(e.x, e.y, e.r * 1.8, false);
@@ -300,22 +314,26 @@ export function applyState(scene, state) {
     w.facing = s.facing;
     w.vx = 0;
     w.vy = 0;
+    // Выбыл в показе (Worm._downInShow): гибель — здесь, по снимку, с
+    // причиной из показа и без второго призрака и выкрика (kill читает
+    // down); у ходившего уцелел — вид обратно. Флаги показа — снимаем
+    const down = w.down;
     if (!s.alive) {
-      if (w.alive) w.kill('сеть');
+      if (w.alive) w.kill(w.doomed ?? 'сеть');
+      w.down = false;
+      w.doomed = null;
       return;
     }
-    // Показ чужого хода урона не считает (взрыв только рисуется), а итог
-    // приходит снимком — молча. Со стороны выглядело, будто попадание не
-    // нанесло урона. Показываем его так же, как при своём выстреле: цифрой
-    // и вспышкой. Не при мгновенной сборке партии из истории (fastForward)
-    // Часть уже показана в миг взрыва (combat._replayHurt, Worm.showHurt) —
-    // здесь только остаток, иначе цифра выскочила бы дважды
-    const lost = w.health - s.hp - (w.shownHurt ?? 0);
-    w.shownHurt = 0;
+    w.down = false;
+    w.doomed = null;
+    if (down) w._surfaceView?.();
+    // Урон показ насчитал сам, по ходу (цифрой и вспышкой в миг попадания);
+    // снимок показывает только остаток — если у зрителя вышло меньше.
+    // Не при мгновенной сборке партии из истории (fastForward)
+    const lost = w.health - s.hp;
     // и не при досинхронизации живой партии (там показа выстрела не было)
     if (lost > 0 && w.alive && !scene.fastForward && (scene.replaying || scene.net?.isDuel) && w.showHurt) {
       w.showHurt(lost);
-      w.shownHurt = 0;
     }
     w.health = s.hp;
     w.guard = Boolean(s.guard);

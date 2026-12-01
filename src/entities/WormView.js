@@ -163,10 +163,8 @@ export const WormView = {
 
   /**
    * Только картинка попадания: цифра урона, белая вспышка, лицо «больно»,
-   * сжатие. Здоровье не трогает — так показывают урон в повторе чужого
-   * хода (GameScene._replayHurt, protocol.applyState), где настоящий урон
-   * приносит снимок. Показанное копится в shownHurt: снимок покажет только
-   * остаток, и цифра не выскочит дважды.
+   * сжатие. Здоровье не трогает — так снимок (protocol.applyState)
+   * показывает остаток урона, которого показ чужого хода не насчитал сам.
    */
   showHurt(amount) {
     if (!this.alive || amount <= 0) return;
@@ -175,7 +173,33 @@ export const WormView = {
     this.flashUntil = this.scene.time.now + 110;
     this.squash = 0.8;
     this.scene.fx?.damageNumber?.(this.x, this.centerY - 10, amount);
-    this.shownHurt = (this.shownHurt ?? 0) + amount;
+  },
+
+  /** Части вида, которые гаснут, когда боец уходит под воду или гибнет. */
+  _fadeParts() {
+    return [this.view, this.label, this.bar, this.barBg, this.barGhost, this.eye, this.ring, this.guardIcon, this.held].filter(Boolean);
+  },
+
+  /**
+   * Выбыл в показе чужого хода (Worm._downInShow): та же картинка гибели,
+   * что у ходившего (_dieView), — призрак, «нокаут», вид тает, — но без
+   * уничтожения: боец ещё жив. Надгробие поставит kill из снимка
+   * (_dieView, ветка down), а если у ходившего он уцелел — _surfaceView.
+   */
+  _downView() {
+    const s = this.scene;
+    const grave = this.cos && item('grave', this.cos.grave);
+    if (this.smiley && !grave?.emoji) this._ghost();
+    s.fx?.knockout(this.x, this.centerY);
+    this.marker.setVisible(false);
+    this._downTween = s.tweens.add({ targets: this._fadeParts(), alpha: 0, duration: 400 });
+  },
+
+  /** Снимок говорит, что выбывший в показе жив: вернуть вид. */
+  _surfaceView() {
+    this._downTween?.stop();
+    this._downTween = null;
+    for (const o of this._fadeParts()) o.setAlpha(1);
   },
 
   /** Соперник промахнулся: посмеяться (поза на ms мс). */
@@ -218,10 +242,27 @@ export const WormView = {
     this.marker.setVisible(false);
   },
 
-  /** Гибель (kill), после сцены: призрак, тающий вид, потом надгробие. */
+  /**
+   * Гибель (kill), после сцены: призрак, тающий вид, потом надгробие.
+   * Выбывший в показе чужого хода (down: призрак уже был, вид погас,
+   * _downView) — сразу надгробие, на месте из снимка.
+   */
   _dieView() {
     const s = this.scene;
     const gx = Math.round(this.x), gy = Math.round(this.y);
+    const remove = () => {
+      this.view.destroy();
+      this.label.destroy();
+      this.guardIcon?.destroy();
+      this.bar.destroy();
+      this.barBg.destroy();
+      this.barGhost?.destroy();
+      if (this.eye) this.eye.destroy();
+      this.ring?.destroy();
+      this.marker.destroy();
+      this._placeGrave(gx, gy);
+    };
+    if (this.down) { this._downTween?.stop(); remove(); return; }
     const grave = this.cos && item('grave', this.cos.grave);
     if (this.smiley && !grave?.emoji) this._ghost();
     s.fx?.knockout(this.x, this.centerY);
@@ -230,18 +271,7 @@ export const WormView = {
       alpha: 0,
       y: '+=6',
       duration: 400,
-      onComplete: () => {
-        this.view.destroy();
-        this.label.destroy();
-        this.guardIcon?.destroy();
-        this.bar.destroy();
-        this.barBg.destroy();
-        this.barGhost?.destroy();
-        if (this.eye) this.eye.destroy();
-        this.ring?.destroy();
-        this.marker.destroy();
-        this._placeGrave(gx, gy);
-      },
+      onComplete: remove,
     });
   },
 

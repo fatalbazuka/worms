@@ -657,6 +657,79 @@ check('здоровье вернулось из снимка', proto.hp === prot
 check('параметры партии содержат зерно и биом',
   Number.isFinite(proto.cfg.seed) && !!proto.cfg.biome);
 
+// --- показ чужого хода: настоящая физика, но гибель и земля — по снимку ---
+// Гибель необратима (снимок мёртвого не воскрешает), поэтому в показе боец
+// не гибнет сам — ни от урона, ни утонув; а воронки показа, легшие чуть не
+// там, снимок откатывает (Terrain.checkpoint/rollback) и режет свои
+await waitAim();
+const show = await page.evaluate(async () => {
+  const mod = await import('/src/net/protocol.js');
+  const { CFG } = await import('/src/config.js');
+  const s = window.__WORMS__.scene.getScene('Game');
+  const shooter = s.turn.activeWorm;
+  const foes = s.worms.filter((w) => w.alive && w.team !== shooter.team);
+  const [e, f] = [foes[0], s.worms.find((w) => w.alive && w !== shooter && w !== foes[0])];
+  const pre = mod.captureState(s);
+  const solid0 = s.terrain.solid.slice();
+  const log0 = s.explosionLog.length;
+  e.health = 5;
+  pre.worms[s.worms.indexOf(e)].hp = 5;
+  // Показ: как applyCommand
+  s.replayId += 1;
+  s.replaying = true;
+  s.terrain.checkpoint();
+  const ix = Math.round(e.x), iy = Math.round(e.centerY);
+  s.explode(ix, iy, { radius: 30, damageRadius: 60, damage: 50, knockback: 300, shake: 0.004 }, shooter);
+  const hit = { alive: e.alive, hp: e.health, doomed: e.doomed, down: e.down, settled: e.settled };
+  const logged = s.explosionLog.length - log0;
+  const carved = solid0.reduce((a, v, i) => a + (v && !s.terrain.solid[i] ? 1 : 0), 0);
+  // Несмертельный взрыв рядом с другим бойцом: урон и отброс — сразу
+  const hp1 = f.health;
+  s.explode(Math.round(f.x) + 30, Math.round(f.y) - 4, { radius: 20, damageRadius: 70, damage: 30, knockback: 400, shake: 0.004 }, shooter);
+  const knocked = { hurt: f.health < hp1, alive: f.alive, down: Boolean(f.down), fly: Math.hypot(f.vx, f.vy) };
+  f.y = CFG.DROWN_Y + 4;
+  f.update(0.016);
+  const sank = { alive: f.alive, down: f.down, doomed: f.doomed, settled: f.settled };
+  // Снимок ходившего: мишень погибла, утонувший у него жив, воронка — на 3 px правее
+  const st = JSON.parse(JSON.stringify(pre));
+  const ei = s.worms.indexOf(e);
+  st.worms[ei].alive = false;
+  st.worms[ei].hp = 0;
+  st.explosions = [{ x: ix + 3, y: iy, r: 30 }];
+  mod.applyState(s, st);
+  // Чего ждём от земли: до показа минус воронка снимка минус воронка гибели (22)
+  const want = solid0.slice();
+  const W = s.terrain.width;
+  const cut = (cx, cy, r) => {
+    for (let y = Math.max(0, Math.floor(cy - r)); y <= Math.min(s.terrain.height - 1, Math.ceil(cy + r)); y++) {
+      for (let x = Math.max(0, Math.floor(cx - r)); x <= Math.min(W - 1, Math.ceil(cx + r)); x++) {
+        if ((x - cx) ** 2 + (y - cy) ** 2 <= r * r) want[y * W + x] = 0;
+      }
+    }
+  };
+  cut(ix + 3, iy, 30);
+  cut(Math.round(e.x), Math.round(e.centerY), 22);
+  const diff = want.reduce((a, v, i) => a + (v !== s.terrain.solid[i] ? 1 : 0), 0);
+  return {
+    hit, carved, sank, log: logged, diff,
+    dead: !e.alive, ko: s.kos.find((k) => k.worm === e)?.kind ?? null,
+    knocked, back: { alive: f.alive, down: f.down, y: f.y, hp: f.health, wantY: pre.worms[s.worms.indexOf(f)].y, wantHp: pre.worms[s.worms.indexOf(f)].hp, alpha: f.view.alpha },
+    replaying: s.replaying, open: s.terrain.hasCheckpoint,
+  };
+});
+check('показ чужого хода: взрыв режет землю сразу, урон и отброс — тоже', show.carved > 100 && show.knocked.hurt && show.knocked.alive
+  && show.knocked.fly > 50, `воронка ${show.carved} px, ${JSON.stringify(show.knocked)}`);
+check('показ чужого хода: смертельный урон не убивает — боец «выбыл в показе» и ждёт снимка', show.hit.alive && show.hit.down
+  && show.hit.doomed === 'взрыв' && show.hit.settled, JSON.stringify(show.hit));
+check('показ чужого хода: утонувший не гибнет, а ждёт снимка под водой', show.sank.alive && show.sank.down
+  && show.sank.doomed === 'утонул' && show.sank.settled, JSON.stringify(show.sank));
+check('показ чужого хода: в журнал хода воронки зрителя не пишутся', show.log === 0, `${show.log}`);
+check('снимок после показа: гибель по снимку, с причиной из показа', show.dead && show.ko === 'shot', `${show.dead} ${show.ko}`);
+check('снимок после показа: утонувший в показе, но живой у ходившего — вернулся', show.back.alive && !show.back.down
+  && show.back.y === show.back.wantY && show.back.hp === show.back.wantHp && show.back.alpha === 1, JSON.stringify(show.back));
+check('снимок после показа: земля — ровно как у ходившего, воронки показа откатены', show.diff === 0 && !show.open && !show.replaying,
+  `${show.diff} px не так`);
+
 // --- победа и рестарт ---
 await waitAim();
 await page.evaluate(() => {
