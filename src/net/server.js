@@ -397,6 +397,16 @@ export async function fetchDuels() {
   try { return await call('GET', '/duels'); } catch { return null; }
 }
 
+/**
+ * «Кого вызвать» → «По рейтингу»: соперники ближе всех по рейтингу.
+ * @returns {Promise<{rating: number, items: object[]}>}
+ */
+export async function fetchRivals() {
+  if (!token) return { rating: null, items: [] };
+  const r = await call('GET', '/duels/rivals');
+  return { rating: r.rating ?? null, items: Array.isArray(r.items) ? r.items : [] };
+}
+
 /** Дуэль целиком, с историей ходов (её же опрашивает DuelSession._poll). */
 export async function fetchDuel(id) {
   return (await call('GET', `/duels/${Number(id)}`)).duel;

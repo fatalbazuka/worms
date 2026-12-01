@@ -7,6 +7,8 @@
  *   • кого игрок позвал по своей ссылке (player.referred_by = он);
  *   • кто позвал его самого (его referred_by);
  *   • с кем он доиграл бой на рейтинг (match, status = 'confirmed').
+ *   • с кем играл дуэль по переписке, где оба сделали хотя бы по ходу
+ *     (duel.turn > 2); боты (player.sim) в друзья не попадают.
  * Дружба взаимная: если ты мой друг, то и я твой. Спорные и неоконченные
  * бои не в счёт — иначе другом становился бы любой, кто прислал отчёт.
  *
@@ -45,6 +47,8 @@ const FRIENDS_CTE = `f(id) as (
     union select referred_by from player where id = $me and referred_by is not null
     union select p2 from match where p1 = $me and status = 'confirmed'
     union select p1 from match where p2 = $me and status = 'confirmed'
+    union select d.p2 from duel d join player o on o.id = d.p2 where d.p1 = $me and d.turn > 2 and o.sim is null
+    union select d.p1 from duel d join player o on o.id = d.p1 where d.p2 = $me and d.turn > 2 and o.sim is null
   )`;
 
 export function createFriends({ db, players, analytics, notify, invite, now = () => Date.now(), log = console }) {
@@ -63,7 +67,10 @@ export function createFriends({ db, players, analytics, notify, invite, now = ()
          exists (select 1 from player where id = $b and referred_by = $a)
       or exists (select 1 from player where id = $a and referred_by = $b)
       or exists (select 1 from match where p1 = $a and p2 = $b and status = 'confirmed')
-      or exists (select 1 from match where p1 = $b and p2 = $a and status = 'confirmed')) as yes`),
+      or exists (select 1 from match where p1 = $b and p2 = $a and status = 'confirmed')
+      or exists (select 1 from duel d join player x on x.id = d.p1 join player y on y.id = d.p2
+                 where ((d.p1 = $a and d.p2 = $b) or (d.p1 = $b and d.p2 = $a))
+                   and d.turn > 2 and x.sim is null and y.sim is null)) as yes`),
     // Знакомые: друзья твоих друзей, которые тебе ещё не друзья, — пришли
     // по той же ссылке, позвали друга, сыграли с ним. Самые недавние сверху.
     // Позвать их на дуэль можно без общего чата: бот напишет сам

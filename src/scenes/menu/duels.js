@@ -1,13 +1,14 @@
 /**
- * Дуэли по переписке («шахматные»): список «Мои дуэли», вызов соперника по
- * силе, друга или карточкой в любой чат, сдача, открытие партии (из
+ * Дуэли по переписке («шахматные»): список «Мои дуэли» с кнопкой
+ * «⚔️ Вызвать на дуэль» сверху → экран «Кого вызвать» (Друзья · По рейтингу:
+ * друг, ближайшие по рейтингу, «Любой по силе», карточка в любой чат), сдача, открытие партии (из
  * списка, по кнопке бота ?duel=ID, по коду приглашения startapp) и значок
  * «твой ход» для главного экрана.
  *
  * Экспорт: DuelsPart — методы для MenuScene.prototype (через src/core/mixin.js).
  * Зовут: карточка «Дуэль» и плашка «Твой ход» на главном, топ друзей
  * и знакомых, «Путь новичка», глубокие ссылки в MenuScene.create, ?rival=,
- * возврат из боя (returnTo duels), тесты (showDuels, challengeFriend,
+ * возврат из боя (returnTo duels), тесты (showDuels, showDuelPick, challengeFriend,
  * duelNoteText, buttonHandlers['duel-turn'], section === showDuels).
  *
  * Подводные камни:
@@ -23,11 +24,12 @@
 import { UI, font } from '../../ui/theme.js';
 import { markInvited } from '../../platform/path.js';
 import { copyText } from '../../net/transport.js';
-import { loggedIn, onAccountChange, trackStep, fetchDuels, fetchDuel, createDuel, joinDuel, resignDuel } from '../../net/server.js';
+import { loggedIn, onAccountChange, trackStep, fetchDuels, fetchDuel, createDuel, joinDuel, resignDuel, fetchFriends, fetchRivals } from '../../net/server.js';
 import { duelMatch, flushPendingTurns } from '../../net/duel.js';
 import { shareChessInvite } from '../../net/invite.js';
 import { haptic, inTelegram, refLink, shareLink } from '../../platform/telegram.js';
-import { leftText, ellipsize } from './format.js';
+import { leftText, ellipsize, seenText } from './format.js';
+import { leagueOf } from '../../platform/league.js';
 
 export class DuelsPart {
   /**
@@ -186,9 +188,9 @@ export class DuelsPart {
   }
 
   /**
-   * Список дуэлей строками: соперник, чей ход и сколько осталось, «Ходить»
-   * / «Ждём» / «Итог» и «сдаться» (двумя нажатиями). Ниже — новая дуэль,
-   * пока их меньше max.
+   * Сверху — «⚔️ Вызвать на дуэль» (экран «Кого вызвать», пока дуэлей
+   * меньше max), ниже — дуэли строками: соперник, чей ход и сколько
+   * осталось, «Ходить» / «Ждём» / «Итог» и «сдаться» (двумя нажатиями).
    */
   _renderDuels({ items, max }, listTop = 150) {
     const W = this.W, cx = W / 2;
@@ -198,8 +200,17 @@ export class DuelsPart {
     const lw = Math.min(W - 48, 980);
     const lx0 = cx - lw / 2, lx1 = cx + lw / 2;
     const live = items.filter((d) => d.status === 'open' || d.status === 'active');
+    // Сверху — одна главная кнопка: «Кого вызвать» (друзья · по рейтингу)
+    const can = live.length < (max ?? 5);
+    this._button('duel-pick', cx, listTop + 42, '⚔️ Вызвать на дуэль', 'друга или соперника по рейтингу',
+      () => this.showDuelPick(), { w: Math.min(lw, 560), h: 84, enabled: can, variant: 'orange', titleSize: 28 });
+    if (!can) {
+      this._fit(add(this.add.text(cx, listTop + 92, `идёт ${live.length} из ${max} — доиграй одну, чтобы начать новую`,
+        font(this.fz(this.fs(12)), 700, UI.textDim)).setOrigin(0.5, 0)), W - 48);
+    }
+    listTop += can ? 104 : 124;
     if (!items.length && loggedIn()) {
-      add(this.add.text(cx, listTop + 10, ['Дуэлей пока нет.', 'Позови друга или найди соперника по силе'],
+      add(this.add.text(cx, listTop + 10, ['Дуэлей пока нет.', 'Вызови друга или соперника по рейтингу'],
         font(this.fz(this.fs(15)), 700, UI.text))
         .setOrigin(0.5, 0).setAlign('center').setLineSpacing(8).setWordWrapWidth(Math.min(W - 60, 680)));
     }
@@ -249,24 +260,119 @@ export class DuelsPart {
         }, { w: 160, h: tall ? 44 : 50, titleSize: 24 });
       }
     });
-    // Новая дуэль — если ещё можно
-    const endY = listTop + Math.max(items.length, items.length ? 0 : 1.4) * rowH + 54;
-    const can = live.length < (max ?? 5);
-    // Новая партия — одна главная кнопка: карточка в любой чат
-    const bw = Math.min(300, (Math.min(lw, 640) - 16) / 2);
-    // Сверху — соперник по силе одним тапом, под ним — с другом
-    this._button('duel-random', cx, endY, 'Соперник по силе', 'на рейтинг',
-      () => this.randomDuel(), { w: bw * 2 + 16, h: 84, enabled: can, variant: 'orange', titleSize: 28, icon: 'ui_ic_duel' });
-    const row2 = endY + 94;
-    this._button('duel-new-link', cx - bw / 2 - 8, row2, 'Позвать друга', '',
-      () => this.duelChallenge(), { w: bw, h: 72, enabled: can, variant: 'blue', icon: 'ui_ic_friend' });
-    this._button('duel-new-friend', cx + bw / 2 + 8, row2, 'Из друзей', '',
-      () => this._openRating('friends'), { w: bw, h: 72, enabled: can, icon: 'ui_tab_rating' });
-    if (!can) {
-      this._fit(add(this.add.text(cx, row2 + 46, `идёт ${live.length} из ${max} — доиграй одну, чтобы начать новую`,
-        font(this.fz(this.fs(12)), 700, UI.textDim)).setOrigin(0.5, 0)), W - 48);
+    this._scrollable(listTop + Math.max(items.length, 1) * rowH + 20);
+  }
+
+  /**
+   * «Кого вызвать»: переключатель «Друзья · По рейтингу» и список, у каждого
+   * «⚔️ Вызвать». Друзья (server/friends.mjs: позванные, соперники по боям
+   * и дуэлям) — он ходит первым, бот ему напишет; с кем дуэль уже идёт —
+   * «Открыть». По рейтингу — «Любой по силе» и до шести ближайших по
+   * рейтингу (/api/duels/rivals): ходишь первым и сразу в бой.
+   * Тесты: showDuelPick('friends' | 'rating'), кнопки pick-<id>, pick-any.
+   */
+  showDuelPick(scope = this.pickScope ?? 'friends') {
+    this.section = this.showDuelPick;
+    this.pickScope = scope;
+    this._clear();
+    this._title('Кого вызвать');
+    const W = this.W, cx = W / 2;
+    const bw = Math.min(230, (W - 64) / 2);
+    const seg = (key, label, x, on, onTap) => this._button(key, x, 160, label, '', onTap,
+      { w: bw, h: 56, variant: on ? 'green' : 'normal', titleSize: 24 });
+    seg('pick-friends', 'Друзья', cx - bw / 2 - 6, scope === 'friends', () => this.showDuelPick('friends'));
+    seg('pick-rating', 'По рейтингу', cx + bw / 2 + 6, scope === 'rating', () => this.showDuelPick('rating'));
+    this._back(() => this.showDuels());
+    const note = this.add.text(cx, 214, 'загружаю…', font(this.fz(this.fs(14)), 700, UI.textDim)).setOrigin(0.5, 0);
+    this.items.push(note);
+    const still = () => this.section === this.showDuelPick && this.pickScope === scope;
+    if (!loggedIn()) {
+      note.setText('Вызов на дуэль — после входа через Telegram');
+      this._fit(note, W - 48);
+      this._inviteButton(cx, 300, Math.min(W - 64, 460));
+      return;
     }
-    this._scrollable(endY + 130);
+    const load = scope === 'friends'
+      ? Promise.all([fetchFriends(), fetchDuels()]).then(([f, d]) => ({ rows: f.friends.filter((r) => !r.me), duels: d?.items ?? [] }))
+      : Promise.all([fetchRivals(), fetchDuels()]).then(([r, d]) => ({ rows: r.items, duels: d?.items ?? [], rating: r.rating }));
+    load.then(({ rows, duels, rating }) => {
+      if (!still()) return;
+      note.destroy();
+      this._renderPick(scope, rows, duels, rating);
+    }).catch((e) => { if (still()) note.setText(e.message || 'сервер недоступен — попробуй позже'); });
+  }
+
+  /** Список «Кого вызвать» (showDuelPick): сверху своя кнопка вкладки, ниже строки. */
+  _renderPick(scope, rows, duels, rating = null) {
+    const W = this.W, cx = W / 2;
+    const add = (o) => { this.items.push(o); return o; };
+    const tall = this.portrait;
+    const lw = Math.min(W - 48, 980);
+    const lx0 = cx - lw / 2, lx1 = cx + lw / 2;
+    const friends = scope === 'friends';
+    let y = 214;
+    // Сверху: друзьям — позвать нового (карточка в любой чат), по рейтингу — подбор одним тапом
+    if (friends) {
+      this._button('pick-invite', cx, y + 40, '＋ Позвать нового друга', 'в любой чат · обоим по коробке',
+        () => this.duelChallenge(), { w: Math.min(lw, 520), h: 80, variant: 'blue', icon: 'ui_ic_friend' });
+    } else {
+      this._button('pick-any', cx, y + 40, '🎲 Любой по силе', 'подберу сам · ходишь первым',
+        () => this.randomDuel(), { w: Math.min(lw, 520), h: 80, variant: 'orange', icon: 'ui_ic_duel' });
+    }
+    y += 100;
+    if (!rows.length) {
+      const lines = friends
+        ? ['Друзей пока нет.', 'Здесь появятся те, кого ты позвал по своей ссылке, и все, с кем ты сыграл дуэль или бой на рейтинг.']
+        : ['Рядом по рейтингу сейчас никого.', 'Нажми «Любой по силе» — подберу соперника сам.'];
+      add(this.add.text(cx, y + 10, lines, font(this.fz(this.fs(15)), 700, UI.text))
+        .setOrigin(0.5, 0).setAlign('center').setLineSpacing(8).setWordWrapWidth(Math.min(W - 60, 640)));
+      return;
+    }
+    if (!friends) {
+      add(this.add.text(cx, y, rating ? `ближе всех к твоему рейтингу · ${rating}` : 'ближе всех к твоему рейтингу',
+        font(this.fz(this.fs(13)), 800, UI.accent)).setOrigin(0.5, 0));
+      y += 30;
+    }
+    // С кем дуэль уже идёт — вместо «Вызвать» открыть её
+    const going = new Map(duels.filter((d) => d.opponent && (d.status === 'open' || d.status === 'active'))
+      .map((d) => [d.opponent.id, d]));
+    const rowH = tall ? 100 : 78;
+    const g = add(this.add.graphics());
+    rows.forEach((r, i) => {
+      const top = y + i * rowH;
+      const h = rowH - 10;
+      const d = going.get(r.id);
+      this._rowCard(add, g, lx0, top, lw, h, 'wood', 0x161d2e, [2, 0xffffff, 0.08]);
+      this._rowHero(add, lx0 + 50, top + h - 2, h, r.skin, 0.95);
+      const nx = lx0 + 100;
+      const bx = lx1 - 86;
+      const room = bx - 84 - nx;
+      this._fit(add(this.add.text(nx, top + h / 2 - 2, ellipsize(r.name, tall ? 14 : 20), font(this.fz(this.fs(15)), 800, UI.text))
+        .setOrigin(0, 1)), room);
+      const league = leagueOf(r.rating);
+      // Друзьям — когда был в игре; по рейтингу — только рейтинг и лига (строка короче)
+      const sub = d ? (d.myTurn ? 'дуэль идёт · твой ход' : 'дуэль идёт')
+        : [`${r.rating}`, league.name, friends ? seenText(r.seenAt) : ''].filter(Boolean).join(' · ');
+      this._fit(add(this.add.text(nx, top + h / 2 + 4, sub, font(this.fz(this.fs(11)), 700, d?.myTurn ? '#8ef0a0' : league.text))
+        .setOrigin(0, 0)), room);
+      const tap = d ? () => this.openDuel(d.id) : friends ? () => this.duelChallenge(r) : () => this._rivalDuel(r);
+      this._button(`pick-${r.id}`, bx, top + h / 2, d ? (d.myTurn ? 'Ходить' : 'Открыть') : '⚔️ Вызвать', '', tap,
+        { w: 148, h: Math.min(56, h - 18), titleSize: 19, variant: d && !d.myTurn ? 'normal' : 'primary' });
+    });
+    this._scrollable(y + rows.length * rowH + 20);
+  }
+
+  /** Вызов соперника по рейтингу: ходишь первым — сразу в бой. */
+  async _rivalDuel(r) {
+    this._duelNote(`вызываю: ${r.name}…`);
+    try {
+      const d = await createDuel({ opponent: r.id });
+      trackStep('invite');
+      haptic('win');
+      this.openDuel(d.id);
+    } catch (e) {
+      this._duelNote(e.message || 'не вышло — попробуй ещё раз', 5000);
+    }
   }
 
   /** Строка-подсказка под заголовком раздела (ошибка, «создаю…»). */

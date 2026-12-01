@@ -804,6 +804,22 @@ check('«твой ход» бот не пишет', !calls('sendMessage').some((
       && (await call('GET', `/api/duels/${d1.id}`, null, A.token)).data.duel.myTurn === true, warns.join(' | '));
   check('кто сейчас смотрит дуэль, тому «твой ход» не пишем', msgsTo(7001).length === toA0);
 
+  // «Кого вызвать»: соперник по дуэли, где оба сходили, — друг; по рейтингу — ближайшие, без тех, с кем уже идёт дуэль
+  {
+    const E = await login(7005, 'Дуэлянт');
+    const de = (await call('POST', '/api/duels', { opponent: E.player.publicId }, A.token)).data.duel;
+    await call('POST', `/api/duels/${de.id}/turn`, turn(1), A.token);
+    const before = (await call('GET', '/api/friends', null, E.token)).data.friends.some((f) => f.name === 'Хозяин');
+    await call('POST', `/api/duels/${de.id}/turn`, turn(2), E.token);
+    const after = (await call('GET', '/api/friends', null, E.token)).data.friends.some((f) => f.name === 'Хозяин');
+    check('дуэль, где оба сходили, делает друзьями (после одного хода — ещё нет)', !before && after, `${before} ${after}`);
+    const rv = await call('GET', '/api/duels/rivals', null, A.token);
+    check('«По рейтингу»: список без себя и без тех, с кем уже идёт дуэль',
+      rv.status === 200 && Array.isArray(rv.data.items) && rv.data.items.length <= 6
+        && !rv.data.items.some((x) => x.name === 'Хозяин' || x.name === 'Дуэлянт' || x.name === 'Гость'), JSON.stringify(rv.data));
+    await call('POST', `/api/duels/${de.id}/resign`, null, A.token);
+  }
+
   // Срок хода: за два часа — напоминание (одно), после срока — пропуск и ход сопернику
   clock += 22 * 3600_000 + 60_000;
   const t1 = await dapp.duels.tick();
