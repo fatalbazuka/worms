@@ -530,7 +530,7 @@ check('«Пересмотреть ход»: последний ход показ
   if (app.duels.byId(duelId).status === 'active') await app.duels.resign({ id: 'tg812' }, duelId);
   await pages[0]?.close();
   pages[0] = await open(0, `?duel=${duelId}`);
-  const ok = await pages[0].waitForFunction(() => Boolean(window.__WORMS__.scene.getScene('Game')?.overHandlers?.rematch), null, { timeout: 120000 })
+  const ok = await pages[0].waitForFunction(() => Boolean(window.__WORMS__?.scene.getScene('Game')?.overHandlers?.rematch), null, { timeout: 120000 })
     .then(() => true, () => false);
   if (ok) await pages[0].evaluate(() => window.__WORMS__.scene.getScene('Game').overHandlers.rematch());
   const re = async () => db.prepare("select * from duel where id != ? and status = 'active' and (p1 = 'tg811' or p2 = 'tg811')").get(duelId);
