@@ -231,8 +231,9 @@ export const Combat = {
 
   /**
    * Взрыв по бойцам: урон по линейному спаду от центра, отброс (магнит —
-   * тяга), испуг рядом; команду стрелка святая (cfg.spareOwn) пропускает. Пока идёт проход, _blastBy/_blastCfg говорят
-   * _noteHit (Worm.damage → onWormHurt), чей это взрыв и какого оружия.
+   * тяга), испуг рядом; команду стрелка святая (cfg.spareOwn) пропускает.
+   * Пока идёт проход, _blastBy/_blastCfg говорят _noteHit (Worm.damage →
+   * onWormHurt), чей это взрыв и какого оружия.
    * ДЕТЕРМИНИЗМ: обход this.worms по порядку, урон — Math.round.
    * @returns {{felt:number, ouch:object|null, ouchDmg:number, foesHit:number,
    *   hits:Array<[number, number]>, near:number}} felt: 2 — задело своих,

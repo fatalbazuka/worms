@@ -127,7 +127,11 @@ def main():
     found = collect()
     if '--missing' in sys.argv:
         en = open(os.path.join(ROOT, 'src/i18n/en.js'), encoding='utf8').read()
-        have = set(json.loads(en[en.index('EN = ') + 5:en.rindex('}') + 1]).keys())
+        # Словарь — объект JS: строки-комментарии и запятая после последней
+        # пары JSON не нравятся
+        body = re.sub(r'(?m)^\s*//.*$', '', en[en.index('EN = ') + 5:en.rindex('}') + 1])
+        body = re.sub(r',\s*}$', '}', body)
+        have = set(json.loads(body).keys())
         miss = {k: v for k, v in found.items() if k not in have}
         print(json.dumps(miss, ensure_ascii=False, indent=1))
         print(len(miss), 'нет в словаре', file=sys.stderr)
