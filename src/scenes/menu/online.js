@@ -321,7 +321,7 @@ export class OnlinePart {
     this.section = () => this.showRoom(room);
     this._clear();
     this._title('Игра создана', isTowerRoom(room)
-      ? 'башня · без рейтинга'
+      ? 'островки · без рейтинга'
       : isCasualRoom(room)
         ? 'без рейтинга · стол виден всем в списке игр'
         : 'на рейтинг · стол виден всем в списке игр');

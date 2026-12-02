@@ -52,7 +52,7 @@ export class DuelsPart {
     if (loggedIn()) { this.challengeFriend(); return; }
     const link = refLink();
     trackStep('invite');
-    if (link && !shareLink(link, 'Залетай в бой на башне! По этой ссылке нам обоим дадут коробку со скином 🎁')) copyText(link);
+    if (link && !shareLink(link, 'Залетай в бой! По этой ссылке нам обоим дадут коробку со скином 🎁')) copyText(link);
   }
 
   /**
