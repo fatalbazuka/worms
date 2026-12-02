@@ -96,6 +96,10 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
       [{ text: en ? '⚔️ Challenge a friend to a duel' : '⚔️ Позвать друга на дуэль', switch_inline_query: '' }]] };
   };
 
+  /** + кнопка «Добавить в группу»: Telegram откроет выбор группы (?startgroup=), там бот поздоровается сам (bot/groups.mjs). */
+  const withGroupButton = (m, en) => (m && username ? { inline_keyboard: [...m.inline_keyboard,
+    [{ text: en ? '👥 Add to a group' : '👥 Добавить в группу', url: `https://t.me/${username}?startgroup=play` }]] } : m);
+
   async function send(chatId, text, markup, { silent = false } = {}) {
     return api.call('sendMessage', {
       chat_id: chatId, text, ...(markup ? { reply_markup: markup } : {}), ...(silent ? { disable_notification: true } : {}),
@@ -198,12 +202,13 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
     '/id': ({ chat, en, from }) => send(chat, en ? `Your id: ${from.id}. The admin needs it to give you a website login.`
       : `Твой id: ${from.id}. Его спросит админ, чтобы выдать вход на сайт.`),
     '/help': ({ chat, en, admin }) => send(chat, (en
-      ? '/stats — your stats\n/top — top 10\n/tours — tournaments\n/promo CODE — activate a promo code\n/bug text — report a bug\n/id — your id\n/mute — no reminders, friend or duel messages\n/unmute — turn them back on'
+      ? '/stats — your stats\n/top — top 10\n/tours — tournaments\n/promo CODE — activate a promo code\n/bug text — report a bug\n/id — your id\n/mute — no reminders, friend or duel messages\n/unmute — turn them back on\n\n👥 Add me to a group: a challenge anyone can accept (/duel) and a chat leaderboard (/top).'
       : '/stats — статистика\n/top — топ-10\n/tours — турниры\n/promo КОД — активировать промокод\n/bug текст — сообщить о баге\n/id — твой id'
       + '\n/mute — не писать о серии, друзьях и дуэлях\n/unmute — снова писать'
       + '\n\n⚔️ Позвать друга на дуэль: в чате с ним напиши @' + (username || 'бот') + ', нажми пробел и выбери карточку.'
-      + ' На ход — сутки; другой срок: @' + (username || 'бот') + ' 10м, 1ч или 3д.')
-      + (admin ? `\n\n${ADMIN_HELP}` : ''), playAndInvite(en)),
+      + ' На ход — сутки; другой срок: @' + (username || 'бот') + ' 10м, 1ч или 3д.'
+      + '\n👥 Добавь меня в группу: вызов, который примет любой (/duel), и таблица чата (/top).')
+      + (admin ? `\n\n${ADMIN_HELP}` : ''), withGroupButton(playAndInvite(en), en)),
     // Жалоба: текст после /bug — админу (server/reports.mjs)
     '/bug': ({ chat, me, en, args }) => {
       if (!reports) return undefined;

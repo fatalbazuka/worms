@@ -8,7 +8,7 @@
  * Обновления (bot.handleUpdate отдаёт сюда, если чат — group/supergroup):
  *   my_chat_member — бота добавили (приветствие), сделали админом (можно
  *     закреплять), выгнали (groups.left: молчим);
- *   message — команды (/duel [срок], /top, /help, /start@бот),
+ *   message — команды (/duel [срок], /top, /help; /start молча — приветствие уже было),
  *     migrate_to_chat_id (группа стала супергруппой); остальное молча мимо;
  *   callback_query с data «g:…» — кнопки карточек (g:duel, g:top). Чужое
  *     нажатие на свою карточку не нужно: принять вызов — ссылка в игру
@@ -181,7 +181,7 @@ export function createGroupBot({ api, groups, players, username, appName = '', t
       const bot = username();
       return {
         text: en ? `⚔️ Duel: ${nameOf(d.p1)} vs ${nameOf(d.p2)}\n${per} per move. The bot says «your move» in private messages${bot ? ` — start @${bot} if you haven't yet` : ''}.`
-          : `⚔️ Дуэль: ${nameOf(d.p1)} против ${nameOf(d.p2)}\nНа ход ${per}. «Твой ход» бот пишет в личку${bot ? ` — если ещё не писал, открой @${bot}` : ''}.`,
+          : `⚔️ Дуэль: ${nameOf(d.p1)} — ${nameOf(d.p2)}\nНа ход ${per}. «Твой ход» бот пишет в личку${bot ? ` — если ещё не писал, открой @${bot}` : ''}.`,
         markup: kb([urlBtn(en ? '🎮 Open the duel' : '🎮 Открыть дуэль', startLink(`dl_${d.id}`))]),
       };
     }
@@ -247,7 +247,7 @@ export function createGroupBot({ api, groups, players, username, appName = '', t
   /** Вызов в чате от from: карточка (или ответ, что свой вызов уже висит). */
   async function postChallenge(chat, from, turnMs, { viaButton = null } = {}) {
     const gs = groups();
-    const en = enOfGroup(chat);
+    const en = enOfGroup(chat.id);
     const r = gs.challenge(from, chat, turnMs);
     if (r.error) {
       if (viaButton) return answer(viaButton, `❌ ${enOf(from) ? enError(r.error) : r.error}`, true);
@@ -376,9 +376,9 @@ export function createGroupBot({ api, groups, players, username, appName = '', t
       if (lastResults.size > 5000) lastResults.clear();
       w.markPosted(rows.map((d) => d.id));
     }
-    // 3. Сундук прошлой недели
+    // 3. Сундук прошлой недели — без звука: неделя кончается в полночь
     for (const c of w.chests(chat)) {
-      const r = await out(chat, 'sendMessage', { text: chestText(c, en) });
+      const r = await out(chat, 'sendMessage', { text: chestText(c, en), disable_notification: true });
       if (later(r)) return;
       w.chestPosted(chat, c.week);
     }
@@ -425,12 +425,12 @@ export function createGroupBot({ api, groups, players, username, appName = '', t
     const cmd = cmd0.toLowerCase();
     // Команда другому боту — не нам
     if (to && username() && to.toLowerCase() !== username().toLowerCase()) return null;
-    if (!['/duel', '/top', '/help', '/start'].includes(cmd)) return null;
+    // /start в группе не отвечаем: добавили по ссылке ?startgroup= — Telegram
+    // шлёт «/start@бот» вслед за my_chat_member, а приветствие уже ушло
+    if (!['/duel', '/top', '/help'].includes(cmd)) return null;
     gs.seen(chat);
     if (cmd === '/duel') return postChallenge(chat, msg.from, parseTurnTime(args.join(' ')) ?? DAY_MS);
     if (cmd === '/top') return showBoard(chat.id, { pointer: true, maxWait: 1500 });
-    // /help и /start: /start — только адресный (/start@бот): без адреса его шлют и другим ботам
-    if (cmd === '/start' && !to) return null;
     const en = enOfGroup(chat.id);
     return out(chat.id, 'sendMessage', { text: helpText(en), reply_markup: kb([[duelBtn(en)], [topBtn(en)]]) }, { maxWait: 1500 });
   }

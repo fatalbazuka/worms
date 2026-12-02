@@ -1134,7 +1134,7 @@ check('«твой ход» бот не пишет', !calls('sendMessage').some((
   check('группа: принимает другой участник — не автор, не бот-игрок, не чужой; карточка правится «кто с кем»',
     own.status === 200 && own.data.duel.invite === true && sim.status === 403 && stranger.status === 403
       && joined.status === 200 && joined.data.duel.myTurn === true && joined.data.duel.group?.title === 'Стрелки'
-      && edit?.params.message_id === row?.chat_msg && /Принял против Автор/.test(edit?.params.text ?? '')
+      && edit?.params.message_id === row?.chat_msg && /Дуэль: Принял — Автор/.test(edit?.params.text ?? '')
       && /startapp=dl_\d+$/.test(edit?.params.reply_markup?.inline_keyboard?.[0]?.[0]?.url ?? ''),
     `${own.status} ${sim.status} ${stranger.status} ${joined.status} ${edit?.params.text}`);
 
