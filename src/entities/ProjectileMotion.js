@@ -6,7 +6,9 @@
  * касание земли по повадкам ствола (овца, магнитная мина, липучка, пролом
  * гири и бура, бурение крота, отскок, фитиль), бег овцы, доворот
  * самонаводки, бумеранг, поле магнита, бурение, попадание в бойца или
- * монстра. Единицы: пиксели мира, секунды
+ * монстра; вихрь (_twisterStep), трясучка (_quakeStep), удары истукана
+ * (_smashAt). Новые три в ai/ballistics.js не повторены: бот вихрь и
+ * трясучку не берёт, истукана считает первым касанием (solveAir). Единицы: пиксели мира, секунды
  * подшага (dt), px/с и px/с².
  *
  * ai/ballistics.js повторяет эти правила для бота (simulateFlight) — меняя
@@ -118,10 +120,138 @@ export const ProjectileMotion = {
   },
 
   /**
+   * Вихрь (TwisterWeapon): идёт по земле в сторону dir со скоростью speed.
+   * Ступенька до CLIMB px — взбирается, стена выше — рассеивается
+   * (подрыв: пойманных бросает, TwisterWeapon.onDetonate); под ногами
+   * пусто — спускается, а над водой идёт по её глади. Кого задел в полосе
+   * radius по x и height вверх от земли — ловит (урон один раз): пойманный
+   * кружит над вихрем и поднимается, тяжесть вихрь гасит (как магнит:
+   * скорость доводится к нужной), падение считается от текущей высоты;
+   * через hold с его вышвыривает вперёд и вверх (TwisterWeapon.fling), и
+   * второй раз тот же вихрь его не ловит.
+   * Своего стрелка первые 0.7 с не трогает. ДЕТЕРМИНИЗМ: без случайности,
+   * обход scene.worms по порядку; пыль — только вид.
+   */
+  _twisterStep(dt, p) {
+    const tw = p.twister;
+    const s = this.scene, t = this.terrain;
+    const CLIMB = 30;
+    this.caught ??= new Set();
+    this.caughtAt ??= new Map();
+    const nx = this.x + (this.dir ?? 1) * tw.speed * dt;
+    if (nx < 6 || nx > t.width - 6) { this.detonate(this.x, this.y); return; }
+    let y = Math.round(this.y);
+    const waterTop = CFG.WATER_Y - 3;
+    if (t.solidAt(nx, y)) {
+      let up = 0;
+      while (up <= CLIMB && t.solidAt(nx, y - up)) up++;
+      if (up > CLIMB) { this.detonate(this.x, this.y); return; }
+      y -= up;
+      this.fall = 0;
+    } else if (!t.solidAt(nx, y + 1) && y < waterTop) {
+      this.fall = Math.min(600, (this.fall ?? 0) + 1400 * dt);
+      const drop = Math.ceil(this.fall * dt);
+      for (let k = 0; k < drop && !t.solidAt(nx, y + 1) && y < waterTop; k++) y++;
+    } else this.fall = 0;
+    this.x = nx;
+    this.y = Math.min(y, waterTop);
+    // Пыль из-под вихря — раз в 0.18 с (только вид)
+    const fxN = Math.floor(this.age / 0.18);
+    if (fxN !== this._fxN) { this._fxN = fxN; s.fx?.dust(this.x, this.y, 3); }
+
+    this.released ??= new Set();
+    for (const w of s.worms) {
+      if (!w.alive || w.down || this.caught.has(w) || this.released.has(w)) continue;
+      if (w === this.owner && this.age < 0.7) continue;
+      if (Math.abs(w.x - this.x) > tw.radius || w.y < this.y - tw.height || w.y > this.y + 24) continue;
+      this.caught.add(w);
+      this.caughtAt.set(w, this.age);
+      w.applyImpulse(0, 0);
+      w.damage(tw.damage, 'вихрь');
+    }
+    const a = 1 - Math.exp(-10 * dt);
+    const lim = (v) => Math.max(-700, Math.min(700, v));
+    for (const w of [...this.caught]) {
+      if (!w.alive || w.down) continue;
+      const held = this.age - this.caughtAt.get(w);
+      // Покружил hold с — вылетает вперёд и вверх; второй раз не ловится
+      if (held >= tw.hold) {
+        this.caught.delete(w);
+        this.released.add(w);
+        this.weapon.fling(w, this);
+        continue;
+      }
+      const ph = s.worms.indexOf(w) * 1.7;
+      const tx = this.x + Math.sin(this.age * 9 + ph) * 18;
+      const ty = this.y - 36 - Math.min(84, held * 110);
+      w.vx += (lim((tx - w.x) * 9) - w.vx) * a;
+      w.vy += (lim((ty - w.centerY) * 9) - w.vy) * a - CFG.GRAVITY * dt;
+      w.grounded = false;
+      w.hang = null;
+      w.fallStartY = w.y;
+    }
+  },
+
+  /**
+   * Трясучка (QuakeWeapon): толчки по возрасту снаряда — первый сразу,
+   * дальше раз в every с, всего pulses. Каждый — тряска камеры и
+   * _quakePulse. ДЕТЕРМИНИЗМ: номер толчка — от age, без случайности.
+   */
+  _quakeStep(dt, p) {
+    const q = p.quake;
+    const n = Math.min(q.pulses, Math.floor(this.age / q.every) + 1);
+    while ((this.pulses ?? 0) < n) {
+      this.pulses = (this.pulses ?? 0) + 1;
+      this._quakePulse(q, this.pulses);
+    }
+  },
+
+  /**
+   * Толчок k: всех, кто стоит или висит (кроме стрелка), — вверх на hop и
+   * вбок по уклону земли под ногами (нормаль, push) плюс качка в сторону
+   * чётности толчка. Окопавшийся сдвигается втрое слабее (applyImpulse).
+   * Урон — на первом толчке. В воздухе — не задевает.
+   */
+  _quakePulse(q, k) {
+    const s = this.scene, t = this.terrain;
+    const dir = k % 2 ? 1 : -1;
+    s.rig?.shake(240, 0.011);
+    s.fx?.sound('rumble');
+    s.fx?.flare(this.x, this.y + 70, 'quake', 1);
+    for (const w of s.worms) {
+      if (!w.alive || w.down || w === this.owner) continue;
+      if (!w.grounded && !w.hang) continue;
+      const n = t.normalAt(w.x, w.y + 3, 8);
+      w.applyImpulse(n.x * q.push + dir * q.push * 0.3, -q.hop);
+      if (k === 1) w.damage(q.damage, 'тряска');
+    }
+  },
+
+  /**
+   * Истукан (projectile.smash): удар взрывом в точке касания — земли или
+   * бойца — и дальше вниз сквозь свою же воронку, медленнее. smash ударов,
+   * следующее касание — подрыв (onDetonate: последний взрыв). Ударенного
+   * бойца больше не замечает (skipWorms), иначе бил бы его в упор каждый
+   * подшаг. Воронки — через scene.explode: целые и в журнале хода.
+   */
+  _smashAt(x, y, p, worm) {
+    const s = this.scene;
+    this.smashed = (this.smashed ?? 0) + 1;
+    if (worm) (this.skipWorms ??= new Set()).add(worm);
+    this.x = x; this.y = y;
+    s.explode(x, y, this.weapon.explosion, this.owner);
+    s.fx?.sound('thunk');
+    this.vx *= 0.3;
+    this.vy = Math.max(this.vy * 0.6, 260);
+    this.insideGround = this.terrain.solidAt(x, y);
+  },
+
+  /**
    * Отрезок подшага упёрся в землю (ray — Terrain.raycast). Повадки ствола
    * по порядку: первая подошедшая решает, иначе — взрыв в точке касания.
    */
   _onGround(ray, p) {
+    if (p.smash > 0 && (this.smashed ?? 0) < p.smash) { this._smashAt(ray.x, ray.y, p, null); return; }
     if (p.walker) { this._landWalker(ray); return; }
     if (p.deploy === 'mine') { this._deployMine(ray); return; }
     if (p.sticky) { this._stick(ray, p); return; }
@@ -448,6 +578,8 @@ export const ProjectileMotion = {
       // down — выбыл в показе чужого хода (Worm._downInShow): у ходившего его уже нет
       if (!w.alive || w.down) continue;
       if (w === this.owner && this.ownerGrace > 0) continue;
+      // Истукан уже ударил этого бойца — сквозь него падает дальше
+      if (this.skipWorms?.has(w)) continue;
       if (w.containsPoint(x, y)) return w;
     }
     // Монстры кампании ловят снаряд так же, как бойцы
@@ -471,7 +603,8 @@ export const ProjectileMotion = {
     for (let i = 1; i <= steps; i++) {
       const t = i / steps;
       const x = x0 + dx * t, y = y0 + dy * t;
-      if (this._wormAt(x, y)) return { x, y };
+      const w = this._wormAt(x, y);
+      if (w) return { x, y, w };
     }
     return null;
   },

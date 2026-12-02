@@ -4,12 +4,18 @@
  *   InstantWeapon — луч до первого бойца или земли; дробовик — веер дроби;
  *   LaserWeapon   — луч с рикошетами от стен;
  *   BatWeapon     — размах перед собой, толчок без воронки (бита);
+ *   UppercutWeapon — тот же размах, но снизу вверх: сосед летит в небо;
+ *   PlungerWeapon — вантуз на верёвке: присосался к бойцу — дёрнул к себе;
+ *   SwapWeapon    — рокировка: стрелок и задетый лучом боец меняются местами;
  *   GuardWeapon   — «Окопаться»: не выстрел, а щит до своего хода.
  *
  * Все четыре — наследники InstantWeapon, и это важно: ai/Bot.js делит
  * оружие по instanceof, а TurnManager по instant держит ход открытым для
  * второго выстрела дробовика. fire() у всех возвращает пустой список —
  * ждать в воздухе нечего, сцена сразу переходит к разбору хода.
+ *
+ * Новое (вантуз, рокировка, апперкот) бот не берёт: ai/levels.js kindOf
+ * отдаёт им null, кроме апперкота (наследник биты — решатель биты).
  */
 import { Weapon } from './base.js';
 
@@ -168,11 +174,14 @@ export class LaserWeapon extends InstantWeapon {
       // В центр задетого бойца: луч касается края тела, и по спаду урона
       // от края попадание стоило бы вдвое меньше
       scene.explode(path.hit.x, path.hit.centerY, { ...this.explosion, damage: this.explosion.damage + bonus }, owner);
-      if (path.bounces > 0 && !scene.replaying) scene.fx?.banner?.(`Рикошет ×${path.bounces}!`, '#ff6b8a', 1100);
+      // Рикошет — комбо: выкрик (в записи хода — зритель увидит), замедление, бонус
+      if (path.bounces > 0 && !scene.replaying) {
+        if (scene._combo) scene._combo(`Рикошет ×${path.bounces}!`, '#ff6b8a', path.hit.x, path.hit.centerY - 56, 36);
+        else scene.fx?.banner?.(`Рикошет ×${path.bounces}!`, '#ff6b8a', 1100);
+      }
     } else if (path.wall) {
       scene.explode(path.end.x, path.end.y, { radius: 12, damageRadius: 26, damage: 12 + bonus, knockback: 90, shake: 0.002 }, owner);
     }
-    scene.fx?.sound('shot');
     return [];
   }
 }
@@ -184,6 +193,27 @@ export class LaserWeapon extends InstantWeapon {
  * дешевле любого снаряда.
  */
 export class BatWeapon extends InstantWeapon {
+  constructor(cfg) {
+    super(cfg);
+    // Машинный ключ причины урона (Worm.damage, core/knockouts.js)
+    this.cause = cfg.cause ?? 'бита';
+  }
+
+  /**
+   * Толчок задетому при ударе по направлению dx (±1 — сторона, дробное —
+   * косинус прицела): бита — в сторону удара и вверх. Его же считает бот
+   * (ai/solvers.js solveBat) — формула одна.
+   */
+  impulse(dx) {
+    return { ix: dx * this.explosion.knockback, iy: -Math.abs(this.explosion.knockback) * 0.55 };
+  }
+
+  /** Вид удара: след взмаха и вспышка у кулака. */
+  swingFx(scene, ox, oy, side, hit) {
+    scene.drawBeam(ox, oy, ox + side * this.range, oy - this.range * 0.3, this.color);
+    scene.fx.explosion(ox + side * 18, oy - 6, hit ? 16 : 8);
+  }
+
   /**
    * Бита бьёт не лучом, а размахом перед собой.
    *
@@ -203,8 +233,6 @@ export class BatWeapon extends InstantWeapon {
     const ox = owner ? owner.x : x;
     const oy = owner ? owner.centerY : y;
 
-    scene.drawBeam(ox, oy, ox + side * this.range, oy - this.range * 0.3, this.color);
-
     let hit = 0;
     for (const w of scene.worms) {
       if (!w.alive || w === owner) continue;
@@ -213,15 +241,116 @@ export class BatWeapon extends InstantWeapon {
       if (gapX < -6 || gapX > this.range) continue;
       if (gapY > this.range * 0.8) continue;
       // Бьём в сторону удара и вверх — иначе цель просто вжимается в землю
-      w.applyImpulse(dx * this.explosion.knockback,
-        -Math.abs(this.explosion.knockback) * 0.55);
-      w.damage(this.explosion.damage, 'бита');
+      const { ix, iy } = this.impulse(dx);
+      w.applyImpulse(ix, iy);
+      w.damage(this.explosion.damage, this.cause);
       hit++;
     }
 
-    scene.fx.explosion(ox + side * 18, oy - 6, hit ? 16 : 8);
+    this.swingFx(scene, ox, oy, side, hit);
     scene.rig.shake(120, 0.003);
     return [];
+  }
+}
+
+/**
+ * Апперкот: удар снизу вверх — сосед в упор взлетает почти отвесно и
+ * падает с высоты (урон от падения, с уступа — в воду). Тот же размах,
+ * что у биты (BatWeapon.fire: сектор перед бойцом), другой только толчок
+ * и вид: огненный кулак и столб искр. Бот бьёт им решателем биты
+ * (ai/solvers.js solveBat берёт impulse() отсюда).
+ */
+export class UppercutWeapon extends BatWeapon {
+  impulse(dx) {
+    const kb = this.explosion.knockback;
+    return { ix: Math.sign(dx || 1) * kb * 0.2, iy: -kb };
+  }
+
+  swingFx(scene, ox, oy, side, hit) {
+    scene.drawBeam(ox + side * 10, oy + 8, ox + side * 22, oy - this.range * 1.4, this.color, 320);
+    scene.fx.flare(ox + side * 20, oy - 10, 'uppercut', hit ? 1 : 0.5);
+    if (hit) scene.fx.sound('punch');
+  }
+}
+
+/**
+ * Вантуз на верёвке: луч до первого бойца (или земли) на range px; задел
+ * бойца — присосался и дёрнул его к стрелку, через голову и с обрыва.
+ * Скорость рывка растёт с расстоянием (не больше pull), вверх — lift:
+ * цель перелетает к стрелку, а не ползёт по земле. Земля цела.
+ * trace — для прицела (ui/aimDraw: пунктир до цели, как у лазера).
+ */
+export class PlungerWeapon extends InstantWeapon {
+  constructor(cfg) {
+    super(cfg);
+    this.pull = cfg.pull ?? 560;
+    this.lift = cfg.lift ?? 300;
+  }
+
+  trace(scene, x, y, dx, dy, owner) {
+    const h = this.beam(scene, x, y, dx, dy, owner);
+    return { segs: [[x, y, h.x, h.y]], hit: h.worm, end: { x: h.x, y: h.y }, wall: !h.worm, bounces: 0 };
+  }
+
+  fire(scene, x, y, vx, vy, owner) {
+    const len = Math.hypot(vx, vy) || 1;
+    const h = this.beam(scene, x, y, vx / len, vy / len, owner);
+    scene.drawBeam(x, y, h.x, h.y, this.color, 520);
+    scene.fx.sound('plop');
+    if (!h.worm) { scene.fx.dust(h.x, h.y, 4); return []; }
+    const w = h.worm;
+    const ox = owner ? owner.x : x;
+    const side = Math.sign(ox - w.x) || -1;
+    const pull = side * Math.min(this.pull, 140 + Math.abs(ox - w.x) * 1.3);
+    w.applyImpulse(pull, -this.lift);
+    w.damage(this.explosion.damage, 'вантуз');
+    scene.fx.flare(w.x, w.centerY, 'plunger', 1);
+    return [];
+  }
+}
+
+/**
+ * Рокировка: луч до первого бойца (своего или чужого) на range px — и
+ * стрелок с ним меняются местами. Врага — на свой край у воды, себя — на
+ * его уступ. Урона нет; кто как висел (стена, потолок) — так висит тот,
+ * кто встал на его место. Ход на этом кончается (снаряда нет).
+ */
+export class SwapWeapon extends InstantWeapon {
+  trace(scene, x, y, dx, dy, owner) {
+    const h = this.beam(scene, x, y, dx, dy, owner);
+    return { segs: [[x, y, h.x, h.y]], hit: h.worm, end: { x: h.x, y: h.y }, wall: !h.worm, bounces: 0 };
+  }
+
+  fire(scene, x, y, vx, vy, owner) {
+    const len = Math.hypot(vx, vy) || 1;
+    const h = this.beam(scene, x, y, vx / len, vy / len, owner);
+    scene.drawBeam(x, y, h.x, h.y, this.color, 420);
+    if (!h.worm || !owner) { scene.fx.dust(h.x, h.y, 4); scene.fx.sound('thunk'); return []; }
+    const w = h.worm;
+    const a = { x: owner.x, y: owner.y, hang: owner.hang ?? null };
+    const b = { x: w.x, y: w.y, hang: w.hang ?? null };
+    scene.fx.warp(a.x, owner.centerY, false);
+    scene.fx.warp(b.x, w.centerY, false);
+    SwapWeapon.place(owner, b);
+    SwapWeapon.place(w, a);
+    // Сбит рокировкой и утонул — выбывание за стрелком (combat._noteHit)
+    scene.tagHit?.(w, owner);
+    scene.fx.flare(owner.x, owner.centerY, 'swap', 1);
+    scene.fx.flare(w.x, w.centerY, 'swap', 1);
+    return [];
+  }
+
+  /** Поставить бойца на место p: ноги, висит ли, без скорости; падать — отсюда. */
+  static place(o, p) {
+    o.x = p.x;
+    o.y = p.y;
+    o.vx = 0;
+    o.vy = 0;
+    o.zip = null;
+    o.hang = p.hang && o.touching(p.x, p.y) ? p.hang : null;
+    o.grounded = !o.hang && o.supported(o.x, o.y);
+    o.fallStartY = o.y;
+    if (o.grounded && o.parachuting) o.foldChute();
   }
 }
 

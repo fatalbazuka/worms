@@ -289,6 +289,96 @@ const SOUNDS = {
   tick(ctx, out, t) {
     tone(ctx, out, { type: 'square', from: 1600, t, dur: 0.035, peak: 0.1 });
   },
+
+  // --- Звуки выстрела по стволу (weapon.sound, combat.fireActiveWorm) ---
+
+  /** Ракета пошла: шипение реактивной струи вверх по срезу и низкий толчок отдачи. */
+  launch(ctx, out, t) {
+    hiss(ctx, out, { t, dur: 0.32, peak: 0.42, filter: 'bandpass', from: 700, to: 2600, q: 0.7 });
+    tone(ctx, out, { type: 'sine', from: 120, to: 55, t, dur: 0.2, peak: 0.45 });
+    tone(ctx, out, { type: 'sawtooth', from: 220, to: 420, t: t + 0.02, dur: 0.22, peak: 0.07 });
+  },
+
+  /** Бросок рукой: короткий воздушный свист, без пороха. */
+  toss(ctx, out, t) {
+    hiss(ctx, out, { t, dur: 0.16, peak: 0.28, filter: 'bandpass', from: 900, to: 1900, q: 1.4 });
+    tone(ctx, out, { type: 'triangle', from: 300, to: 520, t, dur: 0.1, peak: 0.06 });
+  },
+
+  /** Резиновый мяч: «бойнг» с качанием высоты. */
+  boing(ctx, out, t) {
+    tone(ctx, out, { type: 'triangle', from: 180, to: 520, t, dur: 0.12, peak: 0.2 });
+    tone(ctx, out, { type: 'triangle', from: 520, to: 260, t: t + 0.1, dur: 0.16, peak: 0.14 });
+  },
+
+  /** Святая: короткий хор — мажорный аккорд с мягкой атакой. */
+  choir(ctx, out, t) {
+    for (const f of [523, 659, 784]) tone(ctx, out, { type: 'sine', from: f, t, dur: 0.5, peak: 0.07, attack: 0.08 });
+    hiss(ctx, out, { t, dur: 0.2, peak: 0.1, filter: 'highpass', from: 3000 });
+  },
+
+  /** Фитиль загорелся: треск и шипение. */
+  fuse(ctx, out, t) {
+    hiss(ctx, out, { t, dur: 0.35, peak: 0.22, filter: 'highpass', from: 2500, to: 4000 });
+  },
+
+  /** Взмах (бита, бумеранг, апперкот): свист воздуха вниз по срезу. */
+  swing(ctx, out, t) {
+    hiss(ctx, out, { t, dur: 0.18, peak: 0.35, filter: 'bandpass', from: 2400, to: 600, q: 1.6 });
+  },
+
+  /** Удар кулака: глухой шлепок и щелчок. */
+  punch(ctx, out, t) {
+    tone(ctx, out, { type: 'sine', from: 160, to: 60, t, dur: 0.14, peak: 0.55 });
+    hiss(ctx, out, { t, dur: 0.06, peak: 0.35, filter: 'bandpass', from: 1800, to: 900, q: 1 });
+  },
+
+  /** С неба (авиаудар, истукан): свист падения сверху вниз. */
+  whistle(ctx, out, t) {
+    tone(ctx, out, { type: 'sine', from: 1900, to: 700, t, dur: 0.7, peak: 0.09 });
+  },
+
+  /** Лазер: высокий электрический «пиу». */
+  zap(ctx, out, t) {
+    tone(ctx, out, { type: 'sawtooth', from: 2400, to: 300, t, dur: 0.22, peak: 0.12 });
+    tone(ctx, out, { type: 'square', from: 1200, to: 150, t, dur: 0.18, peak: 0.05 });
+  },
+
+  /** Вихрь: нарастающий вой ветра. */
+  whirl(ctx, out, t) {
+    hiss(ctx, out, { t, dur: 0.9, peak: 0.3, attack: 0.25, filter: 'bandpass', from: 400, to: 1400, q: 3 });
+    tone(ctx, out, { type: 'sine', from: 180, to: 320, t, dur: 0.8, peak: 0.05, attack: 0.2 });
+  },
+
+  /** Пузырь вылетел: «бульк» снизу вверх. */
+  blub(ctx, out, t) {
+    tone(ctx, out, { type: 'sine', from: 300, to: 900, t, dur: 0.12, peak: 0.22 });
+    tone(ctx, out, { type: 'sine', from: 450, to: 1100, t: t + 0.1, dur: 0.1, peak: 0.14 });
+  },
+
+  /** Пузырь лопнул: сухой щелчок и брызги. */
+  pop(ctx, out, t) {
+    tone(ctx, out, { type: 'square', from: 900, to: 300, t, dur: 0.05, peak: 0.16 });
+    hiss(ctx, out, { t, dur: 0.12, peak: 0.2, filter: 'highpass', from: 2000 });
+  },
+
+  /** Вантуз присосался: влажный «чпок». */
+  plop(ctx, out, t) {
+    tone(ctx, out, { type: 'sine', from: 700, to: 140, t, dur: 0.12, peak: 0.32 });
+    hiss(ctx, out, { t: t + 0.03, dur: 0.08, peak: 0.15, filter: 'lowpass', from: 900 });
+  },
+
+  /** Толчок трясучки: низкий гул и треск камня. */
+  rumble(ctx, out, t) {
+    tone(ctx, out, { type: 'sine', from: 60, to: 38, t, dur: 0.45, peak: 0.7 });
+    hiss(ctx, out, { t, dur: 0.4, peak: 0.3, filter: 'lowpass', from: 500, to: 120 });
+  },
+
+  /** Огонь: шипение и потрескивание. */
+  sizzle(ctx, out, t) {
+    hiss(ctx, out, { t, dur: 0.3, peak: 0.24, filter: 'bandpass', from: 3000, to: 1500, q: 0.9 });
+    tone(ctx, out, { type: 'square', from: 140, to: 90, t, dur: 0.05, peak: 0.08 });
+  },
 };
 
 // ---------------------------------------------------------------------------

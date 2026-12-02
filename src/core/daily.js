@@ -38,6 +38,9 @@ export const BOX_PRICE = 600;
 export const FIRST_CLEAR_COINS = { mission: 100, ascent: 100, boss: 300 };
 export const BATTLE_COINS = { win: 25, loss: 10 };
 export const BATTLE_COIN_LIMIT = 10;
+/** Комбо своего выстрела (GameScene._combo): монет за каждое и потолок за бой — сверх BATTLE_COINS, в том же лимите. */
+export const COMBO_COINS = 3;
+export const COMBO_CAP = 15;
 export const TASKS_PER_DAY = 3;
 
 /** Награда за серию: день 1…7, дальше — седьмая. Каждый 7-й день — коробка. */

@@ -1,5 +1,6 @@
 import {
   InstantWeapon, BatWeapon, PlacedWeapon, MineWeapon, AirstrikeWeapon, TeleportWeapon,
+  PlungerWeapon, SwapWeapon, TwisterWeapon, BubbleWeapon, QuakeWeapon,
 } from '../weapons/Weapon.js';
 
 /**
@@ -16,7 +17,10 @@ import {
  *   • BOT_LEVELS — изменяемый объект: tools/sim/agent.js дописывает в него
  *     sim_all. Не замораживать и не копировать при реэкспорте.
  *   • Бот стреляет только стволами из level.weapons: гости арсенала боя
- *     (пчёлы, бур, магнит, овца, лазер, газ) ботам не достаются.
+ *     (пчёлы, бур, магнит, овца, лазер, газ, вихрь, пузырь, вантуз,
+ *     рокировка, трясучка) ботам не достаются. Из оружия COMPAT 5 бот
+ *     знает перчик (полёт как у ракеты, огонь — в оценке), истукана
+ *     (решатель авиаудара, первым касанием) и апперкот (решатель биты).
  */
 
 /**
@@ -48,14 +52,16 @@ export const BOT_LEVELS = {
     id: 'fighter', name: 'Боец',
     angleErr: 0.045, powerErr: 0.06, coarse: 11, refine: 1,
     weapons: ['bazooka', 'grenade', 'cluster', 'shotgun', 'bat', 'banana', 'sticky', 'mortar',
-      'mine', 'dynamite', 'homing', 'boomerang', 'airstrike', 'weight', 'teleport'],
+      'mine', 'dynamite', 'homing', 'boomerang', 'airstrike', 'weight', 'teleport',
+      'pepper', 'statue', 'uppercut'],
     selfRisk: 70, moves: true, sense: 0.75, pickNoise: 9,
   },
   sniper: {
     id: 'sniper', name: 'Снайпер',
     angleErr: 0.015, powerErr: 0.02, coarse: 15, refine: 2,
     weapons: ['bazooka', 'grenade', 'cluster', 'mole', 'shotgun', 'bat', 'banana', 'holy', 'sticky',
-      'mortar', 'mine', 'dynamite', 'homing', 'boomerang', 'airstrike', 'weight', 'teleport'],
+      'mortar', 'mine', 'dynamite', 'homing', 'boomerang', 'airstrike', 'weight', 'teleport',
+      'pepper', 'statue', 'uppercut'],
     selfRisk: 55, moves: true, sense: 1, pickNoise: 0,
   },
 };
@@ -67,7 +73,7 @@ export const MOVE_WEAPONS = ['bazooka'];
 
 /**
  * Как бот обращается с этим стволом; null — никак.
- * Порядок проверок важен: BatWeapon, LaserWeapon и GuardWeapon — наследники
+ * Порядок проверок важен: BatWeapon (и апперкот), LaserWeapon и GuardWeapon — наследники
  * InstantWeapon, поэтому бита проверяется раньше луча, а лазер и «Окопаться»
  * вышли бы лучом дробовика (лазер — без отражений). Их нет ни в одном
  * level.weapons, так что на деле это не важно. Батут (retreat > 0, не
@@ -75,6 +81,9 @@ export const MOVE_WEAPONS = ['bazooka'];
  * @returns {'bat'|'beam'|'air'|'teleport'|'placed'|'mine'|'ballistic'|null}
  */
 export function kindOf(w) {
+  // Исход не просчитывается (куда унесёт, где лопнет, кто съедет) — не для бота
+  if (w instanceof PlungerWeapon || w instanceof SwapWeapon || w instanceof TwisterWeapon
+    || w instanceof BubbleWeapon || w instanceof QuakeWeapon) return null;
   if (w instanceof BatWeapon) return 'bat';
   if (w instanceof InstantWeapon) return 'beam';
   if (w instanceof AirstrikeWeapon) return 'air';

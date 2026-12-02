@@ -39,6 +39,19 @@ const TURN_BANNER = /—\s*ход\s+\d/i;
 // Высота плашки в ландшафте (и на экране итога): под рядом оружия
 const BANNER_Y = 168;
 
+/**
+ * Вид взрыва по стволу (explosion.fx): оттенок вспышки и кольца, цвета
+ * обломков и искры поверх. Нет вида — обычный взрыв.
+ */
+const BLAST_STYLE = {
+  fire: { flash: 0xffc070, ring: 0xff5a1f, sparks: [0xffd23f, 0xff7a2a, 0xff4a2a] },
+  holy: { flash: 0xfff4c0, ring: 0xffd166, sparks: [0xffffff, 0xffe27a] },
+  stone: { flash: 0xe0d8c8, ring: 0xa89c8a, debris: [0x8a8070, 0x6a6258, 0xb0a490] },
+  goo: { flash: 0xd8ffb0, ring: 0x7ed650, sparks: [0x7ed650, 0x4fae2a] },
+  toxic: { flash: 0xd8ffb0, ring: 0x8fdc4a, sparks: [0x8fdc4a, 0xc8ff7a] },
+  honey: { flash: 0xffe8a0, ring: 0xffc23a, sparks: [0xffd23f, 0xffa020] },
+};
+
 export class Fx {
   constructor(scene) {
     this.scene = scene;
@@ -198,20 +211,38 @@ export class Fx {
     }
   }
 
-  explosion(x, y, radius) {
+  /**
+   * Взрыв: вспышка, кольцо, дым, обломки, звук по радиусу. style — вид по
+   * стволу (BLAST_STYLE: огонь перчика, свет святой, камень гири…): оттенок
+   * и искры, без лишних объектов — слабый телефон тянет.
+   */
+  explosion(x, y, radius, style = null) {
     const s = this.scene;
+    const st = BLAST_STYLE[style] ?? null;
     sfx.play(radius <= SMALL_BLAST ? 'smallExplosion' : 'explosion', { radius });
     // Волна, обломки и короткий «наезд» камеры — взрыв должен ощущаться
     this.shockwave(x, y, radius);
     if (radius > SMALL_BLAST) {
-      this.debris(x, y, radius);
+      if (st?.debris) {
+        this.burst(x, y, {
+          count: Math.round(6 + radius / 4), colors: st.debris, speed: [90 + radius * 2, 220 + radius * 4],
+          angle: [205, 335], gravity: 900, life: [450, 900], scale: [0.5 + radius / 60, 0.25],
+        });
+      } else this.debris(x, y, radius);
       s.rig.punch?.(0.012 + radius / 2600);
+    }
+    if (st?.sparks) {
+      this.burst(x, y, {
+        count: 10, colors: st.sparks, speed: [60, 200 + radius * 2], angle: [200, 340], gravity: style === 'fire' ? -60 : 300,
+        life: [400, 800], scale: [0.7, 0.1],
+      });
     }
 
     // Взрыв из оригинала собирается из двух примитивов: белая вспышка
     // (кадр 0 fx_flash), оранжевое кольцо (кадр 3) и облачка дыма.
     if (has(s, 'fx_flash')) {
       const flash = s.rig.world(s.add.sprite(x, y, 'fx_flash', 0).setDepth(DEPTH.FX));
+      if (st) flash.setTint(st.flash);
       flash.setDisplaySize(radius * 2.2, radius * 2.2).setScale(flash.scaleX * 0.35);
       const full = radius * 2.2;
       s.tweens.add({
@@ -220,6 +251,7 @@ export class Fx {
       });
 
       const ring = s.rig.world(s.add.sprite(x, y, 'fx_flash', 3).setDepth(DEPTH.FX));
+      if (st) ring.setTint(st.ring);
       ring.setDisplaySize(radius * 0.7, radius * 0.7);
       s.tweens.add({
         targets: ring, displayWidth: radius * 3, displayHeight: radius * 3, alpha: 0,
@@ -242,7 +274,7 @@ export class Fx {
     }
 
     // Плейсхолдер: вспышка + разлетающиеся искры
-    const flash = s.rig.world(s.add.circle(x, y, radius, 0xfff1c1).setDepth(DEPTH.FX).setScale(0.4));
+    const flash = s.rig.world(s.add.circle(x, y, radius, st?.flash ?? 0xfff1c1).setDepth(DEPTH.FX).setScale(0.4));
     s.tweens.add({
       targets: flash, scale: 1.5, alpha: 0, duration: 280,
       ease: 'Quad.easeOut', onComplete: () => flash.destroy(),
@@ -269,6 +301,67 @@ export class Fx {
         ease: 'Quad.easeOut',
         onComplete: () => p.destroy(),
       });
+    }
+  }
+
+  /**
+   * Эффекты нового оружия — одним методом (его подслушивает запись хода,
+   * net/trackRec.js TAPS, и зритель видит то же): kind — что случилось,
+   * k — сила 0…1. Каждый — пара колец и один выброс частиц со звуком.
+   *   uppercut — огненный столб из кулака; plunger — чпок присоски;
+   *   swap — фиолетовые кольца рокировки; bubble — поймал в пузырь;
+   *   pop — пузырь лопнул; quake — топот трясучки; tornado — вихрь
+   *   рассеялся; burn — ожог перчика.
+   */
+  flare(x, y, kind, k = 1) {
+    const s = this.scene;
+    const ring = (r0, r1, color, dur, w = 3) => {
+      const c = s.rig.world(s.add.circle(x, y, r0).setStrokeStyle(w, color, 0.95).setDepth(DEPTH.FX));
+      s.tweens.add({ targets: c, radius: r1, alpha: 0, duration: dur, ease: 'Cubic.easeOut', onComplete: () => c.destroy() });
+    };
+    switch (kind) {
+      case 'uppercut':
+        this.burst(x, y, { count: Math.round(8 + 8 * k), colors: [0xffd23f, 0xff7a2a, 0xff4a2a], speed: [160, 420],
+          angle: [250, 290], gravity: 200, life: [300, 600], scale: [1, 0.2] });
+        ring(6, 30, 0xffb03a, 260);
+        break;
+      case 'plunger':
+        sfx.play('plop');
+        ring(4, 26, 0xd0834a, 240, 4);
+        this.dust(x, y, 4);
+        break;
+      case 'swap':
+        sfx.play('pickup');
+        ring(34, 4, 0xc58bff, 380);
+        ring(6, 40, 0xffffff, 460, 2);
+        break;
+      case 'bubble':
+        sfx.play('blub');
+        ring(10, 34, 0xcff3ff, 320);
+        break;
+      case 'pop':
+        sfx.play('pop');
+        ring(26, 46, 0xe8fbff, 240, 2);
+        this.burst(x, y, { count: 10, colors: [0xcff3ff, 0x9fe3ff, 0xffffff], speed: [80, 200], angle: [0, 360],
+          gravity: 300, life: [250, 500], scale: [0.6, 0.1] });
+        break;
+      case 'quake':
+        ring(20, 120, 0xd9a066, 420, 4);
+        this.burst(x, y, { count: 8, colors: [0xc8b89a, 0xa08a6a], speed: [60, 180], angle: [200, 340],
+          gravity: 500, life: [300, 600], scale: [0.9, 0.3] });
+        break;
+      case 'tornado':
+        sfx.play('swing');
+        this.burst(x, y, { count: 12, colors: [0xdfeef8, 0xbfd8e8, 0xc8b89a], speed: [120, 280], angle: [0, 360],
+          gravity: 200, life: [300, 650], scale: [0.9, 0.2] });
+        break;
+      case 'burn':
+        sfx.play('sizzle');
+        this.burst(x, y, { count: 7, colors: [0xffd23f, 0xff7a2a], speed: [60, 160], angle: [240, 300],
+          gravity: -100, life: [250, 500], scale: [0.8, 0.1] });
+        break;
+      default:
+        break;
     }
   }
 

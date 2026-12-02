@@ -16,7 +16,7 @@ import { voice } from '../../audio/Voice.js';
 import { ASCENT, ASCENT_BY_ID } from '../../campaign/ascent.js';
 import { CHALLENGES } from '../../campaign/challenges.js';
 import { loadProgress, markDone } from '../../campaign/missions.js';
-import { FIRST_CLEAR_COINS, TASK_BY_ID } from '../../core/daily.js';
+import { COMBO_CAP, FIRST_CLEAR_COINS, TASK_BY_ID } from '../../core/daily.js';
 import { battleXp } from '../../core/levels.js';
 import { ascentMatch, challengeMatch, rookieMatch } from '../../core/match.js';
 import { inviteToChess } from '../../net/invite.js';
@@ -200,10 +200,17 @@ export const Result = {
 
     // Монеты за бой и выполненные этим боем задания — над заголовком
     const daily = reward ? this._recordDaily(winner >= 0 && winner === mine) : null;
-    const earned = (daily?.coins ?? 0) + firstCoins;
+    // Комбо своих выстрелов (combat._combo) — монетами сверх боя, но только
+    // когда бой и так оплачен: в пределах дневного лимита боёв (core/daily.js
+    // BATTLE_COIN_LIMIT) и не больше COMBO_CAP за бой. Хотсит и показ чужого
+    // хода комбо не копят — накрутить нечем
+    const combo = daily?.coins > 0 ? Math.min(COMBO_CAP, this.battleStats.comboCoins ?? 0) : 0;
+    if (combo) grantCoins(combo);
+    const earned = (daily?.coins ?? 0) + firstCoins + combo;
     if (earned || daily?.done.length) {
       const parts = [];
       if (earned) parts.push(`+${earned} монет${firstCoins ? ' (первое прохождение)' : ''}`);
+      if (combo) parts.push(`комбо +${combo}`);
       if (daily?.done.length) {
         parts.push(daily.done.length === 1
           ? `задание выполнено: ${TASK_BY_ID[daily.done[0]].text.toLowerCase()}`

@@ -44,7 +44,7 @@
  *     fireActiveWorm, remoteSplit, startNetMatch, onPeerRematch,
  *     showEmote, onDuelSent/onDuelUpdate/onDuelDiverge, setWind, aimAngle,
  *     charging/charge, remoteAim/remoteCharge, followTarget, battleStats;
- *   • сущности и оружие — explode, addMine, addGas, addSpring, addMonster,
+ *   • сущности и оружие — explode, addMine, addGas, addFire, addSpring, addMonster, tagHit, _combo,
  *     boomerangHit, drawBeam, _countHit, onWormHurt, onWormDied, onWormDown,
  *     onMonsterDied, walkBudget, spendWalk, heldDirection, aimDirection,
  *     skinFor, cosmeticsFor, setGravityMul, myTeamIndex, turnRng; blastMul
@@ -262,6 +262,10 @@ export default class GameScene extends Phaser.Scene {
     for (const m of this.monsters) m.update(dt);
     if (this.monsters.some((m) => !m.alive)) this.monsters = this.monsters.filter((m) => m.alive);
     for (const g of this.gas) g.update(dt);
+    // Огонь перчика: вид — всегда, ожоги — только у ходящего (не в показе
+    // чужого хода: там их приносит запись и снимок)
+    for (const f of this.fire) f.update(dt);
+    if (!show && !this.replaying) this._burnStep();
     if (!show) for (const sp of this.springs) sp.update(dt);
     if (this.springs.some((sp) => !sp.alive)) {
       this.springs = this.springs.filter((sp) => sp.alive);
@@ -340,6 +344,7 @@ export default class GameScene extends Phaser.Scene {
     this.mines = [];
     this.springs = [];
     this.gas = [];
+    this.fire = [];
     this.monsters = [];
     this.props = null;
     this.ambience = null;

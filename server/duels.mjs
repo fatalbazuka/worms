@@ -73,7 +73,7 @@ import { cappedWin } from './simbots.mjs';
  * первой гибели). Только увеличивать: у идущей дуэли правила те, с которыми
  * она создана (duel.rules).
  */
-export const RULES = 6;
+export const RULES = 7; // 7 — арсенал 8, новое оружие, ящики чаще (COMPAT 5, src/net/duel.js)
 export const TURN_MS = 24 * 3600_000;
 export const REMIND_BEFORE = 2 * 3600_000;
 /** Сколько минут бот-соперник «думает» над ходом в дуэли. */

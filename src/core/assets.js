@@ -112,7 +112,10 @@ export const EMOJI = ['pine', 'tree', 'palm', 'mushroom', 'rock', 'barrel', 'cac
   // овца, лазер, газ
   'sheep', 'flashlight', 'testtube',
   // «Окопаться»
-  'shield'];
+  'shield',
+  // оружие COMPAT 5: перчик, вихрь, пузырь, вантуз, рокировка, трясучка,
+  // истукан, апперкот (огонь перчика — 'fire' выше)
+  'pepper', 'tornado', 'bubbles', 'plunger', 'swap', 'shaking', 'moai', 'glove'];
 
 /** Текстуры ландшафта: по четыре файла на каждую тему из biomes.js. */
 for (const b of BIOMES) {
