@@ -1,13 +1,14 @@
 /**
  * Онлайн-комната (?room=КОД или старт из Telegram): подъём сессии, пауза
- * и плашка «Ждём соперника», строка статуса, ссылка-приглашение, живые
- * шаги соперника и свои шаги ему, ожидание его хода, обрыв, реванш, итог
- * боя серверу.
+ * и плашка «Ждём соперника», строка статуса, ссылка-приглашение, ожидание
+ * хода соперника, обрыв, реванш, итог боя серверу. Сам ход соперника —
+ * запись ходившего (game/track.js); followMove/_streamMove — старый показ
+ * шагов, остался для ходов дуэли без записи.
  *
  * Кто зовёт: GameScene.create() — _setupNet; GameScene.update() —
  * _tickMoveTrack, _streamMove, _updateNetStatus; TurnManager —
  * awaitingPeer, holdForPeer; net/session.js — startNetMatch,
- * onPeerRematch, followMove (и читает/правит _moveTrack); Hud —
+ * onPeerRematch; net/duel.js — followMove (и читает _moveTrack); Hud —
  * shareInvite, inviteLink; экран итога — _reportToServer.
  *
  * Сессия одна на вкладку и живёт в registry 'net' — рестарт сцены её не

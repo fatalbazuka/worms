@@ -1,7 +1,7 @@
 import { captureState, applyState, stateHash } from './protocol.js';
 import { COMPAT } from './compat.js';
 import { mustUpdate } from '../platform/update.js';
-import { MovePlayback } from './playback.js';
+import { TrackStream } from './playback.js';
 import { reportProblem } from '../platform/report.js';
 import { sessionIdFor, storedSeed, rememberSeed, forgetSession } from './sessionStore.js';
 import { player, publicPid } from '../platform/player.js';
@@ -23,10 +23,11 @@ export { sessionIdFor, pendingSession, forgetSession } from './sessionStore.js';
  * одинаково работает и между вкладками, и через Supabase.
  *
  * Дальше ход принадлежит тому, чья команда сейчас ходит:
- *   • он играет как обычно, его приказ и итоговый снимок уходят второму;
- *   • второй в это время не может вводить ничего, показывает чужой выстрел
- *     по приказу и в конце приводит состояние к снимку.
- * Живые шаги соперника показывает очередь net/playback.js.
+ *   • он играет как обычно и пишет ход (net/trackRec.js): куски записи
+ *     уходят второму каждые 100 мс, итоговый снимок — в конце;
+ *   • второй в это время не может вводить ничего и проигрывает запись как
+ *     видео (net/trackPlay.js через очередь net/playback.js), а в конце
+ *     приводит состояние к снимку — после записи он с ней совпадает.
  *
  * Переподключение. На телефоне связь рвётся постоянно: звонок, свернули
  * Telegram, погас экран, а Mini App при этом часто перезапускается с нуля.
@@ -41,11 +42,13 @@ export { sessionIdFor, pendingSession, forgetSession } from './sessionStore.js';
  *     «не в сети», и его ход ждут, а не играют за него. Через NET_GONE
  *     секунд молчания партия засчитывается оставшемуся.
  *
- * Сообщения комнаты 'worms:<room>' (общие с уже выпущенными клиентами —
- * новое только добавочным полем; from проставляет транспорт):
+ * Сообщения комнаты 'worms:<room>' (новое — только добавочным полем; from
+ * проставляет транспорт; с другим COMPAT партия не начинается):
  *   hello{id,seed,v,name,rating,skin,cos,pid,paired,team}  (v — net/compat.js)  ping{turn,over}
- *   sync{}  move{m,at}  shot{cmd}  split{turn,t}  state{state,hash}
- *   rematch{}  emote{emote}
+ *   sync{}  trk{turn,src,seq,key,d}  state{state,hash,tend?}  rematch{}  emote{emote}
+ * trk — кусок записи хода (net/track.js), tend — время её конца: зритель
+ * доигрывает запись до него и только потом кладёт снимок. Прежние
+ * move/shot/split (COMPAT 3) больше не шлются.
  *
  * Сессия переживает перезапуски сцены: лежит в registry 'net', GameScene
  * при каждом create ставит net.scene = this и sceneReady = true. Спаривание
@@ -66,7 +69,8 @@ export { sessionIdFor, pendingSession, forgetSession } from './sessionStore.js';
  *           sendMove(m), sendShot(cmd), sendSplit({turn, t}),
  *           sendState(actedTeam), sendEmote(id), requestSync(), wantRematch(),
  *           forget(), destroy()  — у дуэли часть из них заглушки;
- *   живой:  start(), pump() (сцена зовёт через ?.), onStatus, onDiverge;
+ *   оба:    tracks (пишет ли сцена ход записью, game/track.js);
+ *   живой:  start(), sendTrack(chunk), onStatus, onDiverge;
  *   дуэль:  isDuel, phase, ready, started, showing, skip, canRewatch,
  *           recTeam, duel, checks, forceShow, uploaded, dead, attach(scene), begin(),
  *           skipShow(), noteBoom(b), claimReward().
@@ -108,7 +112,8 @@ export class NetSession {
     this.healedTurn = null;    // в каком ходу уже лечили расхождение полным снимком
     this.onStatus = null;      // (text, paired) — сцена показывает статус
     this.onDiverge = null;     // (mine, theirs) — сцена показывает «земля разошлась»
-    this.playback = new MovePlayback(() => this.scene);
+    this.tracks = true;        // свой ход — записью (game/track.js), чужой — показом записи
+    this.stream = new TrackStream(() => (this.sceneReady ? this.scene : null));
     this.helloTimer = null;
     this.pingTimer = null;
     this.syncTimer = null;
@@ -206,9 +211,7 @@ export class NetSession {
       case 'hello': return this._onHello(msg);
       case 'ping': return this._onPing(msg);
       case 'sync': return this._onSync();
-      case 'move': return this._onMove(msg);
-      case 'shot': return this._onShot(msg);
-      case 'split': return this.sceneReady ? this.playback.push({ k: 'split', turn: msg.turn, t: msg.t }) : undefined;
+      case 'trk': return this._onTrk(msg);
       case 'state': return this._onState(msg);
       case 'rematch': return this._onRematch();
       // Команд две: соперник — та, что не моя
@@ -276,7 +279,7 @@ export class NetSession {
     this.paired = true;
     this.synced = false;
     this.sceneReady = false;   // сцена пересоберётся под общее зерно
-    this.playback.clear();
+    this.stream.clear();
     this._hello();
     clearInterval(this.helloTimer);
     this._status(`соперник: ${this.opponent.name} (${this.opponent.rating})`);
@@ -315,40 +318,20 @@ export class NetSession {
   }
 
   /**
-   * Своё эхо отсекает транспорт, так что сюда приходит только чужое —
-   * фильтровать по «чей сейчас ход» нельзя: к моменту доставки очередь
-   * могла уже смениться, и мы выбросили бы нужное сообщение.
+   * Кусок записи хода соперника — в очередь показа (net/playback.js).
+   * Своё эхо отсекает транспорт, так что сюда приходит только чужое;
+   * куски прошлых ходов (опоздали) — мимо.
    */
-  _onShot(msg) {
-    if (!this.sceneReady) return;
-    if (msg.cmd.turn < this.lastTurn) return;    // опоздавший приказ
-    this.lastTurn = msg.cmd.turn;
-    // Выстрел — после всех шагов, что пришли раньше него: иначе боец
-    // «телепортировался» на место выстрела, не дойдя
-    this.playback.push({ k: 'shot', cmd: msg.cmd });
-  }
-
-  _onMove(msg) {
-    if (!this.sceneReady || !msg.m) return;
-    if (msg.m.turn < this.lastTurn) return;      // шаги прошлого хода
-    // Шаги — в очередь: проигрываются по одному, каждый (net/playback.js)
-    this.playback.push({ k: 'move', m: msg.m, at: typeof msg.at === 'number' ? msg.at : null });
-  }
-
-  /** Раз в кадр (GameScene.update): следующий шаг соперника, когда показан прошлый. */
-  pump() {
-    if (!this.sceneReady) return;
-    this.playback.pump();
+  _onTrk(msg) {
+    if (!this.sceneReady || !(msg.turn >= this.lastTurn)) return;
+    this.stream.push(msg);
   }
 
   _onState(msg) {
     // Полный снимок приходит на sync — и мог прийти в ответ на чужой
     // запрос. Он безвреден: воронки применяются повторно без следа,
     // остальное и так совпадает.
-    if (!this.sceneReady) return;   // старая сцена, вот-вот пересоберётся
-    // Итог хода пришёл, а показ шагов ещё идёт — досмотреть его сразу
-    // (в том числе выстрел из очереди: снимок потом уберёт его снаряды)
-    this.playback.drain();
+    if (!this.sceneReady || !msg.state) return;   // старая сцена, вот-вот пересоберётся
     // Когда мы уже в курсе, переприменять полный снимок нельзя: посреди
     // своего хода он сбросил бы прицел и таймер и убил бы наш снаряд.
     // Берём его, только если отстали.
@@ -357,6 +340,13 @@ export class NetSession {
       const behind = msg.state.turn > t.turnNumber || (msg.state.over && t.state !== 'over');
       if (!behind) return;
     }
+    // Итог хода пришёл, а запись ещё показывается — сперва доиграть её до
+    // конца (tend), потом снимок: после записи он совпадает без скачка
+    this.stream.finish(msg, () => this._applyState(msg));
+  }
+
+  /** Снимок хода (или полный) — в партию; свёртка, лечение расхождения. */
+  _applyState(msg) {
     this.forceFull = false;
     if (msg.state.full) {
       this.scene.explosionHistory = msg.state.explosions.slice();
@@ -436,7 +426,7 @@ export class NetSession {
     this.iWantRematch = false;
     this.peerWantsRematch = false;
     this.lastTurn = 0;
-    this.playback.clear();
+    this.stream.clear();
     this.seed = nextSeed(this.seed);
     rememberSeed(this.room, this.seed);
     this.sceneReady = false;
@@ -449,34 +439,30 @@ export class NetSession {
     if (this.paired) this.transport.send({ type: 'emote', emote: String(id).slice(0, 12) });
   }
 
-  /** Живой ход: позиция, прицел, заряд — раз в сто миллисекунд, если менялось (GameScene._streamMove). */
-  sendMove(m) {
-    if (!this.paired || !m) return;
-    // at — когда снят шаг: зритель проигрывает шаги с тем же темпом
-    this.transport.send({ type: 'move', m, at: Math.round(performance.now()) });
-  }
+  /**
+   * Шаги, выстрел и деление ракеты (контракт BattleNet) по сети больше не
+   * ходят: всё это — в записи хода (sendTrack). Заглушки — сцена их зовёт.
+   */
+  sendMove() {}
+  sendSplit() {}
+  sendShot() {}
 
-  /** Сплит-ракету разделили в полёте: в какой ход и через сколько секунд полёта. */
-  sendSplit(m) {
-    if (!this.paired) return;
-    this.transport.send({ type: 'split', turn: m.turn, t: m.t });
-  }
-
-  /** Вызывается сценой при выстреле локального игрока. */
-  sendShot(cmd) {
-    if (!this.paired) return;
-    this.transport.send({ type: 'shot', cmd });
+  /** Кусок записи своего хода (net/trackRec.js) — сопернику. */
+  sendTrack(chunk) {
+    if (this.paired) this.transport.send({ type: 'trk', ...chunk });
   }
 
   /**
    * Вызывается сценой, когда ход отыгран и очередь уже передана.
-   * Шлёт только тот, чей ход это был: второй в это время ждал.
+   * Шлёт только тот, чей ход это был: второй в это время ждал. Последний
+   * кусок записи уходит раньше снимка, tend — где запись кончается.
    */
   sendState(actedTeam) {
     if (!this.paired || actedTeam !== this.myTeam) return;
+    const end = this.scene.trackFinish?.()?.end;
     const state = captureState(this.scene);
     this.lastTurn = state.turn;
-    this.transport.send({ type: 'state', state, hash: stateHash(state) });
+    this.transport.send({ type: 'state', state, hash: stateHash(state), ...(Number.isFinite(end) ? { tend: end } : {}) });
   }
 
   /** Партия кончилась или брошена: в неё больше не возвращаемся. */

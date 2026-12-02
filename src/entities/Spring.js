@@ -91,11 +91,16 @@ export class Spring {
     w.sprungTurn = this.scene.turn?.turnNumber ?? null;
     this.uses -= 1;
     this.scene.fx?.sound('jump');
+    this._bounceView();
+    if (this.uses <= 0) this.scene.time?.delayedCall(300, () => this.destroy());
+  }
+
+  /** Площадка пружинит (и в показе хода по записи — net/trackPlay.js). */
+  _bounceView() {
     this.scene.tweens?.add({
       targets: this.view, scaleY: { from: this.baseScaleY * 0.55, to: this.baseScaleY },
       duration: 260, ease: 'Back.easeOut',
     });
-    if (this.uses <= 0) this.scene.time?.delayedCall(300, () => this.destroy());
   }
 
   destroy() {

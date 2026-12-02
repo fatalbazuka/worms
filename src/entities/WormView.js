@@ -347,7 +347,8 @@ export const WormView = {
 
     if (this.smiley) this._syncSmiley(rx);
     else if (this.sprited) {
-      if (this.hang) this._setAnim('worm_idle');
+      if (this.posed) this._setAnim(this.posed);
+      else if (this.hang) this._setAnim('worm_idle');
       else if (!this.grounded) this._setAnim('worm_fall');
       else if (this.walking || this.scene.time.now < (this.remoteWalkUntil ?? 0)) this._setAnim('worm_walk');
       else this._setAnim('worm_idle');
@@ -431,7 +432,9 @@ export const WormView = {
     this.view.setOrigin(0.5, m.originY);
     const aiming = scene.turn?.activeWorm === this
       && (scene.charging || scene.aim?.mode === 'aim');
-    if (this.mood) this._setAnim(this.mood);
+    // posed — поза из записи хода (net/trackPlay.js): у ходившего была эта
+    if (this.posed) this._setAnim(this.posed);
+    else if (this.mood) this._setAnim(this.mood);
     else if (now < (this.hurtUntil ?? 0)) this._setAnim(this.hurtPose);
     else if (now < (this.startleUntil ?? 0) && this.grounded) this._setAnim('worm_surprised');
     else if (now < (this.tauntUntil ?? 0) && this.grounded) this._setAnim('worm_win');

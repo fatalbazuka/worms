@@ -98,6 +98,11 @@ export class Crate {
       }
     }
 
+    this._syncView();
+  }
+
+  /** Картинка за ящиком: сам, сияние, рамка, купол (и показ хода по записи — net/trackPlay.js). */
+  _syncView() {
     this.view.setPosition(Math.round(this.x), Math.round(this.y));
     this.glow?.setPosition(Math.round(this.x), Math.round(this.y) - this.h / 2);
     this.frame?.setPosition(Math.round(this.x), Math.round(this.y) + 4);
