@@ -498,8 +498,9 @@ check('в истории есть пропуск по сроку', serverTurns.s
     .flatMap((t) => JSON.parse(t.cmds).filter((c) => c.k === 'boom'));
   const dealt = booms.flatMap((b) => b.hits).reduce((a, [, dmg]) => a + dmg, 0);
   check('взрывы ходов записаны в историю: где, кого и на сколько задел',
-    // Взрыв — не в каждом ходе: снаряд мог уйти за край или в воду
-    booms.length >= Math.max(1, moves.length - 3) && booms.every((b) => Number.isFinite(b.x) && Array.isArray(b.hits)) && dealt > 0,
+    // Взрыв — не в каждом ходе: снаряд мог уйти за край или в воду, а
+    // пузырь и вихрь (ходы 4 и 7) не взрываются вовсе
+    booms.length >= Math.max(1, moves.length - 5) && booms.every((b) => Number.isFinite(b.x) && Array.isArray(b.hits)) && dealt > 0,
     `${booms.length} взрывов, урона ${dealt}`);
 }
 const real = await pages[0].evaluate(() => {

@@ -7,9 +7,10 @@ import { has } from '../core/assets.js';
  * Лежит там, где его положили (x — центр, y — строка над твердью, обе
  * целые), полушириной r. Обжигает бойца, чьи ноги в пятне: урон dmg и
  * подскок прочь от огня — не чаще раза за ход на бойца (Worm.burnTurn), чтобы
- * пробежка по пяти пятнам не стоила полжизни. Живёт turns ходов: в конце
- * каждого хода (GameScene.tickHazards) — минус один; землю под ним снесло
- * или поднялась вода — гаснет сразу. Как газ и мины, живёт в списке сцены
+ * пробежка по пяти пятнам не стоила полжизни. Жжёт того, кто в огонь вошёл
+ * (шёл, отброшен, упал), а кто стоит в нём неподвижно — в конце хода. Живёт
+ * turns ходов: в конце каждого хода (GameScene.tickHazards) — минус один;
+ * землю под ним снесло или поднялась вода — гаснет сразу. Как газ и мины, живёт в списке сцены
  * (scene.fire) и едет в снимке партии (net/protocol.js fire) и в записи
  * хода (net/trackRec.js тело 'f').
  *
@@ -71,8 +72,11 @@ export class FirePatch {
   }
 
   /**
-   * Кадр у ходящего: опоры нет или вода выше — гаснет; кто стоит в огне и
-   * в этот ход ещё не обжигался — ожог и подскок прочь.
+   * Кадр у ходящего: опоры нет или вода выше — гаснет; кто вошёл в огонь
+   * (сдвинулся за кадр — шагом, отбросом, падением: w._fireMoved ставит
+   * combat._burnStep) и в этот ход ещё не обжигался — ожог и подскок прочь.
+   * Стоящего неподвижно огонь жжёт в конце хода (tick): иначе в начале
+   * чужого хода боец подпрыгивал сам, ещё до того, как соперник что-то сделал.
    * @returns {number} сколько бойцов обожгло
    */
   step() {
@@ -83,30 +87,40 @@ export class FirePatch {
       this.destroy();
       return 0;
     }
-    const s = this.scene;
-    const turn = s.turn?.turnNumber ?? 0;
     let hit = 0;
-    for (const w of s.worms) {
-      if (!w.alive || w.down || w.burnTurn === turn || !this.contains(w)) continue;
-      w.burnTurn = turn;
-      // Кто поджёг — тому и выбывание (combat._noteHit по взрыву перчика)
-      s._burnBy = this;
-      try {
-        const side = w.x >= this.x ? 1 : -1;
-        w.applyImpulse(side * 90, -260);
-        w.damage(this.dmg, 'огонь');
-      } finally { s._burnBy = null; }
-      s.fx?.flare(w.x, w.y - 6, 'burn', 1);
-      hit++;
-    }
+    for (const w of this.scene.worms) if (w._fireMoved && this._burn(w)) hit++;
     return hit;
   }
 
-  /** Конец хода: на ход меньше; кончились — гаснет. */
+  /** Ожог бойца в пятне, если в этот ход ещё не обжигался. @returns {boolean} */
+  _burn(w) {
+    const s = this.scene;
+    const turn = s.turn?.turnNumber ?? 0;
+    if (!w.alive || w.down || w.burnTurn === turn || !this.contains(w)) return false;
+    w.burnTurn = turn;
+    // Кто поджёг — тому и выбывание (combat._noteHit по взрыву перчика)
+    s._burnBy = this;
+    try {
+      const side = w.x >= this.x ? 1 : -1;
+      w.applyImpulse(side * 90, -260);
+      w.damage(this.dmg, 'огонь');
+    } finally { s._burnBy = null; }
+    s.fx?.flare(w.x, w.y - 6, 'burn', 1);
+    return true;
+  }
+
+  /**
+   * Конец хода (GameScene.tickHazards, у ходившего): кто стоит в огне и в
+   * этот ход не обжигался — ожог; потом на ход меньше, кончились — гаснет.
+   * @returns {number} сколько бойцов обожгло
+   */
   tick() {
+    let hit = 0;
+    for (const w of this.scene.worms) if (this._burn(w)) hit++;
     this.turns--;
     if (this.turns <= 0) this.destroy();
     else for (const f of this.flames) f.v.setAlpha(0.6 + 0.2 * this.turns);
+    return hit;
   }
 
   destroy() {

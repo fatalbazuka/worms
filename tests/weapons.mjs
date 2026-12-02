@@ -657,22 +657,36 @@ await np.waitForFunction(() => window.__WORMS__.scene.getScene('Game')?.canPlaye
       settle();
       const dmg = 100 - target.health;
       const f = s.fire[0];
-      let burn = 0, once = 0, hop = 0;
+      let still = 0, burn = 0, once = 0, hop = 0, atEnd = 0;
       if (f) {
+        // Стоит в огне неподвижно — ход не жжёт (жжёт конец хода)
         target.health = 100; target.x = f.x; target.y = f.y; target.vx = 0; target.vy = 0; target.grounded = true; target.burnTurn = -1;
+        target._fireAt = { x: f.x, y: f.y, turn: s.turn.turnNumber };   // стоял тут и раньше
+        run(3);
+        still = 100 - target.health;
+        // Вошёл в огонь — ожог и подскок; второй раз за ход — нет
+        target.x = f.x - 30; target.y = f.y; target.grounded = true;
+        run(1);
+        target.x = f.x; target.y = f.y;
         const y0 = target.y;
         run(1);
         burn = 100 - target.health;
         run(30, () => { hop = Math.max(hop, y0 - target.y); });
-        target.x = f.x; target.y = f.y; target.vx = 0; target.vy = 0; target.grounded = true;
+        target.x = f.x - 30; target.y = f.y; target.vx = 0; target.vy = 0; target.grounded = true;
+        run(1);
+        target.x = f.x; target.y = f.y;
         run(2);
         once = 100 - target.health;
+        // Следующий ход: стоит в огне — ожог в его конце
+        s.turn.turnNumber++;
+        target.health = 100; target.x = f.x; target.y = f.y; target.vx = 0; target.vy = 0; target.grounded = true;
       }
       const n0 = s.fire.length;
       s.tickHazards();
+      atEnd = 100 - target.health;
       const n1 = s.fire.length;
       s.tickHazards();
-      out.pepper = { dmg, patches: n0, burn, once, hop: Math.round(hop), afterTurn: n1, afterTwo: s.fire.length };
+      out.pepper = { dmg, patches: n0, still, burn, once, hop: Math.round(hop), atEnd, afterTurn: n1, afterTwo: s.fire.length };
       s.fire.forEach((x) => x.destroy()); s.fire = [];
     }
     // Вихрь: идёт к мишени по земле, подхватывает, поднимает и бросает вперёд
@@ -741,9 +755,10 @@ await np.waitForFunction(() => window.__WORMS__.scene.getScene('Game')?.canPlaye
     s.scene.resume();
     return out;
   }, 600);
-  check('перчик: взрыв и горящие пятна вокруг; ожог раз за ход с подскоком; гаснет через два хода',
-    nw.pepper && nw.pepper.dmg > 0 && nw.pepper.patches >= 3 && nw.pepper.burn > 0 && nw.pepper.once === nw.pepper.burn
-      && nw.pepper.hop > 10 && nw.pepper.afterTurn === nw.pepper.patches && nw.pepper.afterTwo === 0, JSON.stringify(nw.pepper));
+  check('перчик: взрыв и горящие пятна; вошёл в огонь — ожог с подскоком, раз за ход; стоит — ожог в конце хода; гаснет через два хода',
+    nw.pepper && nw.pepper.dmg > 0 && nw.pepper.patches >= 3 && nw.pepper.still === 0 && nw.pepper.burn > 0
+      && nw.pepper.once === nw.pepper.burn && nw.pepper.hop > 10 && nw.pepper.atEnd > 0
+      && nw.pepper.afterTurn === nw.pepper.patches && nw.pepper.afterTwo === 0, JSON.stringify(nw.pepper));
   check('вихрь: идёт по земле, подхватывает мишень, поднимает и уносит вперёд; стрелок цел',
     nw.twister && nw.twister.caught && nw.twister.lifted > 40 && nw.twister.moved > 40 && nw.twister.dmg > 0 && nw.twister.self === 0,
     JSON.stringify(nw.twister));

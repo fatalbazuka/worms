@@ -434,27 +434,37 @@ export const Combat = {
     // гибель необратима
     const net = this.net;
     if (net?.connected && ((net.isDuel && !net.ready) || (net.recTeam ?? net.myTeam) !== this.turn.currentTeam)) return;
+    // Кто сдвинулся за кадр в этот ход: огонь жжёт вошедшего, а не стоящего
+    // (стоящего — в конце хода, FirePatch.tick). Первый кадр хода — не сдвиг
+    const turn = this.turn.turnNumber;
+    for (const w of this.worms) {
+      const p = w._fireAt;
+      w._fireMoved = Boolean(p) && p.turn === turn && (Math.abs(w.x - p.x) > 0.5 || Math.abs(w.y - p.y) > 0.5);
+      w._fireAt = { x: w.x, y: w.y, turn };
+    }
     for (const f of this.fire) f.step();
     if (this.fire.some((f) => !f.alive)) this.fire = this.fire.filter((f) => f.alive);
   },
 
   /**
-   * Конец хода: газ травит тех, кто в облаке; огонь стареет на ход. Только
-   * у того, кто ходил, — при показе чужого хода итог приносит снимок.
+   * Конец хода: огонь жжёт стоящих в нём и стареет на ход, газ травит тех,
+   * кто в облаке. Только у того, кто ходил, — при показе чужого хода итог
+   * приносит снимок.
    * @returns {boolean} задело ли кого-то (тогда ход ждёт, пока все встанут)
    */
   tickHazards() {
     if (this.replaying) return false;
+    let hit = 0;
     if (this.fire.length) {
-      for (const f of this.fire) f.tick();
+      for (const f of this.fire) hit += f.tick();
       this.fire = this.fire.filter((f) => f.alive);
     }
-    if (!this.gas.length) return false;
-    let hit = 0;
-    for (const g of this.gas) hit += g.tick();
+    if (!this.gas.length) return hit > 0;
+    let gassed = 0;
+    for (const g of this.gas) gassed += g.tick();
     this.gas = this.gas.filter((g) => g.alive);
-    if (hit) this.fx.sound('hurt');
-    return hit > 0;
+    if (gassed) this.fx.sound('hurt');
+    return hit + gassed > 0;
   },
 
   /**

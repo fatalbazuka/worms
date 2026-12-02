@@ -694,7 +694,7 @@ export const WEAPONS = [
     sound: 'blub',
     projectile: {
       radius: 9, windScale: 0.9, gravityScale: 0.45, drag: 0.35, armless: true, trailStyle: 'bubbles',
-      bubble: { time: 2.4, rise: 100, drift: 0.4, damage: 6 },
+      bubble: { time: 2.4, rise: 85, drift: 0.4, damage: 6 },
     },
     explosion: NO_BLAST,
     hint: 'запирает бойца в пузырь: всплывёт, лопнет — и вниз',

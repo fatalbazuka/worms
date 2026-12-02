@@ -270,7 +270,8 @@ check('A не считает соперника ушедшим', !(await A.evalu
   await Promise.all(pages.map((p) => p.waitForTimeout(700)));
   a = await info(A); b = await info(B);
   check('после возвращения партия продолжается синхронно',
-    a.turn === b.turn && a.hash === b.hash, `ход ${a.turn}/${b.turn}, ${a.hash} / ${b.hash}`);
+    a.turn === b.turn && a.hash === b.hash, `ход ${a.turn}/${b.turn}, ${a.hash} / ${b.hash}; hp ${a.hp} | ${b.hp}; pos ${a.pos} | ${b.pos}; `
+      + `патроны ${a.ammo === b.ammo ? 'те же' : `${a.ammo} | ${b.ammo}`}; земля ${a.terrain === b.terrain ? 'та же' : 'другая'}; огонь ${a.fire} | ${b.fire}`);
 }
 
 const link = await A.evaluate(() => window.__WORMS__.scene.getScene('Game').inviteLink());
