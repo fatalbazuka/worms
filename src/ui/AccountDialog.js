@@ -36,6 +36,7 @@ import { music } from '../audio/Music.js';
 import { sfx } from '../audio/Sfx.js';
 import { achState } from '../platform/achievements.js';
 import { LANG } from '../i18n/index.js';
+import { assetUrl } from '../core/assets.js';
 
 let current = null;      // открытое окно кабинета (Overlay) или null
 
@@ -224,7 +225,7 @@ function medalsRow(medals) {
   const row = el('div', { style: 'display:flex; flex-wrap:wrap; gap:10px;' });
   for (const m of medals.slice(0, 20)) {
     const look = MEDAL_LOOK[m.medal] ?? MEDAL_LOOK.bronze;
-    const img = el('img', { src: `assets/ui/medal_${m.medal}.png`, alt: '', style: 'width:64px; height:64px; display:block;' });
+    const img = el('img', { src: assetUrl(`assets/ui/medal_${m.medal}.png`), alt: '', style: 'width:64px; height:64px; display:block;' });
     const badge = el('div', { style: `position:relative; width:64px; height:64px; border-radius:50%; background:${look.color};`
       + 'display:grid; place-items:center; font-size:30px;' }, look.em);
     // Картинки нет — остаётся цветной круг с эмодзи

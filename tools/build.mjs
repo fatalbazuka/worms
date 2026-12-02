@@ -71,13 +71,23 @@ const walkVer = (dir) => {
 walkVer(join(out, 'src'));
 verHash.update(readFileSync(join(out, 'index.html')));
 const version = `window.WORMS_VERSION = ${str(verHash.digest('hex').slice(0, 8))};\n`;
+// Отпечаток assets/ — сброс кэша картинок (как deploy/40-worms-env.sh)
+const assetHash = createHash('md5');
+const walkAssets = (dir) => {
+  for (const e of readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+    const p = join(dir, e.name);
+    if (e.isDirectory()) walkAssets(p); else assetHash.update(readFileSync(p));
+  }
+};
+walkAssets(join(out, 'assets'));
+const assets = `window.WORMS_ASSETS = ${str(assetHash.digest('hex').slice(0, 8))};\n`;
 
 writeFileSync(join(out, 'env.js'), [
   `// Сгенерировано npm run build (${new Date().toISOString()}).`,
   'window.WORMS_NET = Object.assign({', net, '}, window.WORMS_NET || {});',
   'window.WORMS_TG = Object.assign({', tg, '}, window.WORMS_TG || {});',
   '',
-].filter((l) => l !== '').join('\n') + '\n' + ui + version);
+].filter((l) => l !== '').join('\n') + '\n' + ui + version + assets);
 
 if (!existsSync(join(out, 'vendor', 'phaser.min.js'))) {
   console.error('нет vendor/phaser.min.js — игра не запустится без CDN');

@@ -29,6 +29,18 @@ import { SKINS } from './skins.js';
  * ROT_FRAMES/ROT_ZERO_FRAME соответствуют нарезке поворотных листов.
  */
 
+/**
+ * Адрес файла из assets/ с отпечатком сборки картинок (?v=…, window.WORMS_ASSETS
+ * из env.js; пишут deploy/40-worms-env.sh и tools/build.mjs). Картинки
+ * кэшируются на неделю, а имена у них без хэшей: без отпечатка
+ * перерисованный скин неделю оставался у игроков старым. Отпечатка нет
+ * (npm run dev, тесты) — адрес как есть.
+ */
+export function assetUrl(path) {
+  const v = globalThis.WORMS_ASSETS;
+  return v ? `${path}${path.includes('?') ? '&' : '?'}v=${encodeURIComponent(v)}` : path;
+}
+
 /** Одиночные картинки. */
 export const IMAGES = {
   grave: 'assets/grave.png',
