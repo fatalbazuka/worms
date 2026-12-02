@@ -3,7 +3,8 @@
  *
  * Здесь — то, от чего зависит бой: ходьба по склонам, полёт подшагами,
  * приземление и урон от падения, вода, парашют, трос (рывок, повис,
- * отцепиться), толчки взрывов, урон и гибель. Картинка (смайлик или
+ * отцепиться), толчки взрывов, урон и гибель, пузырь (bubble: заперт —
+ * всплывает, лопнул — падает). Картинка (смайлик или
  * спрайт, число здоровья, полоски, стрелка хода, трос, оружие в руках,
  * позы, надгробие) — в WormView.js и примешана к этому же прототипу:
  * у класса один набор методов, просто в двух файлах.
@@ -24,7 +25,8 @@
  *     (fx — с ?.), а имена этих методов менять нельзя;
  *   • tools/sim/agent.js оборачивает Worm.prototype.damage и kill;
  *   • причины урона ('падение', 'утонул', 'бита', 'бумеранг', 'газ',
- *     'кактус', 'взрыв', 'сеть') — машинные ключи: их читают GameScene,
+ *     'кактус', 'взрыв', 'сеть', 'огонь', 'вихрь', 'пузырь', 'вантуз',
+ *     'тряска', 'апперкот') — машинные ключи: их читают GameScene,
  *     core/knockouts.js и tools/sim, это не текст интерфейса;
  *   • kill() необратим, а protocol.applyState мёртвого не воскрешает.
  *     Поэтому в показе чужого хода (scene.replaying) боец сам не гибнет:
@@ -331,6 +333,14 @@ export class Worm {
     // Выбыл в показе чужого хода — лежит и ждёт снимка (_downInShow)
     if (!this.alive || this.down) return;
 
+    // Заперт в пузыре: всплывает и дрейфует, пока не лопнет
+    if (this.bubble) {
+      this._bubbleStep(dt);
+      if (this.y > CFG.DROWN_Y) this._drown();
+      this._syncView();
+      return;
+    }
+
     if (this.zip) {
       if (!this._zipMove(CFG.HOOK_SPEED * dt)) this._endZip();
       if (this.y > CFG.DROWN_Y) this._drown();
@@ -463,9 +473,62 @@ export class Worm {
     if (vx) this.facing = vx > 0 ? 1 : -1;
   }
 
+  /**
+   * Пузырь (BubbleWeapon): заперт — всплывает со скоростью rise, по ветру
+   * дрейфует (wind × drift), через time с или о потолок лопается
+   * (popBubble), и боец падает с той высоты. Урон за поимку — damage.
+   * Пока в пузыре, ход ждёт (settled).
+   */
+  trapBubble(cfg, owner = null) {
+    if (!this.alive || this.down) return;
+    this.applyImpulse(0, 0);
+    this.foldChute();
+    this.bubble = { t: 0, time: cfg.time ?? 2.4, rise: cfg.rise ?? 100, drift: cfg.drift ?? 0.4 };
+    this.vx = 0;
+    this.vy = -30;
+    this.squash = -0.6;
+    this.scene.fx?.flare(this.x, this.centerY, 'bubble', 1);
+    if (cfg.damage) this.damage(cfg.damage, 'пузырь');
+  }
+
+  /** Шаг в пузыре: скорость — к всплытию и сносу ветром; упёрся — лопнул. */
+  _bubbleStep(dt) {
+    const b = this.bubble;
+    b.t += dt;
+    const wind = this.scene.wind ?? 0;
+    const tvx = Math.max(-110, Math.min(110, wind * b.drift));
+    const a = 1 - Math.exp(-3 * dt);
+    this.vx += (tvx - this.vx) * a;
+    this.vy += (-b.rise - this.vy) * a;
+    const dx = this.vx * dt, dy = this.vy * dt;
+    const steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy))));
+    for (let i = 0; i < steps; i++) {
+      const nx = this.x + dx / steps, ny = this.y + dy / steps;
+      if (!this.rectClear(nx, ny)) { this.popBubble(); return; }
+      this.x = nx; this.y = ny;
+    }
+    this.grounded = false;
+    this.fallStartY = this.y;
+    if (b.t >= b.time || this.y < 40) this.popBubble();
+  }
+
+  /** Пузырь лопнул: боец падает отсюда (урон от падения — с этой высоты). */
+  popBubble() {
+    if (!this.bubble) return;
+    this.bubble = null;
+    this.vy = 0;
+    this.vx *= 0.5;
+    this.grounded = false;
+    this.fallStartY = this.y;
+    this.squash = 0.5;
+    this.scene.fx?.flare(this.x, this.centerY, 'pop', 1);
+  }
+
   /** Импульс от взрыва (px/с, прибавляется к скорости). Срывает с троса и стены. */
   applyImpulse(ix, iy) {
     if (!this.alive) return;
+    // Взрыв или удар лопает пузырь
+    if (this.bubble) this.popBubble();
     // Окопался — почти не сдвинуть
     if (this.guard) { ix *= 0.3; iy *= 0.3; }
     if (this.grounded || this.hang || this.zip) this.fallStartY = this.y;
@@ -628,6 +691,7 @@ export class Worm {
     if (!this.alive) return;
     this.zip = null;
     this.hang = null;
+    this.bubble = null;
     this._dropGear();
     this.alive = false;
     this.health = 0;
@@ -650,6 +714,7 @@ export class Worm {
     this.doomed = cause;
     this.zip = null;
     this.hang = null;
+    this.bubble = null;
     this.vx = 0; this.vy = 0;
     this.foldChute();
     if (!quiet) this.scene.onWormDown?.(this, cause);
@@ -658,6 +723,7 @@ export class Worm {
 
   /** Успокоился ли боец: разбор хода ждёт, пока встанут все. Висящий — спокоен. */
   get settled() {
+    if (this.alive && !this.down && this.bubble) return false;
     if (!this.alive || this.hang || this.down) return true;
     return !this.zip && this.grounded && Math.abs(this.vx) < 4;
   }

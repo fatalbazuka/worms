@@ -19,6 +19,8 @@
  *     воду со следующего хода — у обоих одинаково (floodDeath);
  *   • срок хода: Аня выбрала «1 час» на «Кого вызвать» — вызов из топа друзей
  *     уходит с ним, а реванш с экрана итога — с тем же сроком.
+ *   • правила 7: арсенал из восьми; ходы новым оружием (перчик — огонь в
+ *     снимке, пузырь, вихрь) сходятся по свёртке и в повторе.
  *
  * Сервер и поддельный Telegram — в этом же процессе, на одном порту
  * (DUEL_PORT, по умолчанию любой свободный).
@@ -137,7 +139,7 @@ const spyMover = (p) => p.evaluate(() => {
   s.onShot = () => { window.__mv.shot ??= s.worms.map((w) => [Math.round(w.x), Math.round(w.y)]); };
 });
 
-async function playTurn(p, k, { kill = false } = {}) {
+async function playTurn(p, k, { kill = false, weapon = null } = {}) {
   // Ход мог кончиться сам: на «Островках» вода, поднявшись в начале хода,
   // топит бойца на нижней земле — тогда ход уходит без нас
   await p.waitForFunction(() => {
@@ -169,11 +171,18 @@ async function playTurn(p, k, { kill = false } = {}) {
     return;
   }
   await p.waitForTimeout(600);
-  await p.evaluate(async (k) => {
+  await p.evaluate(async ([k, weapon]) => {
     const { simulateShot, muzzle } = await import('/src/ai/ballistics.js');
     const s = window.__WORMS__.scene.getScene('Game');
     s.moveInput.left = false; s.moveInput.right = false;
     const w = s.turn.activeWorm;
+    // Новое оружие (COMPAT 5): патрон даём сами — снимок хода перенесёт и его
+    if (weapon) {
+      const { WEAPONS } = await import('/src/weapons/index.js');
+      const i = WEAPONS.findIndex((x) => x.id === weapon);
+      s.turn.ammo[s.turn.currentTeam][i] = Math.max(1, s.turn.ammo[s.turn.currentTeam][i] ?? 0);
+      s.turn.setWeaponIndex(i);
+    }
     const foes = s.worms.filter((o) => o.alive && o.team !== w.team);
     // Тактика разводит команды по башне — за ход не дойти. Проверка здесь
     // про историю и сверку, а не про дальность: ставим стрелка поближе
@@ -199,7 +208,7 @@ async function playTurn(p, k, { kill = false } = {}) {
     // Нечего подобрать (оружие без полёта) — просто в сторону соперника
     if (!best) best = { vx: (k % 2 ? 1 : -1) * 400, vy: -340 };
     s.fireActiveWorm(best.vx, best.vy);
-  }, k);
+  }, [k, weapon]);
   await waitSent(p);
   moverLog.set(k, await p.evaluate(() => window.__mv));
   await p.waitForTimeout(300);
@@ -263,8 +272,8 @@ const arsenal = await pages[1].evaluate(() => {
   const s = window.__WORMS__.scene.getScene('Game');
   return { ids: s.loadout, ammo: s.loadoutIdx.map((i) => s.turn.ammo[0][i] === s.turn.ammo[1][i] && s.turn.ammo[0][i] > 0) };
 });
-check('дуэль: арсенал боя — пять оружий сверх базовых, у обеих сторон поровну',
-  arsenal.ids.length === 5 && arsenal.ammo.every(Boolean), JSON.stringify(arsenal));
+check('дуэль: арсенал боя — восемь оружий сверх базовых, у обеих сторон поровну',
+  arsenal.ids.length === 8 && arsenal.ammo.every(Boolean), JSON.stringify(arsenal));
 // Правила 6: карта «Островки», старт на нижней земле по разные стороны,
 // в первый ход троса нет, запас шагов 440
 const map = await pages[1].evaluate(() => {
@@ -276,7 +285,7 @@ const map = await pages[1].evaluate(() => {
     sides: s.worms.every((w) => (w.team === 0 ? w.x < W / 2 : w.x > W / 2)),
   };
 });
-check('дуэль правил 6: «Островки», все на земле по разные стороны, в первый ход без троса, шагов 440',
+check('дуэль правил 7: «Островки», все на земле по разные стороны, в первый ход без троса, шагов 440',
   map.shape === 'islands' && map.ground && map.sides && map.hooks === 0 && map.walk === 440 && map.death, JSON.stringify(map));
 // Часы стоят, пока игрок не тронул экран, и идут после первого касания
 await pages[1].waitForTimeout(1500);
@@ -407,8 +416,10 @@ for (let k = 2; k <= 7; k++) {
       btn.visible && kept.same && kept.phase === 'play' && !kept.btn, `${JSON.stringify(btn)} ${JSON.stringify(kept)}`);
   }
   // Ход 6: первая гибель (Аня сбивает бойца Бори) — со следующего хода вода
-  // пойдёт вверх у обоих и в повторе; сверка в конце (floodDeath)
-  await playTurn(p, k, { kill: k === 6 });
+  // пойдёт вверх у обоих и в повторе; сверка в конце (floodDeath).
+  // Новое оружие: перчик (огонь переживает ход и едет в снимке), пузырь
+  // (боец всплывает — в записи бит WF.BUBBLE), вихрь (носит бойцов)
+  await playTurn(p, k, { kill: k === 6, weapon: { 3: 'pepper', 4: 'bubble', 7: 'twister' }[k] ?? null });
   turns++;
   if ((await phase(p)) === 'over') break;
   // Сходил — закрыл игру, как живой игрок; последний ждёт с открытой дуэлью
@@ -501,8 +512,9 @@ check('в истории есть пропуск по сроку', serverTurns.s
     .flatMap((t) => JSON.parse(t.cmds).filter((c) => c.k === 'boom'));
   const dealt = booms.flatMap((b) => b.hits).reduce((a, [, dmg]) => a + dmg, 0);
   check('взрывы ходов записаны в историю: где, кого и на сколько задел',
-    // Взрыв — не в каждом ходе: снаряд мог уйти за край или в воду
-    booms.length >= Math.max(1, moves.length - 3) && booms.every((b) => Number.isFinite(b.x) && Array.isArray(b.hits)) && dealt > 0,
+    // Взрыв — не в каждом ходе: снаряд мог уйти за край или в воду, а
+    // пузырь и вихрь (ходы 4 и 7) не взрываются вовсе
+    booms.length >= Math.max(1, moves.length - 5) && booms.every((b) => Number.isFinite(b.x) && Array.isArray(b.hits)) && dealt > 0,
     `${booms.length} взрывов, урона ${dealt}`);
 }
 const real = await pages[0].evaluate(() => {

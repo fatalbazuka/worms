@@ -3,6 +3,7 @@ import { Crate } from '../entities/Crate.js';
 import { Mine } from '../entities/Mine.js';
 import { Spring } from '../entities/Spring.js';
 import { GasCloud } from '../entities/Gas.js';
+import { FirePatch } from '../entities/Fire.js';
 import { WEAPONS, WEAPONS_BY_ID } from '../weapons/index.js';
 
 /**
@@ -41,7 +42,7 @@ import { WEAPONS, WEAPONS_BY_ID } from '../weapons/index.js';
  * Инварианты. Поля приказа {type,turn,worm,x,y,facing,hang,weapon,vx,vy},
  * живого хода {turn,worm,x,y,facing,hang,zip,aim,charge,weapon,timeLeft} и
  * снимка (turn, team, worm, cursors, over, weapon, wind, explosions, terrain,
- * worms[], ammo, crates, mines, springs, gas) лежат в истории дуэлей на
+ * worms[], ammo, crates (+extra), mines, springs, gas, fire) лежат в истории дуэлей на
  * сервере и приходят от клиентов старых версий: новое — только добавочным
  * полем, а applyState обязан переживать его отсутствие (как gas). Строки
  * патронов у старых клиентов короче — их добивают нулями (WEAPONS только
@@ -263,6 +264,8 @@ export function captureState(scene) {
       .map((c) => ({
         x: Math.round(c.x), y: Math.round(c.y), kind: c.kind, landed: c.landed,
         weapon: c.weaponIndex ?? null, rarity: c.rarity ?? null,
+        // Двойной ящик (правила арсенала 2, game/crates.js) — второе оружие
+        ...(c.extraIndex != null ? { extra: c.extraIndex } : {}),
       })),
     // Мины переживают ход, поэтому едут в снимке наравне с ящиками
     mines: (scene.mines ?? [])
@@ -281,6 +284,11 @@ export function captureState(scene) {
     gas: (scene.gas ?? [])
       .filter((g) => g.alive)
       .map((g) => ({ x: Math.round(g.x), y: Math.round(g.y), r: g.r, turns: g.turns, dmg: g.dmg, owner: scene.worms.indexOf(g.owner) })),
+    // Огонь перчика (entities/Fire.js) — тоже между ходами; в свёртку не
+    // идёт (формат заморожен), сверяется по следствиям: здоровью бойцов
+    fire: (scene.fire ?? [])
+      .filter((f) => f.alive)
+      .map((f) => ({ x: f.x, y: f.y, r: f.r, turns: f.turns, dmg: f.dmg, owner: scene.worms.indexOf(f.owner) })),
   };
 }
 
@@ -331,6 +339,8 @@ export function applyState(scene, state) {
     }
     w.down = false;
     w.doomed = null;
+    // Пузырь живёт один ход (ход ждёт, пока лопнет): по снимку его нет
+    w.bubble = null;
     if (down) w._surfaceView?.();
     // Урон показ насчитал сам, по ходу (цифрой и вспышкой в миг попадания);
     // снимок показывает только остаток — если у зрителя вышло меньше.
@@ -363,7 +373,7 @@ export function applyState(scene, state) {
   // Ящики пересоздаём: они появляются и исчезают по ходу партии
   for (const c of scene.crates) c.destroy();
   scene.crates = (state.crates ?? []).map((c) => {
-    const crate = new Crate(scene, c.x, c.kind, c.weapon ?? null, c.rarity ?? null);
+    const crate = new Crate(scene, c.x, c.kind, c.weapon ?? null, c.rarity ?? null, c.extra ?? null);
     crate.y = c.y;
     if (c.landed) crate._land();
     return crate;
@@ -391,6 +401,13 @@ export function applyState(scene, state) {
     for (const g of scene.gas ?? []) g.destroy();
     scene.gas = (state.gas ?? []).map((g) => new GasCloud(scene, g.x, g.y,
       { radius: g.r, turns: g.turns, damage: g.dmg }, scene.worms[g.owner] ?? null));
+  }
+
+  // Огонь — так же. Старый снимок без поля огня не трогает
+  if (state.fire || scene.fire?.length) {
+    for (const f of scene.fire ?? []) f.destroy();
+    scene.fire = (state.fire ?? []).map((f) => new FirePatch(scene, f.x, f.y,
+      { r: f.r, turns: f.turns, damage: f.dmg }, scene.worms[f.owner] ?? null));
   }
 
   scene.replaying = false;

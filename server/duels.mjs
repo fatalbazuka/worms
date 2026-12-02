@@ -93,7 +93,7 @@ import { DAY_MS, TURN_TIMES, turnMsOf, turnTime } from './lib/duelTime.js';
  * первой гибели). Только увеличивать: у идущей дуэли правила те, с которыми
  * она создана (duel.rules).
  */
-export const RULES = 6;
+export const RULES = 7; // 7 — арсенал 8, новое оружие, ящики чаще (COMPAT 5, src/net/duel.js)
 export const MAX_ACTIVE = 5;
 /** Дуэлей с ботами у человека одновременно — сверх MAX_ACTIVE, отдельно от людей. */
 export const MAX_BOT_DUELS = 2;

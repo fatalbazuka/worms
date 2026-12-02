@@ -25,8 +25,8 @@
  *     интегратор и правила касаний «в уме» — правка здесь без правки там,
  *     и бот целится мимо;
  *   • поля читают снаружи — не переименовывать: тесты (pierced, stuck,
- *     bounces, walking, resting, digging, age), сеть и бот (splitAt,
- *     splitSend, armY),
+ *     bounces, walking, resting, digging, age, caught, smashed, hitWorm),
+ *     сеть и бот (splitAt, splitSend, armY),
  *     тактика GameScene (launch), бот и тесты (direct);
  *   • землю мимо scene.explode снаряд режет сам (_carve: пролом, крот) —
  *     целыми координатами и с записью в журнал хода, иначе снимок и
@@ -98,7 +98,7 @@ export class Projectile {
 
   /**
    * Подшаг. Порядок правил несущий (и повторён в ai/ballistics.js):
-   * поле магнита, бурение, бумеранг, сплит по сети, доворот самонаводки, бег овцы,
+   * поле магнита, вихрь, трясучка, бурение, бумеранг, сплит по сети, доворот самонаводки, бег овцы,
    * прилипший и лежащий, интегрирование, вылет за мир, высота взвода
    * авиаракеты, боец на отрезке, земля на отрезке, касание земли.
    */
@@ -107,6 +107,9 @@ export class Projectile {
 
     // Поле магнита стоит на месте и тянет (ProjectileMotion._fieldStep)
     if (p.field) { this._fieldStep(dt, p); return; }
+    // Вихрь идёт по земле, трясучка трясёт карту — своим ходом, без полёта
+    if (p.twister) { this._twisterStep(dt, p); return; }
+    if (p.quake) { this._quakeStep(dt, p); return; }
     if (this.digging) { this._digStep(dt); return; }
     if (p.boomerang) { this._boomerangStep(dt, p); return; }
     // Сплит по сети: соперник разделил ракету в этот момент полёта. Или
@@ -172,8 +175,11 @@ export class Projectile {
     // экрана и рвался там.
     const wormHit = this._wormOnSegment(this.x, this.y, nx, ny);
     if (wormHit) {
+      // Истукан бойца не замечает: бьёт и падает дальше (_smash)
+      if (p.smash > 0 && (this.smashed ?? 0) < p.smash) { this._smashAt(wormHit.x, wormHit.y, p, wormHit.w); return; }
       this.x = wormHit.x; this.y = wormHit.y;
       this.direct = true;          // прямое попадание (тактика: сильнее)
+      this.hitWorm = wormHit.w;    // в кого (пузырь запирает именно его)
       this.detonate(wormHit.x, wormHit.y);
       return;
     }
@@ -233,8 +239,13 @@ export class Projectile {
     this.alive = false;
     const mul = this._blastMul(x, y);
     this.scene.blastMul = mul;
+    // Сколько отскоков было до взрыва — для выкрика «Рикошет!» (combat._impact; только вид)
+    this.scene.blastBounces = this.bounces ?? 0;
     let spawned;
-    try { spawned = this.weapon.onDetonate(this.scene, this, x, y); } finally { this.scene.blastMul = 1; }
+    try { spawned = this.weapon.onDetonate(this.scene, this, x, y); } finally {
+      this.scene.blastMul = 1;
+      this.scene.blastBounces = 0;
+    }
     this._cleanupView();
     if (spawned && spawned.length) this.scene.projectiles.push(...spawned);
   }

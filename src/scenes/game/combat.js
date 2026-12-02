@@ -1,7 +1,8 @@
 /**
  * Бой: выстрел активного бойца, взрыв (земля, предметы, монстры, бойцы,
- * отдача), удар бумерангом, деление ракеты, газ, мины, батуты, гибель
- * бойца и кто в ней виноват (lastHit → koCause, журнал KO).
+ * отдача), удар бумерангом, деление ракеты, газ и огонь, мины, батуты,
+ * гибель бойца и кто в ней виноват (lastHit → koCause, журнал KO), комбо
+ * (выкрик, замедление, бонус).
  *
  * Кто зовёт: releaseCharge/digIn/бот/ui/net (fireActiveWorm — при показе
  * чужого хода через net/protocol.applyCommand); weapons/* и entities/* —
@@ -26,11 +27,13 @@ import { koCause } from '../../core/knockouts.js';
 import { Mine } from '../../entities/Mine.js';
 import { Spring } from '../../entities/Spring.js';
 import { GasCloud } from '../../entities/Gas.js';
-import { WEAPONS } from '../../weapons/index.js';
+import { FirePatch } from '../../entities/Fire.js';
+import { WEAPONS, WEAPONS_BY_ID } from '../../weapons/index.js';
 import { captureCommand } from '../../net/protocol.js';
 import { trackStep } from '../../net/server.js';
 import { haptic } from '../../platform/telegram.js';
 import { voice } from '../../audio/Voice.js';
+import { COMBO_CAP, COMBO_COINS } from '../../core/daily.js';
 
 export const Combat = {
   /**
@@ -80,7 +83,10 @@ export const Combat = {
       this.onShot?.(cmd);
       this.net?.sendShot(cmd);
     }
-    this.fx.sound('shot');
+    // Звук выстрела — свой у ствола (weapon.sound): рёв ракеты, бросок,
+    // взмах; '' — у оружия свой звук в fire
+    const snd = this.turn.weapon.sound ?? 'shot';
+    if (snd) this.fx.sound(snd);
     // Иногда стрелок подаёт голос — каждый раз приелось бы за пять ходов.
     // Только украшение: случайность здесь на ход боя не влияет.
     if (Math.random() < 0.3) voice.say('shot', { team: w.team });
@@ -125,7 +131,7 @@ export const Combat = {
       this.explosionLog.push({ x: ix, y: iy, r: cfg.radius });
       this.explosionHistory.push({ x: ix, y: iy, r: cfg.radius });
       this.terrain.destroyCircle(ix, iy, cfg.radius);
-      this.fx.explosion(x, y, cfg.radius);
+      this.fx.explosion(x, y, cfg.radius, cfg.fx);
     } else this._pullFx(x, y, cfg.damageRadius);
     this.rig.shake(220, cfg.shake ?? 0.006);
 
@@ -160,7 +166,7 @@ export const Combat = {
     const ix = Math.round(x), iy = Math.round(y);
     if (cfg.radius > 0) {
       this.terrain.destroyCircle(ix, iy, cfg.radius);
-      this.fx.explosion(x, y, cfg.radius);
+      this.fx.explosion(x, y, cfg.radius, cfg.fx);
     } else this._pullFx(x, y, cfg.damageRadius);
     this.rig.shake(220, cfg.shake ?? 0.006);
     this._blastObjects(x, y, cfg);
@@ -305,18 +311,42 @@ export const Combat = {
 
   /**
    * Попадание должно чувствоваться: мир на миг замирает (стоп-кадр), по
-   * силе удара — выкрик. Двоих-троих разом — «Дуплет!»/«Тройной!».
+   * силе удара — выкрик. Двоих-троих разом — «Дуплет!»/«Тройной!» с
+   * коротким замедлением и бонусом (_combo); попрыгунчик, задевший врага
+   * после отскоков (blastBounces ставит Projectile.detonate), — «Рикошет!».
    */
   _impact(x, y, dmg, foesHit) {
     if (dmg >= 15) {
       this._stop = performance.now() + (dmg >= 45 ? 120 : 70);
       this.rig.punch(dmg >= 45 ? 0.05 : 0.03, 170);
     }
-    if (foesHit >= 3) this.fx.callout(x, y - 50, 'Тройной!', '#ff8ad4', 40);
-    else if (foesHit === 2) this.fx.callout(x, y - 50, 'Дуплет!', '#8ad4ff', 38);
+    if (foesHit >= 3) this._combo('Тройной!', '#ff8ad4', x, y - 50, 40);
+    else if (foesHit === 2) this._combo('Дуплет!', '#8ad4ff', x, y - 50, 38);
+    else if (foesHit && (this.blastBounces ?? 0) >= 2) this._combo('Рикошет!', '#ff6b8a', x, y - 50, 36);
     else if (dmg >= 45) this.fx.callout(x, y - 50, 'Бабах!', '#ffd166', 36);
     if (dmg >= 45 || foesHit >= 2) this.time.delayedCall(120, () => this._grabHighlight(false));
     if (dmg >= 45 || foesHit >= 2) this.clip?.mark(foesHit >= 2 ? 3 : 2);
+  },
+
+  /**
+   * Красивое попадание (комбо): выкрик над местом — он идёт в запись хода,
+   * и зритель увидит его в тот же миг (net/trackRec.js подслушивает
+   * fx.callout), — короткое замедление мира и, если выстрел свой
+   * (_trickLive: не бот, не показ чужого хода, не хотсит), бонусные монеты
+   * в итог боя (battleStats.comboCoins, не больше COMBO_CAP за бой;
+   * начисляются вместе с монетами за бой — в пределах дневного лимита боёв,
+   * Result.onGameOver). Сам замедлением мир не двигает: только dt своей
+   * физики, а итог хода всё равно — снимок.
+   */
+  _combo(text, color, x, y, size = 36) {
+    if (this.replaying || this.fastForward) return;
+    this.fx.callout(x, y, text, color, size);
+    const until = performance.now() + 420;
+    if (!this._slow || this._slow.until < until) this._slow = { until, k: 0.35 };
+    if (!this._trickLive()) return;
+    const bs = this.battleStats;
+    bs.comboCoins = Math.min(COMBO_CAP, (bs.comboCoins ?? 0) + COMBO_COINS);
+    bs.combos = (bs.combos ?? 0) + 1;
   },
 
   /**
@@ -388,18 +418,67 @@ export const Combat = {
     this.fx.sound('thunk');
   },
 
+  /** Горящее пятно перчика (entities/Fire.js): живёт в сцене несколько ходов. */
+  addFire(x, y, cfg, owner = null) {
+    this.fire.push(new FirePatch(this, Math.round(x), Math.round(y), cfg, owner));
+    this.fx.sound('sizzle');
+  },
+
   /**
-   * Конец хода: газ травит тех, кто в облаке. Только у того, кто ходил, —
-   * при показе чужого хода итог приносит снимок.
+   * Огонь у ходящего (GameScene.update, кадр): гаснет без опоры, обжигает
+   * стоящих в нём. При показе чужого хода не зовётся — ожоги приходят
+   * записью и снимком.
+   */
+  _burnStep() {
+    if (!this.fire.length || this.fastForward || this.waitingPeer || this.turn?.state === STATE.OVER) return;
+    // Жжёт только тот, кто ведёт идущий ход: у зрителя в сети (и в дуэли,
+    // пока история собирается) ожог пришёл бы второй раз мимо снимка, а
+    // гибель необратима
+    const net = this.net;
+    if (net?.connected && ((net.isDuel && !net.ready) || (net.recTeam ?? net.myTeam) !== this.turn.currentTeam)) return;
+    // Кто сдвинулся за кадр в этот ход: огонь жжёт вошедшего, а не стоящего
+    // (стоящего — в конце хода, FirePatch.tick). Первый кадр хода — не сдвиг
+    const turn = this.turn.turnNumber;
+    for (const w of this.worms) {
+      const p = w._fireAt;
+      w._fireMoved = Boolean(p) && p.turn === turn && (Math.abs(w.x - p.x) > 0.5 || Math.abs(w.y - p.y) > 0.5);
+      w._fireAt = { x: w.x, y: w.y, turn };
+    }
+    for (const f of this.fire) f.step();
+    if (this.fire.some((f) => !f.alive)) this.fire = this.fire.filter((f) => f.alive);
+  },
+
+  /**
+   * Конец хода: огонь жжёт стоящих в нём и стареет на ход, газ травит тех,
+   * кто в облаке. Только у того, кто ходил, — при показе чужого хода итог
+   * приносит снимок.
    * @returns {boolean} задело ли кого-то (тогда ход ждёт, пока все встанут)
    */
   tickHazards() {
-    if (this.replaying || !this.gas.length) return false;
+    if (this.replaying) return false;
     let hit = 0;
-    for (const g of this.gas) hit += g.tick();
+    if (this.fire.length) {
+      for (const f of this.fire) hit += f.tick();
+      this.fire = this.fire.filter((f) => f.alive);
+    }
+    if (!this.gas.length) return hit > 0;
+    let gassed = 0;
+    for (const g of this.gas) gassed += g.tick();
     this.gas = this.gas.filter((g) => g.alive);
-    if (hit) this.fx.sound('hurt');
-    return hit > 0;
+    if (gassed) this.fx.sound('hurt');
+    return hit + gassed > 0;
+  },
+
+  /**
+   * Бойца сбили не взрывом (рокировка, пузырь): кто — тому и выбывание,
+   * если он потом утонет или разобьётся в этот же ход.
+   */
+  tagHit(w, owner) {
+    if (!w || !owner) return;
+    w.lastHit = {
+      team: owner.team, weapon: this.turn?.weapon?.name ?? '',
+      who: this._whoLabel(owner.team), turn: this.turn?.turnNumber ?? 0,
+    };
   },
 
   /** Поставить мину. Оружие само её не хранит — предмет живёт в сцене. */
@@ -449,6 +528,15 @@ export const Combat = {
         this._trick.kills++;
         if (cause === 'утонул') this._trick.drowns++;
       }
+      // Комбо: сбит своим выстрелом в воду, двое за выстрел
+      const shooter = this.turn.activeWorm;
+      if (shooter && worm.team !== shooter.team && this.turn.state !== STATE.AIM) {
+        const y = Math.min(worm.centerY, (CFG.WATER_Y ?? worm.centerY) - 10) - 70;
+        this._shotKills = (this._shotTurn === this.turn.turnNumber ? this._shotKills : 0) + 1;
+        this._shotTurn = this.turn.turnNumber;
+        if (this._shotKills === 2) this._combo('Двоих разом!', '#ff8ad4', worm.x, y, 40);
+        else if (cause === 'утонул') this._combo('Купание!', '#8ad4ff', worm.x, y, 38);
+      }
     }
     // Добивание — главное событие хода: мир замирает на полсекунды. Решающее
     // (команда выбита) — дольше, с наездом камеры и выкриком
@@ -491,6 +579,14 @@ export const Combat = {
   _noteHit(w, cause) {
     if (cause === 'падение') return;
     const turn = this.turn.turnNumber;
+    // Ожог перчика (entities/Fire.js): виноват поджёгший, оружие — перчик
+    if (this._burnBy) {
+      const o = this._burnBy.owner;
+      w.lastHit = o
+        ? { team: o.team, weapon: WEAPONS_BY_ID.pepper?.name ?? '', who: this._whoLabel(o.team), turn }
+        : { team: -1, weapon: 'взрыв', who: null, turn };
+      return;
+    }
     const by = this._blastBy;
     if (cause === 'кактус' || by === 'env' || (!by && !this.turn.activeWorm)) {
       w.lastHit = { team: -1, weapon: cause === 'кактус' ? 'кактус' : 'взрыв', who: null, turn };

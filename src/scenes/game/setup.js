@@ -199,7 +199,7 @@ export const Setup = {
     this.netStatusColor = undefined;
     this.myTurns = 0;            // своих ходов — для звёзд испытаний
     // Счётчики боя для ежедневных заданий: только за свою команду
-    this.battleStats = { hits: 0, damage: 0, kills: 0, hooks: 0, crates: 0, grenadeHits: 0 };
+    this.battleStats = { hits: 0, damage: 0, kills: 0, hooks: 0, crates: 0, grenadeHits: 0, combos: 0, comboCoins: 0 };
     // Достижения: открытые за бой (для экрана итога), трюк текущего своего
     // выстрела, досталось ли своим за бой и здоровье на старте
     this.achGot = [];
@@ -226,6 +226,7 @@ export const Setup = {
     this.mines = [];
     this.springs = [];
     this.gas = [];
+    this.fire = [];
     this.monsters = [];
     this.followTarget = null;
     this.moveInput = {

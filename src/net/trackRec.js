@@ -37,7 +37,7 @@ import { TRACK_V, TRACK_STEP, TrackWriter, WF, HANG_SHIFT, HANGS, ST, POSES, sam
 
 /** Что подслушивается: цель → методы. Тот же список — белый для показа (trackPlay.js). */
 export const TAPS = {
-  fx: ['explosion', 'debris', 'shockwave', 'dust', 'sound', 'warp', 'splash', 'damageNumber', 'pickup', 'callout', 'banner'],
+  fx: ['explosion', 'debris', 'shockwave', 'dust', 'sound', 'warp', 'splash', 'damageNumber', 'pickup', 'callout', 'banner', 'flare'],
   rig: ['shake', 'punch'],
   terrain: ['destroyCircle'],
   props: ['hit'],
@@ -216,6 +216,7 @@ export class TrackRecorder {
     add(s.crates, 'c');
     add(s.springs, 's');
     add(s.gas, 'g');
+    add(s.fire, 'f');
     const t = s.turn;
     const h = [
       Math.round((s.aimAngle ?? 0) * 1000), s.charging ? Math.round((s.charge ?? 0) * 100) : 0,
@@ -234,7 +235,7 @@ export class TrackRecorder {
     const flags = (o.facing > 0 ? WF.RIGHT : 0) | (o.grounded ? WF.GROUND : 0) | WF.ALIVE
       | (o.parachuting ? WF.CHUTE : 0) | (o.guard ? WF.GUARD : 0) | (o.frozen ? WF.FROZEN : 0)
       | (o.marker?.visible ? WF.MARKER : 0) | (o.held?.visible ? WF.HELD : 0) | (o.zip ? WF.ZIP : 0)
-      | (hang << HANG_SHIFT);
+      | (hang << HANG_SHIFT) | (o.bubble ? WF.BUBBLE : 0);
     // Поза — анимация вида, без листа скина (у зрителя он может быть другим)
     const a = String(o.anim ?? '');
     const anim = a ? `worm_${o.smiley && a.startsWith(`${o.sheet}_`) ? a.slice(o.sheet.length + 1) : a.replace(/^worm_/, '')}` : null;
@@ -256,7 +257,7 @@ export class TrackRecorder {
       v.g = o.landed ? 1 : 0;
     } else if (kind === 's') {
       v.a = o.uses ?? 0;
-    } else if (kind === 'g') {
+    } else if (kind === 'g' || kind === 'f') {
       v.a = o.turns ?? 0;
     }
     return v;
@@ -266,8 +267,9 @@ export class TrackRecorder {
     const owner = this.scene.worms.indexOf(o.owner);
     if (kind === 'p') return ['p', o.weapon?.id ?? '', owner];
     if (kind === 'm') return ['m', o.weapon?.id ?? 'mine', owner, o.magnetic ? 1 : 0];
-    if (kind === 'c') return ['c', o.kind, o.weaponIndex ?? -1, o.rarity ?? ''];
+    if (kind === 'c') return ['c', o.kind, o.weaponIndex ?? -1, o.rarity ?? '', o.extraIndex ?? -1];
     if (kind === 's') return ['s', o.launch ? Math.round(o.launch.vx) : 0, o.launch ? Math.round(o.launch.vy) : 0, o.launch ? 1 : 0];
+    if (kind === 'f') return ['f', o.r, o.turns, o.dmg, owner];
     return ['g', o.r, o.turns, o.dmg, owner];
   }
 

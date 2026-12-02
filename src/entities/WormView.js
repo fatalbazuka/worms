@@ -233,6 +233,8 @@ export const WormView = {
 
   /** Гибель (kill), до сцены: трос, крюк, оружие в руках и стрелка хода пропадают. */
   _dropGear() {
+    this.bubbleView?.destroy();
+    this.bubbleView = null;
     this.rope?.destroy();
     this.rope = null;
     this.hookTip?.destroy();
@@ -273,6 +275,29 @@ export const WormView = {
       duration: 400,
       onComplete: remove,
     });
+  },
+
+  /**
+   * Пузырь вокруг бойца (Worm.bubble; у зрителя — бит записи WF.BUBBLE):
+   * прозрачный шар с бликом, чуть дышит. Нет пузыря — картинку долой.
+   */
+  _syncBubble(rx, ry) {
+    if (!this.bubble || !this.alive) {
+      if (this.bubbleView) { this.bubbleView.destroy(); this.bubbleView = null; }
+      return;
+    }
+    const s = this.scene;
+    if (!this.bubbleView) {
+      const g = s.add.graphics();
+      g.fillStyle(0x9fe3ff, 0.18).fillCircle(0, 0, 26);
+      g.lineStyle(3, 0xe8fbff, 0.9).strokeCircle(0, 0, 26);
+      g.lineStyle(2, 0xb8f0ff, 0.6).strokeCircle(0, 0, 22);
+      g.fillStyle(0xffffff, 0.85).fillEllipse(-10, -13, 10, 6);
+      g.fillStyle(0xffffff, 0.6).fillCircle(11, 12, 2.5);
+      this.bubbleView = s.rig.world(g.setDepth(DEPTH.WORM + 1));
+    }
+    const k = 1 + Math.sin(s.time.now / 140) * 0.05;
+    this.bubbleView.setPosition(rx, ry - CFG.WORM_H / 2).setScale(k, 2 - k);
   },
 
   /** Надгробие на месте гибели — если под ним осталась земля. */
@@ -400,6 +425,7 @@ export const WormView = {
     this.barGhost.setPosition(rx - HP_BAR_W / 2, by);
     this.barGhost.width = HP_BAR_W * (this.shownHealth / CFG.MAX_HEALTH);
     this._trail();
+    this._syncBubble(rx, ry);
 
     if (this.marker.visible) {
       const bob = Math.sin(this.scene.time.now / 220) * 4;

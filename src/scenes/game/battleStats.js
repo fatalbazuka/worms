@@ -92,11 +92,17 @@ export const BattleStats = {
     // царапины» — только свои
     this._noteHit(w, cause);
     if (this.replaying) return;
+    // Задели врага не взрывом (бита, вихрь, вантуз…) — это не промах: над стрелком не смеются
+    if (this._turnShot && w.team !== this._turnShot.team && cause !== 'падение') this._turnShot.hits++;
     if (w.team === this.myTeamIndex) this._myHurt = true;
     else if (this._trickLive()) {
       const t = this._trick;
       t.hit.add(w);
-      if (!t.targeted && isLongShot(Math.hypot(w.x - t.x, w.centerY - t.y), CFG.WORLD_W, CFG.WORLD_H)) t.far = true;
+      if (!t.far && !t.targeted && isLongShot(Math.hypot(w.x - t.x, w.centerY - t.y), CFG.WORLD_W, CFG.WORLD_H)) {
+        t.far = true;
+        // Дальний выстрел — комбо: выкрик, замедление, бонус (combat._combo)
+        this._combo?.('Через полкарты!', '#ffd166', w.x, w.centerY - 70, 36);
+      }
     }
   },
 

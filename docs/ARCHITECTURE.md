@@ -58,15 +58,15 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | core/TurnManager.js | очередь ходов: `STATE` AIM → FLYING → RESOLVE → (OVER); таймер, ветер, победа |
 | entities/Worm.js + WormView.js | боец: состояние, пиксельная коллизия, падение; картинка |
 | entities/Projectile.js + ProjectileMotion.js + ProjectileView.js | снаряд: подшаги, отскок, фитиль; вид |
-| entities/Mine, Spring, Crate, Gas, Props, Monster, Affixes | мины, батут, ящики, газ, укрытия, монстры, аффиксы мест |
+| entities/Mine, Spring, Crate, Gas, Fire, Props, Monster, Affixes | мины, батут, ящики (и двойные), газ, огонь перчика, укрытия, монстры, аффиксы мест |
 | weapons/index.js | реестр `WEAPONS` (индекс = номер в сети, только дописывать) |
-| weapons/base, instant, placed, special, targeted | классы оружия (Weapon.js реэкспортирует их) |
+| weapons/base, instant, placed, special, targeted | классы оружия (Weapon.js реэкспортирует их); вихрь, пузырь, трясучка, истукан — ещё ProjectileMotion и Worm |
 
 ### Правила, кампании, бот
 | Файл | Роль |
 |---|---|
 | core/match.js | описание партии: режим, стороны, правила, задача |
-| core/{achievements,daily,levels,skins,cosmetics,dailytower,nextgoal,knockouts,emotes,loadout,biomes}.js | правила меты без хранилищ (хранят platform/*) |
+| core/{achievements,daily,levels,skins,cosmetics,dailytower,nextgoal,knockouts,emotes,loadout,biomes}.js | правила меты без хранилищ (хранят platform/*); loadout — арсенал боя |
 | core/puzzles.js, campaign/puzzleSet.js | «Задачи дня»: выбор по дню, цель, попытки, монеты, серия; набор позиций (генерирует tools/puzzles.mjs) |
 | core/assets.js, sprite-meta.js | манифест картинок; sprite-meta генерирует tools/build_assets.py |
 | campaign/missions.js | «Компостная куча» (широкие карты) |

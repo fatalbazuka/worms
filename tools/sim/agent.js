@@ -35,7 +35,7 @@ window.__simRealNow = realNow;
 const g = window.__WORMS__;
 g.loop.sleep();
 
-const [{ Bot, BOT_LEVELS }, { Worm }, { WEAPONS, BOMBLET, AIR_MISSILE, SPLITLET }, { CFG }, M, { STATE }] = await Promise.all([
+const [{ Bot, BOT_LEVELS }, { Worm }, { WEAPONS, BOMBLET, AIR_MISSILE, SPLITLET, STATUE }, { CFG }, M, { STATE }] = await Promise.all([
   import('/src/ai/Bot.js'),
   import('/src/entities/Worm.js'),
   import('/src/weapons/index.js'),
@@ -109,7 +109,11 @@ const BLAST_OWNER = new Map(WEAPONS.map((w) => [w.explosion, w.id]));
 BLAST_OWNER.set(BOMBLET.explosion, 'cluster');
 BLAST_OWNER.set(AIR_MISSILE.explosion, 'airstrike');
 BLAST_OWNER.set(SPLITLET.explosion, 'mortar');
-const CAUSE_OWNER = { 'бита': 'bat', 'бумеранг': 'boomerang' };
+BLAST_OWNER.set(STATUE.explosion, 'statue');
+const CAUSE_OWNER = {
+  'бита': 'bat', 'бумеранг': 'boomerang', 'апперкот': 'uppercut', 'огонь': 'pepper', 'вихрь': 'twister',
+  'пузырь': 'bubble', 'вантуз': 'plunger', 'тряска': 'quake',
+};
 const newStat = () => ({ shots: 0, hitTurns: 0, foeDamage: 0, selfDamage: 0, kills: 0 });
 
 const origDamage = Worm.prototype.damage;

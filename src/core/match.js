@@ -27,6 +27,7 @@ import { isTowerRoom } from '../net/rooms.js';
  *   rules     — { turnTime, hook (тросов за ход), walk (запас шагов),
  *               tactics, crateChance, bounce, roll, flood: { after, step,
  *               death? } | null, wind, windRange, ammo, enemyAmmo, only, loadout,
+ *               arsenal (версия правил арсенала и ящиков, core/loadout.js),
  *               gravity, hookRange, groundFriction, liquid } — часть полей
  *               дописывает вид башни (shapes.js TOWER_VARIANTS);
  *   seed, shape ('tower', 'island'…), variant (вид башни), biome;
@@ -114,8 +115,11 @@ export function towerMatch(botLevel = null) {
     // тесно); в дуэлях — с правил 6, начатые раньше — 260 (net/duel.js)
     // climb — ступеньки между этажами (towerLayouts.js addSteps): кто внизу,
     // забирается легче, а сидящий наверху меньше выигрывает
+    // crateChance 0.45 (было 0.3) — с COMPAT 5: ящиков больше, в них новое
+    // оружие и двойные (правила арсенала 2, core/loadout.js arsenalOf); в
+    // дуэлях — с правил 7, начатые раньше — 0.3 и прежний арсенал (net/duel.js)
     rules: {
-      turnTime: 25, hook: 2, walk: 440, tactics: true, crateChance: 0.3, bounce: 0.5, roll: 0.7,
+      turnTime: 25, hook: 2, walk: 440, tactics: true, crateChance: 0.45, bounce: 0.5, roll: 0.7,
       flood: { after: 8, step: 85 }, climb: true,
     },
   };

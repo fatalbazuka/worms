@@ -1,5 +1,6 @@
 import { CFG, DEPTH } from '../config.js';
 import { has, fitScale } from '../core/assets.js';
+import { font } from '../ui/theme.js';
 
 /**
  * Ящик, сброшенный на карту.
@@ -9,17 +10,23 @@ import { has, fitScale } from '../core/assets.js';
  * Взрыв рядом ящик уничтожает — иначе он вечно висел бы над воронкой.
  *
  * Типы:
- *   weapon — даёт патроны случайного оружия с конечным запасом;
+ *   weapon — даёт патроны случайного оружия с конечным запасом (двойной —
+ *            два разных оружия, extraIndex);
  *   health — лечит.
  */
 export class Crate {
-  /** weaponIndex — что внутри оружейного ящика (решено при сбросе); rarity — его цвет. */
-  constructor(scene, x, kind, weaponIndex = null, rarity = null) {
+  /**
+   * weaponIndex — что внутри оружейного ящика (решено при сбросе); rarity —
+   * его цвет; extraIndex — второе оружие двойного ящика (game/crates.js,
+   * правила арсенала 2) или null.
+   */
+  constructor(scene, x, kind, weaponIndex = null, rarity = null, extraIndex = null) {
     this.scene = scene;
     this.terrain = scene.terrain;
     this.kind = kind;
     this.weaponIndex = weaponIndex;
     this.rarity = rarity;
+    this.extraIndex = extraIndex;
     this.x = x;
     this.y = -40;
     this.vy = CFG.CRATE_FALL_SPEED;
@@ -58,6 +65,12 @@ export class Crate {
       this.frame.lineStyle(3, rc, 1).strokeRoundedRect(-fw / 2, -fh, fw, fh, 7);
       this.frame.fillStyle(rc, 1).fillCircle(0, -fh - 2, 5).lineStyle(2, 0x1a1410, 0.9).strokeCircle(0, -fh - 2, 5);
       this.frame.setPosition(x, this.y + 4);
+    }
+
+    // Двойной ящик: «×2» на боку — внутри два разных оружия
+    if (extraIndex != null) {
+      this.badge = s.rig.world(s.add.text(x, this.y, '×2', font(15, 800, '#ffe27a'))
+        .setOrigin(0.5, 1).setStroke('#1a1410', 4).setDepth(DEPTH.WORM + 1));
     }
 
     const chute = has(s, 'shot_chute') ? 'shot_chute' : 'crate_chute';
@@ -106,6 +119,7 @@ export class Crate {
     this.view.setPosition(Math.round(this.x), Math.round(this.y));
     this.glow?.setPosition(Math.round(this.x), Math.round(this.y) - this.h / 2);
     this.frame?.setPosition(Math.round(this.x), Math.round(this.y) + 4);
+    this.badge?.setPosition(Math.round(this.x) + this.w / 2, Math.round(this.y) - this.h + 4);
     if (this.chute) this.chute.setPosition(Math.round(this.x), Math.round(this.y) - this.h);
   }
 
@@ -130,6 +144,7 @@ export class Crate {
     this.glowTween?.remove();
     this.glow?.destroy();
     this.frame?.destroy();
+    this.badge?.destroy();
     if (this.chute) this.chute.destroy();
   }
 }
