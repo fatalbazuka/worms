@@ -19,6 +19,7 @@ import { loadProgress, markDone } from '../../campaign/missions.js';
 import { FIRST_CLEAR_COINS, TASK_BY_ID } from '../../core/daily.js';
 import { battleXp } from '../../core/levels.js';
 import { ascentMatch, challengeMatch, rookieMatch } from '../../core/match.js';
+import { tr } from '../../i18n/index.js';
 import { inviteToChess } from '../../net/invite.js';
 import { turnTimeLabel } from '../../net/duelTime.js';
 import { isCasualRoom, isTournamentRoom } from '../../net/rooms.js';
@@ -207,7 +208,8 @@ export const Result = {
       if (earned) parts.push(`+${earned} монет${firstCoins ? ' (первое прохождение)' : ''}`);
       if (daily?.done.length) {
         parts.push(daily.done.length === 1
-          ? `задание выполнено: ${TASK_BY_ID[daily.done[0]].text.toLowerCase()}`
+          // Название задания — перевести до toLowerCase: ключ en.js — с заглавной
+          ? `задание выполнено: ${tr(TASK_BY_ID[daily.done[0]].text).toLowerCase()}`
           : `выполнено заданий: ${daily.done.length}`);
       }
       const line = this.rig.ui(this.add.text(CFG.VIEW_W / 2, CFG.VIEW_H / 2 - 96, parts.join(' · '),
