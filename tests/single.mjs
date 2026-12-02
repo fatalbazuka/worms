@@ -737,6 +737,48 @@ check('башня дня собирается: зерно от даты, баш�
   daily.mode === 'daily' && daily.seed && daily.shape === 'tower' && daily.monsters === 3 && daily.bots === 'fighter',
   JSON.stringify(daily));
 
+// «Задачи дня»: из меню — вводная и бой; позиция задачи на своих местах,
+// решение из набора решает, попытка и монеты — в сохранении, «Дальше»
+await page.evaluate(() => {
+  localStorage.removeItem('worms.puzzles.v1');
+  window.__WORMS__.scene.getScene('Game').toMenu();
+});
+await menuReady();
+await page.evaluate(() => window.__WORMS__.scene.getScene('Menu').showPuzzles());
+const pzCards = await page.evaluate(() => ['pz-0', 'pz-1', 'pz-2'].filter((k) => window.__WORMS__.scene.getScene('Menu').buttons[k]));
+await menuTap('pz-0');
+await menuTap('start');
+await gameReady();
+const pzStart = await page.evaluate(async () => {
+  const { puzzlesOfDay } = await import('/src/core/puzzles.js');
+  const s = window.__WORMS__.scene.getScene('Game');
+  const p = puzzlesOfDay(s.match.puzzle.day)[0];
+  const placed = s.worms.every((w, i) => Math.abs(w.x - p.worms[i][1]) < 2 && w.health === p.worms[i][3]);
+  return { mode: s.match.mode, id: s.match.puzzle.id === p.id, placed, wind: s.wind === p.wind, sling: s.sling, walk: s.walkPerTurn, sol: p.sol };
+});
+await page.waitForFunction(() => window.__WORMS__.scene.getScene('Game').canPlayerAct(), null, { timeout: 40000 });
+const pzCoins0 = await page.evaluate(() => JSON.parse(localStorage.getItem('worms.daily.v1') ?? '{}').coins ?? 0);
+await page.evaluate(async (sol) => {
+  const { WEAPONS } = await import('/src/weapons/index.js');
+  const s = window.__WORMS__.scene.getScene('Game');
+  s.turn.setWeaponIndex(WEAPONS.findIndex((w) => w.id === sol.w));
+  s.fireActiveWorm(sol.vx, sol.vy);
+}, pzStart.sol);
+await page.waitForFunction(() => window.__WORMS__.scene.getScene('Game').gameOverUi, null, { timeout: 60000 });
+await page.waitForTimeout(700);
+const pzEnd = await page.evaluate(() => {
+  const s = window.__WORMS__.scene.getScene('Game');
+  const st = JSON.parse(localStorage.getItem('worms.puzzles.v1') ?? '{}');
+  const day = Object.values(st.days ?? {})[0] ?? [];
+  return { r: s._pzResult, rec: day[0], coins: JSON.parse(localStorage.getItem('worms.daily.v1') ?? '{}').coins ?? 0, next: Boolean(s.overButtons?.next) };
+});
+check('задачи дня: три карточки, задача — на своих местах, без шагов и троса, рогатка',
+  pzCards.length === 3 && pzStart.mode === 'puzzle' && pzStart.id && pzStart.placed && pzStart.wind && pzStart.sling && pzStart.walk === 0,
+  JSON.stringify({ pzCards, ...pzStart, sol: undefined }));
+check('задачи дня: решение из набора решает, попытка и монеты записаны, есть «Дальше»',
+  pzEnd.r?.ok && pzEnd.r.counted && pzEnd.rec?.t === 1 && pzEnd.rec.s === 1 && pzEnd.coins > pzCoins0 && pzEnd.next,
+  JSON.stringify(pzEnd));
+
 await page.evaluate(async () => {
   localStorage.removeItem('worms.ascent.v1');
   const { ascentMatch } = await import('/src/core/match.js');

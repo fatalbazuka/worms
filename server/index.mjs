@@ -15,7 +15,7 @@
  *   router.mjs — таблица маршрутов и лимиты; routes/*.mjs — сами маршруты
  *   (полный список с телами и лимитами — в шапке каждого файла):
  *     account (вход, профиль, сохранения, события), rating (топ, сезон,
- *     лента, итог боя, «Башня дня»), social (друзья, вызовы), duels,
+ *     лента, итог боя, «Башня дня», «Задачи дня»), social (друзья, вызовы), duels,
  *     tournaments, shop (магазин, звёзды, промокоды, медиа), admin;
  *   ticker.mjs — что сервер делает сам раз в 30 секунд.
  * Не JSON и мимо таблицы: POST /api/bot/webhook (секрет в заголовке, до
@@ -57,7 +57,8 @@
  *
  * Зеркала клиента (образ сервера собирается без src/): lib/elo.js ↔
  * src/platform/player.js, lib/rooms.js ↔ src/net/rooms.js, SKIN_IDS ↔
- * src/core/skins.js, dailySeed ↔ src/core/match.js — сверяются тестами;
+ * src/core/skins.js, dailySeed ↔ src/core/match.js, lib/puzzles.js ↔
+ * src/core/puzzles.js (задачи дня) — сверяются тестами;
  * без сверки: seasons.LEAGUES ↔ src/platform/league.js, DUEL_WEAPONS
  * (bot/duellog.mjs) ↔ src/weapons, bootlog.STAGES, saves.SAVE_KEYS ↔ ключи
  * localStorage, duels.RULES ↔ src/net/duel.js.
@@ -76,6 +77,7 @@ import { createBootLog } from './bootlog.mjs';
 import { createReports, SERVER_VERSION } from './reports.mjs';
 import { createShop, SKIN_NAMES } from './shop.mjs';
 import { createDailyTower } from './dailytower.mjs';
+import { createPuzzles } from './puzzles.mjs';
 import { createSaves } from './saves.mjs';
 import { createAdmin } from './admin.mjs';
 import { createMedia } from './media.mjs';
@@ -147,6 +149,7 @@ export function createApp({
   const promos = createPromos({ db, now });
   const saves = createSaves({ db, now });
   const daily = createDailyTower({ db, players, dayOf: () => analytics.dayOf(), now });
+  const puzzles = createPuzzles({ db, dayOf: () => analytics.dayOf(), now });
   const admin = createAdmin({ db, players, analytics, tournaments, shop, saves, api, now, log });
   // Дуэли заводятся ниже (им нужны друзья, а друзьям — бот): боту — ссылка
   let groups = null;
@@ -194,7 +197,7 @@ export function createApp({
   const hookSecret = botToken ? webhookSecret(botToken, secret) : '';
 
   const app = {
-    db, api, bot, players, tournaments, analytics, bootlog, reports, shop, promos, saves, daily, admin, media, weekly,
+    db, api, bot, players, tournaments, analytics, bootlog, reports, shop, promos, saves, daily, puzzles, admin, media, weekly,
     friends, seasons, social, duels, simbots, auth, matches, limits, log, groups,
   };
   const dispatch = createRouter([

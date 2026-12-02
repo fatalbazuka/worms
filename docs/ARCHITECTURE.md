@@ -36,14 +36,16 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 **menu/**: `widgets` (кнопки, вкладки, плашки, кегль `fz`/`tMin` — общие кирпичи), `root` (главная «Играть»: простая — боец, «Дуэль · Бот · Лобби» и «ИГРАТЬ»; расширенная — шапка и карточки режимов),
 `duels` (дуэли по переписке), `online` (лобби и бой вживую), `party` («Лобби» на 3–4), `rating` (топ, турниры),
 `season` (сезон и лента), `progress` (уровень, «Дорога наград», достижения), `shop` (скины,
-коробки, украшения), `modes` (режимы, «Подъём», испытания, «Башня дня»), `account` (профиль
+коробки, украшения), `modes` (режимы, «Подъём», испытания, «Башня дня»), `puzzles` («Задачи дня»:
+три задачи, таблица дня, вводная), `account` (профиль
 и окна), `legacy` (экраны только для тестов), `format` (склонения и подписи).
 
 **game/**: `setup` (шаги `create()`), `world` (биом, фон, вода), `spawn` (расстановка от зерна),
 `teams` (кто есть кто), `turn` (ход, ветер, победа, монстры), `combat` (выстрел, взрыв, урон),
 `tactics` (трос, «Окопаться»), `crates` (ящики), `input` (клавиши, ходьба), `camera`,
 `net` (онлайн-комната), `track` (запись своего хода и показ чужого по записи), `duelUi` (дуэль на стороне сцены), `result` (конец боя), `rewards`
-(строки наград), `battleStats` (статистика для достижений), `emotes`, `share` (сторис и клипы).
+(строки наград), `battleStats` (статистика для достижений), `emotes`, `share` (сторис и клипы),
+`puzzle` («Задача дня»: цель, подсказки, показ решения, свой итог).
 
 ### Симуляция боя (детерминированная)
 | Файл | Роль |
@@ -65,6 +67,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 |---|---|
 | core/match.js | описание партии: режим, стороны, правила, задача |
 | core/{achievements,daily,levels,skins,cosmetics,dailytower,nextgoal,knockouts,emotes,loadout,biomes}.js | правила меты без хранилищ (хранят platform/*) |
+| core/puzzles.js, campaign/puzzleSet.js | «Задачи дня»: выбор по дню, цель, попытки, монеты, серия; набор позиций (генерирует tools/puzzles.mjs) |
 | core/assets.js, sprite-meta.js | манифест картинок; sprite-meta генерирует tools/build_assets.py |
 | campaign/missions.js | «Компостная куча» (широкие карты) |
 | campaign/ascent.js | «Подъём»: 20 боёв на башне, 4 главы, боссы |
@@ -110,7 +113,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | platform/player.js | кто играет: личность из initData или аккаунт сайта |
 | platform/store.js | общий шаблон хранилищ: прочитать, записать, свести с облаком |
 | platform/cloud.js, sync.js | облако Telegram и копия на сервере; свод всех хранилищ |
-| platform/{achievements,ascent,challenges,cosmetics,daily,dailytower,levels,skins}.js | хранилища прогресса `worms.*.vN` |
+| platform/{achievements,ascent,challenges,cosmetics,daily,dailytower,levels,puzzles,skins}.js | хранилища прогресса `worms.*.vN` |
 | platform/device.js | интерфейс для мыши или для пальцев |
 | platform/menu.js | главная простая или расширенная, режим «ИГРАТЬ» (`worms.menu.v1`) |
 | platform/story.js, clip.js | сторис и клипы |
@@ -136,6 +139,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | seasons.mjs, social.mjs, friends.mjs | сезоны, лиги и лента, друзья и вызовы |
 | shop.mjs, promo.mjs, saves.mjs, media.mjs | магазин за звёзды, промокоды, прогресс, картинки для сторис |
 | dailytower.mjs | «Башня дня» |
+| puzzles.mjs, lib/puzzles.js, lib/puzzleIds.js | «Задачи дня»: таблица дня; какие задачи сегодня (зеркало core/puzzles.js) |
 | simbots.mjs | игроки-боты, пока живых мало |
 | analytics.mjs, bootlog.mjs, admin.mjs | статистика и напоминания, журнал запусков, данные админки (admin/index.html) |
 | bot.mjs + bot/*.mjs, tgapi.mjs | Telegram-бот: вебхук, команды, инлайн-вызовы, оплата, тексты; клиент Bot API |
@@ -148,7 +152,8 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
   `server`, `api`, `weapons`. В Chromium: `smoke` (игровой цикл), `desktop` (мышь и клавиатура),
   `single` (меню и бот), `net` и `lobby` (два браузера), `party` (три браузера, «Лобби»), `tower`, `supabase`, `telegram` и `tgapp`
   (поддельный Telegram), `duel` (дуэли по переписке). Общие хелперы — tests/browser.mjs.
-* **tools/** — `passability.mjs` (проходимость башен и «Островков»), `sim/` (бои ботов, кривая «Подъёма»,
+* **tools/** — `passability.mjs` (проходимость башен и «Островков»), `puzzles.mjs` + `puzzleAgent.js`
+  (набор «Задач дня»: сборка и проверка решаемости настоящей сценой), `sim/` (бои ботов, кривая «Подъёма»,
   замеры, общий harness), `build.mjs` (dist/ без Docker), `build_*.py` (сборка ассетов),
   `ads/`, `record_promo.mjs`, `store_shots.mjs` (материалы для каталогов).
 * **deploy/** — nginx, Caddy, systemd-юнит, `40-worms-env.sh`, `agent-prompt.md` (бриф агенту

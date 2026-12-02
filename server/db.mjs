@@ -28,6 +28,7 @@
  *   payment      charge_id* — платёж звёздами: purpose donate|tour|shop, ref, refunded_at
  *   bonus        подарки (коробки, монеты, скин): reason ref-host|ref-guest|admin|promo|league|season|chat-chest
  *   event        статистика (open, battle, step) по дням; daily_tower — «Башня дня»
+ *   puzzle_day   day*+player_id*+n* — «Задачи дня»: puzzle (id), tries, solved
  *   save_kv      player_id*+key* — прогресс игры строкой JSON (server/saves.mjs)
  *   promo, promo_use (code*, player_id*) — промокоды
  *   duel, duel_turn (duel_id*, n*) — дуэли по переписке (server/duels.mjs); duel.turn_ms — срок хода;
@@ -547,6 +548,20 @@ const MIGRATIONS = [
   alter table duel add column chat_card text;
   alter table duel add column chat_posted integer;
   create index if not exists duel_chat on duel (chat_id, finished_at);
+  `,
+  // 31: «Задачи дня» (server/puzzles.mjs): по каждой задаче дня (n — 0..2,
+  // лёгкая, средняя, трудная) — сколько зачётных попыток и решена ли
+  `
+  create table puzzle_day (
+    day        text not null,
+    player_id  text not null references player (id) on delete cascade,
+    n          integer not null,
+    puzzle     text not null,
+    tries      integer not null,
+    solved     integer not null,
+    created_at integer not null,
+    primary key (day, player_id, n)
+  );
   `,
 ];
 

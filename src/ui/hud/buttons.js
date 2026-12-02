@@ -79,7 +79,10 @@ export const buttons = {
     // Ходьба — стик под левым большим пальцем вместо двух мелких стрелок
     const SR = CFG.STICK_R;
     const stickCx = lx + SR + 6, stickCy = H - 22 - SR;
-    this._buildStick(0, stickCy - SR - 10, lx2 + B + 10, H - (stickCy - SR - 10), stickCx, stickCy);
+    // Ни шагу («Задача дня», rules.still): ни стика, ни прыжка, ни плашки
+    // тросов — только рогатка. Пустые места: Hud.update и Coach их обходят
+    const still = this.scene.walkPerTurn === 0;
+    if (!still) this._buildStick(0, stickCy - SR - 10, lx2 + B + 10, H - (stickCy - SR - 10), stickCx, stickCy);
     // Кнопочная схема (выбор в меню): справа от стрелок — угол ▲▼, в углу
     // «Огонь», прыжок по диагонали от него, как в прежней раскладке
     const withButtons = !this.scene.slingAim;
@@ -88,7 +91,7 @@ export const buttons = {
     const dj = (FR + gap + JR) * 0.7071;
     const jumpCx = withButtons ? Math.round(fireCx - dj) : W - 24 - JR;
     const jumpCy = withButtons ? Math.round(fireCy - dj) : H - 24 - JR;
-    this._holdRound(jumpCx, jumpCy, JR, 'jump', 'jumpQueued');
+    if (!still) this._holdRound(jumpCx, jumpCy, JR, 'jump', 'jumpQueued');
     this.serviceEnd = lx2 + B;
     if (!withButtons) this._buildSlingPad(W, jumpCy - JR);
 
@@ -97,13 +100,15 @@ export const buttons = {
     // там её не замечали
     const s = this.scene;
     const pw = B * 2 + gap, ph = 52, py = stickCy - SR - 14 - ph;
-    ensureButton(s, `ui-hooks-${pw}x${ph}`, pw, ph, 'flat');
-    this.hookPlate = this.fix(s.add.image(lx + pw / 2, py + ph / 2, `ui-hooks-${pw}x${ph}`));
-    this.fix(s.add.text(lx + 16, py + ph / 2, 'ТРОС', font(20, 800)).setOrigin(0, 0.5), DEPTH.HUD + 1);
-    this.hookGfx = this.fix(s.add.graphics(), DEPTH.HUD + 1);
-    this.hookX = lx + pw - 14;
-    this.hookY = py + ph / 2;
-    this.uiRects.push({ x: lx, y: py, w: pw, h: ph });
+    if (s.hookPerTurn > 0) {
+      ensureButton(s, `ui-hooks-${pw}x${ph}`, pw, ph, 'flat');
+      this.hookPlate = this.fix(s.add.image(lx + pw / 2, py + ph / 2, `ui-hooks-${pw}x${ph}`));
+      this.fix(s.add.text(lx + 16, py + ph / 2, 'ТРОС', font(20, 800)).setOrigin(0, 0.5), DEPTH.HUD + 1);
+      this.hookGfx = this.fix(s.add.graphics(), DEPTH.HUD + 1);
+      this.hookX = lx + pw - 14;
+      this.hookY = py + ph / 2;
+      this.uiRects.push({ x: lx, y: py, w: pw, h: ph });
+    }
     this.buttons = {
       left: { x: lx + B / 2, y: rowLow + B / 2 },
       right: { x: lx2 + B / 2, y: rowLow + B / 2 },

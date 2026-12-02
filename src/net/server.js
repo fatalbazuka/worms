@@ -24,7 +24,7 @@ import { mustUpdate } from '../platform/update.js';
  *
  * Соглашения об ошибках (переименовывать нельзя — у функций много импортёров):
  *   • то, что нужно экрану и без чего игра живёт (fetchSave, fetchShop,
- *     fetchDailyTower, submitDailyTower, uploadMedia, prepare*Challenge,
+ *     fetchDailyTower, submitDailyTower, fetchPuzzles, submitPuzzle, uploadMedia, prepare*Challenge,
  *     syncMe, knockRoom, fetchDuels, telegramLogin), — null без входа и
  *     при любой ошибке; fetchFriends без входа — пустой список;
  *   • reportResult — null без входа, {status:'error'} при ошибке;
@@ -269,6 +269,18 @@ export async function fetchDailyTower() {
 export async function submitDailyTower(run) {
   if (!token) return null;
   try { return await call('POST', '/daily-tower', run); } catch { return null; }
+}
+
+/** «Задачи дня»: id задач дня, таблица дня и свои записи (server/puzzles.mjs). */
+export async function fetchPuzzles() {
+  if (!token) return null;
+  try { return await call('GET', '/puzzles'); } catch { return null; }
+}
+
+/** Попытка «Задачи дня»: {day, n, id, tries, solved} → то же, что fetchPuzzles, + accepted. */
+export async function submitPuzzle(run) {
+  if (!token) return null;
+  try { return await call('POST', '/puzzles', run); } catch { return null; }
 }
 
 /**

@@ -127,6 +127,12 @@ export const Setup = {
     this.shape = pickShape(this.seed,
       this.match.shape ?? (this.match.mode === 'campaign' ? 'island' : null));
     applyWorld(this.shape.world);
+    // «Задача дня»: вода выше обычной — островки посреди моря (core/match.js
+    // puzzleMatch). Только своё описание партии: остальным CFG — как у формы
+    if (Number.isFinite(this.rules.waterY)) {
+      CFG.WATER_Y = this.rules.waterY;
+      CFG.DROWN_Y = CFG.WATER_Y + CFG.DROWN_DEPTH;
+    }
     // Вид башни (ледяная, лавовая, ветреная) — от зерна, у обоих в сети один.
     // Его правило ложится поверх правил партии; миссия может задать свой.
     // У «Островков» — свой набор видов (ISLAND_VARIANTS), тоже от зерна
@@ -150,7 +156,8 @@ export const Setup = {
     // ним приходит и новая схема под палец: рогатка, тап, любая ориентация
     this.hookPerTurn = Math.max(0, Number(this.rules.hook) || 0);
     this.hooksLeft = this.hookPerTurn;
-    this.sling = this.hookPerTurn > 0;
+    // rules.sling — рогатка и раскладка арены и без троса («Задача дня»)
+    this.sling = this.hookPerTurn > 0 || this.rules.sling === true;
     // Схема прицела на башне — выбор игрока: рогатка (по умолчанию) или
     // прежние кнопки угла и «Огонь». Раскладка экрана от неё не зависит
     this.slingAim = this.sling && aimScheme() !== 'buttons';
@@ -158,7 +165,9 @@ export const Setup = {
     // вплотную не взводится, прямое попадание сильнее, отброс слабее,
     // отход после выстрела, «Окопаться», честный первый ход
     this.tactics = Boolean(this.rules.tactics);
-    this.walkPerTurn = this.tactics && Number(this.rules.walk) > 0 ? Number(this.rules.walk) : null;
+    // rules.still — ни шагу («Задача дня»: решает выстрел, а не «подойти вплотную»)
+    this.walkPerTurn = this.rules.still ? 0
+      : this.tactics && Number(this.rules.walk) > 0 ? Number(this.rules.walk) : null;
     this.walkLeft = this.walkPerTurn;
     // Рогатка с любого места: протяжка пальцем по полю — натяжение, а не камера
     this.aimAnywhere = this.slingAim && aimScheme() === 'anywhere';
@@ -299,6 +308,8 @@ export const Setup = {
     // под рядом оружия, и карточка закрывала плашку целиком. Счётчик, а не
     // время: time.now в create() ещё старый (0 у новой сцены)
     this._introPending = 0;
+    // «Задача дня»: вместо плашки места — цель задачи и подсказки (game/puzzle.js)
+    if (this.match.puzzle) { this._puzzleIntro(); return; }
     const later = (ms, text) => {
       this._introPending++;
       this.time.delayedCall(ms, () => {
