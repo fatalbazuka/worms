@@ -1,7 +1,11 @@
 /**
  * Реестр оружия: WEAPONS (индекс в массиве — номер оружия в сети),
  * WEAPONS_BY_ID, подснаряды (BOMBLET, SPLITLET, AIR_MISSILE, поле магнита
- * MAGNET_FIELD) и редкости ящиков WEAPON_RARITY.
+ * MAGNET_FIELD, идол истукана STATUE) и редкости ящиков WEAPON_RARITY.
+ *
+ * Только вид и звук (на бой не влияют): sound — звук выстрела (Sfx; '' —
+ * без звука, свой звук у самого оружия), projectile.trailStyle — след
+ * (ProjectileView), explosion.fx — вид взрыва (Fx.explosion).
  *
  * ТОЛЬКО ДОПИСЫВАТЬ В КОНЕЦ. Номер оружия — его индекс здесь, и он
  * зашит повсюду: в сетевых командах (cmd.weapon) и записях ходов, в строках
@@ -40,7 +44,8 @@ import { CFG } from '../config.js';
 import {
   Weapon, ClusterWeapon, PlacedWeapon, InstantWeapon, BatWeapon, MineWeapon,
   AirstrikeWeapon, TeleportWeapon, SpringWeapon, LaserWeapon, SheepWeapon, GasWeapon, GuardWeapon,
-  HolyWeapon, MagnetWeapon,
+  HolyWeapon, MagnetWeapon, FireWeapon, TwisterWeapon, BubbleWeapon, QuakeWeapon, DropWeapon,
+  UppercutWeapon, PlungerWeapon, SwapWeapon,
 } from './Weapon.js';
 
 // ------------------------------------------------------------- подснаряды
@@ -123,6 +128,26 @@ const MAGNET_FIELD = new Weapon({
   explosion: MAGNET_ZAP,
 });
 
+/**
+ * Истукан (DropWeapon): каменный идол с неба. smash — сколько раз бьёт
+ * взрывом и проваливается дальше, прежде чем рвануть последним ударом
+ * (ProjectileMotion._smash). Общий объект: по нему трек зрителя (weaponById)
+ * узнаёт снаряд.
+ */
+const STATUE = new Weapon({
+  id: 'statuedrop',
+  name: 'Истукан',
+  icon: '🗿',
+  emojiIcon: '🗿',
+  shotKey: 'emoji_moai',
+  color: 0xa7a39a,
+  projectile: { radius: 13, windScale: 0, gravityScale: 1.3, smash: 2, trail: true, trailStyle: 'dust' },
+  explosion: { radius: 28, damageRadius: 54, damage: 30, knockback: 240, shake: 0.012, fx: 'stone' },
+});
+
+/** Пустой взрыв: у оружия без взрыва (рокировка, пузырь, вихрь…). */
+const NO_BLAST = { radius: 0, damageRadius: 0, damage: 0, knockback: 0, shake: 0 };
+
 // ---------------------------------------------------------------- реестр
 
 export const WEAPONS = [
@@ -141,7 +166,8 @@ export const WEAPONS = [
     // двигатель — рывок ×1.15 и почти полсекунды полёта по прямой без
     // тяжести. Навесом — дуга с «полкой» наверху, настильно — прямой
     // выстрел вдаль (ProjectileMotion._ignite)
-    projectile: { radius: 5, windScale: 1, gravityScale: 1, pointed: true, cruise: 0.45, cruiseBoost: 1.15 },
+    sound: 'launch',
+    projectile: { radius: 5, windScale: 1, gravityScale: 1, pointed: true, cruise: 0.45, cruiseBoost: 1.15, trailStyle: 'smoke' },
     explosion: { radius: 40, damageRadius: 72, damage: 45, knockback: 300, shake: 0.006 },
     hint: 'на вершине дуги включается двигатель — дальше летит прямо',
   }),
@@ -158,8 +184,9 @@ export const WEAPONS = [
     startAmmo: 3,
     // Секунды до взрыва видны цифрой над ней; тап по экрану — взрыв сразу,
     // где бы ни была: в воздухе над головой врага или докатившись
+    sound: 'toss',
     projectile: {
-      radius: 5, windScale: 0.35, bounciness: 0.45, friction: 0.72, fuse: 3, tapBoom: true,
+      radius: 5, windScale: 0.35, bounciness: 0.45, friction: 0.72, fuse: 3, tapBoom: true, trailStyle: 'dots',
     },
     explosion: { radius: 46, damageRadius: 80, damage: 50, knockback: 340, shake: 0.007 },
     hint: 'отскакивает, взрыв через 3 с — или тапни, и рванёт сразу',
@@ -176,7 +203,8 @@ export const WEAPONS = [
     spriteKey: 'proj_cluster',
     iconKey: 'icon_cluster',
     startAmmo: 1,
-    projectile: { radius: 6, windScale: 0.8 },
+    sound: 'toss',
+    projectile: { radius: 6, windScale: 0.8, trailStyle: 'dots' },
     explosion: { radius: 26, damageRadius: 46, damage: 22, knockback: 180, shake: 0.004 },
     clusterCount: 5,
     clusterSpeed: 250,
@@ -196,8 +224,9 @@ export const WEAPONS = [
     startAmmo: 0,
     projectile: {
       radius: 6, windScale: 0.15, gravityScale: 1.15,
-      digRadius: 9, digTime: 0.55, pointed: true,
+      digRadius: 9, digTime: 0.55, pointed: true, trailStyle: 'dust',
     },
+    sound: 'launch',
     explosion: { radius: 52, damageRadius: 78, damage: 40, knockback: 260, shake: 0.008 },
     hint: 'вгрызается в землю и рвётся в толще',
   }),
@@ -217,8 +246,9 @@ export const WEAPONS = [
     // Резиновый: от стен и потолков отскакивает почти без потерь, рвётся,
     // коснувшись бойца, или на пятом отскоке
     projectile: {
-      radius: 5, windScale: 0.3, bounciness: 0.95, friction: 0.97, maxBounces: 5,
+      radius: 5, windScale: 0.3, bounciness: 0.95, friction: 0.97, maxBounces: 5, trailStyle: 'dots',
     },
+    sound: 'boing',
     explosion: { radius: 46, damageRadius: 84, damage: 55, knockback: 420, shake: 0.009 },
     hint: 'скачет от стен, рвётся о бойца или на пятом отскоке',
   }),
@@ -238,9 +268,10 @@ export const WEAPONS = [
     startAmmo: 0,
     crateAmmo: 1,
     projectile: {
-      radius: 7, windScale: 0.3, bounciness: 0.45, friction: 0.7, fuse: 3,
+      radius: 7, windScale: 0.3, bounciness: 0.45, friction: 0.7, fuse: 3, trailStyle: 'sparkle',
     },
-    explosion: { radius: 88, damageRadius: 150, damage: 95, knockback: 620, shake: 0.02, spareOwn: true },
+    sound: 'choir',
+    explosion: { radius: 88, damageRadius: 150, damage: 95, knockback: 620, shake: 0.02, spareOwn: true, fx: 'holy' },
     heal: 20,
     hint: 'огромный взрыв; своих не ранит, а лечит на 20',
   }),
@@ -257,6 +288,7 @@ export const WEAPONS = [
     category: 'снаряжение',
     startAmmo: 0,
     retreat: CFG.RETREAT_TIME,
+    sound: 'fuse',
     projectile: {
       radius: 6, windScale: 0, drag: 4, fuse: 4, trail: false,
     },
@@ -277,7 +309,8 @@ export const WEAPONS = [
     rarity: 'rare',
     startAmmo: 0,
     crateAmmo: 2,
-    projectile: { radius: 5, windScale: 0.8, gravityScale: 1, split: SPLITLET, pointed: true },
+    sound: 'launch',
+    projectile: { radius: 5, windScale: 0.8, gravityScale: 1, split: SPLITLET, pointed: true, trailStyle: 'smoke' },
     explosion: { radius: 36, damageRadius: 64, damage: 40, knockback: 280, shake: 0.006 },
     hint: 'тапни в полёте — разделится на три',
     tapHint: 'тапни по экрану — ракета разделится на три',
@@ -316,6 +349,7 @@ export const WEAPONS = [
     category: 'снаряжение',
     startAmmo: 0,
     crateAmmo: 2,
+    sound: 'toss',
     projectile: { radius: 6, windScale: 0.4, deploy: 'mine' },
     explosion: { radius: 46, damageRadius: 84, damage: 50, knockback: 380, shake: 0.008 },
     hint: 'ложится миной и ползёт к врагу рядом',
@@ -332,6 +366,7 @@ export const WEAPONS = [
     category: 'ближний бой',
     startAmmo: 1,
     range: 60,
+    sound: 'swing',
     explosion: { radius: 0, damageRadius: 46, damage: 24, knockback: 700, shake: 0.004 },
     hint: 'сносит соседа далеко — в воду или с обрыва',
   }),
@@ -353,6 +388,7 @@ export const WEAPONS = [
     missiles: 5,
     spacing: 28,
     missileWeapon: AIR_MISSILE,
+    sound: 'whistle',
     hint: 'пять ракет с неба на точку прицела',
   }),
 
@@ -370,6 +406,7 @@ export const WEAPONS = [
     startAmmo: 0,
     crateAmmo: 1,
     reach: 900,
+    sound: '',
     explosion: { radius: 0, damageRadius: 0, damage: 0, knockback: 0, shake: 0 },
     hint: 'перенос в точку прицела; на этом ход кончается',
   }),
@@ -387,8 +424,9 @@ export const WEAPONS = [
     spriteKey: 'shot_weight',
     startAmmo: 0,
     crateAmmo: 1,
+    sound: 'toss',
     projectile: { radius: 7, windScale: 0, gravityScale: 1.5, pierce: 64, trail: false },
-    explosion: { radius: 36, damageRadius: 66, damage: 50, knockback: 280, shake: 0.009 },
+    explosion: { radius: 36, damageRadius: 66, damage: 50, knockback: 280, shake: 0.009, fx: 'stone' },
     hint: 'проламывает пол и рвётся этажом ниже',
   }),
 
@@ -403,8 +441,9 @@ export const WEAPONS = [
     spriteKey: 'shot_sticky',
     startAmmo: 0,
     crateAmmo: 2,
-    projectile: { radius: 6, windScale: 0.5, sticky: true, stickFuse: 3 },
-    explosion: { radius: 42, damageRadius: 76, damage: 46, knockback: 320, shake: 0.007 },
+    sound: 'toss',
+    projectile: { radius: 6, windScale: 0.5, sticky: true, stickFuse: 3, trailStyle: 'goo' },
+    explosion: { radius: 42, damageRadius: 76, damage: 46, knockback: 320, shake: 0.007, fx: 'goo' },
     hint: 'липнет к стене или потолку, взрыв через 3 с',
   }),
 
@@ -419,6 +458,7 @@ export const WEAPONS = [
     startAmmo: 0,
     crateAmmo: 1,
     retreat: CFG.RETREAT_TIME,
+    sound: 'twang',
     explosion: { radius: 0, damageRadius: 0, damage: 0, knockback: 0, shake: 0 },
     hint: 'запускает тебя по прицелу, пружина остаётся',
   }),
@@ -434,7 +474,8 @@ export const WEAPONS = [
     rarity: 'epic',
     startAmmo: 0,
     crateAmmo: 2,
-    projectile: { radius: 6, windScale: 0.15, gravityScale: 0, boomerang: 900, hitDamage: 28 },
+    sound: 'swing',
+    projectile: { radius: 6, windScale: 0.15, gravityScale: 0, boomerang: 900, hitDamage: 28, trailStyle: 'ribbon' },
     explosion: { radius: 0, damageRadius: 0, damage: 0, knockback: 0, shake: 0 },
     hint: 'бьёт каждого по пути туда и обратно',
   }),
@@ -449,7 +490,8 @@ export const WEAPONS = [
     rarity: 'epic',
     startAmmo: 0,
     crateAmmo: 1,
-    projectile: { radius: 5, windScale: 0.6, homing: 3.0, homeDelay: 0.6, pointed: true },
+    sound: 'launch',
+    projectile: { radius: 5, windScale: 0.6, homing: 3.0, homeDelay: 0.6, pointed: true, trailStyle: 'smoke' },
     explosion: { radius: 40, damageRadius: 72, damage: 45, knockback: 300, shake: 0.007 },
     hint: 'через полсекунды сама летит к ближайшему врагу',
   }),
@@ -469,8 +511,9 @@ export const WEAPONS = [
     color: 0xffc23a,
     startAmmo: 0,
     crateAmmo: 1,
-    projectile: { radius: 6, windScale: 0.7 },
-    explosion: { radius: 14, damageRadius: 30, damage: 8, knockback: 90, shake: 0.003 },
+    sound: 'toss',
+    projectile: { radius: 6, windScale: 0.7, trailStyle: 'dots' },
+    explosion: { radius: 14, damageRadius: 30, damage: 8, knockback: 90, shake: 0.003, fx: 'honey' },
     clusterCount: 6,
     clusterSpeed: 230,
     bombletWeapon: BEE,
@@ -490,8 +533,9 @@ export const WEAPONS = [
     color: 0xb9c2d0,
     startAmmo: 0,
     crateAmmo: 1,
+    sound: 'toss',
     projectile: { radius: 6, windScale: 0.1, gravityScale: 1.3, pierce: 44, pierceTimes: 3, trail: false },
-    explosion: { radius: 40, damageRadius: 68, damage: 44, knockback: 260, shake: 0.008 },
+    explosion: { radius: 40, damageRadius: 68, damage: 44, knockback: 260, shake: 0.008, fx: 'stone' },
     hint: 'прошивает до трёх перекрытий насквозь',
   }),
 
@@ -510,6 +554,7 @@ export const WEAPONS = [
     color: 0xff5a6e,
     startAmmo: 0,
     crateAmmo: 1,
+    sound: 'toss',
     projectile: { radius: 6, windScale: 0.6, tapBoom: true, armless: true },
     explosion: MAGNET_ZAP,
     fieldWeapon: MAGNET_FIELD,
@@ -529,6 +574,7 @@ export const WEAPONS = [
     color: 0xf4f1e8,
     startAmmo: 0,
     crateAmmo: 1,
+    sound: 'toss',
     projectile: { radius: 7, windScale: 0.4, walker: true, walkSpeed: 75, tapBoom: true, fuse: 7, trail: false },
     explosion: { radius: 46, damageRadius: 78, damage: 52, knockback: 340, shake: 0.009 },
     hint: 'бежит сама; тапни — взорвётся',
@@ -548,6 +594,7 @@ export const WEAPONS = [
     startAmmo: 0,
     crateAmmo: 1,
     range: 1500,
+    sound: 'zap',
     bounces: 3,
     bounceBonus: 10,
     explosion: { radius: 8, damageRadius: 22, damage: 28, knockback: 150, shake: 0.003 },
@@ -566,8 +613,9 @@ export const WEAPONS = [
     color: 0x8fdc4a,
     startAmmo: 0,
     crateAmmo: 1,
-    projectile: { radius: 6, windScale: 0.8 },
-    explosion: { radius: 8, damageRadius: 24, damage: 4, knockback: 40, shake: 0.002 },
+    sound: 'toss',
+    projectile: { radius: 6, windScale: 0.8, trailStyle: 'toxic' },
+    explosion: { radius: 8, damageRadius: 24, damage: 4, knockback: 40, shake: 0.002, fx: 'toxic' },
     gas: { radius: 72, turns: 3, damage: 10 },
     hint: 'облако травит всех внутри три хода',
   }),
@@ -584,15 +632,176 @@ export const WEAPONS = [
     color: 0x9fd2ff,
     category: 'снаряжение',
     startAmmo: null,
+    sound: '',
     explosion: { radius: 0, damageRadius: 0, damage: 0, knockback: 0 },
     hint: 'урон вдвое меньше до твоего хода',
+  }),
+
+  // --- COMPAT 5: оружие со своими механиками (net/compat.js) ---
+
+  // 25. Перчик: взрыв поменьше, зато земля вокруг горит два хода (FireWeapon)
+  new FireWeapon({
+    id: 'pepper',
+    rarity: 'rare',
+    name: 'Перчик',
+    icon: '🌶',
+    emojiIcon: '🌶️',
+    iconKey: 'emoji_pepper',
+    color: 0xff4a2a,
+    startAmmo: 0,
+    crateAmmo: 1,
+    sound: 'toss',
+    projectile: { radius: 6, windScale: 0.7, trailStyle: 'fire' },
+    explosion: { radius: 20, damageRadius: 46, damage: 22, knockback: 200, shake: 0.004, fx: 'fire' },
+    flames: { patches: 5, step: 26, r: 14, turns: 2, damage: 9 },
+    hint: 'огненный взрыв: земля вокруг горит и жжёт два хода',
+  }),
+
+  // 26. Вихрь: идёт по земле, подхватывает всех на пути и бросает (TwisterWeapon)
+  new TwisterWeapon({
+    id: 'twister',
+    rarity: 'epic',
+    name: 'Вихрь',
+    icon: '🌪',
+    emojiIcon: '🌪️',
+    iconKey: 'emoji_tornado',
+    color: 0xbfd8e8,
+    startAmmo: 0,
+    crateAmmo: 1,
+    sound: '',
+    projectile: {
+      radius: 16, gravityScale: 0, windScale: 0, trail: false, armless: true,
+      twister: { life: 2.6, speed: 200, radius: 30, height: 96, damage: 15, hold: 1.1, fling: 440 },
+    },
+    explosion: NO_BLAST,
+    hint: 'идёт по земле, подхватывает всех на пути и швыряет',
+  }),
+
+  // 27. Пузырь: запирает бойца, тот всплывает и падает (BubbleWeapon, Worm.trapBubble)
+  new BubbleWeapon({
+    id: 'bubble',
+    rarity: 'rare',
+    name: 'Пузырь',
+    icon: '🫧',
+    emojiIcon: '🫧',
+    iconKey: 'emoji_bubbles',
+    color: 0x9fe3ff,
+    startAmmo: 0,
+    crateAmmo: 1,
+    sound: 'blub',
+    projectile: {
+      radius: 9, windScale: 0.9, gravityScale: 0.45, drag: 0.35, armless: true, trailStyle: 'bubbles',
+      bubble: { time: 2.4, rise: 85, drift: 0.4, damage: 6 },
+    },
+    explosion: NO_BLAST,
+    hint: 'запирает бойца в пузырь: всплывёт, лопнет — и вниз',
+  }),
+
+  // 28. Вантуз: присосался к бойцу — дёрнул к себе (PlungerWeapon)
+  new PlungerWeapon({
+    id: 'plunger',
+    rarity: 'rare',
+    name: 'Вантуз',
+    icon: '🪠',
+    emojiIcon: '🪠',
+    iconKey: 'emoji_plunger',
+    color: 0xd0834a,
+    category: 'стрелковое',
+    startAmmo: 0,
+    crateAmmo: 2,
+    sound: '',
+    range: 540,
+    pull: 560,
+    lift: 300,
+    explosion: { radius: 0, damageRadius: 0, damage: 14, knockback: 0, shake: 0.003 },
+    hint: 'присасывается к бойцу и дёргает его к тебе',
+  }),
+
+  // 29. Рокировка: стрелок и боец в прицеле меняются местами (SwapWeapon)
+  new SwapWeapon({
+    id: 'swap',
+    rarity: 'epic',
+    name: 'Рокировка',
+    icon: '🔄',
+    emojiIcon: '🔄',
+    iconKey: 'emoji_swap',
+    color: 0xc58bff,
+    category: 'снаряжение',
+    startAmmo: 0,
+    crateAmmo: 1,
+    sound: '',
+    range: 900,
+    explosion: NO_BLAST,
+    hint: 'меняет тебя местами с бойцом в прицеле',
+  }),
+
+  // 30. Трясучка: трясёт всю карту, бойцы съезжают по склонам (QuakeWeapon)
+  new QuakeWeapon({
+    id: 'quake',
+    rarity: 'epic',
+    name: 'Трясучка',
+    icon: '🫨',
+    emojiIcon: '🫨',
+    iconKey: 'emoji_shaking',
+    shotKey: 'emoji_shaking',
+    color: 0xd9a066,
+    category: 'снаряжение',
+    startAmmo: 0,
+    crateAmmo: 1,
+    sound: '',
+    projectile: {
+      radius: 14, gravityScale: 0, windScale: 0, trail: false, armless: true, fuse: 1.9,
+      quake: { pulses: 5, every: 0.34, push: 240, hop: 190, damage: 10 },
+    },
+    explosion: NO_BLAST,
+    hint: 'трясёт всю карту: все, кроме тебя, подскакивают и съезжают',
+  }),
+
+  // 31. Истукан: идол с неба, бьёт в каждом слое (DropWeapon, STATUE)
+  new DropWeapon({
+    id: 'statue',
+    rarity: 'epic',
+    name: 'Истукан',
+    icon: '🗿',
+    emojiIcon: '🗿',
+    iconKey: 'emoji_moai',
+    color: 0xa7a39a,
+    category: 'авиация',
+    startAmmo: 0,
+    crateAmmo: 1,
+    reach: 1500,
+    missiles: 1,
+    spacing: 0,
+    missileWeapon: STATUE,
+    sound: '',
+    explosion: NO_BLAST,
+    hint: 'каменный идол с неба: проваливается и бьёт трижды',
+  }),
+
+  // 32. Апперкот: удар снизу — сосед взлетает в небо (UppercutWeapon)
+  new UppercutWeapon({
+    id: 'uppercut',
+    rarity: 'rare',
+    name: 'Апперкот',
+    icon: '🥊',
+    emojiIcon: '🥊',
+    iconKey: 'emoji_glove',
+    color: 0xff6a3d,
+    category: 'ближний бой',
+    startAmmo: 0,
+    crateAmmo: 2,
+    range: 48,
+    cause: 'апперкот',
+    sound: 'swing',
+    explosion: { radius: 0, damageRadius: 40, damage: 20, knockback: 760, shake: 0.005 },
+    hint: 'удар снизу: сосед в упор взлетает в небо',
   }),
 
   // Новое — только сюда, в конец (см. шапку)
 ];
 
 export const WEAPONS_BY_ID = Object.fromEntries(WEAPONS.map((w) => [w.id, w]));
-export { BOMBLET, AIR_MISSILE, SPLITLET, MAGNET_FIELD };
+export { BOMBLET, AIR_MISSILE, SPLITLET, MAGNET_FIELD, STATUE };
 
 /**
  * Редкость оружия: шанс в ящике (odds, %), цвет рамки ящика (color) и

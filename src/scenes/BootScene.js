@@ -25,7 +25,7 @@
  * (_makeAnims зовётся после каждого захода); этап журнала запуска
  * 'boot_scene' — из server/bootlog.mjs STAGES.
  */
-import { IMAGES, SHEETS, EMOJI, meta, missing, forMenu, reportBattleAssets } from '../core/assets.js';
+import { IMAGES, SHEETS, EMOJI, assetUrl, meta, missing, forMenu, reportBattleAssets } from '../core/assets.js';
 import { onlineMatch } from '../core/match.js';
 import { startRoom } from '../platform/telegram.js';
 
@@ -49,12 +49,12 @@ export default class BootScene extends Phaser.Scene {
   /** Поставить файл в очередь загрузчика по его ключу: картинка, эмодзи или лист. */
   _queue(key) {
     if (IMAGES[key]) {
-      this.load.image(key, IMAGES[key]);
+      this.load.image(key, assetUrl(IMAGES[key]));
     } else if (key.startsWith('emoji_')) {
-      this.load.svg(key, `assets/emoji/${key.slice(6)}.svg`, { width: 128, height: 128 });
+      this.load.svg(key, assetUrl(`assets/emoji/${key.slice(6)}.svg`), { width: 128, height: 128 });
     } else if (SHEETS[key] && meta(key)) {
       const m = meta(key);
-      this.load.spritesheet(key, `assets/${key}.png`, { frameWidth: m.frameWidth, frameHeight: m.frameHeight });
+      this.load.spritesheet(key, assetUrl(`assets/${key}.png`), { frameWidth: m.frameWidth, frameHeight: m.frameHeight });
     }
   }
 

@@ -3,6 +3,7 @@
  *
  *   TargetedWeapon  — база: точка из вектора выстрела;
  *   AirstrikeWeapon — ракеты с неба (на башне — со взводом над целью);
+ *   DropWeapon      — истукан: один тяжёлый с неба, бьёт в каждом слое;
  *   TeleportWeapon  — боец переносится в точку.
  *
  * targetPoint/plan зовут и прицел (ui/AimController — полоса накрытия),
@@ -184,5 +185,26 @@ export class TeleportWeapon extends TargetedWeapon {
     owner.fallStartY = t.y;      // встал на опору — падать неоткуда
     scene.fx?.warp?.(owner.x, owner.centerY, true);
     return [];
+  }
+}
+
+/**
+ * Истукан: один тяжёлый каменный идол падает с неба на точку прицела —
+ * точка и заход те же, что у авиаудара (plan с missiles: 1), поэтому и
+ * прицел, и бот (ai/solvers.js solveAir) его понимают. Сам снаряд
+ * (missileWeapon с projectile.smash) не рвётся от первого касания: бьёт
+ * взрывом и проваливается дальше — smash раз, и последний удар — подрыв
+ * (ProjectileMotion._smash). Кто под ним прятался этажом ниже — тоже получит.
+ */
+export class DropWeapon extends AirstrikeWeapon {
+  fire(scene, x, y, vx, vy, owner) {
+    const out = [];
+    for (const m of this.plan(scene, owner, vx, vy).missiles) {
+      const pr = new Projectile(scene, m.x, m.y, m.vx, m.vy, this.missileWeapon, owner);
+      if (m.armY !== null) pr.armY = m.armY;
+      out.push(pr);
+    }
+    scene.fx?.sound('whistle');
+    return out;
   }
 }

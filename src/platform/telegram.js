@@ -29,8 +29,9 @@
  * Форматы ссылок — публичный контракт: старые сообщения бота живут вечно,
  * сервер бота разбирает ref_. В Telegram: startapp=<КОД 4–10 [A-Z0-9]>
  * (комната), startapp=duel_<КОД> (дуэль), startapp=party_<КОД> («Лобби»
- * на 3–4), startapp=ref_<tgId> (рефералка); на сайте: ?room=<КОД>,
- * ?duelcode=<КОД>, ?party=<КОД>.
+ * на 3–4), startapp=ref_<tgId> (рефералка), startapp=dl_<id> (открыть свою
+ * дуэль — карточка вызова в группе, server/bot/groups.mjs); на сайте: ?room=<КОД>,
+ * ?duelcode=<КОД>, ?party=<КОД>, ?duel=<id>.
  *
  * Подводные камни:
  *   — tgApi() и inTelegram() — разные предикаты: tgApi не null уже при
@@ -313,6 +314,37 @@ export function startDuelCode() {
   const fromUrl = new URLSearchParams(location.search).get('duelcode');
   const p = fromUrl ?? (/^duel_([A-Z0-9]{4,10})$/i.exec(tgApi()?.initDataUnsafe?.start_param ?? '')?.[1] ?? null);
   return p && /^[A-Z0-9]{4,10}$/i.test(p) ? p.toUpperCase() : null;
+}
+
+/**
+ * Дуэль, которую открыли из карточки в группе (startapp=dl_<id>: «Открыть
+ * дуэль» после того, как вызов приняли), — id или null. Как ?duel=<id> у
+ * кнопки бота в личке: там адресная строка, в группе — только start_param.
+ */
+export function startDuelId() {
+  const m = /^dl_(\d{1,12})$/.exec(tgApi()?.initDataUnsafe?.start_param ?? '');
+  return m ? Number(m[1]) : null;
+}
+
+/** Игру открыли из группового чата (кнопка карточки в группе). */
+export function openedFromGroup() {
+  const t = tgApi()?.initDataUnsafe?.chat_type;
+  return t === 'group' || t === 'supergroup';
+}
+
+/**
+ * «В чат» с экрана итога: у публичной группы — её ссылка (t.me/имя), иначе
+ * закрыть мини-приложение — Telegram вернёт в чат, из которого его открыли.
+ * @returns {boolean} получилось ли
+ */
+export function backToChat(link = null) {
+  const tg = tgApi();
+  if (!tg) return false;
+  try {
+    if (link && tg.openTelegramLink) { tg.openTelegramLink(link); return true; }
+    if (tg.close) { tg.close(); return true; }
+  } catch { /* старый клиент */ }
+  return false;
 }
 
 /**

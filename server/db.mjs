@@ -26,11 +26,14 @@
  *   tournament, tournament_player (tid*, player_id*, charge_id взноса),
  *   tournament_match (round, slot, room T…, claims, winner, status, deadline)
  *   payment      charge_id* — платёж звёздами: purpose donate|tour|shop, ref, refunded_at
- *   bonus        подарки (коробки, монеты, скин): reason ref-host|ref-guest|admin|promo|league|season
+ *   bonus        подарки (коробки, монеты, скин): reason ref-host|ref-guest|admin|promo|league|season|chat-chest
  *   event        статистика (open, battle, step) по дням; daily_tower — «Башня дня»
+ *   puzzle_day   day*+player_id*+n* — «Задачи дня»: puzzle (id), tries, solved
  *   save_kv      player_id*+key* — прогресс игры строкой JSON (server/saves.mjs)
  *   promo, promo_use (code*, player_id*) — промокоды
- *   duel, duel_turn (duel_id*, n*) — дуэли по переписке (server/duels.mjs)
+ *   duel, duel_turn (duel_id*, n*) — дуэли по переписке (server/duels.mjs); duel.turn_ms — срок хода;
+ *                duel.chat_id/chat_msg/chat_card/chat_posted — вызов из группы (server/groups.mjs)
+ *   tg_group (chat_id*), tg_group_member (chat_id*, player_id*), group_chest (chat_id*, week*) — группы с ботом
  *   client_report мониторинг: ошибки игры, рассинхрон, жалобы, ошибки сервера (server/reports.mjs)
  *   friend_ping  журнал сообщений бота с лимитами: kind overtake|duel|duel_turn|rival
  *   room_owner   кто позвал в комнату башни (server/bot/rooms.mjs)
@@ -493,6 +496,72 @@ const MIGRATIONS = [
   `
   alter table duel add column loss integer;
   alter table match add column loss integer;
+  `,
+  // 29: срок хода дуэли, мс (server/lib/duelTime.js: 10 минут, 1 час, 1 день,
+  // 3 дня — выбирает вызвавший). null — дуэль до этого шага: 1 день, как было
+  `
+  alter table duel add column turn_ms integer;
+  `,
+  // 30: игра в групповых чатах (server/groups.mjs): группы с ботом, кто из
+  // них играл, недельный сундук чата; у дуэли — из какой группы вызов
+  // (chat_id), карточка вызова в группе (chat_msg) и что на ней сейчас
+  // показано (chat_card: open | active | done | gone), выложен ли итог в чат
+  // (chat_posted). Номер шага в коде нигде не зашит
+  `
+  create table if not exists tg_group (
+    chat_id     integer primary key,          -- id чата Telegram (у групп отрицательный)
+    title       text not null default '',
+    username    text,                         -- публичная группа: t.me/username
+    lang        text not null default 'ru',   -- ru | en — по языку того, кто добавил бота
+    added_by    text,                         -- игрок, добавивший бота (если известен)
+    can_pin     integer not null default 0,   -- бот — админ с правом закрепа
+    added_at    integer not null,
+    left_at     integer,                      -- бота выгнали (или группы нет): молчим
+    board_msg   integer,                      -- message_id карточки «Лучший стрелок чата»
+    board_week  integer,                      -- неделя карточки (начало, мс)
+    board_at    integer,                      -- когда карточку последний раз правили
+    board_dirty integer not null default 0,   -- таблица изменилась — поправить карточку
+    pointer_at  integer,                      -- когда последний раз отвечали на /top ссылкой на карточку
+    chest_week  integer                       -- последняя неделя, за которую сундук подведён
+  );
+  create table if not exists tg_group_member (
+    chat_id    integer not null,
+    player_id  text not null references player (id) on delete cascade,
+    first_at   integer not null,
+    last_at    integer not null,
+    primary key (chat_id, player_id)
+  );
+  create table if not exists group_chest (
+    chat_id    integer not null,
+    week       integer not null,              -- начало недели, мс
+    wins       integer not null,
+    level      integer not null,
+    players    integer not null,
+    coins      integer not null default 0,
+    boxes      integer not null default 0,
+    created_at integer not null,
+    posted     integer not null default 0,
+    primary key (chat_id, week)
+  );
+  alter table duel add column chat_id integer;
+  alter table duel add column chat_msg integer;
+  alter table duel add column chat_card text;
+  alter table duel add column chat_posted integer;
+  create index if not exists duel_chat on duel (chat_id, finished_at);
+  `,
+  // 31: «Задачи дня» (server/puzzles.mjs): по каждой задаче дня (n — 0..2,
+  // лёгкая, средняя, трудная) — сколько зачётных попыток и решена ли
+  `
+  create table puzzle_day (
+    day        text not null,
+    player_id  text not null references player (id) on delete cascade,
+    n          integer not null,
+    puzzle     text not null,
+    tries      integer not null,
+    solved     integer not null,
+    created_at integer not null,
+    primary key (day, player_id, n)
+  );
   `,
 ];
 

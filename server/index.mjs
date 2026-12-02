@@ -15,7 +15,7 @@
  *   router.mjs — таблица маршрутов и лимиты; routes/*.mjs — сами маршруты
  *   (полный список с телами и лимитами — в шапке каждого файла):
  *     account (вход, профиль, сохранения, события), rating (топ, сезон,
- *     лента, итог боя, «Башня дня»), social (друзья, вызовы), duels,
+ *     лента, итог боя, «Башня дня», «Задачи дня»), social (друзья, вызовы), duels,
  *     tournaments, shop (магазин, звёзды, промокоды, медиа), admin;
  *   ticker.mjs — что сервер делает сам раз в 30 секунд.
  * Не JSON и мимо таблицы: POST /api/bot/webhook (секрет в заголовке, до
@@ -39,9 +39,10 @@
  *                         если /simbots не выключены
  *
  * Опции createApp только для тестов: now (часы), log, simRandom (случайность
- * ботов), loginLimit (лимит входа: он по настоящим часам, а тесты крутят now).
+ * ботов), loginLimit (лимит входа: он по настоящим часам, а тесты крутят now),
+ * groupLimits ({gapMs, perMin} — лимит сообщений бота в группу, bot/groups.mjs).
  * Свойства handle.* (tournaments, weekly, bot, players, duels, simbots, seasons,
- * social, webhookSecret, setupBot, …) читают тесты — имена не менять.
+ * social, groups, webhookSecret, setupBot, …) читают тесты — имена не менять.
  *
  * Инварианты: русские тексты HttpError — ключи перевода src/i18n/en.js;
  * пути, тела и формы ответов общие с выкаченными клиентами (src/net/server.js)
@@ -56,7 +57,8 @@
  *
  * Зеркала клиента (образ сервера собирается без src/): lib/elo.js ↔
  * src/platform/player.js, lib/rooms.js ↔ src/net/rooms.js, SKIN_IDS ↔
- * src/core/skins.js, dailySeed ↔ src/core/match.js — сверяются тестами;
+ * src/core/skins.js, dailySeed ↔ src/core/match.js, lib/puzzles.js ↔
+ * src/core/puzzles.js (задачи дня) — сверяются тестами;
  * без сверки: seasons.LEAGUES ↔ src/platform/league.js, DUEL_WEAPONS
  * (bot/duellog.mjs) ↔ src/weapons, bootlog.STAGES, saves.SAVE_KEYS ↔ ключи
  * localStorage, duels.RULES ↔ src/net/duel.js.
@@ -75,6 +77,7 @@ import { createBootLog } from './bootlog.mjs';
 import { createReports, SERVER_VERSION } from './reports.mjs';
 import { createShop, SKIN_NAMES } from './shop.mjs';
 import { createDailyTower } from './dailytower.mjs';
+import { createPuzzles } from './puzzles.mjs';
 import { createSaves } from './saves.mjs';
 import { createAdmin } from './admin.mjs';
 import { createMedia } from './media.mjs';
@@ -82,6 +85,7 @@ import { createWeekly } from './weekly.mjs';
 import { createPromos } from './promo.mjs';
 import { createFriends } from './friends.mjs';
 import { createDuels } from './duels.mjs';
+import { createGroups } from './groups.mjs';
 import { createSimBots } from './simbots.mjs';
 import { createSeasons } from './seasons.mjs';
 import { createSocial } from './social.mjs';
@@ -113,7 +117,7 @@ import { startTicker, keepSetupBot } from './ticker.mjs';
 export function createApp({
   db, botToken = '', trustProxy = false, staticDir = null, now = () => Date.now(),
   adminIds = [], publicUrl = '', telegramApiBase = 'https://api.telegram.org', secret = '', tz = 'Europe/Moscow',
-  log = console, mediaDir = null, appName = '', simRandom = Math.random, loginLimit = 10,
+  log = console, mediaDir = null, appName = '', simRandom = Math.random, loginLimit = 10, groupLimits = {},
 }) {
   const admins = new Set(adminIds.map(Number).filter(Boolean));
   const limits = createLimits({ loginLimit });
@@ -145,10 +149,12 @@ export function createApp({
   const promos = createPromos({ db, now });
   const saves = createSaves({ db, now });
   const daily = createDailyTower({ db, players, dayOf: () => analytics.dayOf(), now });
+  const puzzles = createPuzzles({ db, dayOf: () => analytics.dayOf(), now });
   const admin = createAdmin({ db, players, analytics, tournaments, shop, saves, api, now, log });
   // Дуэли заводятся ниже (им нужны друзья, а друзьям — бот): боту — ссылка
+  let groups = null;
   bot = createBot({ db, api, players, tournaments, analytics, admin, adminIds: admins, publicUrl, tz, now, log, appName, promos,
-    duels: () => duels, bootlog, reports, simbots: () => simbots, seasons: () => seasons, shop });
+    duels: () => duels, bootlog, reports, simbots: () => simbots, seasons: () => seasons, shop, groups: () => groups, groupLimits });
   const notify = (...a) => bot.notify(...a);
   weekly = createWeekly({ db, tournaments, shop, notify, tz, now, log });
   const friends = createFriends({ db, players, analytics, now, log, notify, invite: (...a) => bot.inviteDuel(...a) });
@@ -180,7 +186,10 @@ export function createApp({
     notify(guestId, `🎁 Первый бой сыгран! Тебе ${what(guestSkin)}, и ${name(hostId)}, который тебя позвал, тоже получил подарок.`)
       .catch(() => {});
   }
-  const duels = createDuels({ db, players, analytics, onRated, now, log, notify });
+  // Вызовы из групп (server/groups.mjs) узнают о дуэлях хуками — группы заводятся следом
+  const duels = createDuels({ db, players, analytics, onRated, now, log, notify,
+    onJoined: (d) => groups?.onJoined(d), onEnd: (d) => groups?.onEnd(d), groupView: (d, meId) => groups?.viewFor(d, meId) ?? null });
+  groups = createGroups({ db, players, duels: () => duels, api, out: () => bot.groupChat, limits, tz, now, log });
   // Игроки-боты: играют между собой и вызывают людей на дуэли (server/simbots.mjs)
   const simbots = createSimBots({ db, players, duels, analytics, social, now, log, random: simRandom });
   const auth = createAuth({ db, players, shop, duels, botToken, notify, now });
@@ -188,8 +197,8 @@ export function createApp({
   const hookSecret = botToken ? webhookSecret(botToken, secret) : '';
 
   const app = {
-    db, api, bot, players, tournaments, analytics, bootlog, reports, shop, promos, saves, daily, admin, media, weekly,
-    friends, seasons, social, duels, simbots, auth, matches, limits, log,
+    db, api, bot, players, tournaments, analytics, bootlog, reports, shop, promos, saves, daily, puzzles, admin, media, weekly,
+    friends, seasons, social, duels, simbots, auth, matches, limits, log, groups,
   };
   const dispatch = createRouter([
     ...accountRoutes(app), ...ratingRoutes(app), ...socialRoutes(app), ...duelRoutes(app),
@@ -264,6 +273,7 @@ export function createApp({
   handle.simbots = simbots;
   handle.seasons = seasons;
   handle.social = social;
+  handle.groups = groups;
   handle.webhookSecret = hookSecret;
   /** Настроить бота (вебхук, меню) — вызывается при запуске сервера. */
   handle.setupBot = () => bot.setup({ secret: hookSecret });

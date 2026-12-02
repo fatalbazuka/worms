@@ -1,6 +1,7 @@
 import { MISSION_BY_ID } from '../campaign/missions.js';
 import { CHALLENGE_BY_ID } from '../campaign/challenges.js';
 import { ASCENT_BY_ID, chapterOf } from '../campaign/ascent.js';
+import { PUZZLES } from '../campaign/puzzleSet.js';
 import { isTowerRoom } from '../net/rooms.js';
 
 /**
@@ -13,25 +14,30 @@ import { isTowerRoom } from '../net/rooms.js';
  * ЭКСПОРТЫ — фабрики описаний: HOTSEAT, quickMatch, towerMatch, islandsMatch, partyMatch,
  * partyOnlineMatch (живая «Лобби», net/party.js),
  * rookieMatch, tutorialMatch, campaignMatch, dailySeed/dailyMatch,
- * ascentMatch, challengeMatch, onlineMatch, fallbackMatch; QUICK_OPTIONS.
+ * ascentMatch, challengeMatch, puzzleMatch, onlineMatch, fallbackMatch; QUICK_OPTIONS.
  * Зовут: MenuScene, BootScene (onlineMatch), GameScene (fallbackMatch,
  * перезапуск), net/duel.js (duelMatch строится из towerMatch), tools/sim,
  * tools/passability.mjs, tests (match, terrain, single).
  *
  * СХЕМА ОПИСАНИЯ (что читают GameScene, net/*, loadout, аналитика):
  *   mode      — 'quick' | 'campaign' | 'ascent' | 'daily' | 'challenge' |
- *               'online' | 'duel'; строки ходят в server/analytics.mjs
+ *               'puzzle' | 'online' | 'duel'; строки ходят в server/analytics.mjs
  *               (MODES), core/loadout.js loadoutApplies и GameScene;
  *   teams     — [{ worms, control: 'human' | 'bot', level? (id BOT_LEVELS) }];
  *   rules     — { turnTime, hook (тросов за ход), walk (запас шагов),
  *               tactics, crateChance, bounce, roll, flood: { after, step,
  *               death? } | null, wind, windRange, ammo, enemyAmmo, only, loadout,
+ *               arsenal (версия правил арсенала и ящиков, core/loadout.js),
  *               gravity, hookRange, groundFriction, liquid } — часть полей
  *               дописывает вид башни (shapes.js TOWER_VARIANTS);
  *   seed, shape ('tower', 'island'…), variant (вид башни), biome;
  *   monsters  — { slime, cactus } (только башня); boss (true | id босса |
  *               false), bossHp; affixes (null — по виду башни, [] — нет);
  *   missionId / challengeId / ascentId / day / duelId — откуда бой;
+ *   puzzle    — «Задача дня» (puzzleMatch): { id, slot, day, practice,
+ *               demo, fails }; placement — [{team, x, y, hp}] вместо
+ *               расстановки от зерна (spawn.js); rules.sling (рогатка без
+ *               троса), rules.still (ни шагу), rules.waterY (вода выше);
  *   tutorial, party, fallback — флаги особых режимов;
  *   partyRoom, partySeats, partyTeam — живая «Лобби»: код комнаты,
  *               места [{id,name,skin,cos}|null] (null — бот) и своё место
@@ -109,8 +115,11 @@ export function towerMatch(botLevel = null) {
     // тесно); в дуэлях — с правил 6, начатые раньше — 260 (net/duel.js)
     // climb — ступеньки между этажами (towerLayouts.js addSteps): кто внизу,
     // забирается легче, а сидящий наверху меньше выигрывает
+    // crateChance 0.45 (было 0.3) — с COMPAT 5: ящиков больше, в них новое
+    // оружие и двойные (правила арсенала 2, core/loadout.js arsenalOf); в
+    // дуэлях — с правил 7, начатые раньше — 0.3 и прежний арсенал (net/duel.js)
     rules: {
-      turnTime: 25, hook: 2, walk: 440, tactics: true, crateChance: 0.3, bounce: 0.5, roll: 0.7,
+      turnTime: 25, hook: 2, walk: 440, tactics: true, crateChance: 0.45, bounce: 0.5, roll: 0.7,
       flood: { after: 8, step: 85 }, climb: true,
     },
   };
@@ -302,3 +311,46 @@ export function onlineMatch(room = null) {
 export function fallbackMatch() {
   return { ...islandsMatch('fighter'), fallback: true };
 }
+
+/**
+ * «Задача дня» (core/puzzles.js): готовая позиция из набора — «Островки»
+ * по зерну задачи, бойцы на своих местах и со своим здоровьем, ветер,
+ * выданное оружие, один выстрел. Ни шагов, ни троса, ни таймера-угрозы;
+ * рогатка — как на башне (rules.sling). Цель и итог — scenes/game/puzzle.js.
+ * opts: day, slot (0..2), practice (вне зачёта), demo (показать решение),
+ * fails (сколько зачётных попыток уже не вышло — для подсказки).
+ * Правила — часть проверки набора (tools/puzzles.mjs гоняет ровно это
+ * описание): поменял — перепроверь набор.
+ */
+export function puzzleMatch(id, opts = {}) {
+  const p = PUZZLES.find((x) => x.id === id);
+  if (!p) return towerMatch('rookie');
+  return puzzleMatchOf(p, opts);
+}
+
+/** То же по самой задаче (tools/puzzles.mjs строит кандидатов, которых ещё нет в наборе). */
+export function puzzleMatchOf(p, opts = {}) {
+  const teams = [0, 1].map((t) => ({ worms: p.worms.filter((w) => w[0] === t).length, control: t ? 'bot' : 'human', ...(t ? { level: 'dummy' } : {}) }));
+  return {
+    mode: 'puzzle',
+    seed: p.seed,
+    shape: 'islands',
+    layout: p.layout,
+    affixes: [],
+    teams,
+    placement: p.worms.map(([team, x, y, hp]) => ({ team, x, y, hp })),
+    puzzle: {
+      id: p.id, slot: opts.slot ?? 0, day: opts.day ?? null, practice: Boolean(opts.practice),
+      demo: Boolean(opts.demo), fails: opts.fails ?? 0,
+    },
+    // Сама задача: цель и решение берёт сцена (game/puzzle.js puzzleDef) —
+    // и у кандидата tools/puzzles.mjs, которого ещё нет в наборе
+    puzzleDef: p,
+    rules: {
+      turnTime: 99, hook: 0, sling: true, still: true, wind: p.wind, crateChance: 0,
+      bounce: 0.5, roll: 0.7, flood: null, waterY: p.waterY ?? null,
+      only: Object.keys(p.weapons), ammo: { ...p.weapons },
+    },
+  };
+}
+

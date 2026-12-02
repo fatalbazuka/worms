@@ -97,7 +97,7 @@ export const Tactics = {
    */
   get hookHint() {
     if (this.coach) return this.coach.wantsHookHint;
-    if (!this.sling || this.slingHint) return false;
+    if (!this.sling || this.hookPerTurn <= 0 || this.slingHint) return false;
     // Только в первых двух своих ходах боя: дальше строка висела весь бой
     if (this.myTurns > 2) return false;
     return this._uses('hook') < 3;

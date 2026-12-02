@@ -11,7 +11,8 @@
  *   расширенный — шапка игрока (боец, имя, лига, уровень, монеты, звук и
  *     музыка), под ней столбец крупных цветных карточек — тап сразу ведёт
  *     в режим: «Твой ход» (если есть), «Дуэль», «Бой с ботом», «Лобби 3–4»,
- *     «Подъём», плитки «Задания» · «Башня дня» и «Турниры» · «Ещё режимы».
+ *     «Подъём», плитки «Задания» · «Башня дня», «Задачи дня» · «Турниры» и
+ *     «Ещё режимы» во всю ширину.
  *     Над карточками — плашки, когда они есть: сезон, «Путь новичка»,
  *     «Вернуться в бой», «На экран Домой». Внизу — лента событий.
  *
@@ -32,7 +33,7 @@
  *     mode-duel, mode-bot, mode-lobby, rating, hero (крупный боец), resume.
  *     Расширенный: duel (карточка «Дуэль»), play
  *     («Бой с ботом», у новичка — «ИГРАТЬ»), company, ascent-card, tasks,
- *     daily-card, tournaments, modes («Ещё режимы»), home, resume,
+ *     daily-card, puzzles-card, tournaments, modes («Ещё режимы»), home, resume,
  *     duel-turn, hero (боец в шапке), box, path, level, coins-shop, sound,
  *     music, season и вкладки (battle, skins, top, account).
  *   - Столбец длиннее экрана (маленький телефон, много плашек) —
@@ -58,12 +59,25 @@ import { skinState, equippedSkin } from '../../platform/skins.js';
 import { streakReady, dayKey, TASK_BY_ID } from '../../core/daily.js';
 import { dailyState, rewardWaiting } from '../../platform/daily.js';
 import { ASCENT } from '../../campaign/ascent.js';
+import { PUZZLES } from '../../campaign/puzzleSet.js';
+import { puzzleDay } from '../../platform/puzzles.js';
 import { ascentDone } from '../../platform/ascent.js';
 import { fitScale } from '../../core/assets.js';
 import { menuPrefs, setMenuPrefs } from '../../platform/menu.js';
 
 /** Поля главного экрана от краёв. */
 const PAD = 20;
+
+/** Подпись плитки «Задачи дня»: сколько решено сегодня (или зов). */
+function puzzleTileHint() {
+  const solved = puzzleDay(dayKey()).filter((e) => e.s).length;
+  return solved ? `решено ${solved} из 3` : 'три в день';
+}
+
+/** Точка на плитке: задачи есть, а сегодня ещё ни одной попытки. */
+function puzzlesWaiting() {
+  return PUZZLES.length > 0 && puzzleDay(dayKey()).every((e) => e.t === 0);
+}
 
 export class RootPart {
   /**
@@ -432,6 +446,7 @@ export class RootPart {
     const tiles = [
       ['tasks', 'orange', 'ui_ic_tasks', 'Задания', `${tasksDone} из ${st.tasks.length}`, () => this.showTasks(), { dot: rewardWaiting() }],
       ['daily-card', 'orange', 'ui_ic_tours', 'Башня дня', 'одна на всех', () => this.showDailyTower()],
+      ['puzzles-card', 'blue', 'ui_ic_tasks', 'Задачи дня', puzzleTileHint(), () => this.showPuzzles(), { dot: puzzlesWaiting() }],
       ['tournaments', 'wood', 'ui_tab_rating', 'Турниры', '', () => this.openTournaments()],
       ['modes', 'wood', 'ui_ic_modes', 'Ещё режимы', '', () => this.showModes(), { chevron: true }],
     ];
@@ -442,6 +457,8 @@ export class RootPart {
       for (const c of cards) { draw(c, cx, y + h / 2, w, h, {}); y += h + gap; }
       const tw = (w - gap) / 2, th = 116;
       for (let i = 0; i < tiles.length; i += 2) {
+        // Нечётная последняя («Ещё режимы») — во всю ширину и ниже
+        if (!tiles[i + 1]) { draw(tiles[i], cx, y + 44, w, 88, { titleSize: 34, iconSize: 56 }); y += 88 + gap; break; }
         draw(tiles[i], cx - tw / 2 - gap / 2, y + th / 2, tw, th, { titleSize: 34, iconSize: 64 });
         draw(tiles[i + 1], cx + tw / 2 + gap / 2, y + th / 2, tw, th, { titleSize: 34, iconSize: 64 });
         y += th + gap;
@@ -452,7 +469,8 @@ export class RootPart {
     // только числом (Подъём, Задания), остальные — одним заголовком
     const counted = new Set(['ascent-card', 'tasks']);
     const all = [...cards, ...tiles].map((c) => (counted.has(c[0]) ? c : [...c.slice(0, 4), '', ...c.slice(5)]));
-    const cols = 4, cw = (w - gap * (cols - 1)) / cols, ch = 112;
+    // Девять клеток (с «Задачами дня») — в пять колонок, иначе по четыре
+    const cols = all.length > 8 ? 5 : 4, cw = (w - gap * (cols - 1)) / cols, ch = 112;
     all.forEach((c, i) => {
       const x = cx - w / 2 + cw / 2 + (i % cols) * (cw + gap);
       const cy = y + ch / 2 + Math.floor(i / cols) * (ch + gap);

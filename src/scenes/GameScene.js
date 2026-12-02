@@ -24,6 +24,7 @@
  *   battleStats.js задания, трюки и достижения за бой
  *   result.js      экран итога: заголовок, прогресс, рейтинг, кнопки, выход
  *   rewards.js     строки итога: KO, звёзды, Башня дня, опыт, цель, уровень
+ *   puzzle.js      «Задача дня»: цель, подсказки, показ решения, свой итог
  *
  * ЖИЗНЕННЫЙ ЦИКЛ. Экземпляр один на вкладку: scene.restart() и
  * scene.start('Game') зовут create() на том же объекте, а Phaser на
@@ -44,7 +45,7 @@
  *     fireActiveWorm, remoteSplit, startNetMatch, onPeerRematch,
  *     showEmote, onDuelSent/onDuelUpdate/onDuelDiverge, setWind, aimAngle,
  *     charging/charge, remoteAim/remoteCharge, followTarget, battleStats;
- *   • сущности и оружие — explode, addMine, addGas, addSpring, addMonster,
+ *   • сущности и оружие — explode, addMine, addGas, addFire, addSpring, addMonster, tagHit, _combo,
  *     boomerangHit, drawBeam, _countHit, onWormHurt, onWormDied, onWormDown,
  *     onMonsterDied, walkBudget, spendWalk, heldDirection, aimDirection,
  *     skinFor, cosmeticsFor, setGravityMul, myTeamIndex, turnRng; blastMul
@@ -54,7 +55,8 @@
  *     beginCharge/releaseCharge, adjustAim, slingHint/cancelHint/hookHint,
  *     waitingPeer, moveInput, mouseFire, sling, slingAim, aimAnywhere,
  *     tactics, hooksLeft, hookPerTurn, loadout/loadoutIdx, coach;
- *   • тесты и tools/* — overButtons {ключ: {x, y}} (_overButton), waitUi,
+ *   • тесты и tools/* — overButtons {ключ: {x, y}} и overHandlers {ключ: действие}
+ *     (_overButton), waitUi,
  *     duelUi, rewatchBtn, skipBtn, netStatusText, xpGain, achGot,
  *     gameOverUi, onShot (крючок теста: выстрел зовёт this.onShot?.(cmd)),
  *     _impact (tools/record_promo.mjs и tools/ads/* подменяют на
@@ -112,6 +114,7 @@ import { Share } from './game/share.js';
 import { BattleStats } from './game/battleStats.js';
 import { Result } from './game/result.js';
 import { Rewards } from './game/rewards.js';
+import { Puzzle } from './game/puzzle.js';
 
 export default class GameScene extends Phaser.Scene {
   /** Через сколько секунд ожидания соперника предложить выход. */
@@ -262,6 +265,10 @@ export default class GameScene extends Phaser.Scene {
     for (const m of this.monsters) m.update(dt);
     if (this.monsters.some((m) => !m.alive)) this.monsters = this.monsters.filter((m) => m.alive);
     for (const g of this.gas) g.update(dt);
+    // Огонь перчика: вид — всегда, ожоги — только у ходящего (не в показе
+    // чужого хода: там их приносит запись и снимок)
+    for (const f of this.fire) f.update(dt);
+    if (!show && !this.replaying) this._burnStep();
     if (!show) for (const sp of this.springs) sp.update(dt);
     if (this.springs.some((sp) => !sp.alive)) {
       this.springs = this.springs.filter((sp) => sp.alive);
@@ -340,6 +347,7 @@ export default class GameScene extends Phaser.Scene {
     this.mines = [];
     this.springs = [];
     this.gas = [];
+    this.fire = [];
     this.monsters = [];
     this.props = null;
     this.ambience = null;
@@ -357,4 +365,4 @@ export default class GameScene extends Phaser.Scene {
 }
 
 mixin(GameScene, Setup, World, Spawn, Teams, Turn, Crates, Input, Camera, Combat, Tactics,
-  Net, Track, DuelUi, Emotes, Share, BattleStats, Result, Rewards);
+  Net, Track, DuelUi, Emotes, Share, BattleStats, Result, Rewards, Puzzle);

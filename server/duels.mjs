@@ -19,15 +19,25 @@
  *
  * Очередь. Ход n делает p1 при нечётном n и p2 при чётном: команды в бою
  * чередуются строго (в бою двое, выбитая команда — конец партии). На ход —
- * TURN_MS. Не успел — ход пропущен (запись kind = 'skip', клиент просто
- * передаёт очередь); MAX_SKIPS пропусков подряд — поражение.
+ * срок дуэли (turn_ms, миграция 29): 10 минут, 1 час, 1 день или 3 дня —
+ * выбирает вызвавший (server/lib/duelTime.js), реванш берёт срок прошлой
+ * дуэли (это делает клиент), нет срока — 1 день. Не успел — ход пропущен
+ * (запись kind = 'skip', клиент просто передаёт очередь); MAX_SKIPS
+ * пропусков подряд — поражение.
+ *
+ * Короткий срок (меньше суток) и не начавший: кто пропустил ход, ни разу не
+ * походив в этой дуэли, — вызов не принят, дуэль отменяется без рейтинга
+ * (reason 'noshow'). Иначе вызов на 10 минут спящему был бы бесплатной
+ * победой на рейтинг за полчаса. На сутки и дольше — как было: три пропуска.
  *
  * Бот пишет (все сообщения — с /mute и не заблокировавшим бота, ночью без
  * звука, как о друзьях):
  *   «⚔️ твой ход против X» — когда очередь перешла к игроку. Не пишем, если
  *   он прямо сейчас смотрит эту дуэль (опрашивал её за WATCH_MS) — он и так
- *   увидит; и не больше TURN_PINGS_PER_DAY таких сообщений в день одному;
- *   «⏳ осталось 2 часа» — один раз за ход, за REMIND_BEFORE до срока;
+ *   увидит; и не больше TURN_PINGS_PER_DAY таких сообщений в день одному
+ *   (кроме дуэлей на срок меньше суток — там без него проиграют по времени);
+ *   «⏳ осталось …» — один раз за ход, у каждого срока своё «за сколько»
+ *   (duelTime.js remind: 3 минуты у 10-минутной, 2 часа у суточной);
  *   итог — обоим (при сдаче — только тому, кто не сдавался).
  *
  * Кого можно вызвать: любого игрока — по id (друг, соперник из рейтинга;
@@ -48,10 +58,19 @@
  * (rateDuel, одно число на двоих, delta пишется один раз), потом onRated —
  * «обогнал друга», лента, лиги. Ничья и отменённая — без рейтинга.
  *
- * Боты (server/simbots.mjs). Ход бота «наступает» через несколько минут
- * (scheduleBot, ночью — утром); разыгрывает его игра соперника-человека тем
+ * Боты (server/simbots.mjs). Ход бота «наступает» через время по сроку
+ * (scheduleBot, duelTime.js think: на 10 минут — 1–4 минуты, на сутки —
+ * 10–20, на 3 дня — часы); разыгрывает его игра соперника-человека тем
  * же ИИ, что в бою с ботом, и шлёт POST /api/duels/:id/botturn. Пропал ход
  * бота — значит, человек не открыл дуэль: пропуск боту не засчитывается.
+ *
+ * Вызов из группы (server/groups.mjs, миграция 30): ссылка «позвал и ушёл»
+ * с chat_id — create({chatId}). Принять её может не автор и не бот-игрок
+ * (join; кто в чате — проверяет groups.checkJoin до join). Свой незанятый
+ * вызов — свой в каждом чате и отдельно от инлайн-карточки. Модуль групп
+ * узнаёт о дуэлях хуками: onJoined(d) — вызов приняли, onEnd(d) — дуэль
+ * окончена или отменена (после транзакции); groupView(d, meId) — поле
+ * group в view (чат, место в таблице чата).
  *
  * Подводные камни: moverOf — по чётности хода, а не по полю; record() и
  * tick() пишут ход и очередь одной транзакцией (tx не вкладывается);
@@ -64,6 +83,7 @@ import { safeSkin } from './shop.mjs';
 import { settle } from './lib/elo.js';
 import { CODE_ABC } from './lib/rooms.js';
 import { cappedWin } from './simbots.mjs';
+import { DAY_MS, TURN_TIMES, turnMsOf, turnTime } from './lib/duelTime.js';
 
 /**
  * Версия правил новых дуэлей (клиент: src/net/duel.js duelMatch): 1 —
@@ -73,12 +93,7 @@ import { cappedWin } from './simbots.mjs';
  * первой гибели). Только увеличивать: у идущей дуэли правила те, с которыми
  * она создана (duel.rules).
  */
-export const RULES = 6;
-export const TURN_MS = 24 * 3600_000;
-export const REMIND_BEFORE = 2 * 3600_000;
-/** Сколько минут бот-соперник «думает» над ходом в дуэли. */
-export const BOT_THINK_MIN = 10;
-export const BOT_THINK_MAX = 20;
+export const RULES = 7; // 7 — арсенал 8, новое оружие, ящики чаще (COMPAT 5, src/net/duel.js)
 export const MAX_ACTIVE = 5;
 /** Дуэлей с ботами у человека одновременно — сверх MAX_ACTIVE, отдельно от людей. */
 export const MAX_BOT_DUELS = 2;
@@ -89,6 +104,7 @@ export const OPEN_TTL = 7 * 86400_000;      // ссылку никто не пр
 export const WATCH_MS = 25_000;             // опрос у смотрящего — раз в 10 секунд
 export const NOTIFY_LATE = 45_000;          // через сколько досылаем «твой ход», если его не увидели
 export const TURN_PINGS_PER_DAY = 40;
+export const SHORT_ONLINE = 10 * 60_000;    // «в игре сейчас» — для подбора на короткий срок
 const FINISHED_SHOWN = 7 * 86400_000;       // доигранные видны в списке неделю
 
 /**
@@ -96,7 +112,8 @@ const FINISHED_SHOWN = 7 * 86400_000;       // доигранные видны �
  * @param {(rated: object) => void} [o.onRated] бой на рейтинг засчитан: друзья, лента, лиги (createApp)
  * @param {(playerId: string, text: string, opts?: object) => Promise<any>} o.notify сообщение от бота
  */
-export function createDuels({ db, players, analytics, notify, onRated = () => {}, now = () => Date.now(), log = console }) {
+export function createDuels({ db, players, analytics, notify, onRated = () => {}, now = () => Date.now(), log = console,
+  onJoined = () => {}, onEnd = () => {}, groupView = () => null }) {
   const q = {
     byId: db.prepare('select * from duel where id = ?'),
     byCode: db.prepare('select * from duel where code = ?'),
@@ -104,8 +121,8 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
     // Идущие дуэли игрока с ботами (botActive) и с людьми/ссылкой (humanActive) — slotsFull
     botActive: db.prepare(`select count(*) as n from duel d join player o on o.id = (case when d.p1 = $p then d.p2 else d.p1 end)
                              where (d.p1 = $p or d.p2 = $p) and d.status in ('open', 'active') and o.sim is not null`),
-    add: db.prepare(`insert into duel (p1, p2, code, seed, status, deadline, created_at, updated_at, rules)
-                     values (?, ?, ?, ?, ?, ?, ?, ?, ${RULES})`),
+    add: db.prepare(`insert into duel (p1, p2, code, seed, status, deadline, created_at, updated_at, turn_ms, rules)
+                     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ${RULES})`),
     mine: db.prepare(`select * from duel where (p1 = $p or p2 = $p)
                         and (status in ('open', 'active') or coalesce(finished_at, 0) > $since)
                       order by case when status in ('open', 'active') then 0 else 1 end, updated_at desc limit 30`),
@@ -121,14 +138,23 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
                         code = null, finished_at = ?, updated_at = ? where id = ?`),
     cancel: db.prepare(`update duel set status = 'cancelled', deadline = null, code = null, finished_at = ?,
                         updated_at = ? where id = ?`),
+    // Короткий срок, а ход пропустил тот, кто ещё ни разу не ходил, — см. шапку
+    noshow: db.prepare(`update duel set status = 'cancelled', reason = 'noshow', deadline = null, code = null,
+                        finished_at = ?, updated_at = ? where id = ?`),
+    moved: db.prepare("select 1 from duel_turn where duel_id = ? and player_id = ? and kind = 'move' limit 1"),
     join: db.prepare(`update duel set p2 = ?, status = 'active', code = null, deadline = coalesce(deadline, ?),
                       updated_at = ? where id = ?`),
     // Создатель ещё не ходил: принявший становится первым (p1), создатель —
     // вторым. В UPDATE справа старые значения, поэтому p2 = p1 — создатель
     joinFirst: db.prepare(`update duel set p1 = ?, p2 = p1, status = 'active', code = null, deadline = ?,
                            updated_at = ? where id = ?`),
+    // Незанятый вызов-ссылка — свой на каждый срок: карточка уже ушла в чаты
+    // с «на ход 10 минут», менять ей срок нельзя
+    // и свой в каждом чате (chat_id; 0 — не из группы: инлайн, кнопка в игре)
     openInvite: db.prepare(`select * from duel where p1 = ? and p2 is null and status = 'open' and turn = 1
-                              and created_at > ? order by created_at desc limit 1`),
+                              and created_at > ? and coalesce(turn_ms, ${DAY_MS}) = ? and coalesce(chat_id, 0) = ?
+                            order by created_at desc limit 1`),
+    setChat: db.prepare('update duel set chat_id = ? where id = ?'),
     seen1: db.prepare('update duel set seen1 = ? where id = ?'),
     seen2: db.prepare('update duel set seen2 = ? where id = ?'),
     reminded: db.prepare('update duel set reminded_turn = turn where id = ?'),
@@ -141,8 +167,11 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
     unnotified: db.prepare(`select * from duel where status = 'active' and deadline is not null
                               and coalesce(notified_turn, 0) != turn and updated_at <= ? limit 200`),
     due: db.prepare(`select * from duel where status = 'active' and deadline is not null and deadline <= ? limit 200`),
+    // «За сколько до срока» — у каждого срока своё (duelTime.js remind)
     remindDue: db.prepare(`select * from duel where status = 'active' and deadline is not null
-                             and deadline > $now and deadline - $now <= $before
+                             and deadline > $now and deadline - $now <= case coalesce(turn_ms, ${DAY_MS})
+                               ${TURN_TIMES.map((x) => `when ${x.ms} then ${x.remind}`).join(' ')}
+                               else ${turnTime(DAY_MS).remind} end
                              and coalesce(reminded_turn, 0) != turn limit 200`),
     staleOpen: db.prepare(`select id from duel where status = 'open' and created_at < ? limit 200`),
     pinged: db.prepare("select count(*) as n from friend_ping where kind = 'duel_turn' and to_id = ? and day = ?"),
@@ -180,6 +209,8 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
   };
 
   const moverOf = (d) => (d.turn % 2 === 1 ? d.p1 : d.p2);
+  /** Срок хода этой дуэли, мс (до миграции 29 — null: 1 день). */
+  const turnMsFor = (d) => turnMsOf(d.turn_ms ?? DAY_MS);
   /** Уровень бота (server/simbots.mjs) или null у человека. */
   const simOf = (id) => (id ? players.byId(id)?.sim ?? null : null);
   /** Ход бота наступил: разыграть его может соперник-человек у себя. */
@@ -230,6 +261,7 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
     const invite = isInvite(d);
     const out = {
       id: d.id, seed: d.seed, status: d.status, turn: d.turn, deadline: d.deadline, rules: d.rules ?? 1,
+      turnMs: turnMsFor(d),
       // Сдвиг рейтинга для этого игрока: + победителю, − проигравшему
       delta: d.delta == null ? null : (d.winner === meId ? d.delta : -(d.loss ?? d.delta)),
       winner: d.winner ? (d.winner === d.p1 ? 0 : 1) : null, reason: d.reason ?? null,
@@ -239,6 +271,7 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
       // покажет повтором, как обычный ход соперника
       ...(botReadyFor(d, meId) ? { botTurn: { level: simOf(mover), team: mover === d.p1 ? 0 : 1 } } : {}),
       ...(invite ? { invite: true } : {}),
+      ...(d.chat_id ? { group: safeGroupView(d, meId) } : {}),
       skips: [d.skips1, d.skips2],
       ...(d.code && d.p1 === meId ? { code: d.code } : {}),
       updatedAt: d.updated_at,
@@ -260,6 +293,18 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
     return out;
   }
 
+  /** Поле group в view (server/groups.mjs); сбой модуля групп дуэль не ломает. */
+  function safeGroupView(d, meId) {
+    try { return groupView(d, meId) ?? null; } catch (e) { log.warn?.('[duels] группа', e.message); return null; }
+  }
+
+  /** Дуэль окончена или отменена — модулю групп (карточка, итог в чат, таблица). */
+  function ended(id) {
+    const d = q.byId.get(id);
+    if (!d?.chat_id) return;
+    try { onEnd(d); } catch (e) { log.warn?.('[duels] группа: итог', e.message); }
+  }
+
   /** Своя дуэль или ошибка. */
   function own(meId, id) {
     const d = q.byId.get(Number(id));
@@ -273,7 +318,7 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
    * Сообщение игроку о дуэли с кнопкой прямо в неё. kind = 'turn' — с
    * ограничениями «смотрит сейчас» и дневным лимитом (см. шапку).
    */
-  async function ping(d, toId, text, kind = 'other', button = '⚔️ Ходить', { late = false } = {}) {
+  async function ping(d, toId, text, kind = 'other', button = '⚔️ Ходить', { late = false, params = `?duel=${d.id}` } = {}) {
     const p = toId ? players.byId(toId) : null;
     if (!p?.tg_id || !p.remind || p.blocked_at || p.banned_at) return null;
     if (kind === 'turn') {
@@ -283,25 +328,32 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
       // ясно, что новое состояние он так и не открыл
       if (!late && seen && now() - seen < WATCH_MS) return null;
       const day = analytics.dayOf();
-      if (q.pinged.get(p.id, day).n >= TURN_PINGS_PER_DAY) return null;
+      // Короткий срок (меньше суток) игрок выбрал сам: без «твой ход» он
+      // проиграет по времени, поэтому дневной лимит на него не действует
+      const short = turnMsOf(d.turn_ms) < DAY_MS;
+      if (!short && q.pinged.get(p.id, day).n >= TURN_PINGS_PER_DAY) return null;
       q.ping.run(otherOf(d, p.id) ?? p.id, p.id, day, now());
     }
     return notify(p.id, `${text}\n\n/mute — не писать самому`,
-      { button, params: `?duel=${d.id}`, silent: !daytime() })
+      { button, params, silent: !daytime() })
       .catch((e) => { log.warn?.('[duels]', e.message); return null; });
   }
 
   const nameOf = (id) => players.byId(id)?.name ?? 'соперник';
 
   /**
-   * Очередь у бота: он «думает» BOT_THINK_MIN..BOT_THINK_MAX минут в любое
-   * время суток (ночью сообщение придёт без звука — ping), потом ход
-   * разыгрывает игра соперника, а ему бот напишет «твой ход» (tick).
+   * Очередь у бота: он «думает» столько минут, сколько думал бы человек при
+   * этом сроке (duelTime.js think: на 10 минут — 1–4, на сутки — 10–20, на
+   * 3 дня — 40–180), в любое время суток (ночью сообщение придёт без звука —
+   * ping), потом ход разыгрывает игра соперника, а ему бот напишет «твой
+   * ход» (tick). Срок хода бота — от этой минуты, как у человека.
    */
   function scheduleBot(d) {
     const t = now();
-    const due = t + (BOT_THINK_MIN + Math.floor(Math.random() * (BOT_THINK_MAX - BOT_THINK_MIN + 1))) * 60_000;
-    q.botDue.run(due, due + TURN_MS, d.id);
+    const tt = turnTime(turnMsFor(d));
+    const [lo, hi] = tt.think;
+    const due = t + (lo + Math.floor(Math.random() * (hi - lo + 1))) * 60_000;
+    q.botDue.run(due, due + tt.ms, d.id);
     q.notified.run(d.id);
   }
 
@@ -310,11 +362,15 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
     if (!to) return null;
     if (simOf(to)) { scheduleBot(d); return null; }
     const foe = nameOf(otherOf(d, to));
+    const per = turnTime(turnMsFor(d)).text;
     const why = skippedBy ? `\n${foe} не успел походить — его ход пропущен.` : '';
+    // Короткий срок: не начал вовремя — вызов отменится (см. шапку), об этом сразу
+    const invite = turnMsFor(d) >= DAY_MS
+      ? `Ходите по очереди, когда удобно, — твой ход первый. На ход ${per}.`
+      : `Быстрая дуэль: на ход ${per}, твой ход первый. Не начнёшь вовремя — вызов отменится.`;
     const sent = d.turn === 1 && !skippedBy
-      ? await ping(d, to, `⚔️ ${foe} зовёт тебя на дуэль в Smiles!\n`
-        + 'Ходите по очереди, когда удобно, — твой ход первый. На ход 24 часа.', 'turn', '⚔️ Сделать ход', { late })
-      : await ping(d, to, `⚔️ Твой ход против ${foe}!${why}\nДуэль: на ход 24 часа.`, 'turn', '⚔️ Ходить', { late });
+      ? await ping(d, to, `⚔️ ${foe} зовёт тебя на дуэль в Smiles!\n${invite}`, 'turn', '⚔️ Сделать ход', { late })
+      : await ping(d, to, `⚔️ Твой ход против ${foe}!${why}\nДуэль: на ход ${per}.`, 'turn', '⚔️ Ходить', { late });
     // Написали — отмечаем; не написали («смотрит») — tick проверит позже
     if (sent || late) q.notified.run(d.id);
     return sent;
@@ -336,6 +392,19 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
       }
       await ping(d, id, text, 'result', '🎬 Открыть дуэль');
     }
+  }
+
+  /**
+   * Короткий срок, а mover так и не начал: дуэль отменена без рейтинга —
+   * обоим, кнопкой в список дуэлей (в отменённой партии смотреть нечего).
+   */
+  async function noshowNotice(d, mover) {
+    const per = turnTime(turnMsFor(d)).text;
+    const other = otherOf(d, mover);
+    await ping(d, mover, `Дуэль против ${nameOf(other)} отменена: на ход было ${per}, а первый ход ты не сделал. `
+      + 'Рейтинг не меняется.', 'result', '⚔️ Дуэли', { params: '?duels=1' });
+    await ping(d, other, `${nameOf(mover)} не успел сделать первый ход (на ход было ${per}) — дуэль отменена, `
+      + 'рейтинг не меняется. Позови, когда он будет в игре, или выбери срок подлиннее.', 'result', '⚔️ Дуэли', { params: '?duels=1' });
   }
 
   // ------------------------------------------------------------- действия
@@ -392,18 +461,26 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
    * С другом — бот сразу пишет ему «твой ход»; ссылкой — создатель не
    * ходит, а принявший ссылку станет первым (join). Незанятый вызов-ссылка
    * у игрока один: карточку шлют в разные чаты — дуэль та же, кто первым
-   * принял, тот и соперник. Ждать никому не надо: о ходе пишет бот.
+   * принял, тот и соперник (свой на каждый срок). Ждать никому не надо: о
+   * ходе пишет бот.
+   *
+   * turnMs — срок хода (duelTime.js TURN_TIMES); чего там нет (и старый
+   * клиент без поля) — 1 день. Реванш присылает срок прошлой дуэли.
    */
-  function create(me, { opponent = null, code: playerCode = null, link = false, theyFirst = false } = {}) {
+  function create(me, { opponent = null, code: playerCode = null, link = false, theyFirst = false, turnMs = null, chatId = null } = {}) {
     const t = now();
+    const per = turnMsOf(turnMs);
+    // Вызов из группы — только «позвал и ушёл» ссылкой (server/groups.mjs)
+    const chat = link && theyFirst && Number.isSafeInteger(chatId) && chatId !== 0 ? chatId : null;
     if (link && theyFirst) {
-      const open = q.openInvite.get(me.id, t - OPEN_TTL);
-      if (open) return { duel: view(open, me.id) };
+      const open = q.openInvite.get(me.id, t - OPEN_TTL, per, chat ?? 0);
+      if (open) return { duel: view(open, me.id), ...(chat ? { existing: true } : {}) };
     }
     const seed = randomInt(1, 2 ** 31);
     if (link) {
       if (slotsFull(me.id, null)) return busy();
-      const id = q.add.run(me.id, null, code(), seed, 'open', theyFirst ? null : t + TURN_MS, t, t).lastInsertRowid;
+      const id = q.add.run(me.id, null, code(), seed, 'open', theyFirst ? null : t + per, t, t, per).lastInsertRowid;
+      if (chat) q.setChat.run(chat, id);
       return { duel: view(q.byId.get(id), me.id) };
     }
     // Вызвать можно любого: друга, знакомого, игрока из рейтинга или по
@@ -419,7 +496,7 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
     if (slotsFull(me.id, f.id)) return simOf(f.id) && !simOf(me.id) ? { status: 409, error: `у ${f.name} уже ${MAX_ACTIVE} дуэлей` } : busy();
     if (slotsFull(f.id, me.id)) return { status: 409, error: `у ${f.name} уже ${MAX_ACTIVE} дуэлей` };
     const [p1, p2] = theyFirst ? [f.id, me.id] : [me.id, f.id];
-    const id = q.add.run(p1, p2, null, seed, 'active', t + TURN_MS, t, t).lastInsertRowid;
+    const id = q.add.run(p1, p2, null, seed, 'active', t + per, t, t, per).lastInsertRowid;
     const d = q.byId.get(id);
     // Создатель, который ходит сам, про свой ход знает; позванному — пишем
     if (theyFirst) turnNotice(d).catch((e) => log.warn?.('[duels] вызов', e.message));
@@ -430,16 +507,20 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
   /**
    * «⚔️ ДУЭЛЬ»: соперник по силе одним тапом. Живой — если кто-то рядом по
    * рейтингу заходил за последние сутки и не занят; иначе — бот, если боты
-   * включены. Ходит первым тот, кто нажал: он здесь и готов.
+   * включены. Ходит первым тот, кто нажал: он здесь и готов. На короткий
+   * срок (меньше суток) живой — только тот, кто в игре прямо сейчас
+   * (заходил за SHORT_ONLINE): позвать на 10 минут ушедшего спать — значит
+   * отменённая дуэль.
    */
-  function random(me) {
+  function random(me, { turnMs = null } = {}) {
     if (slotsFull(me.id, null)) return busy();
+    const per = turnMsOf(turnMs);
     // Бот — только пока свободны слоты дуэлей с ботами (MAX_BOT_DUELS)
     const botsOn = !['off', 'hide'].includes(q.simMode.get()?.value) && botCount(me.id) < MAX_BOT_DUELS;
-    const foe = q.pickHuman.get({ me: me.id, r: me.rating, since: now() - 86400_000 })
+    const foe = q.pickHuman.get({ me: me.id, r: me.rating, since: now() - (per < DAY_MS ? SHORT_ONLINE : DAY_MS) })
       ?? (botsOn ? q.pickBot.get({ me: me.id, r: me.rating }) : null);
     if (!foe) return { status: 404, error: 'сейчас некого подобрать — позови друга' };
-    return create(me, { opponent: foe.id });
+    return create(me, { opponent: foe.id, turnMs: per });
   }
 
   /**
@@ -463,15 +544,21 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
     const d = q.byCode.get(String(rawCode ?? '').toUpperCase());
     if (!d || d.status !== 'open') return { status: 404, error: 'дуэль уже началась или отменена' };
     if (d.p1 === me.id) return { duel: view(d, me.id) };
+    // Вызов из группы принимают только люди с Telegram (кто в чате — groups.checkJoin)
+    if (d.chat_id && (simOf(me.id) || !me.tg_id)) return { status: 403, error: 'этот вызов — для участников чата' };
     if (slotsFull(me.id, d.p1)) return busy();
     const t = now();
     // Создатель ещё не ходил (вызов «позвал и ушёл») — первым ходит принявший;
     // иначе первый ход уже сделан, и часы второго идут с этой минуты
-    if (d.turn === 1) q.joinFirst.run(me.id, t + TURN_MS, t, d.id);
-    else q.join.run(me.id, t + TURN_MS, t, d.id);
+    if (d.turn === 1) q.joinFirst.run(me.id, t + turnMsFor(d), t, d.id);
+    else q.join.run(me.id, t + turnMsFor(d), t, d.id);
     // Принявший ходит сейчас и сам — писать ему «твой ход» не о чем
     q.notified.run(d.id);
-    return { duel: view(q.byId.get(d.id), me.id) };
+    const fresh = q.byId.get(d.id);
+    if (fresh.chat_id) {
+      try { onJoined(fresh); } catch (e) { log.warn?.('[duels] группа: принят', e.message); }
+    }
+    return { duel: view(fresh, me.id) };
   }
 
   /** Дуэль целиком, с историей ходов. Отмечает, что игрок её смотрит. */
@@ -552,12 +639,13 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
       }
       // Ходить дальше некому (ссылку ещё не приняли) — часы стоят
       const nextMover = (n + 1) % 2 === 1 ? d.p1 : d.p2;
-      q.next.run(n + 1, nextMover ? t + TURN_MS : null, s1, s2, t, d.id);
-      q.botDue.run(null, nextMover ? t + TURN_MS : null, d.id);
+      q.next.run(n + 1, nextMover ? t + turnMsFor(d) : null, s1, s2, t, d.id);
+      q.botDue.run(null, nextMover ? t + turnMsFor(d) : null, d.id);
       return false;
     });
     const fresh = q.byId.get(d.id);
     afterRated(rated);
+    if (fin) ended(d.id);
     if (fin) await resultNotice(fresh, simOf(moverId) ? { only: me.id } : {});
     // Ход бота разыграл сам соперник — он прямо сейчас ходит, писать незачем
     else if (moverId !== me.id) q.notified.run(fresh.id);
@@ -573,6 +661,7 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
     const t = now();
     if (!d.p2) {
       q.cancel.run(t, t, d.id);
+      ended(d.id);
       return { duel: view(q.byId.get(d.id), me.id) };
     }
     const rated = tx(db, () => {
@@ -580,6 +669,7 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
       return rateDuel(d.id);
     });
     afterRated(rated);
+    ended(d.id);
     const fresh = q.byId.get(d.id);
     await resultNotice(fresh, { only: otherOf(d, me.id) });
     return { duel: view(fresh, me.id) };
@@ -590,12 +680,12 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
   let ticking = false;
   /**
    * Раз в полминуты (как турниры и напоминания): просроченные ходы —
-   * пропуск или поражение, за два часа до срока — напоминание, ссылки,
-   * которые неделю никто не принял, — отмена.
-   * @returns {Promise<{skipped: number, lost: number, reminded: number}>}
+   * пропуск, поражение или (короткий срок, не начавший) отмена; незадолго
+   * до срока — напоминание; ссылки, которые неделю никто не принял, — отмена.
+   * @returns {Promise<{skipped: number, lost: number, cancelled: number, reminded: number, late: number}>}
    */
   async function tick() {
-    const out = { skipped: 0, lost: 0, reminded: 0, late: 0 };
+    const out = { skipped: 0, lost: 0, cancelled: 0, reminded: 0, late: 0 };
     if (ticking) return out;
     ticking = true;
     try {
@@ -607,6 +697,15 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
         // человек не открыл дуэль. Боту пропуск не засчитываем (иначе брошенная
         // партия кончалась бы победой человека) и «не успел» не пишем
         const bot = Boolean(simOf(mover));
+        // Короткий срок, а не успел тот, кто ещё ни разу не ходил: вызов не
+        // принят — отмена без рейтинга (шапка). Бот тут ни при чём — см. выше
+        if (!bot && turnMsFor(d) < DAY_MS && !q.moved.get(d.id, mover)) {
+          q.noshow.run(t, t, d.id);
+          out.cancelled++;
+          ended(d.id);
+          await noshowNotice(q.byId.get(d.id), mover);
+          continue;
+        }
         const lost = tx(db, () => {
           q.addTurn.run(d.id, d.turn, mover, 'skip', null, null, null, t);
           const inc = bot ? 0 : 1;
@@ -617,10 +716,11 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
             afterRated(rateDuel(d.id));
             return true;
           }
-          q.next.run(d.turn + 1, t + TURN_MS, s1, s2, t, d.id);
+          q.next.run(d.turn + 1, t + turnMsFor(d), s1, s2, t, d.id);
           return false;
         });
         const fresh = q.byId.get(d.id);
+        if (lost) ended(d.id);
         if (lost) { out.lost++; await resultNotice(fresh); } else { out.skipped++; await turnNotice(fresh, bot ? null : mover); }
       }
       // «Твой ход» не писали, потому что игрок смотрел дуэль, — а он ушёл,
@@ -631,22 +731,25 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
         if (seen && seen > d.updated_at) { q.notified.run(d.id); continue; }
         if (await turnNotice(d, null, { late: true })) out.late++;
       }
-      for (const d of q.remindDue.all({ now: t, before: REMIND_BEFORE })) {
+      for (const d of q.remindDue.all({ now: t })) {
         q.reminded.run(d.id);
         const foe = nameOf(otherOf(d, moverOf(d)));
-        const ok = await ping(d, moverOf(d), `⏳ Осталось 2 часа на ход против ${foe}.\n`
-          + `Не успеешь — ход пропадёт, а ${MAX_SKIPS} пропуска подряд — поражение.`);
+        // Короткий срок и ещё не начал — пропуск отменит вызов, а не отнимет ход
+        const fresh = turnMsFor(d) < DAY_MS && !q.moved.get(d.id, moverOf(d));
+        const ok = await ping(d, moverOf(d), `⏳ Осталось ${turnTime(turnMsFor(d)).remindText} на ход против ${foe}.\n`
+          + (fresh ? 'Не успеешь — дуэль отменится.' : `Не успеешь — ход пропадёт, а ${MAX_SKIPS} пропуска подряд — поражение.`));
         if (ok) out.reminded++;
       }
-      for (const { id } of q.staleOpen.all(t - OPEN_TTL)) q.cancel.run(t, t, id);
+      for (const { id } of q.staleOpen.all(t - OPEN_TTL)) { q.cancel.run(t, t, id); ended(id); }
       // Бот «сходил» — человеку «твой ход»: сам ход разыграет его игра
       for (const d of q.botReady.all(t)) {
         q.botPinged.run(d.id);
         const human = otherOf(d, moverOf(d));
         const foe = nameOf(moverOf(d));
         const first = (q.turns.all(d.id) ?? []).length === 0;
-        await ping(d, human, first ? `⚔️ ${foe} сделал первый ход в дуэли!\nТвой ответ — на ход 24 часа.`
-          : `⚔️ Твой ход против ${foe}!\nДуэль: на ход 24 часа.`, 'turn', '⚔️ Ходить', { late: true });
+        const per = turnTime(turnMsFor(d)).text;
+        await ping(d, human, first ? `⚔️ ${foe} сделал первый ход в дуэли!\nТвой ответ — на ход ${per}.`
+          : `⚔️ Твой ход против ${foe}!\nДуэль: на ход ${per}.`, 'turn', '⚔️ Ходить', { late: true });
       }
     } finally {
       ticking = false;

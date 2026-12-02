@@ -20,6 +20,8 @@ import { isCasualRoom, randomRoom, queueOf } from '../src/net/rooms.js';
 import { isCasualRoom as serverCasual } from '../server/lib/rooms.js';
 import { COMPAT as clientCompat, COMPAT_HEADER as clientCompatHeader } from '../src/net/compat.js';
 import { COMPAT as serverCompat, COMPAT_HEADER as serverCompatHeader } from '../server/lib/compat.js';
+import { TURN_TIMES as clientTurnTimes, DEFAULT_TURN_MS as clientTurnDefault } from '../src/net/duelTime.js';
+import { TURN_TIMES as serverTurnTimes, DEFAULT_TURN_MS as serverTurnDefault, parseTurnTime } from '../server/lib/duelTime.js';
 import { checker } from './browser.mjs';
 
 const { check, failures } = checker();
@@ -110,6 +112,17 @@ check('номер совместимости и заголовок одинак�
   check('сервер понимает режим так же, как клиент',
     codes.every((c) => isCasualRoom(c) === serverCasual(c)));
 }
+
+// --- сроки хода дуэли: игра предлагает ровно те, что примет сервер ---
+// (чужой срок сервер молча превратит в сутки — игрок выбрал бы одно, а играл другое)
+check('сроки хода дуэли одинаковы у клиента и сервера, по умолчанию — сутки',
+  clientTurnTimes.join() === serverTurnTimes.map((t) => t.ms).join() && clientTurnDefault === serverTurnDefault
+    && serverTurnDefault === 86_400_000, `${clientTurnTimes} | ${serverTurnTimes.map((t) => t.ms)}`);
+check('бот-игрок «думает» не дольше половины срока хода и не мгновенно; напоминание — до середины срока',
+  serverTurnTimes.every((t) => t.think[0] >= 1 && t.think[1] * 60_000 <= t.ms / 2 && t.remind < t.ms / 2));
+check('срок из инлайн-запроса бота: 10м, 1ч, 3d — да; 5м и мусор — нет',
+  parseTurnTime('10м') === 600_000 && parseTurnTime(' 1 ч') === 3600_000 && parseTurnTime('3d') === 3 * 86_400_000
+    && parseTurnTime('сутки') === 86_400_000 && parseTurnTime('5м') === null && parseTurnTime('привет') === null && parseTurnTime('') === null);
 
 // --- без рейтинга: коридор открыт сразу, разница в 900 не мешает ---
 {
@@ -419,15 +432,48 @@ check('номер совместимости и заголовок одинак�
   const { towerMatch, onlineMatch, challengeMatch, tutorialMatch, dailyMatch, ascentMatch } = await import('../src/core/match.js');
   const a = battleLoadout(123456, WEAPONS), b = battleLoadout(123456, WEAPONS);
   const zero = new Set(WEAPONS.filter((w) => w.startAmmo === 0).map((w) => w.id));
-  check('арсенал боя: то же зерно — тот же набор из трёх без стартовых',
-    a.length === 3 && a.join() === b.join() && a.every((id) => zero.has(id)) && new Set(a).size === 3, a.join());
-  // С человеком — пять: те же три и ещё два
-  const five = battleLoadout(123456, WEAPONS, 5);
-  check('арсенал боя с человеком: пять разных, в них те же три',
-    five.length === 5 && new Set(five).size === 5 && a.every((id) => five.includes(id)) && five.every((id) => zero.has(id)), five.join());
+  check('арсенал боя: то же зерно — тот же набор из пяти без стартовых',
+    a.length === 5 && a.join() === b.join() && a.every((id) => zero.has(id)) && new Set(a).size === 5, a.join());
+  // С человеком — восемь: те же пять и ещё три
+  const eight = battleLoadout(123456, WEAPONS, 8);
+  check('арсенал боя с человеком: восемь разных, в них те же пять',
+    eight.length === 8 && new Set(eight).size === 8 && a.every((id) => eight.includes(id)) && eight.every((id) => zero.has(id)), eight.join());
   const seen = new Set();
   for (let s = 1; s <= 200; s++) for (const id of battleLoadout(s, WEAPONS)) seen.add(id);
-  check('арсенал боя: разные зёрна — разные гости', seen.size >= 8, String(seen.size));
+  const fresh = ['pepper', 'twister', 'bubble', 'plunger', 'swap', 'quake', 'statue', 'uppercut'];
+  check('арсенал боя: разные зёрна — разные гости, новое оружие в их числе',
+    seen.size >= 16 && fresh.every((id) => seen.has(id)), `${seen.size}: ${fresh.filter((id) => !seen.has(id)).join(',')}`);
+  // Старые дуэли (правила арсенала 1): тот же набор, что давала игра до
+  // COMPAT 5 (числа сняты с прежнего кода) — иначе доигрываемая дуэль
+  // разошлась бы со своей историей
+  const { arsenalOf, LEGACY_WEAPON_COUNT } = await import('../src/core/loadout.js');
+  const old = arsenalOf({ arsenal: 1 });
+  const legacy = [4242, 99, 123456].map((sd) => battleLoadout(sd, WEAPONS, old.pvp, old.count));
+  const legacy3 = [4242, 99, 123456].map((sd) => battleLoadout(sd, WEAPONS, old.size, old.count));
+  check('арсенал правил 1 (старые дуэли): тот же, что до нового оружия — 5 и 3 гостя из 25 стволов',
+    JSON.stringify(legacy) === JSON.stringify([['mine', 'boomerang', 'homing', 'bees', 'laser'], ['holy', 'mortar', 'boomerang', 'bees', 'laser'],
+      ['banana', 'mortar', 'mine', 'airstrike', 'magnet']])
+      && JSON.stringify(legacy3) === JSON.stringify([['mine', 'bees', 'laser'], ['holy', 'mortar', 'laser'], ['banana', 'airstrike', 'magnet']])
+      && LEGACY_WEAPON_COUNT === 25 && arsenalOf({}).pvp === 8 && arsenalOf({}).size === 5, JSON.stringify(legacy));
+  // Ящики правил 1 — те же, что прежде (те же вызовы turnRng), правил 2 — бывают двойные и с новым оружием
+  const { Crates } = await import('../src/scenes/game/crates.js');
+  const { subRng } = await import('../src/core/rng.js');
+  const crate = (rules, sd) => Crates._crateWeapon.call({ rules, turnRng: subRng(sd * 7919, 5), turn: { randomCrateWeapon: () => -1 } });
+  const oldCrates = Array.from({ length: 24 }, (_, i) => crate({ arsenal: 1 }, i + 1));
+  check('ящики правил 1 (старые дуэли): то же оружие, что до нового, и не двойные',
+    JSON.stringify(oldCrates.map((c) => c.index)) === '[4,1,5,6,20,1,5,9,7,11,10,8,16,4,22,8,11,12,8,10,21,8,8,8]'
+      && oldCrates.every((c) => c.extra === undefined), JSON.stringify(oldCrates.map((c) => c.index)));
+  const newCrates = Array.from({ length: 400 }, (_, i) => crate({}, i + 1));
+  const doubles = newCrates.filter((c) => c.extra != null);
+  check('ящики правил 2: четверть двойных (второе — другое), новое оружие в ящиках есть',
+    doubles.length > 60 && doubles.length < 140 && doubles.every((c) => c.extra !== c.index)
+      && newCrates.some((c) => c.index >= LEGACY_WEAPON_COUNT), `двойных ${doubles.length}`);
+  // Дуэль: правила 7 — новый арсенал; начатая на правилах 6 — прежний и ящики 0.3
+  const { duelMatch } = await import('../src/net/duel.js');
+  const d6 = duelMatch({ id: 1, seed: 5, rules: 6 }).rules, d7 = duelMatch({ id: 1, seed: 5, rules: 7 }).rules;
+  check('дуэль правил 7 — арсенал 2 и ящики 0.45; начатая на правилах 6 — арсенал 1 и ящики 0.3',
+    arsenalOf(d7).v === 2 && d7.crateChance === 0.45 && arsenalOf(d6).v === 1 && d6.crateChance === 0.3,
+    JSON.stringify({ d6: [d6.arsenal, d6.crateChance], d7: [d7.arsenal, d7.crateChance] }));
   check('арсенал боя: только в боях без своих правил оружия',
     loadoutApplies(towerMatch('rookie')) && loadoutApplies(dailyMatch('2026-11-20'))
       && loadoutApplies(onlineMatch())
@@ -530,6 +576,52 @@ check('номер совместимости и заголовок одинак�
   const foot = ASCENT.filter((x) => x.chapter === 'foot').map((x) => x.id);
   check('подъём: глава пройдена только целиком',
     chapterCleared('foot', new Set(foot)) && !chapterCleared('foot', new Set(foot.slice(1))));
+}
+
+// «Задачи дня»: цель по итогу выстрела, попытки и монеты, серия, свод с облаком
+{
+  const P = await import('../src/core/puzzles.js');
+  const w = (team, hp, alive = true, cause = '') => ({ team, hp, alive, cause });
+  const before = [w(0, 100), w(0, 100), w(1, 30)];
+  check('задачи дня: цель — добить, в воду, не задеть своего',
+    P.judgePuzzle('kill', before, [w(0, 100), w(0, 100), w(1, 0, false)]).ok
+      && !P.judgePuzzle('kill', before, [w(0, 100), w(0, 100), w(1, 5)]).ok
+      && !P.judgePuzzle('drown', before, [w(0, 100), w(0, 100), w(1, 0, false, 'взрыв')]).ok
+      && P.judgePuzzle('drown', before, [w(0, 100), w(0, 100), w(1, 0, false, 'утонул')]).ok
+      && P.judgePuzzle('spare', before, [w(0, 100), w(0, 92), w(1, 0, false)]).why === 'задет свой'
+      && !P.judgePuzzle('kill', [w(0, 100), w(1, 30), w(1, 30)], [w(0, 100), w(1, 0, false), w(1, 4)]).ok);
+  let st = null;
+  const day = '2026-12-02';
+  for (let i = 0; i < 4; i++) st = P.recordAttempt(st, day, 2).state;
+  const t2 = P.dayRecord(st, day)[2];
+  st = P.recordAttempt(st, day, 0).state;
+  const s0 = P.recordSolve(st, day, 0, 'easy');
+  const s0again = P.recordSolve(s0.state, day, 0, 'easy');
+  const after = P.recordAttempt(s0.state, day, 0);
+  check('задачи дня: не больше трёх попыток, монеты — раз, решённая попыток не тратит',
+    t2.t === P.PUZZLE_TRIES && s0.coins === P.PUZZLE_COINS.easy && s0again.coins === 0 && !after.counted
+      && s0.streak === 1 && s0.bonus === 0);
+  let s = { state: s0.state };
+  s = P.recordSolve(P.recordAttempt(s.state, day, 1).state, day, 1, 'medium');
+  const all = P.recordSolve(s.state, day, 2, 'hard');
+  check('задачи дня: бонус за все три — один раз', all.all === P.ALL_SOLVED_COINS
+    && P.recordSolve(all.state, day, 2, 'hard').all === 0);
+  // Серия: 3 дня подряд — бонус; пропуск — заново
+  let z = null;
+  const series = ['2026-12-01', '2026-12-02', '2026-12-03'].map((d) => { const r = P.recordSolve(z, d, 0, 'easy'); z = r.state; return r; });
+  check('задачи дня: серия и бонус на 3-й день, после пропуска — заново',
+    series.map((r) => r.streak).join() === '1,2,3' && series[2].bonus === P.puzzleStreakBonus(3)
+      && P.puzzleStreakNow(z, '2026-12-05') === 0 && P.recordSolve(z, '2026-12-05', 0, 'easy').streak === 1);
+  const a = P.recordAttempt(null, day, 1).state;
+  const b = P.recordSolve(P.recordAttempt(P.recordAttempt(null, day, 1).state, day, 1).state, day, 0, 'easy').state;
+  const m = P.mergePZ(a, b);
+  check('задачи дня: свод — больше попыток, решённое остаётся, и в обе стороны одинаково',
+    P.dayRecord(m, day)[1].t === 2 && P.dayRecord(m, day)[0].s === 1
+      && JSON.stringify(P.mergePZ(b, a)) === JSON.stringify(m) && P.normalizePZ('мусор').streak === 0);
+  // Выбор задачи на день: подряд идущие дни обходят весь пул без повторов
+  const seen = new Set();
+  for (let d = 0; d < 30; d++) seen.add(P.puzzleIndexOfDay(new Date(Date.UTC(2026, 0, 1 + d)).toISOString().slice(0, 10), 1, 30));
+  check('задачи дня: за 30 дней — 30 разных задач пула из 30', seen.size === 30);
 }
 
 console.log(failures.length

@@ -7,7 +7,8 @@
 # window.WORMS_NET; TELEGRAM_BOT, TELEGRAM_APP → window.WORMS_TG; WORMS_API,
 # WORMS_UI (desktop|touch); TELEGRAM_ONLY (1 по умолчанию) →
 # window.WORMS_TELEGRAM_ONLY; window.WORMS_VERSION — отпечаток src/ и
-# index.html (версия сборки для отчётов об ошибках). WORMS_ENV_FILE — куда писать (для проверки
+# index.html (версия сборки для отчётов об ошибках); window.WORMS_ASSETS —
+# отпечаток assets/ (сброс кэша картинок). WORMS_ENV_FILE — куда писать (для проверки
 # вне контейнера). Сборка без Docker пишет тот же env.js в tools/build.mjs.
 set -eu
 
@@ -36,6 +37,12 @@ js() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e "s/'/\\\\'/g"; }
   # (src/platform/report.js), по ней понятно, на старой ли версии игрок
   ver=$(cd "$(dirname "$OUT")" && find src index.html -type f 2>/dev/null | sort | xargs cat 2>/dev/null | md5sum | cut -c1-8)
   [ -n "$ver" ] && echo "window.WORMS_VERSION = '$ver';"
+  # Отпечаток картинок и звуков: игра дописывает его к адресам assets/
+  # (?v=…, core/assets.js assetUrl). Картинки кэшируются на неделю
+  # (nginx.conf), а имена у них без хэшей — без отпечатка перерисованный
+  # скин неделю показывался старым
+  aver=$(cd "$(dirname "$OUT")" && find assets -type f 2>/dev/null | sort | xargs cat 2>/dev/null | md5sum | cut -c1-8)
+  [ -n "$aver" ] && echo "window.WORMS_ASSETS = '$aver';"
   case "${WORMS_UI:-}" in
     desktop|touch) echo "window.WORMS_UI = window.WORMS_UI || '$WORMS_UI';" ;;
   esac

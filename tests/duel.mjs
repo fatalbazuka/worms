@@ -16,7 +16,11 @@
  *   • партия не пустая: земля изрыта, здоровье убавилось;
  *   • ждущий видит ход соперника сам, без перезахода (опрос сервера);
  *   • правила 6: карта «Островки», старт на земле; первая гибель поднимает
- *     воду со следующего хода — у обоих одинаково (floodDeath).
+ *     воду со следующего хода — у обоих одинаково (floodDeath);
+ *   • срок хода: Аня выбрала «1 час» на «Кого вызвать» — вызов из топа друзей
+ *     уходит с ним, а реванш с экрана итога — с тем же сроком.
+ *   • правила 7: арсенал из восьми; ходы новым оружием (перчик — огонь в
+ *     снимке, пузырь, вихрь) сходятся по свёртке и в повторе.
  *
  * Сервер и поддельный Telegram — в этом же процессе, на одном порту
  * (DUEL_PORT, по умолчанию любой свободный).
@@ -135,7 +139,7 @@ const spyMover = (p) => p.evaluate(() => {
   s.onShot = () => { window.__mv.shot ??= s.worms.map((w) => [Math.round(w.x), Math.round(w.y)]); };
 });
 
-async function playTurn(p, k, { kill = false } = {}) {
+async function playTurn(p, k, { kill = false, weapon = null } = {}) {
   // Ход мог кончиться сам: на «Островках» вода, поднявшись в начале хода,
   // топит бойца на нижней земле — тогда ход уходит без нас
   await p.waitForFunction(() => {
@@ -167,11 +171,18 @@ async function playTurn(p, k, { kill = false } = {}) {
     return;
   }
   await p.waitForTimeout(600);
-  await p.evaluate(async (k) => {
+  await p.evaluate(async ([k, weapon]) => {
     const { simulateShot, muzzle } = await import('/src/ai/ballistics.js');
     const s = window.__WORMS__.scene.getScene('Game');
     s.moveInput.left = false; s.moveInput.right = false;
     const w = s.turn.activeWorm;
+    // Новое оружие (COMPAT 5): патрон даём сами — снимок хода перенесёт и его
+    if (weapon) {
+      const { WEAPONS } = await import('/src/weapons/index.js');
+      const i = WEAPONS.findIndex((x) => x.id === weapon);
+      s.turn.ammo[s.turn.currentTeam][i] = Math.max(1, s.turn.ammo[s.turn.currentTeam][i] ?? 0);
+      s.turn.setWeaponIndex(i);
+    }
     const foes = s.worms.filter((o) => o.alive && o.team !== w.team);
     // Тактика разводит команды по башне — за ход не дойти. Проверка здесь
     // про историю и сверку, а не про дальность: ставим стрелка поближе
@@ -197,7 +208,7 @@ async function playTurn(p, k, { kill = false } = {}) {
     // Нечего подобрать (оружие без полёта) — просто в сторону соперника
     if (!best) best = { vx: (k % 2 ? 1 : -1) * 400, vy: -340 };
     s.fireActiveWorm(best.vx, best.vy);
-  }, k);
+  }, [k, weapon]);
   await waitSent(p);
   moverLog.set(k, await p.evaluate(() => window.__mv));
   await p.waitForTimeout(300);
@@ -221,6 +232,15 @@ await A.evaluate(() => {
   m.topFrom = 'tab';
   m.showTop('rating', 'friends');
 });
+// Срок хода — «1 час» на «Кого вызвать»: запоминается и уходит со всеми вызовами
+await A.evaluate(() => window.__WORMS__.scene.getScene('Menu').showDuelPick('friends'));
+await A.waitForFunction(() => Boolean(window.__WORMS__.scene.getScene('Menu').buttonHandlers?.['duel-time-3600000']), null, { timeout: 15000 });
+await A.evaluate(() => window.__WORMS__.scene.getScene('Menu').buttonHandlers['duel-time-3600000']());
+await A.evaluate(() => {
+  const m = window.__WORMS__.scene.getScene('Menu');
+  m.topFrom = 'tab';
+  m.showTop('rating', 'friends');
+});
 // Друзья в списке — под публичным id (Telegram ID чужих наружу не уходит)
 const boryaBtn = `duel-${db.prepare("select pub_id from player where id = 'tg812'").get()?.pub_id}`;
 await A.waitForFunction((k) => Boolean(window.__WORMS__.scene.getScene('Menu').buttonHandlers?.[k]), boryaBtn, { timeout: 15000 });
@@ -229,6 +249,9 @@ await A.waitForFunction(() => window.__WORMS__.scene.getScene('Menu').section ==
   && /ходит первым/.test(window.__WORMS__.scene.getScene('Menu').duelNoteText?.text ?? ''), null, { timeout: 15000 });
 const duelId = db.prepare("select id from duel where p1 = 'tg812' and p2 = 'tg811' order by id desc").get()?.id;
 check('«Вызвать» у друга: дуэль создана, Боря ходит первым, Аня никого не ждёт (список дуэлей)', Number.isInteger(duelId), String(duelId));
+check('срок хода, выбранный на «Кого вызвать», запомнен и ушёл с вызовом из топа',
+  db.prepare('select turn_ms from duel where id = ?').get(duelId)?.turn_ms === 3600_000
+    && await A.evaluate(() => localStorage.getItem('worms.duelTime.v1')) === '3600000');
 const called = tgCalls.filter((c) => c.method === 'sendMessage' && c.params.chat_id === 812 && /на дуэль/.test(c.params.text));
 check('Боре бот пишет «Аня зовёт на дуэль — твой ход первый» с кнопкой в партию', called.length === 1
   && /Аня зовёт тебя на дуэль/.test(called[0].params.text)
@@ -249,8 +272,8 @@ const arsenal = await pages[1].evaluate(() => {
   const s = window.__WORMS__.scene.getScene('Game');
   return { ids: s.loadout, ammo: s.loadoutIdx.map((i) => s.turn.ammo[0][i] === s.turn.ammo[1][i] && s.turn.ammo[0][i] > 0) };
 });
-check('дуэль: арсенал боя — пять оружий сверх базовых, у обеих сторон поровну',
-  arsenal.ids.length === 5 && arsenal.ammo.every(Boolean), JSON.stringify(arsenal));
+check('дуэль: арсенал боя — восемь оружий сверх базовых, у обеих сторон поровну',
+  arsenal.ids.length === 8 && arsenal.ammo.every(Boolean), JSON.stringify(arsenal));
 // Правила 6: карта «Островки», старт на нижней земле по разные стороны,
 // в первый ход троса нет, запас шагов 440
 const map = await pages[1].evaluate(() => {
@@ -262,7 +285,7 @@ const map = await pages[1].evaluate(() => {
     sides: s.worms.every((w) => (w.team === 0 ? w.x < W / 2 : w.x > W / 2)),
   };
 });
-check('дуэль правил 6: «Островки», все на земле по разные стороны, в первый ход без троса, шагов 440',
+check('дуэль правил 7: «Островки», все на земле по разные стороны, в первый ход без троса, шагов 440',
   map.shape === 'islands' && map.ground && map.sides && map.hooks === 0 && map.walk === 440 && map.death, JSON.stringify(map));
 // Часы стоят, пока игрок не тронул экран, и идут после первого касания
 await pages[1].waitForTimeout(1500);
@@ -393,8 +416,10 @@ for (let k = 2; k <= 7; k++) {
       btn.visible && kept.same && kept.phase === 'play' && !kept.btn, `${JSON.stringify(btn)} ${JSON.stringify(kept)}`);
   }
   // Ход 6: первая гибель (Аня сбивает бойца Бори) — со следующего хода вода
-  // пойдёт вверх у обоих и в повторе; сверка в конце (floodDeath)
-  await playTurn(p, k, { kill: k === 6 });
+  // пойдёт вверх у обоих и в повторе; сверка в конце (floodDeath).
+  // Новое оружие: перчик (огонь переживает ход и едет в снимке), пузырь
+  // (боец всплывает — в записи бит WF.BUBBLE), вихрь (носит бойцов)
+  await playTurn(p, k, { kill: k === 6, weapon: { 3: 'pepper', 4: 'bubble', 7: 'twister' }[k] ?? null });
   turns++;
   if ((await phase(p)) === 'over') break;
   // Сходил — закрыл игру, как живой игрок; последний ждёт с открытой дуэлью
@@ -487,8 +512,9 @@ check('в истории есть пропуск по сроку', serverTurns.s
     .flatMap((t) => JSON.parse(t.cmds).filter((c) => c.k === 'boom'));
   const dealt = booms.flatMap((b) => b.hits).reduce((a, [, dmg]) => a + dmg, 0);
   check('взрывы ходов записаны в историю: где, кого и на сколько задел',
-    // Взрыв — не в каждом ходе: снаряд мог уйти за край или в воду
-    booms.length >= Math.max(1, moves.length - 3) && booms.every((b) => Number.isFinite(b.x) && Array.isArray(b.hits)) && dealt > 0,
+    // Взрыв — не в каждом ходе: снаряд мог уйти за край или в воду, а
+    // пузырь и вихрь (ходы 4 и 7) не взрываются вовсе
+    booms.length >= Math.max(1, moves.length - 5) && booms.every((b) => Number.isFinite(b.x) && Array.isArray(b.hits)) && dealt > 0,
     `${booms.length} взрывов, урона ${dealt}`);
 }
 const real = await pages[0].evaluate(() => {
@@ -511,6 +537,20 @@ const lastTurn = serverTurns.at(-1);
 check('«Пересмотреть ход»: последний ход показан заново, итог тот же',
   before.can && sawReplay && (lastTurn.kind !== 'move' || after === lastTurn.hash),
   JSON.stringify({ ...before, sawReplay, after, server: lastTurn.hash }));
+// --- реванш: Боря сдался, Аня с экрана итога зовёт снова — с тем же сроком ---
+{
+  if (app.duels.byId(duelId).status === 'active') await app.duels.resign({ id: 'tg812' }, duelId);
+  await pages[0]?.close();
+  pages[0] = await open(0, `?duel=${duelId}`);
+  const ok = await pages[0].waitForFunction(() => Boolean(window.__WORMS__?.scene.getScene('Game')?.overHandlers?.rematch), null, { timeout: 120000 })
+    .then(() => true, () => false);
+  if (ok) await pages[0].evaluate(() => window.__WORMS__.scene.getScene('Game').overHandlers.rematch());
+  const re = async () => db.prepare("select * from duel where id != ? and status = 'active' and (p1 = 'tg811' or p2 = 'tg811')").get(duelId);
+  for (let i = 0; i < 40 && ok && !(await re()); i++) await pages[0].waitForTimeout(250);
+  const r = await re();
+  check('реванш с экрана итога: новая дуэль с тем же соперником и тем же сроком хода (1 час)',
+    ok && r && r.turn_ms === 3600_000 && [r.p1, r.p2].includes('tg812'), JSON.stringify(r && { p1: r.p1, p2: r.p2, turn_ms: r.turn_ms }));
+}
 check('ни расхождений, ни ошибок в консоли', diverged.length === 0 && errors.length === 0, [...diverged, ...errors].slice(0, 5).join(' | '));
 console.log(`  ходов в дуэли: ${turns}`);
 

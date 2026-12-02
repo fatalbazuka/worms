@@ -36,6 +36,19 @@ export const scoringMethods = {
     if (res.kind === 'boomerang') return this.scoreBoomerang(res, target, self, weapon);
     if (res.kind === 'mine') return this.scoreMine(res, target, self, weapon);
     let score = this.scoreImpacts([res], target, self, weapon.explosion);
+    // Перчик: вокруг взрыва горит земля — ожог стоящим рядом (раз за ход;
+    // в полторы цены: жжёт и следующий ход, если не уйдёт)
+    if (weapon.flames) {
+      const f = weapon.flames;
+      const reach = ((f.patches - 1) / 2) * f.step + f.r + 10;
+      for (const w of this.foesWith(self, target)) {
+        if (Math.abs(res.x - w.x) < reach && Math.abs(res.y - w.y) < 50) score -= f.damage * 1.5;
+      }
+      for (const w of this.scene.worms) {
+        if (!w.alive || w.team !== self.team) continue;
+        if (Math.abs(res.x - w.x) < reach && Math.abs(res.y - w.y) < 50) score += this.level.selfRisk * 2;
+      }
+    }
     // Кассета: бомблеты сыплются веером вокруг точки разрыва
     if (weapon instanceof ClusterWeapon) {
       const b = weapon.bombletWeapon.explosion;

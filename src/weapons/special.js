@@ -5,7 +5,15 @@
  *   SheepWeapon   — овца: бег по земле целиком в Projectile (walker);
  *   GasWeapon     — колба: на месте подрыва остаётся облако газа;
  *   HolyWeapon    — святая: своих не ранит, а лечит;
- *   MagnetWeapon  — магнит: на месте подрыва — поле, которое тянет.
+ *   MagnetWeapon  — магнит: на месте подрыва — поле, которое тянет;
+ *   FireWeapon    — перчик: взрыв и горящие пятна на земле (entities/Fire.js);
+ *   TwisterWeapon — вихрь: идёт по земле от стрелка, подхватывает и бросает;
+ *   BubbleWeapon  — пузырь: запирает бойца, тот всплывает и падает;
+ *   QuakeWeapon   — трясучка: толчки по всей карте, бойцы съезжают по склонам.
+ *
+ * Своё у вихря, пузыря и трясучки — в ProjectileMotion (_twisterStep,
+ * _quakeStep) и Worm (пузырь: trapBubble, _bubbleStep). Бот из новых берёт
+ * только перчик (ai/levels.js): исход остальных он не просчитывает.
  */
 import { CFG } from '../config.js';
 import { Projectile } from '../entities/Projectile.js';
@@ -137,4 +145,123 @@ export class MagnetWeapon extends Weapon {
     scene.rig?.shake(120, 0.003);
     return [f];
   }
+}
+
+/**
+ * Перчик: лопается небольшим взрывом, а по земле вокруг остаются горящие
+ * пятна (flames: patches штук через step px, r — полуширина, turns ходов,
+ * damage за ожог). Пятно — предмет сцены (entities/Fire.js, scene.fire),
+ * переживает ход и едет в снимке, как газ. Обжигает того, кто в нём стоит
+ * или через него идёт, — не чаще раза за ход на бойца — и подбрасывает.
+ * Места пятен — по маске земли после воронки, целыми: у всех одинаково.
+ */
+export class FireWeapon extends Weapon {
+  constructor(cfg) {
+    super(cfg);
+    this.flames = Object.assign({ patches: 5, step: 26, r: 14, turns: 2, damage: 8 }, cfg.flames);
+  }
+
+  onDetonate(scene, projectile, x, y) {
+    scene.explode(x, y, this.explosion, projectile.owner);
+    if (y > CFG.WATER_Y) return null;
+    const f = this.flames;
+    const half = (f.patches - 1) / 2;
+    const t = scene.terrain;
+    for (let i = 0; i < f.patches; i++) {
+      const px = Math.round(x + (i - half) * f.step);
+      if (px < 4 || px > t.width - 4) continue;
+      // Поверхность рядом с точкой взрыва: первая твердь с воздухом над ней
+      let py = null;
+      for (let yy = Math.round(y) - 48; yy <= Math.round(y) + 96; yy++) {
+        if (!t.solidAt(px, yy) && t.solidAt(px, yy + 1)) { py = yy; break; }
+      }
+      if (py === null || py > CFG.WATER_Y - 2) continue;
+      scene.addFire(px, py, f, projectile.owner);
+    }
+    return null;
+  }
+}
+
+/**
+ * Вихрь: не летит, а идёт по земле от стрелка в сторону ствола — дальше,
+ * чем сильнее натянул (fuseLeft — время жизни). Взбирается на уступы до
+ * 30 px, с обрыва спускается, над водой идёт дальше по воде; стена выше —
+ * рассеивается. Кого задел (своего стрелка — не сразу) — подхватывает: урон,
+ * боец кружит над вихрем и поднимается, а через twister.hold с (или когда
+ * вихрь кончился) вылетает вперёд и вверх (fling). Над водой отпустил — утонул.
+ * Ход — ProjectileMotion._twisterStep; вид — ProjectileView (кружится).
+ */
+export class TwisterWeapon extends Weapon {
+  fire(scene, x, y, vx, vy, owner) {
+    const side = vx >= 0 ? 1 : -1;
+    const power = Math.min(1, Math.hypot(vx, vy) / CFG.AIM_MAX_POWER);
+    const tw = this.projectile.twister;
+    const ox = owner ? Math.round(owner.x + side * 22) : x;
+    const oy = owner ? Math.round(owner.y) : y;
+    const p = new Projectile(scene, ox, oy, 0, 0, this, owner);
+    p.dir = side;
+    p.fuseLeft = tw.life * (0.35 + 0.65 * power);
+    p.insideGround = false;
+    p.ownerGrace = Infinity;
+    scene.fx?.sound('whirl');
+    return [p];
+  }
+
+  /** Вышвырнуть пойманного: вперёд по ходу вихря и вверх; падение — отсюда. */
+  fling(w, projectile) {
+    if (!w.alive || w.down) return;
+    const tw = this.projectile.twister;
+    w.vx = (projectile.dir ?? 1) * tw.fling * 0.55;
+    w.vy = -tw.fling;
+    w.grounded = false;
+    w.fallStartY = w.y;
+    projectile.scene.fx?.flare(w.x, w.centerY, 'tornado', 0.6);
+  }
+
+  onDetonate(scene, projectile, x, y) {
+    for (const w of projectile.caught ?? []) this.fling(w, projectile);
+    scene.fx?.flare(x, y - 30, 'tornado', 1);
+    return null;
+  }
+}
+
+/**
+ * Пузырь: медленный лёгкий шар, ветер его сносит. Попал в бойца — тот
+ * заперт в пузыре (Worm.trapBubble): всплывает (bubble.rise px/с), дрейфует
+ * по ветру и через bubble.time с — или задев потолок — лопается, и боец
+ * падает с высоты. Взрыва нет: урон — за поимку и от падения, а над водой
+ * пузырь лопнул — утонул. Мимо бойца — лопается сам.
+ */
+export class BubbleWeapon extends Weapon {
+  onDetonate(scene, projectile, x, y) {
+    const w = projectile.hitWorm;
+    if (w && w.alive && !w.down) {
+      w.trapBubble(this.projectile.bubble, projectile.owner);
+      scene.tagHit?.(w, projectile.owner);
+      return null;
+    }
+    scene.fx?.flare(x, y, 'pop', 0.6);
+    return null;
+  }
+}
+
+/**
+ * Трясучка: стрелок топает — карта трясётся quake.pulses раз через
+ * quake.every с. Каждый толчок подбрасывает всех, кто стоит на земле или
+ * висит (кроме стрелка), и сталкивает по склону (по нормали земли под
+ * ногами): с уступов съезжают, с краёв падают в воду; висящих стряхивает.
+ * Урон — один раз, на первом толчке. Без случайности: толчок по уклону
+ * и по чётности номера. Снаряд-«топот» висит над стрелком и нужен, чтобы
+ * ход ждал конца тряски (ProjectileMotion._quakeStep).
+ */
+export class QuakeWeapon extends Weapon {
+  fire(scene, x, y, vx, vy, owner) {
+    const p = new Projectile(scene, owner ? owner.x : x, (owner ? owner.y : y) - 70, 0, 0, this, owner);
+    p.insideGround = false;
+    p.ownerGrace = Infinity;
+    scene.fx?.sound('rumble');
+    return [p];
+  }
+
+  onDetonate() { return null; }
 }

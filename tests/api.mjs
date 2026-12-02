@@ -19,13 +19,14 @@ const { check, failures } = checker();
 // --- поддельный Telegram: запоминает вызовы, отвечает как настоящий ---
 const tgCalls = [];
 const tgBlocked = new Set();      // chat_id, заблокировавшие бота: на них — 403, как у настоящего
+const tgMembers = new Map();      // «чат:пользователь» → статус в группе (getChatMember); нет — member
 const fakeTg = createServer((req, res) => {
   let body = '';
   req.on('data', (c) => { body += c; });
   req.on('end', () => {
     const method = req.url.split('/').pop();
     const params = body ? JSON.parse(body) : {};
-    tgCalls.push({ method, params });
+    tgCalls.push({ method, params, at: Date.now() });
     if (tgBlocked.has(params.chat_id)) {
       res.writeHead(403, { 'content-type': 'application/json' })
         .end(JSON.stringify({ ok: false, error_code: 403, description: 'Forbidden: bot was blocked by the user' }));
@@ -36,6 +37,7 @@ const fakeTg = createServer((req, res) => {
       createInvoiceLink: `https://t.me/$invoice-${tgCalls.length}`,
       sendMessage: { message_id: tgCalls.length },
       savePreparedInlineMessage: { id: `prep-${tgCalls.length}`, expiration_date: 0 },
+      getChatMember: { status: tgMembers.get(`${params.chat_id}:${params.user_id}`) ?? 'member', user: { id: params.user_id } },
     }[method] ?? true;
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, result }));
   });
@@ -379,6 +381,72 @@ check('«твой ход» бот не пишет', !calls('sendMessage').some((
   check('башня дня: попытка не того дня не засчитывается', stale.accepted === false && stale.me.place === 3);
 }
 
+// --- «Задачи дня»: задачи дня у сервера и у игры одни, попытки, таблица ---
+{
+  // Свой сервер: дюжина POST сверх прежних упёрлась бы в общий лимит записи
+  // (120 в минуту с адреса) и уронила бы чужие проверки
+  const pdb = openDb(':memory:');
+  const papp = createApp({
+    db: pdb, botToken: BOT, mediaDir, publicUrl: 'https://example.test/worms',
+    telegramApiBase: `http://127.0.0.1:${fakeTg.address().port}`, now: () => clock,
+    log: { warn() {}, log() {}, error: console.error },
+  });
+  const psrv = createServer(papp);
+  await new Promise((res) => psrv.listen(0, '127.0.0.1', res));
+  const at = `http://127.0.0.1:${psrv.address().port}`;
+  const call = (method, path, body, token, headers = {}) => callAt(method, path, body, token, headers, at);
+  const login = async (id, first_name) => {
+    const r = await call('POST', '/api/telegram', { initData: await signed({ id, first_name }) });
+    return { token: r.data?.token, player: r.data?.player };
+  };
+  const { puzzleIdsOfDay } = await import('../server/lib/puzzles.js');
+  const { puzzlesOfDay, PUZZLE_POOLS } = await import('../src/core/puzzles.js');
+  const { PUZZLE_IDS } = await import('../server/lib/puzzleIds.js');
+  // Набор сервера — тот же, что у игры (tools/puzzles.mjs пишет оба файла)
+  const same = ['easy', 'medium', 'hard'].every((d) => PUZZLE_IDS[d].join() === PUZZLE_POOLS[d].map((p) => p.id).join());
+  let diff = null;
+  for (let i = -30; i < 400 && !diff; i++) {
+    const d = new Date(Date.UTC(2026, 11, 1 + i)).toISOString().slice(0, 10);
+    const client = puzzlesOfDay(d).map((p) => p?.id ?? null).join();
+    if (client !== puzzleIdsOfDay(d).join()) diff = `${d}: ${client} ≠ ${puzzleIdsOfDay(d).join()}`;
+  }
+  check('задачи дня: набор и выбор задачи на день у сервера и игры совпадают (430 дней)',
+    same && !diff && PUZZLE_POOLS.easy.length > 0 && PUZZLE_POOLS.hard.length > 0,
+    diff ?? (same ? `задач: ${Object.values(PUZZLE_POOLS).map((l) => l.length).join('/')}` : 'набор у сервера другой'));
+  const a = await login(64, 'Зоя');
+  const b = await login(65, 'Яша');
+  let board = (await call('GET', '/api/puzzles', null, a.token)).data;
+  const { day, ids } = board;
+  const anon = await call('GET', '/api/puzzles');
+  check('задачи дня: GET — день и id задач, как у игры; без входа таблица видна, me нет',
+    ids.join() === puzzlesOfDay(day).map((p) => p.id).join() && board.me?.rows.length === 0
+      && anon.status === 200 && anon.data.me === null, JSON.stringify(ids));
+  const post = (who, body) => call('POST', '/api/puzzles', { day, ...body }, who.token);
+  const noLogin = await call('POST', '/api/puzzles', { day, n: 0, id: ids[0], tries: 1, solved: true });
+  const wrongId = (await post(a, { n: 0, id: 'zz-e99', tries: 1, solved: true })).data;
+  const stale = (await post(a, { day: '2001-01-01', n: 0, id: ids[0], tries: 1, solved: true })).data;
+  const many = (await post(a, { n: 0, id: ids[0], tries: 4, solved: true })).data;
+  check('задачи дня: без входа 401; чужой id, не тот день, больше трёх попыток — не засчитано',
+    noLogin.status === 401 && !wrongId.accepted && !stale.accepted && !many.accepted && wrongId.me.rows.length === 0);
+  await post(a, { n: 0, id: ids[0], tries: 1, solved: false });
+  const solved = (await post(a, { n: 0, id: ids[0], tries: 2, solved: true })).data;
+  const again = (await post(a, { n: 0, id: ids[0], tries: 3, solved: false })).data;
+  await post(a, { n: 1, id: ids[1], tries: 1, solved: true });
+  await post(b, { n: 0, id: ids[0], tries: 1, solved: true });
+  await post(b, { n: 1, id: ids[1], tries: 1, solved: true });
+  const back = (await post(b, { n: 2, id: ids[2], tries: 2, solved: false })).data;
+  const fewer = (await post(b, { n: 2, id: ids[2], tries: 1, solved: true })).data;
+  check('задачи дня: решённая не переписывается, попыток не становится меньше',
+    solved.accepted && !again.accepted && again.me.rows[0].solved && again.me.rows[0].tries === 2
+      && back.accepted && fewer.me.rows.find((r) => r.n === 2).tries === 2, JSON.stringify(fewer.me.rows));
+  board = (await call('GET', '/api/puzzles', null, a.token)).data;
+  check('задачи дня: места — больше решённых, потом меньше попыток',
+    board.top.map((r) => `${r.name}:${r.solved}/${r.tries}`).join(' ') === 'Яша:3/4 Зоя:2/3'
+      && board.me.place === 2 && board.players === 2, board.top.map((r) => `${r.name}:${r.solved}/${r.tries}`).join(' '));
+  psrv.close();
+  pdb.close();
+}
+
 // --- вход с сайта: админ выдаёт логин и пароль, это тот же аккаунт ---
 {
   const tgUser = await login(71, 'Сайтовый');
@@ -535,6 +603,16 @@ check('«твой ход» бот не пишет', !calls('sendMessage').some((
   await hook({ update_id: 9002, inline_query: { id: 'iq2', from: { id: 555, first_name: 'Вася', language_code: 'ru' }, query: 'а' } });
   const again = calls('answerInlineQuery').at(-1)?.params?.results?.[0]?.reply_markup?.inline_keyboard?.[0]?.[0]?.url ?? '';
   check('инлайн: повторный запрос — тот же вызов', again === duel, again);
+  // Срок хода — после имени бота: «@бот 1ч» — свой вызов на час, карточка о нём пишет
+  await hook({ update_id: 9003, inline_query: { id: 'iq3', from: { id: 555, first_name: 'Вася', language_code: 'ru' }, query: '1ч' } });
+  const hour = calls('answerInlineQuery').at(-1)?.params?.results?.[0];
+  const hourCode = /startapp=duel_([A-Z2-9]{6})$/.exec(hour?.reply_markup?.inline_keyboard?.[0]?.[0]?.url ?? '')?.[1];
+  check('инлайн «@бот 1ч»: отдельный вызов со сроком 1 час, в карточке «на ход 1 час»; без срока — сутки',
+    hourCode && hourCode !== code && /на ход 1 час/.test(hour.input_message_content.message_text)
+      && /на ход 24 часа/.test(a.results[0].input_message_content.message_text)
+      && db.prepare('select turn_ms from duel where code = ?').get(hourCode)?.turn_ms === 3600_000
+      && db.prepare('select turn_ms from duel where code = ?').get(code)?.turn_ms === 86_400_000,
+    hour?.input_message_content?.message_text);
   check('при запуске: вебхук принимает инлайн-запросы',
     calls('setWebhook').at(-1)?.params.allowed_updates?.includes('inline_query'));
 }
@@ -980,6 +1058,71 @@ check('«твой ход» бот не пишет', !calls('sendMessage').some((
   await call('POST', `/api/duels/${d2.id}/turn`, turn(1), A.token);
   check('после /mute «твой ход» не приходит', msgsTo(7002).length === toBmuted);
 
+  // Срок хода на выбор (10 минут, 1 час, 1 день, 3 дня): хранится у дуэли, по нему —
+  // сроки, напоминание и пропуск; старый клиент (без поля) и чужое число — сутки
+  {
+    const P = await login(7011, 'Быстрый'), Q = await login(7012, 'Шустрый'), S = await login(7013, 'Соня'), Z = await login(7014, 'Засоня');
+    const quick = (await call('POST', '/api/duels', { opponent: Q.player.publicId, turnMs: 600_000 }, P.token)).data.duel;
+    const row = ddb.prepare('select turn_ms, deadline from duel where id = ?').get(quick.id);
+    const old = (await call('POST', '/api/duels', { opponent: S.player.publicId }, P.token)).data.duel;
+    const odd = (await call('POST', '/api/duels', { link: true, theyFirst: true, turnMs: 12345 }, P.token)).data.duel;
+    const listQ = (await call('GET', '/api/duels', null, Q.token)).data.items.find((x) => x.id === quick.id);
+    check('срок хода хранится у дуэли и виден обоим; запрос без срока (старый клиент) и с чужим числом — сутки',
+      quick.turnMs === 600_000 && row.turn_ms === 600_000 && row.deadline === clock + 600_000 && listQ?.turnMs === 600_000
+        && old.turnMs === 86_400_000 && old.deadline === clock + 86_400_000 && odd.turnMs === 86_400_000,
+      JSON.stringify({ quick: quick.turnMs, row, old: old.turnMs, odd: odd.turnMs }));
+    // Старая дуэль (до миграции, turn_ms null) — сутки
+    ddb.prepare('update duel set turn_ms = null where id = ?').run(old.id);
+    check('дуэль без срока в базе (до миграции) — сутки',
+      (await call('GET', `/api/duels/${old.id}`, null, P.token)).data.duel.turnMs === 86_400_000);
+    await call('POST', `/api/duels/${old.id}/resign`, null, P.token);
+    await call('POST', `/api/duels/${odd.id}/resign`, null, P.token);
+    // Короткий срок: оба сходили; Быстрый молчит — за 3 минуты напоминание, через 10 — пропуск
+    const toQ0 = msgsTo(7012).length;
+    await call('POST', `/api/duels/${quick.id}/turn`, turn(1), P.token);
+    const qMsg = msgsTo(7012).slice(toQ0).map((m) => m.params.text).join(' | ');
+    await call('POST', `/api/duels/${quick.id}/turn`, turn(2), Q.token);
+    const dl = ddb.prepare('select deadline from duel where id = ?').get(quick.id).deadline;
+    clock += 7 * 60_000 + 30_000;
+    const r1 = await dapp.duels.tick();
+    const remindP = msgsTo(7011).at(-1)?.params.text ?? '';
+    clock += 3 * 60_000;
+    const r2 = await dapp.duels.tick();
+    const qd = (await call('GET', `/api/duels/${quick.id}`, null, Q.token)).data.duel;
+    check('10 минут на ход: срок следующего хода — 10 минут, напоминание за 3 минуты, потом пропуск и очередь сопернику на те же 10 минут',
+      /на ход 10 минут/.test(qMsg) && dl === clock - 3 * 60_000 - 7 * 60_000 - 30_000 + 600_000
+        && r1.reminded >= 1 && /Осталось 3 минуты на ход против Шустрый/.test(remindP) && r2.skipped >= 1
+        && qd.turn === 4 && qd.myTurn === true && qd.turns.at(-1).kind === 'skip' && qd.deadline === clock + 600_000,
+      `${qMsg.split('\n')[0]} ${JSON.stringify(r1)} ${remindP.split('\n')[0]} ${JSON.stringify(r2)} ${qd.turn}`);
+    await call('POST', `/api/duels/${quick.id}/resign`, null, P.token);
+    // Короткий срок, а вызванный так и не начал: вызов отменяется — без рейтинга и без поражения
+    const rZ0 = ddb.prepare('select rating, wins, losses from player where id = ?').get(Z.player.id);
+    const toZ0 = msgsTo(7014).length;
+    const nap = (await call('POST', '/api/duels', { opponent: Z.player.publicId, theyFirst: true, turnMs: 3600_000 }, P.token)).data.duel;
+    await new Promise((res) => setTimeout(res, 100));              // «зовёт на дуэль» уходит без ожидания
+    const invite = msgsTo(7014).slice(toZ0).map((m) => m.params.text).join(' | ');
+    clock += 3600_000 + 1000;
+    const r3 = await dapp.duels.tick();
+    const nd = (await call('GET', `/api/duels/${nap.id}`, null, P.token)).data.duel;
+    const rZ1 = ddb.prepare('select rating, wins, losses from player where id = ?').get(Z.player.id);
+    const toP = msgsTo(7011).at(-1)?.params ?? {};
+    check('1 час на ход, вызванный не начал: дуэль отменена (noshow), рейтинг и счёт не тронуты, обоим сообщение',
+      /на ход 1 час/.test(invite) && /вызов отменится/.test(invite) && r3.cancelled === 1
+        && nd.status === 'cancelled' && nd.reason === 'noshow' && nd.delta === null
+        && JSON.stringify(rZ0) === JSON.stringify(rZ1) && /Засоня не успел сделать первый ход/.test(toP.text ?? '')
+        && toP.reply_markup?.inline_keyboard?.[0]?.[0]?.web_app?.url.endsWith('?duels=1')
+        && /отменена/.test(msgsTo(7014).at(-1)?.params.text ?? ''),
+      `${invite.split('\n')[1]} ${JSON.stringify(r3)} ${nd.status}/${nd.reason} ${toP.text}`);
+    // На сутки — как было: не начавший получает обычный пропуск, а не отмену
+    const day = (await call('POST', '/api/duels', { opponent: Z.player.publicId, theyFirst: true }, P.token)).data.duel;
+    clock += 86_400_000 + 1000;
+    const r4 = await dapp.duels.tick();
+    const dayRow = ddb.prepare('select status, turn, skips1 from duel where id = ?').get(day.id);
+    check('на сутки не начавший — обычный пропуск хода, не отмена',
+      r4.cancelled === 0 && dayRow.status === 'active' && dayRow.turn === 2 && dayRow.skips1 === 1, `${JSON.stringify(r4)} ${JSON.stringify(dayRow)}`);
+    await call('POST', `/api/duels/${day.id}/resign`, null, P.token);
+  }
+
   // Не больше пяти идущих дуэлей у игрока
   const made = [];
   for (let i = 0; i < 6; i++) made.push((await call('POST', '/api/duels', { link: true }, A.token)).status);
@@ -989,6 +1132,158 @@ check('«твой ход» бот не пишет', !calls('sendMessage').some((
   clock = realNow;
   dsrv.close();
   ddb.close();
+}
+
+// --- группы: вызов в чате принимает другой участник (не автор, не бот-игрок, не чужой),
+// таблица «Лучший стрелок чата» с потолком пары, недельный сундук, лимит сообщений в группу ---
+{
+  const gdb = openDb(':memory:');
+  const gapMs = 40;
+  let rateShift = 0;                                 // часы лимита в группу: «прошла минута» — без ожидания
+  const gapp = createApp({
+    db: gdb, botToken: BOT, mediaDir, publicUrl: 'https://example.test/worms', appName: 'play',
+    telegramApiBase: `http://127.0.0.1:${fakeTg.address().port}`, now: () => clock,
+    log: { warn() {}, log() {}, error: console.error }, groupLimits: { gapMs, perMin: 18, clock: () => Date.now() + rateShift },
+  });
+  const gsrv = createServer(gapp);
+  await new Promise((res) => gsrv.listen(0, '127.0.0.1', res));
+  const at = `http://127.0.0.1:${gsrv.address().port}`;
+  const call = (method, path, body, token, headers = {}) => callAt(method, path, body, token, headers, at);
+  const hook = (update) => callAt('POST', '/api/bot/webhook', update, null, { 'x-telegram-bot-api-secret-token': gapp.webhookSecret }, at);
+  const login = async (id, first_name) => (await call('POST', '/api/telegram', { initData: await signInitData({
+    query_id: 'q', user: { id, first_name }, auth_date: String(Math.floor(clock / 1000)) }, BOT) })).data;
+  const realNow = clock;
+  clock = Date.UTC(2026, 10, 24, 10, 0);            // вторник, 13:00 МСК
+  await gapp.setupBot();
+  const CHAT = -1001234500;
+  const chat = { id: CHAT, type: 'supergroup', title: 'Стрелки' };
+  const toChat = (c = CHAT) => tgCalls.filter((x) => x.params.chat_id === c);
+  const settle = async () => { await gapp.groups.tick(); await new Promise((res) => setTimeout(res, 50)); };
+  const turn = (n, extra = {}) => ({ turn: n, cmds: [{ k: 'shot', at: 900, cmd: { type: 'shot', turn: n, worm: 0, vx: 300, vy: -200 } }],
+    state: { turn: n + 1, team: n % 2, worms: [{ x: 1, y: 2, hp: 100, alive: true }] }, hash: `h${n}`, ...extra });
+  const [A, B, C, D] = [await login(7101, 'Автор'), await login(7102, 'Принял'), await login(7103, 'Чужой'), await login(7104, 'Третий')];
+
+  // Бота добавили в группу — короткое приветствие с кнопками «Кто на дуэль?» и «Таблица чата»
+  await hook({ update_id: 1, my_chat_member: { chat, from: { id: 7101, first_name: 'Автор', language_code: 'ru' }, date: 1,
+    old_chat_member: { status: 'left', user: { id: 1 } }, new_chat_member: { status: 'member', user: { id: 1 } } } });
+  const hello = toChat().at(-1)?.params;
+  check('группа: бота добавили — приветствие с вызовом и таблицей, группа учтена',
+    /вызов в чате/i.test(hello?.text ?? '') && /таблица чата/i.test(hello?.text ?? '')
+      && hello.reply_markup.inline_keyboard.flat().some((b) => b.callback_data === 'g:duel')
+      && gapp.groups.byId(CHAT)?.title === 'Стрелки', hello?.text);
+
+  // /duel 1ч — карточка «кто на дуэль?» со ссылкой в игру; срок — как в инлайн-вызове
+  await hook({ update_id: 2, message: { message_id: 10, chat, from: { id: 7101, first_name: 'Автор' }, text: '/duel@worms_test_bot 1ч' } });
+  const card = toChat().at(-1);
+  const url = card?.params.reply_markup?.inline_keyboard?.[0]?.[0]?.url ?? '';
+  const code = /startapp=duel_([A-Z2-9]{6})$/.exec(url)?.[1];
+  const row = gdb.prepare('select * from duel where code = ?').get(code ?? '');
+  check('группа: /duel — карточка вызова в чате, дуэль помечена группой, срок 1 час',
+    card?.method === 'sendMessage' && /кто примет/.test(card.params.text) && url.startsWith('https://t.me/worms_test_bot/play?startapp=duel_')
+      && row?.chat_id === CHAT && row.turn_ms === 3600_000 && row.chat_msg != null, `${card?.params.text} ${url}`);
+  // Повтор /duel — та же дуэль: в чат ответ «твой вызов уже здесь», вторая карточка не появляется
+  await hook({ update_id: 3, message: { message_id: 11, chat, from: { id: 7101, first_name: 'Автор' }, text: '/duel 1ч' } });
+  check('группа: свой вызов один — повтор не плодит дуэли',
+    gdb.prepare('select count(*) as n from duel where chat_id = ?').get(CHAT).n === 1
+      && toChat().at(-1)?.params.reply_parameters?.message_id === row?.chat_msg);
+
+  // Принять: автор — нет (видит свой вызов), бот-игрок — нет, не участник чата — нет, участник — да
+  const own = await call('POST', '/api/duels/join', { code }, A.token);
+  gdb.prepare(`insert into player (id, name, rating, created_at, seen_at, sim) values ('usimx', 'Кеша', 1000, ?, ?, 'mid')`).run(clock, clock);
+  const sim = gapp.duels.join(gapp.players.byId('usimx'), code);
+  tgMembers.set(`${CHAT}:7103`, 'left');
+  const stranger = await call('POST', '/api/duels/join', { code }, C.token);
+  const editsBefore = toChat().filter((x) => x.method === 'editMessageText').length;
+  const joined = await call('POST', '/api/duels/join', { code }, B.token);
+  await new Promise((res) => setTimeout(res, 200));
+  const edit = toChat().filter((x) => x.method === 'editMessageText').slice(editsBefore)[0];
+  check('группа: принимает другой участник — не автор, не бот-игрок, не чужой; карточка правится «кто с кем»',
+    own.status === 200 && own.data.duel.invite === true && sim.status === 403 && stranger.status === 403
+      && joined.status === 200 && joined.data.duel.myTurn === true && joined.data.duel.group?.title === 'Стрелки'
+      && edit?.params.message_id === row?.chat_msg && /Дуэль: Принял — Автор/.test(edit?.params.text ?? '')
+      && /startapp=dl_\d+$/.test(edit?.params.reply_markup?.inline_keyboard?.[0]?.[0]?.url ?? ''),
+    `${own.status} ${sim.status} ${stranger.status} ${joined.status} ${edit?.params.text}`);
+
+  // Доиграть: принявший (p1) побеждает — итог одной строкой в чат и таблица чата
+  const play = async (winTok, d, winnerTeam = 0) => call('POST', `/api/duels/${d}/turn`, turn(1, { over: true, winner: winnerTeam }), winTok);
+  await play(B.token, joined.data.duel.id);
+  await settle();
+  const res1 = toChat().filter((x) => /итоги/.test(x.params.text ?? '')).at(-1);
+  const board = toChat().filter((x) => /Лучший стрелок чата/.test(x.params.text ?? '')).at(-1);
+  const viewB = (await call('GET', `/api/duels/${joined.data.duel.id}`, null, B.token)).data.duel;
+  check('группа: итог «кто кого» в чат, карточка таблицы, место в таблице чата у дуэли',
+    /Принял — Автор 1:0/.test(res1?.params.text ?? '') && /🥇 Принял — 1/.test(board?.params.text ?? '')
+      && viewB.group?.rank === 1 && viewB.group.wins === 1, `${res1?.params.text} | ${board?.params.text} | ${JSON.stringify(viewB.group)}`);
+  const boardMsg = gapp.groups.byId(CHAT).board_msg;
+
+  // Ещё четыре победы той же пары (вызов кнопкой, итоги копятся) — в зачёт недели только PAIR_CAP = 3
+  const sendsBefore = toChat().filter((x) => x.method === 'sendMessage').length;
+  for (let i = 0; i < 4; i++) {
+    await hook({ update_id: 10 + i, callback_query: { id: `cq${i}`, from: { id: 7101, first_name: 'Автор' }, data: 'g:duel',
+      message: { message_id: 100 + i, chat } } });
+    const c2 = gdb.prepare("select code from duel where chat_id = ? and status = 'open'").get(CHAT)?.code;
+    const j = await call('POST', '/api/duels/join', { code: c2 }, B.token);
+    await play(B.token, j.data.duel.id);
+  }
+  await new Promise((res) => setTimeout(res, 300));
+  rateShift += 61_000;                              // итоги в чат — не чаще раза в минуту: минута прошла
+  await settle();
+  const sends = toChat().filter((x) => x.method === 'sendMessage').slice(sendsBefore);
+  const merged = sends.filter((x) => /итоги/.test(x.params.text));
+  const t1 = gapp.groups.table(CHAT);
+  check('группа: одна пара — не больше 3 побед в неделю; итоги склеены, таблица правится, а не шлётся заново',
+    t1.week[0]?.wins === 3 && t1.all[0]?.wins === 3 && sends.filter((x) => /кто примет/.test(x.params.text)).length === 4
+      && merged.length === 1 && merged.flatMap((x) => x.params.text.split('\n')).filter((l) => /1:0/.test(l)).length === 4
+      && gapp.groups.byId(CHAT).board_msg === boardMsg && !sends.some((x) => /Лучший стрелок/.test(x.params.text)),
+    `${JSON.stringify(t1.week)} ${merged.length} ${sends.length}`);
+
+  // Третий игрок дважды обыгрывает автора: побед в зачёте 5, играли трое — сундук 1-го уровня
+  for (let i = 0; i < 2; i++) {
+    await hook({ update_id: 20 + i, message: { message_id: 200 + i, chat, from: { id: 7101, first_name: 'Автор' }, text: '/duel' } });
+    const c3 = gdb.prepare("select code from duel where chat_id = ? and status = 'open'").get(CHAT)?.code;
+    const j = await call('POST', '/api/duels/join', { code: c3 }, D.token);
+    await play(D.token, j.data.duel.id);
+  }
+  const t2 = gapp.groups.table(CHAT);
+  check('группа: сундук недели — сумма побед в зачёте, сыгравшие люди',
+    t2.chest.wins === 5 && t2.chest.level === 1 && t2.chest.players === 3 && t2.week.length === 2, JSON.stringify(t2.chest));
+  // Неделя кончилась: каждому сыгравшему — монеты (bonus chat-chest), один раз; в чат — итог сундука
+  clock = Date.UTC(2026, 11, 1, 9, 0);              // следующий вторник
+  rateShift += 61_000;                              // лимит 18 в минуту в этот чат уже выбран — минута прошла
+  await settle();
+  await settle();
+  const gifts = gdb.prepare("select player_id, coins, boxes from bonus where reason = 'chat-chest'").all();
+  const chestMsg = toChat().filter((x) => /Сундук чата за неделю/.test(x.params.text ?? ''));
+  check('группа: сундук за неделю — по 40 монет троим сыгравшим, один раз, сообщение в чат',
+    gifts.length === 3 && gifts.every((g) => g.coins === 40) && new Set(gifts.map((g) => g.player_id)).size === 3
+      && chestMsg.length === 1 && /уровень 1/.test(chestMsg[0].params.text), `${JSON.stringify(gifts)} ${chestMsg.length}`);
+
+  // Лимит в группу: 40 команд подряд в другой чат — не больше 18 сообщений за минуту и не чаще gapMs
+  const SPAM = -1009990001;
+  await hook({ update_id: 50, my_chat_member: { chat: { id: SPAM, type: 'group', title: 'Флуд' }, from: { id: 7102, first_name: 'Принял' }, date: 1,
+    old_chat_member: { status: 'left', user: { id: 1 } }, new_chat_member: { status: 'member', user: { id: 1 } } } });
+  await Promise.all(Array.from({ length: 40 }, (_, i) => hook({ update_id: 60 + i,
+    message: { message_id: 300 + i, chat: { id: SPAM, type: 'group', title: 'Флуд' }, from: { id: 7102, first_name: 'Принял' }, text: i % 2 ? '/help' : '/top' } })));
+  await new Promise((res) => setTimeout(res, 300));
+  const spam = toChat(SPAM);
+  const gaps = spam.slice(1).map((x, i) => x.at - spam[i].at);
+  check('группа: лимит сообщений — не больше 18 в минуту в чат, между ними не меньше заданного зазора',
+    spam.length > 1 && spam.length <= 18 && gaps.every((g) => g >= gapMs / 2), `${spam.length} ${Math.min(...gaps)}`);
+
+  // Бота выгнали: группа помечена, открытый вызов отменён, в чат больше ничего
+  await hook({ update_id: 90, message: { message_id: 400, chat, from: { id: 7101, first_name: 'Автор' }, text: '/duel' } });
+  const openId = gdb.prepare("select id from duel where chat_id = ? and status = 'open'").get(CHAT)?.id;
+  await hook({ update_id: 91, my_chat_member: { chat, from: { id: 7101 }, date: 2,
+    old_chat_member: { status: 'member', user: { id: 1 } }, new_chat_member: { status: 'kicked', user: { id: 1 } } } });
+  const before = toChat().length;
+  await settle();
+  check('группа: бота выгнали — тихо помечена, открытый вызов отменён',
+    gapp.groups.byId(CHAT).left_at != null && openId && gdb.prepare('select status from duel where id = ?').get(openId)?.status === 'cancelled'
+      && toChat().length === before);
+
+  clock = realNow;
+  gsrv.close();
+  gdb.close();
 }
 
 // Клип из Android приходит WebM — сервер с ffmpeg отдаёт MP4 (Telegram берёт в сторис только его)
@@ -1124,10 +1419,16 @@ check('«твой ход» бот не пишет', !calls('sendMessage').some((
       && bt.status === 200 && bt.data.duel.turn === 3 && bt.data.duel.myTurn === true && row?.player_id === duel.p2,
     `${t1.status} ${early.myTurn} ${earlyBot.status} ${pinged.length} ${JSON.stringify(ready.botTurn)} ${bt.status}`);
   // «⚔️ ДУЭЛЬ»: соперник по силе одним тапом — живых нет, значит бот; ходит нажавший
-  const rnd = await call('POST', '/api/duels', { random: true }, H.token);
+  const rnd = await call('POST', '/api/duels', { random: true, turnMs: 600_000 }, H.token);
   check('«⚔️ ДУЭЛЬ»: соперник по силе одним тапом (бот, если живых нет), ходит нажавший',
     rnd.status === 200 && rnd.data.duel.myTurn === true && bots.some((b) => b.pub_id === rnd.data.duel.opponent?.id),
     `${rnd.status} ${JSON.stringify(rnd.data?.duel?.opponent)}`);
+  // Бот «думает» по сроку: на 10 минут — минуты, не 10–20 минут, как на сутки
+  await call('POST', `/api/duels/${rnd.data.duel.id}/turn`, turn(1), H.token);
+  const quickBot = sdb.prepare('select bot_due, deadline, turn_ms from duel where id = ?').get(rnd.data.duel.id);
+  check('дуэль с ботом на 10 минут: бот отвечает за 1–4 минуты, его срок — те же 10 минут',
+    quickBot.turn_ms === 600_000 && quickBot.bot_due >= clock + 60_000 && quickBot.bot_due <= clock + 4 * 60_000
+      && quickBot.deadline === quickBot.bot_due + 600_000, JSON.stringify({ ...quickBot, clock }));
   // Слоты: с ботами у человека не больше 2 дуэлей, и они не мешают вызвать друга
   const F = (await call('POST', '/api/telegram', { initData: await signInitData({
     query_id: 'q', user: { id: 9102, first_name: 'Друг' }, auth_date: String(Math.floor(clock / 1000)) }, BOT) })).data;

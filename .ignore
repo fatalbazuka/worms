@@ -1,0 +1,9 @@
+# Поиск (rg, Grep у модели) сюда не заходит: большие файлы, где совпадения
+# только шумят. Нужен файл — открывай его явно (rg --no-ignore тоже видит).
+vendor/
+assets/raw/
+src/campaign/puzzleSet.js
+server/lib/puzzleIds.js
+src/i18n/en.js
+dist/
+data/

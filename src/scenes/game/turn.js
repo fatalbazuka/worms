@@ -18,7 +18,7 @@ import { CFG, DEPTH } from '../../config.js';
 import { subRng } from '../../core/rng.js';
 import { STATE } from '../../core/TurnManager.js';
 import { weaponIcon, fitScale } from '../../core/assets.js';
-import { battleLoadout, loadoutApplies, loadoutAmmo, LOADOUT_SIZE, PVP_LOADOUT_SIZE } from '../../core/loadout.js';
+import { arsenalOf, battleLoadout, loadoutApplies, loadoutAmmo } from '../../core/loadout.js';
 import { WEAPONS } from '../../weapons/index.js';
 import { MISSION_BY_ID } from '../../campaign/missions.js';
 import { checkObjective, snapshot } from '../../campaign/objectives.js';
@@ -52,7 +52,8 @@ export const Turn = {
    * целиться, и ход уходил бы в никуда.
    */
   canPlayerAct() {
-    return this.canAct() && !this.isBotTurn();
+    // Показ решения «Задачи дня» стреляет сам — игрок только смотрит
+    return this.canAct() && !this.isBotTurn() && !this.match.puzzle?.demo;
   },
 
   /** Кто-то ещё спускается на парашюте: ход не начинается и часы стоят. */
@@ -161,19 +162,22 @@ export const Turn = {
 
   /**
    * «Арсенал боя»: обеим сторонам — те же оружия по зерну партии
-   * (core/loadout.js): три в бою с ботом, пять — с человеком (онлайн и
-   * дуэль). В сети у обоих зерно одно, а патроны сверяет снимок хода.
+   * (core/loadout.js): пять в бою с ботом, восемь — с человеком (онлайн и
+   * дуэль); у дуэлей, начатых до COMPAT 5 (rules.arsenal 1), — прежние
+   * три и пять из прежних стволов. В сети у обоих зерно одно, а патроны
+   * сверяет снимок хода.
    * ДЕТЕРМИНИЗМ: добавляет поверх _applyAmmoRules, набор — от зерна.
    */
   _applyLoadout() {
     this.loadout = [];
     this.loadoutIdx = [];
     if (!loadoutApplies(this.match)) return;
-    // С человеком (онлайн, дуэль) арсенал шире — пять оружий
+    // С человеком (онлайн, дуэль) арсенал шире
     // (и вдвоём на одном телефоне: бота в партии нет)
     const pvp = this.match.mode === 'online' || this.match.mode === 'duel'
       || !this.match.teams.some((t) => t.control === 'bot');
-    this.loadout = battleLoadout(this.seed, WEAPONS, pvp ? PVP_LOADOUT_SIZE : LOADOUT_SIZE);
+    const ars = arsenalOf(this.rules);
+    this.loadout = battleLoadout(this.seed, WEAPONS, pvp ? ars.pvp : ars.size, ars.count);
     this.loadoutIdx = this.loadout.map((id) => WEAPONS.findIndex((w) => w.id === id));
     for (const row of this.turn.ammo) {
       for (const i of this.loadoutIdx) if (row[i] !== null) row[i] += loadoutAmmo(WEAPONS[i]);
@@ -202,8 +206,9 @@ export const Turn = {
       return { icon, name, w: (icon ? 46 : 0) + name.width };
     });
     const gap = 26;
-    // Пять оружий в одну строку на телефоне не влезают — по три в строке
-    const per = H > W ? 3 : 5;
+    // Пять-восемь оружий в одну строку на телефоне не влезают — по три в
+    // строке; в ландшафте — по четыре-пять
+    const per = H > W ? 3 : (row.length > 5 ? 4 : 5);
     const lines = [];
     for (let i = 0; i < row.length; i += per) lines.push(row.slice(i, i + per));
     const lineH = 46;
@@ -253,8 +258,19 @@ export const Turn = {
     }));
   },
 
-  /** null — играем дальше; иначе индекс победившей команды или -1 (ничья). */
-  checkVictory() {
+  /**
+   * null — играем дальше; иначе индекс победившей команды или -1 (ничья).
+   * atTurnEnd — зовёт TurnManager.next (ход затих); без него — гибель
+   * посреди хода (Combat.onWormDied): «Задача дня» решается только в конце.
+   */
+  checkVictory(atTurnEnd = false) {
+    // «Задача дня» (game/puzzle.js): один выстрел, итог — по цели задачи
+    if (this.match.mode === 'puzzle') {
+      const v = this.puzzleOutcome(atTurnEnd);
+      if (v === 'win') return this.myTeamIndex;
+      if (v === 'lose') return this.myTeamIndex === 0 ? 1 : 0;
+      return null;
+    }
     // Бой с Великаном: повалил — победа, выбили своих — поражение
     if (this.match.boss) {
       const mine = this.myTeamIndex;

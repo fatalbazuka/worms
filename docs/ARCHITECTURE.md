@@ -36,14 +36,16 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 **menu/**: `widgets` (кнопки, вкладки, плашки, кегль `fz`/`tMin` — общие кирпичи), `root` (главная «Играть»: простая — боец, «Дуэль · Бот · Лобби» и «ИГРАТЬ»; расширенная — шапка и карточки режимов),
 `duels` (дуэли по переписке), `online` (лобби и бой вживую), `party` («Лобби» на 3–4), `rating` (топ, турниры),
 `season` (сезон и лента), `progress` (уровень, «Дорога наград», достижения), `shop` (скины,
-коробки, украшения), `modes` (режимы, «Подъём», испытания, «Башня дня»), `account` (профиль
+коробки, украшения), `modes` (режимы, «Подъём», испытания, «Башня дня»), `puzzles` («Задачи дня»:
+три задачи, таблица дня, вводная), `account` (профиль
 и окна), `legacy` (экраны только для тестов), `format` (склонения и подписи).
 
 **game/**: `setup` (шаги `create()`), `world` (биом, фон, вода), `spawn` (расстановка от зерна),
 `teams` (кто есть кто), `turn` (ход, ветер, победа, монстры), `combat` (выстрел, взрыв, урон),
 `tactics` (трос, «Окопаться»), `crates` (ящики), `input` (клавиши, ходьба), `camera`,
 `net` (онлайн-комната), `track` (запись своего хода и показ чужого по записи), `duelUi` (дуэль на стороне сцены), `result` (конец боя), `rewards`
-(строки наград), `battleStats` (статистика для достижений), `emotes`, `share` (сторис и клипы).
+(строки наград), `battleStats` (статистика для достижений), `emotes`, `share` (сторис и клипы),
+`puzzle` («Задача дня»: цель, подсказки, показ решения, свой итог).
 
 ### Симуляция боя (детерминированная)
 | Файл | Роль |
@@ -56,15 +58,16 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | core/TurnManager.js | очередь ходов: `STATE` AIM → FLYING → RESOLVE → (OVER); таймер, ветер, победа |
 | entities/Worm.js + WormView.js | боец: состояние, пиксельная коллизия, падение; картинка |
 | entities/Projectile.js + ProjectileMotion.js + ProjectileView.js | снаряд: подшаги, отскок, фитиль; вид |
-| entities/Mine, Spring, Crate, Gas, Props, Monster, Affixes | мины, батут, ящики, газ, укрытия, монстры, аффиксы мест |
+| entities/Mine, Spring, Crate, Gas, Fire, Props, Monster, Affixes | мины, батут, ящики (и двойные), газ, огонь перчика, укрытия, монстры, аффиксы мест |
 | weapons/index.js | реестр `WEAPONS` (индекс = номер в сети, только дописывать) |
-| weapons/base, instant, placed, special, targeted | классы оружия (Weapon.js реэкспортирует их) |
+| weapons/base, instant, placed, special, targeted | классы оружия (Weapon.js реэкспортирует их); вихрь, пузырь, трясучка, истукан — ещё ProjectileMotion и Worm |
 
 ### Правила, кампании, бот
 | Файл | Роль |
 |---|---|
 | core/match.js | описание партии: режим, стороны, правила, задача |
-| core/{achievements,daily,levels,skins,cosmetics,dailytower,nextgoal,knockouts,emotes,loadout,biomes}.js | правила меты без хранилищ (хранят platform/*) |
+| core/{achievements,daily,levels,skins,cosmetics,dailytower,nextgoal,knockouts,emotes,loadout,biomes}.js | правила меты без хранилищ (хранят platform/*); loadout — арсенал боя |
+| core/puzzles.js, campaign/puzzleSet.js | «Задачи дня»: выбор по дню, цель, попытки, монеты, серия; набор позиций (генерирует tools/puzzles.mjs) |
 | core/assets.js, sprite-meta.js | манифест картинок; sprite-meta генерирует tools/build_assets.py |
 | campaign/missions.js | «Компостная куча» (широкие карты) |
 | campaign/ascent.js | «Подъём»: 20 боёв на башне, 4 главы, боссы |
@@ -98,6 +101,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | net/sessionStore.js | запись живой партии на устройстве (`worms.session.v1`) — для возврата после перезапуска |
 | net/transport.js, supabase.js, connect.js | транспорт (Supabase Realtime или подставной из тестов) и выбор канала для партии и лобби |
 | net/duel.js + duelRecord.js + duelStore.js | дуэль по переписке: запись хода ({k:'track'} или шаги с прореживанием), повтор хода соперника, очередь отправки |
+| net/duelTime.js | срок хода дуэли на выбор (10 мин, 1 час, 1 день, 3 дня), подписи и последний выбор (worms.duelTime.v1); список — как в server/lib/duelTime.js |
 | net/lobby.js, matchmaker.js, rooms.js, invite.js | лобби и столы, подбор по рейтингу, коды комнат и режим боя, приглашение в дуэль |
 | net/compat.js, platform/update.js | номер совместимости боя (заголовок API, hello/hi живого боя; то же число — server/lib/compat.js) и перезапуск игры, когда вышла новая версия |
 | net/server.js | клиент API игры (`/api/*`) |
@@ -109,7 +113,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | platform/player.js | кто играет: личность из initData или аккаунт сайта |
 | platform/store.js | общий шаблон хранилищ: прочитать, записать, свести с облаком |
 | platform/cloud.js, sync.js | облако Telegram и копия на сервере; свод всех хранилищ |
-| platform/{achievements,ascent,challenges,cosmetics,daily,dailytower,levels,skins}.js | хранилища прогресса `worms.*.vN` |
+| platform/{achievements,ascent,challenges,cosmetics,daily,dailytower,levels,puzzles,skins}.js | хранилища прогресса `worms.*.vN` |
 | platform/device.js | интерфейс для мыши или для пальцев |
 | platform/menu.js | главная простая или расширенная, режим «ИГРАТЬ» (`worms.menu.v1`) |
 | platform/story.js, clip.js | сторис и клипы |
@@ -129,11 +133,13 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | db.mjs | схема SQLite и миграции (`MIGRATIONS`, только дописывать) |
 | players.mjs | игроки: из Telegram, по почте, по логину |
 | matches.mjs, lib/elo.js | итог сетевого боя и Эло |
-| duels.mjs | дуэли по переписке: ходы, сроки, бот-соперник |
+| duels.mjs, lib/duelTime.js | дуэли по переписке: ходы, сроки (срок хода — у дуэли, turn_ms), напоминания, бот-соперник |
 | tournaments.mjs, weekly.mjs | турниры (сетка на выбывание), «Турнир недели» |
+| groups.mjs + bot/groups.mjs | игра в групповых чатах: открытый вызов, «Лучший стрелок чата», недельный сундук; тексты в чат и лимит сообщений в группу |
 | seasons.mjs, social.mjs, friends.mjs | сезоны, лиги и лента, друзья и вызовы |
 | shop.mjs, promo.mjs, saves.mjs, media.mjs | магазин за звёзды, промокоды, прогресс, картинки для сторис |
 | dailytower.mjs | «Башня дня» |
+| puzzles.mjs, lib/puzzles.js, lib/puzzleIds.js | «Задачи дня»: таблица дня; какие задачи сегодня (зеркало core/puzzles.js) |
 | simbots.mjs | игроки-боты, пока живых мало |
 | analytics.mjs, bootlog.mjs, admin.mjs | статистика и напоминания, журнал запусков, данные админки (admin/index.html) |
 | bot.mjs + bot/*.mjs, tgapi.mjs | Telegram-бот: вебхук, команды, инлайн-вызовы, оплата, тексты; клиент Bot API |
@@ -146,7 +152,8 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
   `server`, `api`, `weapons`. В Chromium: `smoke` (игровой цикл), `desktop` (мышь и клавиатура),
   `single` (меню и бот), `net` и `lobby` (два браузера), `party` (три браузера, «Лобби»), `tower`, `supabase`, `telegram` и `tgapp`
   (поддельный Telegram), `duel` (дуэли по переписке). Общие хелперы — tests/browser.mjs.
-* **tools/** — `passability.mjs` (проходимость башен и «Островков»), `sim/` (бои ботов, кривая «Подъёма»,
+* **tools/** — `passability.mjs` (проходимость башен и «Островков»), `puzzles.mjs` + `puzzleAgent.js`
+  (набор «Задач дня»: сборка и проверка решаемости настоящей сценой), `sim/` (бои ботов, кривая «Подъёма»,
   замеры, общий harness), `build.mjs` (dist/ без Docker), `build_*.py` (сборка ассетов),
   `ads/`, `record_promo.mjs`, `store_shots.mjs` (материалы для каталогов).
 * **deploy/** — nginx, Caddy, systemd-юнит, `40-worms-env.sh`, `agent-prompt.md` (бриф агенту

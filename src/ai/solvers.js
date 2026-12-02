@@ -212,8 +212,8 @@ export const solverMethods = {
   },
 
   /**
-   * Бита: бьёт всех в секторе перед собой, урон мелкий — весь смысл в
-   * толчке. Прикидываем, куда улетит цель: в воду или за край — это
+   * Бита (и апперкот): бьёт всех в секторе перед собой, урон мелкий —
+   * весь смысл в толчке (weapon.impulse). Прикидываем, куда улетит цель: в воду или за край — это
    * добивание, с обрыва — урон от падения.
    */
   solveBat(worm, target, weaponIndex) {
@@ -231,8 +231,8 @@ export const solverMethods = {
     }
     let best = null;
     for (const ang of [0.05, 0.35, 0.7]) {
-      const kx = Math.cos(ang) * facing * weapon.explosion.knockback;
-      const ky = -Math.abs(weapon.explosion.knockback) * 0.55;
+      // Толчок — той же формулой, что у самого удара (бита — вбок и вверх, апперкот — вверх)
+      const { ix: kx, iy: ky } = weapon.impulse(Math.cos(ang) * facing);
       // Цель летит точкой из своего центра; себя же она не задевает
       const fly = simulateFlight(this.scene, target.x, target.centerY, kx, ky,
         { projectile: { gravityScale: 1, windScale: 0 } }, target);

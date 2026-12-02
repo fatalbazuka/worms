@@ -12,6 +12,7 @@
  *   progress.js уровень и дорога наград, достижения, задания, бонус серии
  *   shop.js     магазин, скины, украшения, промокод, коробка
  *   modes.js    «Режимы»: бот на башне, вечеринка, башня дня, Подъём, испытания
+ *   puzzles.js  «Задачи дня»: три задачи, таблица дня, вводная задачи
  *   legacy.js   «Свои правила» и «Классика» — только для тестов
  *   rating.js   топ, друзья, знакомые, вызов из рейтинга
  *   season.js   сезон, лента событий, праздник лиги, итог сезона
@@ -43,7 +44,8 @@
  *
  * Глубокие ссылки (один раз за запуск, флаги в registry *LinkUsed):
  * ?tour=ID|list — турниры; ?rival=ID — вызов «обидчика» на дуэль; ?top=1 —
- * рейтинг, ?top=friends — топ друзей; ?duel=ID — сразу в дуэль; код дуэли
+ * рейтинг, ?top=friends — топ друзей; ?duel=ID — сразу в дуэль; ?duels=1 —
+ * список дуэлей (бот: «дуэль отменена»); код дуэли
  * из startapp Telegram — принять вызов; startapp=party_КОД или ?party=КОД —
  * в комнату «Лобби» (joinParty). Шлёт их бот (server/: сообщения
  * про сезон, обгон друга, «твой ход», карточка вызова).
@@ -67,7 +69,7 @@
 import { CFG } from '../config.js';
 import { onAccountChange } from '../net/server.js';
 import { closeOverlay } from '../ui/Overlay.js';
-import { onHomeScreenChange, startDuelCode, startPartyCode } from '../platform/telegram.js';
+import { onHomeScreenChange, startDuelCode, startDuelId, startPartyCode } from '../platform/telegram.js';
 import { music } from '../audio/Music.js';
 import { syncCampaignBoxes } from '../platform/skins.js';
 import { onAchievement } from '../platform/achievements.js';
@@ -85,6 +87,7 @@ import { OnlinePart } from './menu/online.js';
 import { PartyPart } from './menu/party.js';
 import { DuelsPart } from './menu/duels.js';
 import { AccountPart } from './menu/account.js';
+import { PuzzlesPart } from './menu/puzzles.js';
 
 /**
  * Куда вернуться из боя: registry 'returnTo' (GameScene.toMenu) → раздел.
@@ -92,6 +95,7 @@ import { AccountPart } from './menu/account.js';
  */
 const RETURN_TO = {
   challenges: 'showChallenges', daily: 'showDailyTower', ascent: 'showAscent', duels: 'showDuels',
+  puzzles: 'showPuzzles',
   // Из итога «Лобби» — обратно в комнату ожидания
   party: 'showPartyRoom',
   // «Что дальше» с экрана итога — в свой раздел
@@ -147,7 +151,7 @@ export default class MenuScene extends Phaser.Scene {
     // пару секунд загрузки новичок жал «ИГРАТЬ» и уходил не туда
     const params = new URLSearchParams(globalThis.location?.search ?? '');
     const toDuel = !this.registry.get('duelLinkUsed')
-      && ((/^\d+$/.test(params.get('duel') ?? '')) || Boolean(startDuelCode()));
+      && ((/^\d+$/.test(params.get('duel') ?? '')) || Boolean(startDuelCode()) || Boolean(startDuelId()));
     if (toDuel) this._showOpening();
     else this.showRoot();
 
@@ -192,10 +196,18 @@ export default class MenuScene extends Phaser.Scene {
       // Кнопка из сообщения бота «друг тебя обогнал» — сразу к топу друзей
       this.registry.set('topLinkUsed', true);
       this.time.delayedCall(300, () => this._openRating('friends'));
+    } else if (params.get('duels') === '1' && !this.registry.get('duelLinkUsed')) {
+      // «⚔️ Дуэли» из сообщения бота «дуэль отменена» — к списку дуэлей
+      this.registry.set('duelLinkUsed', true);
+      this.time.delayedCall(300, () => { this.duelsFrom = 'tab'; this.showDuels(); });
     } else if (/^\d+$/.test(params.get('duel') ?? '') && !this.registry.get('duelLinkUsed')) {
       // Кнопка «⚔️ Ходить» из сообщения бота — сразу в дуэль
       this.registry.set('duelLinkUsed', true);
       this.time.delayedCall(100, () => this.openDuel(Number(params.get('duel'))));
+    } else if (startDuelId() && !this.registry.get('duelLinkUsed')) {
+      // «Открыть дуэль» с карточки вызова в группе (startapp=dl_<id>)
+      this.registry.set('duelLinkUsed', true);
+      this.time.delayedCall(100, () => this.openDuel(startDuelId()));
     } else if (startDuelCode() && !this.registry.get('duelLinkUsed')) {
       // Ссылка на дуэль от друга: принимаем и сразу в неё
       this.registry.set('duelLinkUsed', true);
@@ -399,4 +411,4 @@ export default class MenuScene extends Phaser.Scene {
 }
 
 mixin(MenuScene, WidgetsPart, RootPart, ProgressPart, ShopPart, ModesPart, LegacyPart,
-  RatingPart, SeasonPart, OnlinePart, DuelsPart, AccountPart, PartyPart);
+  RatingPart, SeasonPart, OnlinePart, DuelsPart, AccountPart, PartyPart, PuzzlesPart);

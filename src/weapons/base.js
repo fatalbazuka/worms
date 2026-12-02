@@ -66,6 +66,16 @@ import { Projectile } from '../entities/Projectile.js';
  *                                 grip, lift, mineSpeed} — стоит на месте и тянет
  *                                 (ProjectileMotion._fieldStep); время — fuse
  * @property {boolean} [armless]   тактика: не «взводится» (магнит — не взрыв)
+ * @property {object} [twister]    вихрь: {life, speed, radius, height, damage, hold, fling} —
+ *                                 идёт по земле и носит пойманных (ProjectileMotion._twisterStep)
+ * @property {object} [bubble]     пузырь: {time, rise, drift, damage} — попал в бойца —
+ *                                 тот в пузыре (Worm.trapBubble), мимо — лопнул
+ * @property {object} [quake]      трясучка: {pulses, every, push, hop, damage} — толчки по
+ *                                 всей карте, пока горит фитиль (ProjectileMotion._quakeStep)
+ * @property {number} [smash=0]    истукан: столько раз бьёт взрывом и падает дальше,
+ *                                 потом подрыв (ProjectileMotion._smash)
+ * @property {string} [trailStyle] вид следа: smoke, dots, sparkle, fire, bubbles, goo,
+ *                                 toxic, dust, ribbon (ProjectileView; только вид)
  * @property {boolean} trail       рисовать след
  * @property {boolean} [pointed]   своя картинка смотрит носом по курсу (иначе кувыркается)
  * @property {number} [tilt=0]     поправка поворота картинки, рад (как нарисован файл)
@@ -83,6 +93,8 @@ import { Projectile } from '../entities/Projectile.js';
  * @property {boolean} [pull]      без воронки (разряд магнита): тянет к точке; ящики и батуты целы
  * @property {boolean} [spareOwn]  святая: команду стрелка не ранит и не толкает
  * @property {boolean} [freeze]    снежок йети: задетый пропускает свой ход
+ * @property {string} [fx]         вид взрыва (ui/Fx.explosion): fire, holy, stone, goo,
+ *                                 toxic, honey; только картинка
  */
 
 export class Weapon {
@@ -126,6 +138,10 @@ export class Weapon {
     // перевода (src/i18n/en.js)
     this.hint = cfg.hint ?? '';
     this.tapHint = cfg.tapHint ?? '';
+    // Звук выстрела (audio/Sfx.js; combat.fireActiveWorm): у ракеты — рёв
+    // запуска, у гранаты — бросок, у биты — взмах. '' — молчит (у оружия
+    // свой звук в fire), не задан — обычный 'shot'. Только звук
+    this.sound = cfg.sound ?? 'shot';
 
     /** @type {ProjectileCfg} */
     this.projectile = Object.assign({

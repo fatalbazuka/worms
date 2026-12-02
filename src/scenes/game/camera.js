@@ -54,6 +54,9 @@ export const Camera = {
     if ((this.turn.state === STATE.FLYING || this.trackFlying) && this.projectiles.length) {
       return this.projectiles[0];
     }
+    // Кто-то в пузыре (оружие «Пузырь») — смотрим, как он всплывает и где лопнет
+    const bubbled = this.worms.find((w) => w.alive && w.bubble);
+    if (bubbled) return bubbled;
     if (this.turn.activeWorm) return this.turn.activeWorm;
     return this.followTarget;
   },
@@ -68,6 +71,8 @@ export const Camera = {
    * ближайшего противника — чтобы было видно, по кому стрелять.
    */
   frameTurn(worm) {
+    // «Задача дня»: в кадре вся позиция разом (game/puzzle.js)
+    if (this.match.puzzle) { this._puzzleFrame(worm); return; }
     const enemies = this.worms.filter((w) => w.alive && w.team !== worm.team);
     let center = worm.x;
     if (enemies.length) {

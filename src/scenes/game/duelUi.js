@@ -7,8 +7,9 @@
  *
  * Кто зовёт: Net._setupNet — _setupDuel; net/duel.js — onDuelSent,
  * onDuelUpdate, onDuelDiverge; Net._updateNetStatus — _duelStatus;
- * экран итога — _duelRatingText, rewatchDuel; тесты (duel, tgapp) —
- * rewatchBtn, skipBtn, rewatchDuel.
+ * экран итога — _duelRatingText, _duelGroupText (вызов из группы: место в
+ * таблице чата), rewatchDuel; тесты (duel, tgapp) — rewatchBtn, skipBtn,
+ * rewatchDuel.
  *
  * Сессия дуэли живёт одну сцену: GameScene._shutdown её закрывает, а
  * перезапуск сцены (пересмотр, новый ход соперника) собирает заново из
@@ -16,8 +17,10 @@
  */
 import { CFG, DEPTH } from '../../config.js';
 import { DuelSession } from '../../net/duel.js';
+import { DAY_MS } from '../../net/duelTime.js';
 import { syncMe } from '../../net/server.js';
 import { font, UI } from '../../ui/theme.js';
+import { leftText } from '../menu/format.js';
 
 export const DuelUi = {
   /**
@@ -69,19 +72,33 @@ export const DuelUi = {
   /** Строка итога дуэли: окончена и что с рейтингом. */
   _duelRatingText() {
     const d = this.net?.duel?.delta;
+    if (this.net?.duel?.status === 'cancelled') return 'дуэль отменена · без рейтинга';
     if (d == null) return this.net?.duel?.status === 'finished' ? 'дуэль окончена · без рейтинга' : 'дуэль окончена · рейтинг посчитаю после отправки хода';
     return `дуэль окончена · рейтинг ${d > 0 ? `+${d}` : d}`;
   },
 
   /**
+   * Строка итога дуэли из группы (duel.group — server/groups.mjs): место в
+   * недельной таблице чата. '' — дуэль не из группы.
+   */
+  _duelGroupText() {
+    const g = this.net?.duel?.group;
+    if (!g) return '';
+    if (!g.rank) return g.title ? `в таблице чата «${g.title}» побед за неделю пока нет` : 'в таблице чата побед за неделю пока нет';
+    return g.title ? `в таблице чата «${g.title}» ты ${g.rank}-й` : `в таблице чата ты ${g.rank}-й`;
+  },
+
+  /**
    * Свой ход ушёл на сервер (ok) или нет — показать, что дальше. После
-   * конца дуэли — только обновить строку рейтинга (её сдвиг считает сервер).
+   * конца дуэли — только обновить строку рейтинга (её сдвиг считает сервер)
+   * и место в таблице чата.
    */
   onDuelSent(ok, error = '') {
     if (this.gameOverUi) {
       if (!ok) this.fx.banner(error || 'ход не отправлен', '#ff9a9a', 2600);
       else {
         if (this._duelSub?.active) this._duelSub.setText(this._duelRatingText());
+        if (this._duelGroup?.active) this._duelGroup.setText(this._duelGroupText());
         syncMe(true);
       }
       return;
@@ -122,7 +139,11 @@ export const DuelUi = {
     this.rewatchBtn?.setVisible(false);
   },
 
-  /** Строка над полем в дуэли: с кем, чей ход и сколько у него времени. */
+  /**
+   * Строка над полем в дуэли: с кем, чей ход и сколько у него времени.
+   * Свой ход: на короткий срок (меньше суток) — сколько осталось до конца
+   * срока дуэли, на сутки и дольше — что часы боя пойдут с первого касания.
+   */
   _duelStatus() {
     const n = this.net;
     // Имя без предлога: «партия с Атаман» не склоняется
@@ -137,11 +158,15 @@ export const DuelUi = {
       }
       return [`${who} · повтор хода соперника`, '#ffd166'];
     }
-    if (n.phase === 'play') return [`${who} · твой ход${n.started ? '' : ' · часы пойдут, когда начнёшь'}`, '#8ef0a0'];
-    if (n.phase === 'over') return [`${who} · дуэль окончена`, '#ffd166'];
-    const left = n.duel.deadline ? Math.max(0, n.duel.deadline - Date.now()) : null;
-    // Вверх: только что начатый ход — «24 ч», как в сообщении бота
-    const h = left === null ? null : left < 3600_000 ? 0 : Math.ceil(left / 3600_000);
-    return [`${who} · ход соперника${h === null ? '' : ` · у него ${h > 0 ? `${h} ч` : 'меньше часа'}`}`, '#ffd166'];
+    const deadline = n.duel.deadline ?? null;
+    if (n.phase === 'play') {
+      if (deadline && (n.duel.turnMs ?? DAY_MS) < DAY_MS) {
+        return [`${who} · твой ход · осталось ${leftText(deadline)}`, '#8ef0a0'];
+      }
+      return [`${who} · твой ход${n.started ? '' : ' · часы пойдут, когда начнёшь'}`, '#8ef0a0'];
+    }
+    if (n.phase === 'over') return [`${who} · ${n.duel.status === 'cancelled' ? 'дуэль отменена' : 'дуэль окончена'}`, '#ffd166'];
+    // Вверх: только что начатый ход — «24 ч», как в сообщении бота; меньше часа — минутами
+    return [`${who} · ход соперника${deadline ? ` · у него ${leftText(deadline)}` : ''}`, '#ffd166'];
   },
 };

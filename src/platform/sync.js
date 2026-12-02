@@ -10,7 +10,7 @@
  *   на сервере — только ключи из server/saves.mjs SAVE_KEYS):
  *     worms.skins.v1, worms.daily.v1, worms.challenges.v1, worms.ascent.v1,
  *     worms.ascentstars.v1, worms.cosmetics.v1, worms.level.v1,
- *     worms.ach.v1, worms.dailytower.v1
+ *     worms.ach.v1, worms.dailytower.v1, worms.puzzles.v1
  *   на устройстве + облако Telegram, на сервер НЕ уходит:
  *     worms.player.v1 (player.js; для аккаунта источник — /me на сервере)
  *   только на устройстве (на ноябрь 2026; искать — grep "'worms\."):
@@ -20,7 +20,8 @@
  *       (menu.js: расширенный интерфейс, режим «ИГРАТЬ»), worms.sound.v1,
  *       worms.music.v1 (audio/), worms.lang.v1 (i18n);
  *     вход и сеть — worms.account.v1 (токен), worms.steps.v1
- *       (net/server.js), worms.session.v1, worms.duels.v1, worms.guest.v1;
+ *       (net/server.js), worms.session.v1, worms.duels.v1, worms.guest.v1,
+ *       worms.duelTime.v1 (net/duelTime.js: последний выбранный срок хода дуэли);
  *     меню — worms.quick.v1, worms.online.queue, worms.leagueParty,
  *       worms.seasonSeen; старая кампания — worms.campaign.v1;
  *     worms.dailyTower.v1 — прежний ключ башни дня, только чтение;
@@ -37,6 +38,7 @@ import { syncCosmeticsCloud } from './cosmetics.js';
 import { syncLevelCloud } from './levels.js';
 import { syncAchCloud } from './achievements.js';
 import { syncDailyTowerCloud } from './dailytower.js';
+import { syncPuzzlesCloud } from './puzzles.js';
 import { prefetchServerSave, serverSaveRead, serverSaveMerged, markServerSaveMerged } from './cloud.js';
 
 /**
@@ -49,7 +51,7 @@ export async function syncAllClouds() {
   const read = serverSaveRead();
   await Promise.all([
     syncSkinsCloud(), syncDailyCloud(), syncChallengesCloud(), syncAscentCloud(), syncCosmeticsCloud(),
-    syncLevelCloud(), syncAchCloud(), syncDailyTowerCloud(), syncAscentStarsCloud(),
+    syncLevelCloud(), syncAchCloud(), syncDailyTowerCloud(), syncAscentStarsCloud(), syncPuzzlesCloud(),
   ]);
   if (read && serverSaveRead()) markServerSaveMerged();
 }

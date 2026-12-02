@@ -4,16 +4,19 @@
  * Telegram присылает обновления на вебхук (POST /api/bot/webhook) с
  * секретом в заголовке (webhookSecret) — без него запрос отклоняется ещё в
  * server/index.mjs. handleUpdate разводит их: pre_checkout_query и оплата —
- * bot/payments.mjs, inline_query (@бот в чате) — bot/inline.mjs, команды
- * игрока — здесь, команды админа — bot/admin.mjs, прочий текст — «Жми
- * «Играть»». Работает только в личке; ошибка обновления — в лог, Telegram
- * получает 200, иначе повторял бы его.
+ * bot/payments.mjs, inline_query (@бот в чате) — bot/inline.mjs, группы
+ * (my_chat_member, кнопки «g:…», сообщения в group/supergroup) —
+ * bot/groups.mjs, команды игрока — здесь, команды админа — bot/admin.mjs,
+ * прочий текст — «Жми «Играть»». Остальное — только в личке; ошибка
+ * обновления — в лог, Telegram получает 200, иначе повторял бы его.
  *
  * Что бот пишет сам (все — через notify/send, с кнопкой в игру):
  *   серия дней       — remind(), вечером, раз в день (analytics.remindDue);
  *   друзья           — «обогнал», вызов на бой (server/friends.mjs, inviteDuel);
  *   соперники        — «обогнал тебя в рейтинге» (server/social.mjs);
- *   дуэли            — «твой ход», «осталось 2 часа», итог, ход бота (server/duels.mjs);
+ *   дуэли            — «твой ход», «осталось …» (по сроку хода), итог, отмена, ход бота (server/duels.mjs);
+ *   группы           — приветствие, карточки вызовов, итоги, таблица и сундук чата
+ *                      (bot/groups.mjs: в чат, со своим лимитом — не в личку);
  *   комната башни    — «друг принял вызов» (bot/rooms.mjs, knockRoom);
  *   турниры          — соперник, итог, отмена, «время вышло» (server/tournaments.mjs),
  *                      анонс турнира недели (server/weekly.mjs);
@@ -31,7 +34,7 @@
  *
  * Модули бота (server/bot/): texts — описание, справка, /stats /top /tours;
  * payments — звёзды; rooms — room_owner; inline — карточки вызова;
- * admin — команды админа; duellog — разбор дуэли.
+ * groups — бот в групповых чатах; admin — команды админа; duellog — разбор дуэли.
  *
  * Экспорты createBot, webhookSecret, DONATE_AMOUNTS, DESCRIPTIONS — прежние.
  * webhookSecret выводится из токена: смена формулы отвяжет вебхук до
@@ -44,6 +47,7 @@ import { DESCRIPTIONS, ADMIN_HELP, statsText, topText, toursText, daysWord } fro
 import { createPayments, DONATE_AMOUNTS } from './bot/payments.mjs';
 import { createRoomOwners } from './bot/rooms.mjs';
 import { createInline } from './bot/inline.mjs';
+import { createGroupBot } from './bot/groups.mjs';
 import { createAdminCommands } from './bot/admin.mjs';
 import { SKIN_NAMES, PROMO_SKIN_NAMES } from './shop.mjs';
 
@@ -68,10 +72,12 @@ const enOf = (from) => {
  * @param {string} o.publicUrl адрес игры снаружи: кнопки «Играть» и вебхук; пусто — без кнопок
  * @param {() => object|null} o.duels геттер (как и o.simbots, o.seasons): модули заводятся позже бота
  * @param {object|null} o.shop server/shop.mjs: что у игрока уже куплено (проверка перед оплатой)
+ * @param {() => object|null} o.groups геттер server/groups.mjs (группы заводятся после дуэлей)
+ * @param {{gapMs?: number, perMin?: number}} o.groupLimits лимит сообщений в группу (тесты ставят gapMs меньше)
  */
 export function createBot({ db, api, players, tournaments, analytics = null, admin: adminPanel = null, adminIds = new Set(), publicUrl = '',
   tz = 'Europe/Moscow', now = () => Date.now(), log = console, appName = '', promos = null, duels = () => null, bootlog = null, reports = null,
-  simbots = () => null, seasons = () => null, shop = null }) {
+  simbots = () => null, seasons = () => null, shop = null, groups = () => null, groupLimits = {} }) {
   let username = '';
   const appUrl = (params = '') => (publicUrl ? `${publicUrl.replace(/\/+$/, '')}/${params}` : '');
   /** Кнопка в игру (params — хвост адреса: «?tour=5»); без PUBLIC_URL — без кнопки. */
@@ -90,6 +96,10 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
       [{ text: en ? '⚔️ Challenge a friend to a duel' : '⚔️ Позвать друга на дуэль', switch_inline_query: '' }]] };
   };
 
+  /** + кнопка «Добавить в группу»: Telegram откроет выбор группы (?startgroup=), там бот поздоровается сам (bot/groups.mjs). */
+  const withGroupButton = (m, en) => (m && username ? { inline_keyboard: [...m.inline_keyboard,
+    [{ text: en ? '👥 Add to a group' : '👥 Добавить в группу', url: `https://t.me/${username}?startgroup=play` }]] } : m);
+
   async function send(chatId, text, markup, { silent = false } = {}) {
     return api.call('sendMessage', {
       chat_id: chatId, text, ...(markup ? { reply_markup: markup } : {}), ...(silent ? { disable_notification: true } : {}),
@@ -99,6 +109,7 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
   const payments = createPayments({ db, api, players, tournaments, send, playButton, shop, now });
   const rooms = createRoomOwners({ db, send, playButton, publicUrl, now });
   const inline = createInline({ api, players, duels, rooms, username: () => username, appName, log });
+  const groupBot = createGroupBot({ api, groups, players, username: () => username, appName, tz, log, now, ...groupLimits });
 
   /** Время в поясе бота: «5 дек., 20:00». */
   function fmtTime(ms) {
@@ -191,11 +202,13 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
     '/id': ({ chat, en, from }) => send(chat, en ? `Your id: ${from.id}. The admin needs it to give you a website login.`
       : `Твой id: ${from.id}. Его спросит админ, чтобы выдать вход на сайт.`),
     '/help': ({ chat, en, admin }) => send(chat, (en
-      ? '/stats — your stats\n/top — top 10\n/tours — tournaments\n/promo CODE — activate a promo code\n/bug text — report a bug\n/id — your id\n/mute — no reminders, friend or duel messages\n/unmute — turn them back on'
+      ? '/stats — your stats\n/top — top 10\n/tours — tournaments\n/promo CODE — activate a promo code\n/bug text — report a bug\n/id — your id\n/mute — no reminders, friend or duel messages\n/unmute — turn them back on\n\n👥 Add me to a group: a challenge anyone can accept (/duel) and a chat leaderboard (/top).'
       : '/stats — статистика\n/top — топ-10\n/tours — турниры\n/promo КОД — активировать промокод\n/bug текст — сообщить о баге\n/id — твой id'
       + '\n/mute — не писать о серии, друзьях и дуэлях\n/unmute — снова писать'
-      + '\n\n⚔️ Позвать друга на дуэль: в чате с ним напиши @' + (username || 'бот') + ', нажми пробел и выбери карточку.')
-      + (admin ? `\n\n${ADMIN_HELP}` : ''), playAndInvite(en)),
+      + '\n\n⚔️ Позвать друга на дуэль: в чате с ним напиши @' + (username || 'бот') + ', нажми пробел и выбери карточку.'
+      + ' На ход — сутки; другой срок: @' + (username || 'бот') + ' 10м, 1ч или 3д.'
+      + '\n👥 Добавь меня в группу: вызов, который примет любой (/duel), и таблица чата (/top).')
+      + (admin ? `\n\n${ADMIN_HELP}` : ''), withGroupButton(playAndInvite(en), en)),
     // Жалоба: текст после /bug — админу (server/reports.mjs)
     '/bug': ({ chat, me, en, args }) => {
       if (!reports) return undefined;
@@ -251,7 +264,11 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
     try {
       if (update.pre_checkout_query) return await payments.onPreCheckout(update.pre_checkout_query);
       if (update.inline_query) return await inline.onInline(update.inline_query);
+      // Группы: бота добавили/выгнали, кнопки карточек, команды в чате
+      if (update.my_chat_member) return await groupBot.onMyChatMember(update.my_chat_member);
+      if (update.callback_query) return await groupBot.onCallback(update.callback_query);
       const msg = update.message;
+      if (msg?.chat?.type === 'group' || msg?.chat?.type === 'supergroup') return await groupBot.onMessage(msg);
       if (!msg?.from || msg.chat?.type !== 'private') return null;
       // Написал сам (команда, текст, оплата) — значит, бот снова может ему
       // писать: отметка «заблокировал» снимается раньше ответа (server/tgapi.mjs)
@@ -311,7 +328,7 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
     }
     const hooked = await api.call('setWebhook', {
       url: `${publicUrl.replace(/\/+$/, '')}/api/bot/webhook`, secret_token: secret,
-      allowed_updates: ['message', 'pre_checkout_query', 'inline_query'], drop_pending_updates: false,
+      allowed_updates: ['message', 'pre_checkout_query', 'inline_query', 'my_chat_member', 'callback_query'], drop_pending_updates: false,
     });
     await api.call('setChatMenuButton', { menu_button: { type: 'web_app', text: 'Играть', web_app: { url: appUrl() } } });
     const base = [
@@ -323,6 +340,15 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
       { command: 'bug', description: 'Сообщить о баге' },
     ];
     await api.call('setMyCommands', { commands: base });
+    // В группах — свои команды (bot/groups.mjs)
+    await api.call('setMyCommands', { scope: { type: 'all_group_chats' }, commands: [
+      { command: 'duel', description: 'Кто на дуэль? Вызов, который примет любой' },
+      { command: 'top', description: 'Лучший стрелок чата и сундук недели' },
+      { command: 'help', description: 'Как играть в чате' }] });
+    await api.call('setMyCommands', { scope: { type: 'all_group_chats' }, language_code: 'en', commands: [
+      { command: 'duel', description: 'Who wants a duel? Anyone can accept' },
+      { command: 'top', description: 'Best shooter of the chat and the weekly chest' },
+      { command: 'help', description: 'How to play in the chat' }] });
     await api.call('setMyCommands', {
       language_code: 'en',
       commands: [
@@ -363,6 +389,7 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
     handleUpdate, setup, notify, notifyAdmins, remind, inviteDuel,
     refund: payments.refund, donateInvoice: payments.donateInvoice, tourInvoice: payments.tourInvoice,
     shopInvoice: payments.shopInvoice, prepareChallenge: inline.prepareChallenge, knockRoom: rooms.knockRoom,
+    groupChat: groupBot,
     get username() { return username; },
   };
 }

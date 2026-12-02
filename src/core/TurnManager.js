@@ -120,7 +120,8 @@ export class TurnManager {
 
   /** Передать ход следующей команде. */
   next() {
-    const winner = this.scene.checkVictory();
+    // true — ход затих: «Задача дня» сверяет цель только здесь (game/turn.js)
+    const winner = this.scene.checkVictory(true);
     if (winner !== null) { this._gameOver(winner); return; }
     this._activate(this.currentTeam, /* advanceTeam */ true);
   }

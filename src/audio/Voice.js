@@ -22,6 +22,7 @@
  * рецепты эффектов — SOUNDS в Sfx.js, инструменты музыки — instruments.js.
  */
 import { sfx } from './Sfx.js';
+import { assetUrl } from '../core/assets.js';
 
 export const VOICE_LINES = {
   laugh: 'Ха-ха!',
@@ -53,7 +54,7 @@ class Voice {
     if (!ctx || typeof fetch === 'undefined') return Promise.resolve();
     this._loading = Promise.all(Object.keys(VOICE_LINES).map(async (name) => {
       try {
-        const res = await fetch(`assets/voice/${name}.mp3`);
+        const res = await fetch(assetUrl(`assets/voice/${name}.mp3`));
         if (!res.ok) return;
         const data = await res.arrayBuffer();
         // Старый Safari знает только форму с колбэками

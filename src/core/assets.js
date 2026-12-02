@@ -29,6 +29,18 @@ import { SKINS } from './skins.js';
  * ROT_FRAMES/ROT_ZERO_FRAME соответствуют нарезке поворотных листов.
  */
 
+/**
+ * Адрес файла из assets/ с отпечатком сборки картинок (?v=…, window.WORMS_ASSETS
+ * из env.js; пишут deploy/40-worms-env.sh и tools/build.mjs). Картинки
+ * кэшируются на неделю, а имена у них без хэшей: без отпечатка
+ * перерисованный скин неделю оставался у игроков старым. Отпечатка нет
+ * (npm run dev, тесты) — адрес как есть.
+ */
+export function assetUrl(path) {
+  const v = globalThis.WORMS_ASSETS;
+  return v ? `${path}${path.includes('?') ? '&' : '?'}v=${encodeURIComponent(v)}` : path;
+}
+
 /** Одиночные картинки. */
 export const IMAGES = {
   grave: 'assets/grave.png',
@@ -62,10 +74,12 @@ export const IMAGES = {
  * картинки нет, остаётся прежняя.
  */
 const HANDS = ['bazooka', 'grenade', 'cluster', 'mole', 'banana', 'holy', 'dynamite', 'mine',
-  'airstrike', 'shotgun', 'bat', 'teleport', 'mortar', 'hook', 'weight', 'sticky', 'spring'];
+  'airstrike', 'shotgun', 'bat', 'teleport', 'mortar', 'hook', 'weight', 'sticky', 'spring',
+  'pepper', 'twister', 'bubble', 'plunger', 'swap', 'quake', 'statue', 'uppercut'];
 const SHOTS = ['bazooka', 'grenade', 'cluster', 'bomblet', 'mole', 'banana', 'holy', 'dynamite',
   'mine', 'mine_on', 'mortar', 'airmissile', 'crate_weapon', 'crate_health', 'chute', 'hook',
-  'weight', 'sticky', 'spring', 'rock', 'snowball', 'fireball'];
+  'weight', 'sticky', 'spring', 'rock', 'snowball', 'fireball',
+  'pepper', 'twister', 'bubble', 'plunger', 'statue'];
 for (const id of HANDS) IMAGES[`hand_${id}`] = `assets/items/hand_${id}.png`;
 for (const id of SHOTS) IMAGES[`shot_${id}`] = `assets/items/shot_${id}.png`;
 // Нарисованные отдельно (tools/build_new_weapons.py): бумеранг, самонаводка
@@ -112,7 +126,10 @@ export const EMOJI = ['pine', 'tree', 'palm', 'mushroom', 'rock', 'barrel', 'cac
   // овца, лазер, газ
   'sheep', 'flashlight', 'testtube',
   // «Окопаться»
-  'shield'];
+  'shield',
+  // оружие COMPAT 5: перчик, вихрь, пузырь, вантуз, рокировка, трясучка,
+  // истукан, апперкот (огонь перчика — 'fire' выше)
+  'pepper', 'tornado', 'bubbles', 'plunger', 'swap', 'shaking', 'moai', 'glove'];
 
 /** Текстуры ландшафта: по четыре файла на каждую тему из biomes.js. */
 for (const b of BIOMES) {

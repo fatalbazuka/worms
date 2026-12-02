@@ -3,6 +3,7 @@ import { Mine } from '../entities/Mine.js';
 import { Crate } from '../entities/Crate.js';
 import { Spring } from '../entities/Spring.js';
 import { GasCloud } from '../entities/Gas.js';
+import { FirePatch } from '../entities/Fire.js';
 import { WEAPONS, WEAPONS_BY_ID } from '../weapons/index.js';
 import { voice } from '../audio/Voice.js';
 import { WF, HANG_SHIFT, HANGS, ST, POSES } from './track.js';
@@ -44,7 +45,7 @@ import { TAPS, VOICES } from './trackRec.js';
  *
  * Подводные камни: запись пришла от другого клиента — методы зовутся
  * только из белого списка TAPS (trackRec.js), числа проверяются; мины,
- * ящики, батуты и газ — настоящие объекты сцены (опорный кадр берёт уже
+ * ящики, батуты, газ и огонь — настоящие объекты сцены (опорный кадр берёт уже
  * стоящие, лишние убирает), после stop() их пересобирает снимок.
  */
 
@@ -77,7 +78,7 @@ function weaponById(id) {
   return BY_ID.get(id) ?? WEAPONS[0];
 }
 
-const LISTS = { m: 'mines', c: 'crates', s: 'springs', g: 'gas' };
+const LISTS = { m: 'mines', c: 'crates', s: 'springs', g: 'gas', f: 'fire' };
 
 export class TrackPlayer {
   /** @param opts.live — живой бой; opts.turn — чей ход (номер) */
@@ -240,7 +241,10 @@ export class TrackPlayer {
       this.objs.get(id)?.destroy();
       this.objs.delete(id);
     }
-    if (fr.db.length) s.gas = (s.gas ?? []).filter((g) => g.alive);
+    if (fr.db.length) {
+      s.gas = (s.gas ?? []).filter((g) => g.alive);
+      s.fire = (s.fire ?? []).filter((f) => f.alive);
+    }
     const h = fr.h, t = s.turn;
     if (h[2] !== this._h?.[2] && WEAPONS[h[2]]) {
       t.weaponIndex = h[2];
@@ -303,8 +307,9 @@ export class TrackPlayer {
     } else if (kind === 'c') {
       const ck = info[1] === 'health' ? 'health' : 'weapon';
       const wi = Number.isInteger(info[2]) && WEAPONS[info[2]] ? info[2] : null;
+      const xi = Number.isInteger(info[4]) && WEAPONS[info[4]] ? info[4] : null;
       o = near('crates', (c) => c.kind === ck && (c.weaponIndex ?? null) === wi);
-      if (!o) { o = new Crate(s, v.x, ck, wi, typeof info[3] === 'string' && info[3] ? info[3] : null); s.crates.push(o); }
+      if (!o) { o = new Crate(s, v.x, ck, wi, typeof info[3] === 'string' && info[3] ? info[3] : null, xi); s.crates.push(o); }
       o.y = v.y;
       if ((v.g & 1) && !o.landed) o._land();
     } else if (kind === 's') {
@@ -320,6 +325,13 @@ export class TrackPlayer {
         o = new GasCloud(s, v.x, v.y, { radius: Number(info[1]) || 72, turns: Number(info[2]) || 1, damage: Number(info[3]) || 0 },
           s.worms[info[4]] ?? null);
         s.gas.push(o);
+      }
+    } else if (kind === 'f') {
+      o = near('fire', () => true);
+      if (!o) {
+        o = new FirePatch(s, v.x, v.y, { r: Number(info[1]) || 14, turns: Number(info[2]) || 1, damage: Number(info[3]) || 0 },
+          s.worms[info[4]] ?? null);
+        (s.fire ??= []).push(o);
       }
     } else return null;
     o.trackKind = kind;
@@ -429,6 +441,9 @@ export class TrackPlayer {
     if (f & WF.CHUTE) { if (!o.parachuting) o.deployChute(); } else if (o.parachuting) o.foldChute();
     o.guard = Boolean(f & WF.GUARD);
     o.frozen = Boolean(f & WF.FROZEN);
+    // В пузыре — только вид: физики у зрителя нет (shown — снять в stop)
+    if (f & WF.BUBBLE) o.bubble ??= { t: 0, time: 1e9, rise: 0, drift: 0, shown: true };
+    else if (o.bubble) o.bubble = null;
     o.posed = POSES[v[4]] ?? null;
     o._syncView();
     o.marker?.setVisible(Boolean(f & WF.MARKER));
@@ -488,6 +503,11 @@ export class TrackPlayer {
           for (const p of o.puffs) p.v.setAlpha(0.2 + 0.12 * o.turns);
         }
         break;
+      case 'f':
+        o.x = x;
+        o.y = y;
+        o.turns = v.a;
+        break;
       default:
         break;
     }
@@ -504,7 +524,10 @@ export class TrackPlayer {
     const s = this.scene;
     for (const p of s.projectiles) if (p.ghost) p.destroy();
     s.projectiles = s.projectiles.filter((p) => p.alive);
-    for (const w of s.worms) w.posed = null;
+    for (const w of s.worms) {
+      w.posed = null;
+      if (w.bubble?.shown) w.bubble = null;
+    }
     s.remoteAim = false;
     s.remoteCharge = 0;
     s.trackFlying = false;

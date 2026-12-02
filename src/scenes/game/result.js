@@ -16,10 +16,12 @@ import { voice } from '../../audio/Voice.js';
 import { ASCENT, ASCENT_BY_ID } from '../../campaign/ascent.js';
 import { CHALLENGES } from '../../campaign/challenges.js';
 import { loadProgress, markDone } from '../../campaign/missions.js';
-import { FIRST_CLEAR_COINS, TASK_BY_ID } from '../../core/daily.js';
+import { COMBO_CAP, FIRST_CLEAR_COINS, TASK_BY_ID } from '../../core/daily.js';
 import { battleXp } from '../../core/levels.js';
 import { ascentMatch, challengeMatch, rookieMatch } from '../../core/match.js';
+import { tr } from '../../i18n/index.js';
 import { inviteToChess } from '../../net/invite.js';
+import { turnTimeLabel } from '../../net/duelTime.js';
 import { isCasualRoom, isTournamentRoom } from '../../net/rooms.js';
 import { createDuel, loggedIn, track, trackStep } from '../../net/server.js';
 import { claimChapterBoxes, markAscentDone } from '../../platform/ascent.js';
@@ -32,7 +34,7 @@ import { eloDelta, player, recordResult, START_RATING } from '../../platform/pla
 import { grantBoxes, syncCampaignBoxes, grantChapterSkins } from '../../platform/skins.js';
 import { SKIN_BY_ID } from '../../core/skins.js';
 import { canStory } from '../../platform/story.js';
-import { forgetStartRoom, haptic, refLink, shareLink } from '../../platform/telegram.js';
+import { backToChat, forgetStartRoom, haptic, inTelegram, openedFromGroup, refLink, shareLink } from '../../platform/telegram.js';
 import { ensureButton, font, UI } from '../../ui/theme.js';
 
 export const Result = {
@@ -41,6 +43,8 @@ export const Result = {
     this.tips?.destroy();
     // «☺» и «⋯» не висят поверх итога (рестарт собирает HUD с ними заново)
     this.hud.hideServiceButtons();
+    // «Задача дня» — свой итог: без опыта, заданий и рейтинга (game/puzzle.js)
+    if (this.match.mode === 'puzzle') { this._puzzleOver(winner); return; }
     if (this.net?.isDuel && !this.fastForward) {
       this.time.delayedCall(1800, () => this.tips?.show('duel_rating',
         '🏆 За победы в дуэлях растёт рейтинг: лига и место в топе — в разделе «Рейтинг»'));
@@ -200,13 +204,21 @@ export const Result = {
 
     // Монеты за бой и выполненные этим боем задания — над заголовком
     const daily = reward ? this._recordDaily(winner >= 0 && winner === mine) : null;
-    const earned = (daily?.coins ?? 0) + firstCoins;
+    // Комбо своих выстрелов (combat._combo) — монетами сверх боя, но только
+    // когда бой и так оплачен: в пределах дневного лимита боёв (core/daily.js
+    // BATTLE_COIN_LIMIT) и не больше COMBO_CAP за бой. Хотсит и показ чужого
+    // хода комбо не копят — накрутить нечем
+    const combo = daily?.coins > 0 ? Math.min(COMBO_CAP, this.battleStats.comboCoins ?? 0) : 0;
+    if (combo) grantCoins(combo);
+    const earned = (daily?.coins ?? 0) + firstCoins + combo;
     if (earned || daily?.done.length) {
       const parts = [];
       if (earned) parts.push(`+${earned} монет${firstCoins ? ' (первое прохождение)' : ''}`);
+      if (combo) parts.push(`комбо +${combo}`);
       if (daily?.done.length) {
         parts.push(daily.done.length === 1
-          ? `задание выполнено: ${TASK_BY_ID[daily.done[0]].text.toLowerCase()}`
+          // Название задания — перевести до toLowerCase: ключ en.js — с заглавной
+          ? `задание выполнено: ${tr(TASK_BY_ID[daily.done[0]].text).toLowerCase()}`
           : `выполнено заданий: ${daily.done.length}`);
       }
       const line = this.rig.ui(this.add.text(CFG.VIEW_W / 2, CFG.VIEW_H / 2 - 96, parts.join(' · '),
@@ -229,7 +241,8 @@ export const Result = {
     this._achBattleEnd(winner);
     this._achResult();
 
-    // Дуэль: реванш — новая дуэль с тем же соперником, или к списку дуэлей
+    // Дуэль: реванш — новая дуэль с тем же соперником и тем же сроком хода
+    // (на кнопке: «Реванш · 10 мин»), или к списку дуэлей
     if (duel) {
       for (const o of this.duelUi ?? []) o.destroy();
       this.duelUi = null;
@@ -237,9 +250,10 @@ export const Result = {
       this._duelSub = sub;
       sub.setText(this._duelRatingText());
       const foe = this.net.opponent;
-      this.gameOverUi.push(this._overButton(-140, 'Реванш', () => {
+      const turnMs = this.net.duel?.turnMs;
+      this.gameOverUi.push(this._overButton(-140, `Реванш · ${turnTimeLabel(turnMs)}`, () => {
         sub.setText('создаю дуэль…');
-        createDuel({ opponent: foe.id }).then((d) => {
+        createDuel({ opponent: foe.id, turnMs }).then((d) => {
           // С ним уже идёт другая дуэль — она в списке
           if (d.existing) { this.toMenu('duels'); return; }
           this.registry.set('duel', { ...d, turns: [] });
@@ -248,9 +262,19 @@ export const Result = {
         }).catch((e) => sub.setText(e.message));
       }, 'rematch'));
       this.gameOverUi.push(this._overButton(140, 'Мои дуэли', () => this.toMenu('duels'), 'duels'));
+      // Вызов из группы: место в таблице чата (сервер досчитает после
+      // последнего хода — onDuelSent) и «В чат», если пришли оттуда
+      const group = this.net.duel?.group;
+      const toChat = Boolean(group) && inTelegram() && (openedFromGroup() || Boolean(group.link));
+      if (group) {
+        this._duelGroup = this.rig.ui(this.add.text(CFG.VIEW_W / 2, CFG.VIEW_H / 2 + 38, this._duelGroupText(),
+          font(16, 800, '#8ef0a0')).setOrigin(0.5).setScrollFactor(0).setDepth(DEPTH.HUD + 11));
+        this.gameOverUi.push(this._duelGroup);
+      }
+      if (toChat) this.gameOverUi.push(this._overButton(-140, '💬 В чат', () => backToChat(group.link), 'chat', 96));
       // Чем кончилось — посмотреть ещё раз
       if (this.net?.isDuel && (this.net.duel.turns ?? []).length) {
-        this.gameOverUi.push(this._overButton(0, '↺ Пересмотреть ход', () => this.rewatchDuel(), 'rewatch', 96));
+        this.gameOverUi.push(this._overButton(toChat ? 140 : 0, '↺ Пересмотреть ход', () => this.rewatchDuel(), 'rewatch', 96));
       }
       return;
     }
@@ -375,8 +399,11 @@ export const Result = {
   _overButton(dx, label, onTap, key = null, dy = 0) {
     const w = 250, h = 76;
     const x = CFG.VIEW_W / 2 + dx, y = CFG.VIEW_H / 2 + 118 + dy;
-    // Центры кнопок наружу — тестам, чтобы не считать раскладку у себя
-    if (key) (this.overButtons ??= {})[key] = { x, y };
+    // Центры кнопок и их действия наружу — тестам, чтобы не считать раскладку у себя
+    if (key) {
+      (this.overButtons ??= {})[key] = { x, y };
+      (this.overHandlers ??= {})[key] = onTap;
+    }
     // Главная кнопка — красная, вторая — спокойная: у каждой своя текстура
     const variant = dx < 0 ? 'primary' : 'normal';
     ensureButton(this, `ui-over-${w}x${h}-${variant}`, w, h, variant);
@@ -430,6 +457,7 @@ export const Result = {
     else if (this.match.mode === 'challenge' && !this.match.tutorial) this.registry.set('returnTo', 'challenges');
     else if (this.match.mode === 'ascent') this.registry.set('returnTo', 'ascent');
     else if (this.match.mode === 'daily') this.registry.set('returnTo', 'daily');
+    else if (this.match.mode === 'puzzle') this.registry.set('returnTo', 'puzzles');
     if (new URLSearchParams(location.search).has('room')) {
       const url = new URL(location.href);
       url.searchParams.delete('room');
