@@ -94,18 +94,30 @@ const info = (p) => p.evaluate(async () => {
     solid: s.terrain.solid.reduce((a, v) => a + v, 0),
     state: s.turn.state,
     hash: mod.stateHash(mod.captureState(s)),
+    // Огонь перчика в свёртку не идёт (формат заморожен) — сверяем сами
+    fire: JSON.stringify((s.fire ?? []).map((f) => [f.x, f.y, f.turns])),
     fps: Math.round(s.game.loop.actualFps),
   };
 });
 
-const fire = (p) => p.evaluate(() => {
+/**
+ * Выстрел в сторону соперника. weapon — id ствола: патрон даём сами (снимок
+ * хода перенесёт его сопернику вместе с итогом).
+ */
+const fire = (p, weapon = null) => p.evaluate(async (id) => {
   const s = window.__WORMS__.scene.getScene('Game');
   s.hud.setHelp(false);
   const w = s.turn.activeWorm;
+  if (id) {
+    const { WEAPONS } = await import('/src/weapons/index.js');
+    const i = WEAPONS.findIndex((x) => x.id === id);
+    s.turn.ammo[s.turn.currentTeam][i] = Math.max(1, s.turn.ammo[s.turn.currentTeam][i] ?? 0);
+    s.turn.setWeaponIndex(i);
+  }
   const e = s.worms.find((o) => o.alive && o.team !== w.team);
   const dir = e && e.x < w.x ? -1 : 1;
   s.fireActiveWorm(dir * 430, -360);
-});
+}, weapon);
 
 /** Дождаться, пока обе стороны придут к следующему ходу. */
 const bothNextTurn = (n) => Promise.all(pages.map((p) => p.waitForFunction(
@@ -190,7 +202,8 @@ for (let round = 1; round <= 3; round++) {
   const watcher = shooter === A ? B : A;
   const solidBefore = (await info(watcher)).solid;
 
-  await fire(shooter);
+  // Второй ход — перчиком: огонь живёт дольше хода и едет в снимке
+  await fire(shooter, round === 2 ? 'pepper' : null);
 
   if (round === 1) {
     const replayed = await watcher.waitForFunction(
@@ -217,6 +230,8 @@ for (let round = 1; round <= 3; round++) {
   check(`ход ${round}: патроны совпадают`, a.ammo === b.ammo, `${a.ammo} / ${b.ammo}`);
   check(`ход ${round}: свёртка состояния совпадает`, a.hash === b.hash,
     `${a.hash} / ${b.hash}`);
+  check(`ход ${round}: огонь перчика одинаков у обоих`, a.fire === b.fire && (round !== 2 || a.fire !== '[]'),
+    `${a.fire} / ${b.fire}`);
   check(`ход ${round}: ходят по очереди`, a.team !== a.myTeam || b.team !== b.myTeam);
 }
 
