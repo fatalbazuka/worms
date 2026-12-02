@@ -33,8 +33,9 @@ import { TAPS, VOICES } from './trackRec.js';
  *     выстрела — не дольше maxWalk (соперник мог думать минуту), выстрел и
  *     всё после — в настоящем темпе; done/finished — конец;
  *   • живой бой (push/end): куски по сети (net/playback.js TrackStream),
- *     показ отстаёт от последнего кадра на LAG мс — запас на неровную
- *     сеть; отстал больше — догоняет быстрее; кадр затишья — перескок.
+ *     показ отстаёт от последнего кадра на запас (40–300 мс, растёт, когда
+ *     кусок опоздал) — на неровную сеть; отстал больше — догоняет быстрее;
+ *     кадр затишья — перескок.
  *     end(t, cb) — пришёл снимок: доиграть до t и отдать cb (не дольше
  *     END_WAIT, если кусок потерялся).
  *
@@ -47,8 +48,13 @@ import { TAPS, VOICES } from './trackRec.js';
  * стоящие, лишние убирает), после stop() их пересобирает снимок.
  */
 
-/** Живой бой: запас показа от последнего кадра, мс; ждать конца после снимка — не дольше. */
-const LAG = 100;
+/**
+ * Живой бой: запас показа от последнего кадра, мс — от LAG_MIN; показ
+ * упёрся в последний кадр, а соперник двигался (кусок опоздал) — запас
+ * растёт до LAG_MAX, потом тает. Ждать конца после снимка — не дольше END_WAIT.
+ */
+const LAG_MIN = 40;
+const LAG_MAX = 300;
 const END_WAIT = 3000;
 /** Между кадрами дальше этого — не тянуть, а ждать и тянуть только хвост (мс). */
 const MAX_LERP = 300;
@@ -89,6 +95,7 @@ export class TrackPlayer {
     this.endT = null;
     this.onEnd = null;
     this.recvAt = 0;
+    this.lag = LAG_MIN;
     this.lastNow = performance.now();
     this._h = null;
     this.finished = new Promise((r) => { this._resolve = r; });
@@ -128,6 +135,9 @@ export class TrackPlayer {
   push(frames) {
     if (!this.active || !frames.length) return;
     if (!this.frames.length) this.c = frames[0].t;
+    // Показ стоял на последнем кадре, а кусок — не после затишья: сеть
+    // опоздала, запас побольше
+    else if (this.c >= this.frames.at(-1).t - 1 && !frames[0].idle) this.lag = Math.min(LAG_MAX, this.lag + 40);
     this.frames.push(...frames);
     this.recvAt = performance.now();
   }
@@ -177,13 +187,16 @@ export class TrackPlayer {
     this._checkEnd();
   }
 
-  /** Живой бой: отставать от последнего кадра на LAG, догонять, перескакивать затишье. */
+  /** Живой бой: отставать от последнего кадра на запас (lag), догонять, перескакивать затишье. */
   _liveClock(dt, now) {
     const newest = this.frames.at(-1).t;
+    this.lag = Math.max(LAG_MIN, this.lag - dt * 0.01);
     // Кадров давно не было — соперник стоит: показ доходит до последнего
-    const tgt = this.endT != null ? newest : Math.min(newest, newest - LAG + (now - this.recvAt));
+    const tgt = this.endT != null ? newest : Math.min(newest, newest - this.lag + (now - this.recvAt));
+    // Кадр затишья («до сих пор всё стояло») — сразу к нему: движение после
+    // паузы начинается без запаса
     const nx = this.frames[this.i + 1];
-    if (nx?.idle && nx.t <= tgt) this.c = Math.max(this.c, nx.t);
+    if (nx?.idle) this.c = Math.max(this.c, nx.t);
     const behind = tgt - this.c;
     const rate = behind > 300 ? Math.min(3, 1 + behind / 500) : 1;
     this.c = Math.max(this.c, Math.min(tgt, this.c + dt * rate));
