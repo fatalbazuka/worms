@@ -6,7 +6,7 @@
  *   instant.js  — InstantWeapon (дробовик), LaserWeapon, BatWeapon, GuardWeapon;
  *   placed.js   — PlacedWeapon (динамит), MineWeapon, SpringWeapon;
  *   targeted.js — TargetedWeapon, AirstrikeWeapon, TeleportWeapon;
- *   special.js  — ClusterWeapon, SheepWeapon, GasWeapon.
+ *   special.js  — ClusterWeapon, SheepWeapon, GasWeapon, HolyWeapon, MagnetWeapon.
  *
  * Отсюда импортируют реестр (index.js), бот (ai/Bot.js — делит оружие по
  * instanceof этих классов), монстры и аффиксы. Только реэкспорт: модули
@@ -17,4 +17,4 @@ export { Weapon } from './base.js';
 export { InstantWeapon, LaserWeapon, BatWeapon, GuardWeapon } from './instant.js';
 export { PlacedWeapon, MineWeapon, SpringWeapon } from './placed.js';
 export { TargetedWeapon, AirstrikeWeapon, TeleportWeapon } from './targeted.js';
-export { ClusterWeapon, SheepWeapon, GasWeapon } from './special.js';
+export { ClusterWeapon, SheepWeapon, GasWeapon, HolyWeapon, MagnetWeapon } from './special.js';

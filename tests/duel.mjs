@@ -385,7 +385,12 @@ for (let k = 2; k <= 7; k++) {
 }
 
 if (shownDamage.length) {
-  check('урон из повтора хода соперника показан цифрой', shownDamage.every((d) => d.shown === d.lost), JSON.stringify(shownDamage));
+  // Повтор идёт настоящей физикой (combat._replayExplode), а шаги до выстрела —
+  // живой физикой зрителя: место бойца может отличаться на пару пикселей, и
+  // цифра — на пару hp. Итог всё равно приносит снимок; здесь ловим главное —
+  // попадание без цифры или цифру, далёкую от правды.
+  const near = (d) => d.shown > 0 && Math.abs(d.shown - d.lost) <= Math.max(3, Math.round(d.lost * 0.1));
+  check('урон из повтора хода соперника показан цифрой', shownDamage.every(near), JSON.stringify(shownDamage));
 } else console.log('  (в этой партии повторов с уроном по живому бойцу не случилось — показ цифр не проверен)');
 const bad = replayChecks.filter((c) => c.mine !== c.theirs);
 check('каждый ход, восстановленный другим браузером, сошёлся со свёрткой ходившего',

@@ -26,9 +26,13 @@
  *   • причины урона ('падение', 'утонул', 'бита', 'бумеранг', 'газ',
  *     'кактус', 'взрыв', 'сеть') — машинные ключи: их читают GameScene,
  *     core/knockouts.js и tools/sim, это не текст интерфейса;
- *   • kill() необратим, а protocol.applyState мёртвого не воскрешает:
- *     гибель, случившаяся только у зрителя при показе чужого хода
- *     (падение, вода, бита), остаётся расхождением.
+ *   • kill() необратим, а protocol.applyState мёртвого не воскрешает.
+ *     Поэтому в показе чужого хода (scene.replaying) боец сам не гибнет:
+ *     смертельный урон или вода делают его «выбывшим в показе» (_downInShow:
+ *     down — физика стоит, вид гибели как у ходившего, doomed — причина),
+ *     а погибает он по снимку — applyState зовёт kill(doomed) и снимает оба
+ *     флага; выжил у ходившего — снимок его возвращает (_surfaceView). Вне
+ *     показа флаги не ставятся, и физика ходящего от них не зависит.
  */
 import { CFG } from '../config.js';
 import { WormView } from './WormView.js';
@@ -324,7 +328,8 @@ export class Worm {
    * конце картинка (_syncView: без браузера её подменяют заглушкой).
    */
   update(dt) {
-    if (!this.alive) return;
+    // Выбыл в показе чужого хода — лежит и ждёт снимка (_downInShow)
+    if (!this.alive || this.down) return;
 
     if (this.zip) {
       if (!this._zipMove(CFG.HOOK_SPEED * dt)) this._endZip();
@@ -566,8 +571,14 @@ export class Worm {
     }
   }
 
-  /** Ниже CFG.DROWN_Y — утонул: мимо урона, сразу kill. */
+  /** Ниже CFG.DROWN_Y — утонул: мимо урона, сразу kill (в показе чужого хода — _downInShow). */
   _drown() {
+    if (this.scene.replaying) {
+      if (this.down) return;
+      this.scene.fx?.splash(this.x, CFG.WATER_Y);
+      this._downInShow('утонул');
+      return;
+    }
     this.scene.fx.splash(this.x, CFG.WATER_Y);
     this.health = 0;
     this.kill('утонул');
@@ -579,13 +590,18 @@ export class Worm {
    * kill(cause).
    */
   damage(amount, cause = '') {
-    if (!this.alive || amount <= 0) return;
+    // down — уже выбыл в показе чужого хода (_downInShow): у ходившего он мёртв
+    if (!this.alive || this.down || amount <= 0) return;
     // В обучении своего бойца не ранит: проиграть урок собственным взрывом
     // нельзя — «Поражение» на первой минуте игры закрывало вкладку
     if (this.scene.match?.tutorial && this.team === this.scene.myTeamIndex) return;
     // Окопался — вдвое меньше (вода топит мимо урона, через kill)
     if (this.guard) amount = Math.ceil(amount / 2);
     this.health = Math.max(0, this.health - amount);
+    // Показ чужого хода: урон по-настоящему, но гибель — только по снимку
+    // (kill необратим, а снимок мёртвого не воскрешает): _downInShow ниже
+    const downInShow = this.health <= 0 && this.scene.replaying;
+    if (downInShow) this.health = 1;
     // Пару секунд лицо помнит, что было больно; после падения — кружится голова
     this.hurtPose = cause === 'падение' ? 'worm_dizzy' : 'worm_hurt';
     this.hurtUntil = this.scene.time.now + 1300;
@@ -594,6 +610,7 @@ export class Worm {
     this.scene.fx.damageNumber(this.x, this.centerY - 10, amount);
     // Сцене — для достижений: кого задел выстрел, досталось ли своим
     this.scene.onWormHurt?.(this, amount, cause);
+    if (downInShow) this._downInShow(cause || 'взрыв');
     if (this.health <= 0) this.kill(cause);
   }
 
@@ -618,9 +635,28 @@ export class Worm {
     this._dieView();
   }
 
+  /**
+   * Выбыл в показе чужого хода (смертельный урон, вода): у ходившего в этот
+   * миг сработал kill — здесь то же на вид (GameScene.onWormDown: взрыв,
+   * воронка под точкой отката, выкрик; _downView: призрак, тает), но боец
+   * жив: down — физика и мишени его не видят, doomed — причина для
+   * kill(doomed), когда снимок подтвердит гибель (protocol.applyState).
+   */
+  _downInShow(cause) {
+    if (this.down) return;
+    this.down = true;
+    this.doomed = cause;
+    this.zip = null;
+    this.hang = null;
+    this.vx = 0; this.vy = 0;
+    this.foldChute();
+    this.scene.onWormDown?.(this, cause);
+    this._downView();
+  }
+
   /** Успокоился ли боец: разбор хода ждёт, пока встанут все. Висящий — спокоен. */
   get settled() {
-    if (!this.alive || this.hang) return true;
+    if (!this.alive || this.hang || this.down) return true;
     return !this.zip && this.grounded && Math.abs(this.vx) < 4;
   }
 }

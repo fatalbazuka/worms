@@ -2,10 +2,11 @@
  * Правила движения снаряда — методы Projectile, примешанные к
  * Projectile.prototype (Projectile.js, там же порядок их вызова в _substep).
  *
- * Здесь: интегрирование скорости, касание земли по повадкам ствола
- * (овца, магнитная мина, липучка, пролом гири и бура, бурение крота,
- * отскок, фитиль), бег овцы, доворот самонаводки, бумеранг, бурение,
- * попадание в бойца или монстра. Единицы: пиксели мира, секунды
+ * Здесь: интегрирование скорости (с двигателем базуки — _ignite),
+ * касание земли по повадкам ствола (овца, магнитная мина, липучка, пролом
+ * гири и бура, бурение крота, отскок, фитиль), бег овцы, доворот
+ * самонаводки, бумеранг, поле магнита, бурение, попадание в бойца или
+ * монстра. Единицы: пиксели мира, секунды
  * подшага (dt), px/с и px/с².
  *
  * ai/ballistics.js повторяет эти правила для бота (simulateFlight) — меняя
@@ -24,10 +25,95 @@ export const ProjectileMotion = {
   _integrate(dt, p) {
     const locked = p.homing && this.age >= p.homeDelay;
     this.vx += this.scene.wind * p.windScale * (locked ? 0.2 : 1) * dt;
-    this.vy += CFG.GRAVITY * p.gravityScale * (locked ? 0 : 1) * dt;
+    if (this.cruiseLeft > 0) {
+      // Двигатель базуки работает: летит прямо, тяжести нет
+      this.cruiseLeft -= dt;
+    } else {
+      this.vy += CFG.GRAVITY * p.gravityScale * (locked ? 0 : 1) * dt;
+      // Вершина дуги (или выстрел вниз — сразу): зажигание
+      if (p.cruise > 0 && !this.cruised && this.vy >= 0) this._ignite(p);
+    }
     if (p.drag > 0) {
       const f = Math.exp(-p.drag * dt);
       this.vx *= f; this.vy *= f;
+    }
+  },
+
+  /**
+   * Базука: на вершине дуги включается двигатель — рывок скорости в
+   * cruiseBoost раз и p.cruise секунд полёта по прямой без тяжести. Один раз
+   * за полёт. ai/ballistics.js повторяет это в simulateShot и simulateFlight.
+   */
+  _ignite(p) {
+    this.cruised = true;
+    this.cruiseLeft = p.cruise;
+    this.vx *= p.cruiseBoost;
+    this.vy *= p.cruiseBoost;
+    this.scene.fx?.sound('rope');
+    this.scene.fx?.dust(this.x, this.y, 5);
+  },
+
+  /**
+   * Поле магнита (снаряд MAGNET_FIELD — его ставит MagnetWeapon.onDetonate):
+   * стоит на месте и тянет к себе. Каждый боец в радиусе — свой и чужой —
+   * отрывается от земли, стены и троса и плывёт к точке чуть выше магнита
+   * (lift) со скоростью не больше speed, ближе — медленнее (stiff); тяжесть
+   * поле гасит, скорость доводится к нужной с «хваткой» grip, 1/с. Окопался
+   * — тянет втрое слабее. Мины в радиусе ползут к магниту сквозь воздух
+   * (mineSpeed), но не в землю. Время поля — фитиль снаряда; по фитилю
+   * разряд (weapon.onDetonate — взрыв без воронки), и пойманные падают с
+   * той высоты, где висели (fallStartY держим на текущей).
+   *
+   * При показе чужого хода (replaying) поле работает так же — как и взрыв
+   * при показе (combat._replayExplode): итог всё равно приносит снимок, а
+   * утонуть в показе нельзя (Worm._downInShow). Выбывших в показе (down)
+   * не трогает. ДЕТЕРМИНИЗМ: обход scene.worms и scene.mines по порядку,
+   * без случайности.
+   */
+  _fieldStep(dt, p) {
+    const f = p.field;
+    const s = this.scene;
+    this.caught ??= new Set();
+    const R = f.radius;
+    const cy = this.y - f.lift;
+    const a = 1 - Math.exp(-f.grip * dt);
+    for (const w of s.worms) {
+      if (!w.alive || w.down) continue;
+      if (!this.caught.has(w)) {
+        // Ловит в радиусе вокруг самого магнита; пойманного уже не отпускает
+        if (Math.hypot(this.x - w.x, this.y - w.centerY) > R) continue;
+        this.caught.add(w);
+        // Оторвать от земли, стены и троса — дальше боец летит
+        w.applyImpulse(0, 0);
+        // Кто поймал — тому и выбывание, если боец потом упадёт или утонет
+        if (this.owner) {
+          w.lastHit = {
+            team: this.owner.team, weapon: s.turn?.weapon?.name ?? '',
+            who: s._whoLabel?.(this.owner.team) ?? '', turn: s.turn?.turnNumber ?? 0,
+          };
+        }
+      }
+      const dx = this.x - w.x, dy = cy - w.centerY;
+      const d = Math.hypot(dx, dy);
+      const k = w.guard ? 0.35 : 1;
+      const want = Math.min(f.speed * k, d * f.stiff);
+      const tx = d > 0.5 ? (dx / d) * want : 0;
+      const ty = d > 0.5 ? (dy / d) * want : 0;
+      w.vx += (tx - w.vx) * a;
+      w.vy += (ty - w.vy) * a - CFG.GRAVITY * dt;
+      w.grounded = false;
+      w.fallStartY = w.y;
+    }
+    // Мины — тоже железо: ползут к магниту по воздуху, в землю не лезут
+    for (const m of s.mines) {
+      if (!m.alive) continue;
+      const dx = this.x - m.x, dy = this.y - m.y;
+      const d = Math.hypot(dx, dy);
+      if (d > R || d < 8) continue;
+      const step = Math.min(d - 8, f.mineSpeed * dt);
+      const nx = m.x + (dx / d) * step, ny = m.y + (dy / d) * step;
+      if (this.terrain.solidAt(nx, ny - 4)) continue;
+      m.x = nx; m.y = ny; m.vy = 0;
     }
   },
 
@@ -332,8 +418,8 @@ export const ProjectileMotion = {
    * целый, как у воронки взрыва: у соперника и в дуэли земля собирается
    * заново из журнала, и дробный центр разъехался бы с ним на пиксель.
    * В журнал хода (explosionLog — едет в снимке) и в полную историю пишет
-   * только ходивший; показ чужого хода режет землю лишь для картинки —
-   * итог всё равно приходит снимком. Раньше пролом и ход крота в снимок не
+   * только ходивший; показ чужого хода режет землю под точкой отката
+   * (Terrain.checkpoint) — итог всё равно приходит снимком. Раньше пролом и ход крота в снимок не
    * попадали: дуэль, собранная из истории, теряла дыры, и свёртка хода
    * расходилась.
    */
@@ -359,7 +445,8 @@ export const ProjectileMotion = {
    */
   _wormAt(x, y) {
     for (const w of this.scene.worms) {
-      if (!w.alive) continue;
+      // down — выбыл в показе чужого хода (Worm._downInShow): у ходившего его уже нет
+      if (!w.alive || w.down) continue;
       if (w === this.owner && this.ownerGrace > 0) continue;
       if (w.containsPoint(x, y)) return w;
     }

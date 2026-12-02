@@ -51,7 +51,7 @@ export class Mine {
   _crawl(dt) {
     let best = null, bd = 190;
     for (const w of this.scene.worms) {
-      if (!w.alive || (this.owner && w.team === this.owner.team)) continue;
+      if (!w.alive || w.down || (this.owner && w.team === this.owner.team)) continue;
       const d = Math.hypot(w.x - this.x, w.centerY - this.y);
       if (d < bd) { bd = d; best = w; }
     }
@@ -129,7 +129,8 @@ export class Mine {
    */
   _someoneClose() {
     for (const w of this.scene.worms) {
-      if (!w.alive) continue;
+      // down — выбыл в показе чужого хода (Worm._downInShow)
+      if (!w.alive || w.down) continue;
       if (w === this.owner && !this.ownerLeft) continue;
       if (Math.hypot(w.x - this.x, w.centerY - this.y) <= CFG.MINE_TRIGGER) return true;
     }

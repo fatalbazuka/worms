@@ -93,12 +93,15 @@ export class TurnManager {
     // выбор заново взводил выстрелы хода, и за тот же ход уходило второе
     // оружие (или ещё два выстрела дробовика)
     if (this.shotsLeft > 0 && this.shotsLeft < this.weapon.shots) return;
+    const changed = i !== this.weaponIndex;
     this.weaponIndex = i;
     this.teamWeapon[this.currentTeam] = i;
     this.shotsLeft = WEAPONS[i].shots;
     this.scene.fx?.sound('select');
     if (!this.scene.isBotTurn?.()) this.scene.haptic?.('select');
     this.scene.hud.setWeaponIndex(i);
+    // Игрок взял другой ствол — строка «что он делает» (Hud.weaponTip)
+    if (changed && !this.scene.isBotTurn?.() && this.scene.canPlayerAct?.()) this.scene.hud.weaponTip?.(WEAPONS[i]);
   }
 
   /** Списать патрон текущего оружия (бесконечное не тратится). */
@@ -361,7 +364,8 @@ export class TurnManager {
           // Тактика: после выстрела — три секунды отойти в укрытие (трос,
           // если остался, тоже можно). Боту не нужно: он и так не стоит
           // под ответным огнём дольше хода, а людям ждать его незачем
-          if (scene.tactics && !this.retreated && !this.weapon.noRetreat && this.activeWorm?.alive
+          // (down — стрелок выбыл в показе чужого хода: у ходившего отхода нет)
+          if (scene.tactics && !this.retreated && !this.weapon.noRetreat && this.activeWorm?.alive && !this.activeWorm.down
             && !scene.isBotTurn?.() && !scene.fastForward) {
             this.retreated = true;
             this.state = STATE.AIM;

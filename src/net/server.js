@@ -112,7 +112,7 @@ async function call(method, path, body) {
   try { data = await res.json(); } catch { data = null; }
   if (!res.ok || !data) {
     // Сервер не пускает эту версию в бой (server/lib/compat.js) — перезапуск
-    if (res.status === 426 || data?.update) mustUpdate(data?.error);
+    if (res.status === 426 || data?.update) mustUpdate();
     // Токен отозван или база пересоздана — выходим, чтобы не стучаться зря
     if (res.status === 401 && token && path !== '/login' && path !== '/register') signOutLocal();
     throw new ApiError(data?.error ?? `сервер ответил ${res.status}`, res.status, data?.field ?? null);

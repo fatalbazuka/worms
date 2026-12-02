@@ -32,6 +32,7 @@ import { applyCommand, applyMove } from './protocol.js';
  * — его ставит applyCommand. Физика зрителя в это время живая: мина или
  * батут рядом с идущим бойцом сработают у зрителя сами, с настоящим уроном.
  * Снимок потом выровняет здоровье и позиции, но не гибель (kill необратим).
+ * С выстрела до снимка гибели у зрителя нет (net/protocol.applyCommand).
  */
 export class MovePlayback {
   /** @param {() => object|null} sceneOf — текущая сцена хозяина */

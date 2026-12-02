@@ -19,6 +19,9 @@
  * после первого взрыва не пересобирать, и stamp() (укрытия Props) звать до
  * первого взрыва — иначе сглаженные края воронок снова станут твердью.
  *
+ * Показ чужого хода режет землю под точкой отката (checkpoint/rollback):
+ * итог земли всё равно приносит снимок.
+ *
  * Висящие в воздухе куски после взрыва НЕ падают — как в оригинале.
  * Единицы — пиксели мира, y растёт вниз; за краем мира — пусто.
  *
@@ -275,6 +278,8 @@ export class Terrain {
    * разъедется на пиксель.
    */
   destroyCircle(cx, cy, radius) {
+    // Идёт показ чужого хода — сперва запомнить, что сейчас сотрём (checkpoint)
+    if (this._undo) this._keep(cx - radius - 8, cx + radius + 8);
     this._paintCrater(cx, cy, radius);
 
     // Маска — для картинки и впечатывания; физика — по solid ниже
@@ -285,6 +290,70 @@ export class Terrain {
     this.maskCtx.globalCompositeOperation = 'source-over';
 
     this._clearSolidCircle(cx, cy, radius);
+  }
+
+  // ------------------------------------------------------- откат показа
+
+  /**
+   * Точка отката: показ чужого хода (net/protocol.applyCommand) режет землю
+   * по-настоящему — воронки видны в миг взрыва, бойцы и предметы падают в
+   * них, — но итог земли приносит снимок (applyState → rollback, потом его
+   * воронки). Воронки зрителя могли лечь на пиксель-другой иначе, чем у
+   * ходившего, и без отката остались бы лишними дырами.
+   *
+   * Запоминается лениво, в destroyCircle перед первой правкой: solid —
+   * копией целиком (3200×720 байт — дёшево), картинка и маска — только
+   * задетых чанков. Повторный вызов при активной точке ничего не делает
+   * (второй выстрел дробовика в том же ходу).
+   */
+  checkpoint() {
+    if (!this._undo) this._undo = { solid: null, chunks: new Map() };
+  }
+
+  /** Есть ли незакрытая точка отката. */
+  get hasCheckpoint() {
+    return Boolean(this._undo);
+  }
+
+  /** Сохранить чанки в [x0, x1] (картинку и маску), если ещё не сохранены. */
+  _keep(x0, x1) {
+    const u = this._undo;
+    if (!u.solid) u.solid = this.solid.slice();
+    for (const i of this._chunksIn(x0, x1)) {
+      if (u.chunks.has(i)) continue;
+      const ch = this.chunks[i];
+      const pic = document.createElement('canvas');
+      pic.width = ch.w;
+      pic.height = this.height;
+      pic.getContext('2d').drawImage(ch.canvas, 0, 0);
+      // Маска — байт в байт: по ней режутся следующие воронки
+      const mask = this.maskCtx.getImageData(ch.x0, 0, ch.w, this.height);
+      u.chunks.set(i, { pic, mask });
+    }
+  }
+
+  /**
+   * Вернуть землю к точке отката (solid, маску и картинку задетых чанков)
+   * и закрыть её. Точки нет — ничего.
+   * @returns {boolean} было ли что откатывать
+   */
+  rollback() {
+    const u = this._undo;
+    this._undo = null;
+    if (!u) return false;
+    if (u.solid) this.solid.set(u.solid);
+    for (const [i, { pic, mask }] of u.chunks) {
+      const ch = this.chunks[i];
+      const ctx = ch.ctx;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
+      ctx.clearRect(0, 0, ch.w, this.height);
+      ctx.drawImage(pic, 0, 0);
+      this.maskCtx.putImageData(mask, ch.x0, 0);
+      this.dirtyChunks.add(i);
+    }
+    return Boolean(u.solid);
   }
 
   _clearSolidCircle(cx, cy, radius) {

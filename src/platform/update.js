@@ -8,13 +8,16 @@
  *     её пишет deploy/40-worms-env.sh в env.js) со свежим env.js при
  *     возврате в игру, раз в UPDATE_EVERY и по checkForUpdate();
  *   checkForUpdate() — проверить сейчас;
- *   mustUpdate(text) — версия точно устарела (сервер ответил 426 на дуэль,
+ *   mustUpdate() — версия точно устарела (сервер ответил 426 на дуэль,
  *     net/server.js; соперник в живом бою новее, net/session.js, net/party.js).
  *
  * Новая версия найдена: в меню — сразу перезапуск с плашкой «Обновляю…»;
- * в бою (кроме mustUpdate) — после боя, когда игрок вернётся в меню: бой
- * с ботом или тренировку не обрываем. mustUpdate перезапускает и в бою —
- * старой версией этот бой всё равно не доиграть.
+ * в дуэли, пока свой ход не начат (ждём соперника, повтор, итог), — сразу
+ * и обратно в эту дуэль (?duel=ID); в остальном бою — после боя, когда
+ * игрок вернётся в меню: бой с ботом или тренировку не обрываем.
+ * mustUpdate перезапускает и в бою — старой версией этот бой всё равно не
+ * доиграть; ход дуэли, который сервер не принял, не теряется (duelStore).
+ * Игроку ничего делать не нужно.
  *
  * Подводные камни: локально и в тестах версии нет ('dev') — проверка молчит.
  * env.js отдаётся с no-store, src/ — с must-revalidate (deploy/nginx.conf),
@@ -35,6 +38,28 @@ const myVersion = () => String(globalThis.WORMS_VERSION ?? 'dev');
 
 function inBattle() {
   try { return Boolean(globalThis.__WORMS__?.scene?.getScene('Game')?.sys?.isActive()); } catch { return false; }
+}
+
+/**
+ * Дуэль, из которой можно уйти на перезапуск без потерь, — её id (после
+ * перезапуска игра откроет её сама, ?duel=ID), иначе null. Можно, пока свой
+ * ход не начат: ждём соперника, смотрим повтор, партия окончена.
+ */
+function calmDuel() {
+  try {
+    const net = globalThis.__WORMS__?.scene?.getScene('Game')?.net;
+    if (!net?.isDuel || !net.duel?.id) return null;
+    const calm = ['wait', 'over', 'replay'].includes(net.phase) || (net.phase === 'play' && !net.started);
+    return calm ? net.duel.id : null;
+  } catch { return null; }
+}
+
+/** Дуэль, в которой игрок сейчас (любая фаза), — вернуть его в неё после перезапуска. */
+function currentDuel() {
+  try {
+    const g = globalThis.__WORMS__?.scene?.getScene('Game');
+    return g?.sys?.isActive() && g.net?.isDuel ? g.net.duel?.id ?? null : null;
+  } catch { return null; }
 }
 
 /** Версия из свежего env.js (null — не узнали). */
@@ -58,7 +83,8 @@ function banner(text) {
   } catch { /* без плашки — просто перезапуск */ }
 }
 
-function reload(text) {
+/** Перезапуск: в ту же дуэль (?duel=ID, MenuScene откроет её сама) или в меню. */
+function reload(text, duelId = null) {
   if (reloading) return;
   let last = 0;
   try { last = Number(localStorage.getItem(RELOAD_KEY)) || 0; } catch { /* — */ }
@@ -66,13 +92,28 @@ function reload(text) {
   try { localStorage.setItem(RELOAD_KEY, String(Date.now())); } catch { /* — */ }
   reloading = true;
   banner(text);
-  setTimeout(() => globalThis.location.reload(), 900);
+  setTimeout(() => {
+    try {
+      // Хэш не трогаем: в нём Telegram держит данные входа
+      const url = new URL(globalThis.location.href);
+      if (duelId) url.searchParams.set('duel', String(duelId)); else url.searchParams.delete('duel');
+      if (url.href !== globalThis.location.href) { globalThis.location.replace(url.href); return; }
+    } catch { /* обычный перезапуск */ }
+    globalThis.location.reload();
+  }, 900);
 }
 
-/** Есть новая версия: в меню — перезапуск, в бою — после боя. */
+const UPDATING = 'Вышла новая версия игры — обновляю…';
+
+/**
+ * Есть новая версия: в меню — перезапуск; в дуэли, пока свой ход не начат,
+ * — перезапуск обратно в неё; в остальном бою — после боя.
+ */
 function found() {
   pending = true;
-  if (!inBattle()) reload(tr('Вышла новая версия игры — обновляю…'));
+  if (!inBattle()) { reload(tr(UPDATING)); return; }
+  const duel = calmDuel();
+  if (duel) reload(tr(UPDATING), duel);
 }
 
 export async function checkForUpdate() {
@@ -84,11 +125,16 @@ export async function checkForUpdate() {
   return true;
 }
 
-/** Эта версия точно устарела — перезапуск сейчас, даже в бою. */
-export function mustUpdate(text = 'Вышла новая версия игры — перезапусти её') {
+/**
+ * Эта версия точно устарела (сервер ответил 426, соперник новее) —
+ * перезапуск сейчас, даже в бою. Из дуэли — обратно в неё; ход, который
+ * сервер не принял, лежит на устройстве (net/duelStore.js) и дойдёт после
+ * перезапуска сам.
+ */
+export function mustUpdate() {
   if (myVersion() === 'dev') return;
   pending = true;
-  reload(tr(text));
+  reload(tr(UPDATING), currentDuel());
 }
 
 export function installUpdateCheck() {
@@ -97,6 +143,6 @@ export function installUpdateCheck() {
   document.addEventListener('visibilitychange', soon);
   globalThis.addEventListener('pageshow', soon);
   setInterval(soon, UPDATE_EVERY);
-  // Отложенное обновление: игрок вышел из боя в меню
-  setInterval(() => { if (pending && !inBattle()) found(); }, 2000);
+  // Отложенное обновление: игрок вышел из боя в меню или дуэль затихла
+  setInterval(() => { if (pending) found(); }, 2000);
 }

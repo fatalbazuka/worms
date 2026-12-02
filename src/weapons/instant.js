@@ -1,7 +1,7 @@
 /**
  * Мгновенное оружие: снаряда нет, всё решается в кадр выстрела.
  *
- *   InstantWeapon — луч до первого бойца или земли (дробовик);
+ *   InstantWeapon — луч до первого бойца или земли; дробовик — веер дроби;
  *   LaserWeapon   — луч с рикошетами от стен;
  *   BatWeapon     — размах перед собой, толчок без воронки (бита);
  *   GuardWeapon   — «Окопаться»: не выстрел, а щит до своего хода.
@@ -20,17 +20,28 @@ import { Weapon } from './base.js';
  * шагами по 2 px на range px и останавливается на первом, что встретит:
  * чужом бойце или земле. Своего стрелка пропускаем — ствол начинается
  * внутри него.
+ *
+ * Дробовик бьёт не одним лучом, а дробью: pellets лучей веером через
+ * spread рад (средний — точно по прицелу). Вплотную в бойца ложится вся
+ * дробь, издалека — одна дробина: урон падает с расстоянием сам, без
+ * формул. Дробины, попавшие в одного бойца, складываются в один удар в его
+ * центр (explosion × число дробин) — цифра урона одна, а не три; мимо —
+ * каждая выгрызает свою ямку там, где встретила землю. ai/solvers.js
+ * (solveBeam, pelletHits) считает дробь тем же шагом.
  */
 export class InstantWeapon extends Weapon {
   constructor(cfg) {
     super({ ...cfg, instant: true });
     this.range = cfg.range ?? 600;
+    this.pellets = cfg.pellets ?? 1;
+    this.spread = cfg.spread ?? 0;
   }
 
-  fire(scene, x, y, vx, vy, owner) {
-    const len = Math.hypot(vx, vy) || 1;
-    const dx = vx / len, dy = vy / len;
-
+  /**
+   * Куда упрётся луч из (x, y) по единичному (dx, dy): первый чужой боец
+   * или земля, иначе конец дальности. @returns {{x, y, worm}}
+   */
+  beam(scene, x, y, dx, dy, owner) {
     let hx = x, hy = y;
     for (let d = 0; d <= this.range; d += 2) {
       hx = x + dx * d;
@@ -40,18 +51,49 @@ export class InstantWeapon extends Weapon {
       const worm = scene.worms.find(
         (w) => w.alive && w !== owner && w.containsPoint(hx, hy),
       );
-      if (worm) break;
+      if (worm) return { x: hx, y: hy, worm };
       if (scene.terrain.solidAt(hx, hy)) break;
     }
+    return { x: hx, y: hy, worm: null };
+  }
 
-    scene.drawBeam(x, y, hx, hy, this.color);
-    this.onBeamHit(scene, hx, hy, dx, dy, owner);
+  /** Направления дробин: средняя — ровно (vx, vy), остальные веером через spread. */
+  pelletDirs(vx, vy) {
+    const len = Math.hypot(vx, vy) || 1;
+    const out = [];
+    const a0 = Math.atan2(vy, vx);
+    for (let i = 0; i < this.pellets; i++) {
+      const k = i - (this.pellets - 1) / 2;
+      out.push(k === 0 ? { dx: vx / len, dy: vy / len }
+        : { dx: Math.cos(a0 + k * this.spread), dy: Math.sin(a0 + k * this.spread) });
+    }
+    return out;
+  }
+
+  fire(scene, x, y, vx, vy, owner) {
+    // Сначала все лучи, потом взрывы: воронка первой дробины не должна
+    // пропускать вторую — иначе у зрителя (там воронок при показе нет)
+    // дробь легла бы иначе
+    const hits = this.pelletDirs(vx, vy).map(({ dx, dy }) => ({ ...this.beam(scene, x, y, dx, dy, owner), dx, dy }));
+    // Бойцы, в которых попала дробь, — по порядку первого попадания
+    const struck = [];
+    for (const h of hits) {
+      scene.drawBeam(x, y, h.x, h.y, this.color);
+      if (!h.worm) { this.onBeamHit(scene, h.x, h.y, h.dx, h.dy, owner); continue; }
+      const s = struck.find((e) => e.worm === h.worm);
+      if (s) s.n++; else struck.push({ worm: h.worm, n: 1, dx: h.dx, dy: h.dy });
+    }
+    for (const s of struck) this.onBeamHit(scene, s.worm.x, s.worm.centerY, s.dx, s.dy, owner, s.n);
     return [];
   }
 
-  /** Что происходит в точке попадания. По умолчанию — обычный взрыв. */
-  onBeamHit(scene, x, y, dx, dy, owner) {
-    scene.explode(x, y, this.explosion, owner);
+  /**
+   * Что происходит в точке попадания. По умолчанию — обычный взрыв; n
+   * дробин в одного бойца — урон и отброс в n раз.
+   */
+  onBeamHit(scene, x, y, dx, dy, owner, n = 1) {
+    const ex = this.explosion;
+    scene.explode(x, y, n === 1 ? ex : { ...ex, damage: ex.damage * n, knockback: ex.knockback * n }, owner);
   }
 }
 

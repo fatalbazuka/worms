@@ -15,6 +15,10 @@
  * replaying — мимо canAct; с тактикой у каждого снаряда p.launch. Воронки
  * explode и onWormDied — по целым координатам. Math.random здесь — только
  * голос выстрела.
+ *
+ * ПОКАЗ ЧУЖОГО ХОДА (replaying, от applyCommand до applyState): взрывы идут
+ * настоящей физикой (_replayExplode), но итог — снимок; гибели у зрителя
+ * нет (Worm._downInShow, onWormDown), земля — под точкой отката (Terrain.checkpoint).
  */
 import { CFG, DEPTH, TEAM_NAMES } from '../../config.js';
 import { STATE } from '../../core/TurnManager.js';
@@ -104,19 +108,11 @@ export const Combat = {
    * ДЕТЕРМИНИЗМ: воронка — по Math.round(x), Math.round(y) и в оба журнала
    * (explosionLog — ход для снимка, explosionHistory — вся партия); порядок
    * проходов (ящики, заморозка, монстры, предметы, батуты, мины, бойцы) и
-   * обход this.worms — как есть. При показе чужого хода (replaying) — только
-   * картинка: землю и урон принесёт снимок.
+   * обход this.worms — как есть. При показе чужого хода (replaying) — свой
+   * путь, _replayExplode: та же физика, но мимо журналов и счётчиков.
    */
   explode(x, y, cfg, owner = null) {
-    // Во время показа чужого хода взрыв только рисуется: землю и урон
-    // принесёт авторитетный снимок состояния, иначе применится дважды.
-    if (this.replaying) {
-      if (cfg.radius > 0) this.fx.explosion(x, y, cfg.radius); else this._pullFx(x, y, cfg.damageRadius);
-      this.rig.shake(220, cfg.shake ?? 0.006);
-      this.props?.hit(x, y, cfg.damageRadius * 0.9, false);
-      this._replayHurt(x, y, cfg, owner);
-      return;
-    }
+    if (this.replaying) { this._replayExplode(x, y, cfg, owner); return; }
     // Воронку режем ровно по целым: у соперника она восстанавливается из
     // журнала, а он целочисленный — на дробных координатах края круга
     // разъезжались бы на пиксель, и земля переставала совпадать.
@@ -143,40 +139,40 @@ export const Combat = {
   },
 
   /**
-   * Показ чужого хода: урон и отброс принесёт снимок в конце хода, но
-   * реакция нужна в миг взрыва — иначе снаряд попал, а боец стоит, как ни
-   * в чём не бывало, и только через пару секунд у него меняется здоровье.
-   * Только картинка, по той же оценке урона, что в _blastWorms: цифра,
-   * вспышка, «больно» (Worm.showHurt), испуг рядом, стоп-кадр, вскрик и
-   * вибрация. Позиции и здоровье не трогаем — на свёртку хода не влияет.
+   * Взрыв в показе чужого хода (replaying) — как настоящий: воронка в миг
+   * взрыва, ящики, мины, батуты, бочки (цепочкой), отброс и урон бойцам
+   * (_blastObjects, _blastWorms). Авторитетен всё равно снимок в конце хода
+   * (net/protocol.applyState), поэтому здесь:
+   *   • воронка — под точкой отката земли (Terrain.checkpoint ставит
+   *     applyCommand), в журналы хода и партии не пишется: снимок вернёт
+   *     землю к точке и вырежет свои воронки;
+   *   • гибели нет: смертельный урон и вода — Worm._downInShow (видно
+   *     гибель, как у ходившего, а боец жив) — kill приносит снимок;
+   *   • счётчики своего игрока (попадания, трюки, «Ни царапины», клип,
+   *     кадр для сторис, история хода дуэли) не трогаются: _countHit и
+   *     onWormHurt молчат при replaying, noteBoom и _impact не зовутся.
+   * На симуляцию ходящего не влияет: у него replaying не поднят.
    */
-  _replayHurt(x, y, cfg, owner) {
-    if (!(cfg.damage > 0) || cfg.pull) return;
-    const mul = this.blastMul ?? 1;
-    const shooter = owner?.team ?? this.turn.currentTeam;
-    let ouch = null, ouchDmg = 0, foesHit = 0, felt = 0;
-    for (const w of this.worms) {
-      if (!w.alive) continue;
-      const d = Math.hypot(w.x - x, w.centerY - y);
-      if (d > cfg.damageRadius && d < cfg.damageRadius + 130) w.startle();
-      if (d > cfg.damageRadius) continue;
-      let dmg = Math.round(cfg.damage * (1 - d / cfg.damageRadius) * mul);
-      if (w.guard) dmg = Math.ceil(dmg / 2);
-      if (dmg <= 0) continue;
-      w.showHurt(dmg);
-      if (w.team !== shooter) foesHit++;
-      felt = Math.max(felt, this.isLocalTeam(w.team) ? 2 : 1);
-      if (dmg > ouchDmg) { ouch = w; ouchDmg = dmg; }
+  _replayExplode(x, y, cfg, owner) {
+    const ix = Math.round(x), iy = Math.round(y);
+    if (cfg.radius > 0) {
+      this.terrain.destroyCircle(ix, iy, cfg.radius);
+      this.fx.explosion(x, y, cfg.radius);
+    } else this._pullFx(x, y, cfg.damageRadius);
+    this.rig.shake(220, cfg.shake ?? 0.006);
+    this._blastObjects(x, y, cfg);
+    const hit = this._blastWorms(x, y, cfg, owner);
+    // Попадание чувствуется так же, как в своём бою: стоп-кадр, выкрик,
+    // вскрик и вибрация — но без кадра для сторис и клипа (это не наш выстрел)
+    if (hit.ouchDmg >= 15) {
+      this._stop = performance.now() + (hit.ouchDmg >= 45 ? 120 : 70);
+      this.rig.punch(hit.ouchDmg >= 45 ? 0.05 : 0.03, 170);
     }
-    if (ouchDmg >= 15) {
-      this._stop = performance.now() + (ouchDmg >= 45 ? 120 : 70);
-      this.rig.punch(ouchDmg >= 45 ? 0.05 : 0.03, 170);
-    }
-    if (foesHit >= 2) this.fx.callout(x, y - 50, foesHit >= 3 ? 'Тройной!' : 'Дуплет!', foesHit >= 3 ? '#ff8ad4' : '#8ad4ff', 38);
-    else if (ouchDmg >= 45) this.fx.callout(x, y - 50, 'Бабах!', '#ffd166', 36);
-    if (ouch && ouchDmg >= 25 && !this.gameOverUi) voice.say('hurt', { team: ouch.team });
-    if (felt === 2) haptic('hurt');
-    else if (felt === 1) haptic('hit');
+    if (hit.foesHit >= 2) this.fx.callout(x, y - 50, hit.foesHit >= 3 ? 'Тройной!' : 'Дуплет!', hit.foesHit >= 3 ? '#ff8ad4' : '#8ad4ff', hit.foesHit >= 3 ? 40 : 38);
+    else if (hit.ouchDmg >= 45) this.fx.callout(x, y - 50, 'Бабах!', '#ffd166', 36);
+    if (hit.ouch && hit.ouchDmg >= 25 && !this.gameOverUi) voice.say('hurt', { team: hit.ouch.team });
+    if (hit.felt === 2) haptic('hurt');
+    else if (hit.felt === 1) haptic('hit');
   },
 
   /**
@@ -229,8 +225,9 @@ export const Combat = {
 
   /**
    * Взрыв по бойцам: урон по линейному спаду от центра, отброс (магнит —
-   * тяга), испуг рядом. Пока идёт проход, _blastBy/_blastCfg говорят
-   * _noteHit (Worm.damage → onWormHurt), чей это взрыв и какого оружия.
+   * тяга), испуг рядом; команду стрелка святая (cfg.spareOwn) пропускает.
+   * Пока идёт проход, _blastBy/_blastCfg говорят _noteHit (Worm.damage →
+   * onWormHurt), чей это взрыв и какого оружия.
    * ДЕТЕРМИНИЗМ: обход this.worms по порядку, урон — Math.round.
    * @returns {{felt:number, ouch:object|null, ouchDmg:number, foesHit:number,
    *   hits:Array<[number, number]>, near:number}} felt: 2 — задело своих,
@@ -253,7 +250,10 @@ export const Combat = {
     const hits = [];
     let near = Infinity;
     for (const w of this.worms) {
-      if (!w.alive) continue;
+      // down — выбыл в показе чужого хода (у ходившего уже мёртв); вне показа не бывает
+      if (!w.alive || w.down) continue;
+      // Святая своих не ранит и не толкает (explosion.spareOwn, HolyWeapon)
+      if (cfg.spareOwn && w.team === shooter) continue;
       const wx = w.x, wy = w.centerY;
       const d = Math.hypot(wx - x, wy - y);
       if (w.team !== shooter) near = Math.min(near, d);
@@ -331,13 +331,16 @@ export const Combat = {
 
   /**
    * Бумеранг задел бойца: урон и отброс по ходу полёта. При показе чужого
-   * хода — только картинка: урон придёт снимком.
+   * хода — так же, но без трюков и счётчиков (гибель — по снимку, Worm.damage).
    */
   boomerangHit(w, dmg, vx, vy, owner, back = false) {
     this.fx.dust(w.x, w.centerY, 6);
     this.fx.sound('thunk');
-    // Показ чужого хода: урон принесёт снимок, а реакция — сейчас (как _replayHurt)
-    if (this.replaying) { if (!(this.match?.tutorial && w.team === this.myTeamIndex)) w.showHurt(dmg); return; }
+    if (this.replaying) {
+      w.applyImpulse(Math.sign(vx || 1) * 170, -150);
+      w.damage(dmg, 'бумеранг');
+      return;
+    }
     // Задел врага на обратном пути — трюк «Возвращается!»
     if (back && owner && w.team !== owner.team && this._trickLive()) this._trick.back = true;
     w.applyImpulse(Math.sign(vx || 1) * 170, -150);
@@ -346,11 +349,19 @@ export const Combat = {
     if (owner && w.team !== owner.team) this._impact(w.x, w.centerY, dmg, 1);
   },
 
-  /** Тап в полёте: своя сплит-ракета делится. @returns {boolean} поймали ли тап */
+  /** Свой снаряд, который откликается на тап в полёте, или null. */
+  _tapProjectile() {
+    if (this.replaying || this.isBotTurn() || !this.isLocalTeam(this.turn.currentTeam)) return null;
+    return this.projectiles.find((x) => x.alive && (x.weapon.projectile.split || x.weapon.projectile.tapBoom)
+      && x.owner === this.turn.activeWorm) ?? null;
+  },
+
+  /** Есть ли что тапнуть в полёте (AimController ждёт короткого тапа). */
+  canSplit() { return Boolean(this._tapProjectile()); },
+
+  /** Тап в полёте: своя сплит-ракета делится, граната рвётся. @returns {boolean} поймали ли тап */
   trySplit() {
-    if (this.replaying || this.isBotTurn() || !this.isLocalTeam(this.turn.currentTeam)) return false;
-    const p = this.projectiles.find((x) => x.alive && (x.weapon.projectile.split || x.weapon.projectile.tapBoom)
-      && x.owner === this.turn.activeWorm);
+    const p = this._tapProjectile();
     if (!p) return false;
     const t = p.age;
     if (!p.split()) return false;
@@ -399,6 +410,25 @@ export const Combat = {
   },
 
   /**
+   * Показ чужого хода: боец выбыл (Worm._downInShow — у ходившего в этот миг
+   * kill). Видно то же, что у него в onWormDied: выкрик причины, взрыв,
+   * воронка, тряска, — но гибель, выбывание и журнал KO придут снимком
+   * (applyState → kill → onWormDied без повторной картинки). Воронка — под
+   * точкой отката земли, снимок вырежет её сам там, где боец погиб у него.
+   */
+  onWormDown(worm, cause = '') {
+    const ko = koCause({
+      cause, hit: worm.lastHit ?? null, turn: this.turn?.turnNumber ?? 0,
+      victimTeam: worm.team, tower: Boolean(this.terrain?.tops),
+    });
+    const y = Math.min(worm.centerY, (CFG.WATER_Y ?? worm.centerY) - 10) - 34;
+    this.fx.callout(worm.x, y, ko.text, '#ffe9c2', 22);
+    this.fx.explosion(worm.x, worm.centerY, 26);
+    this.terrain.destroyCircle(Math.round(worm.x), Math.round(worm.centerY), 22);
+    this.rig.shake(160, 0.004);
+  },
+
+  /**
    * Боец погиб (Worm.kill; cause — 'утонул', 'взрыв'…): причина в журнал,
    * трюки, замедление и «Решающий!», воронка, конец хода. ДЕТЕРМИНИЗМ:
    * воронка радиуса 22 по целым координатам — снимок (applyState →
@@ -430,10 +460,11 @@ export const Combat = {
       this.battleStats.kills++;
       this.clip?.mark(3);
     }
-    this.fx.explosion(worm.x, worm.centerY, 26);
+    // Выбыл в показе чужого хода — взрыв уже был показан (onWormDown)
+    if (!worm.down) this.fx.explosion(worm.x, worm.centerY, 26);
     // Тоже по целым: у соперника гибель приходит снимком с целыми координатами
     this.terrain.destroyCircle(Math.round(worm.x), Math.round(worm.centerY), 22);
-    this.rig.shake(160, 0.004);
+    if (!worm.down) this.rig.shake(160, 0.004);
     // Ход обрывается, если погиб тот, кто ходит, либо если команда выбита
     // целиком — иначе победа ждала бы истечения 30-секундного таймера.
     if (this.turn.state === STATE.AIM && (this.turn.activeWorm === worm || decisive)) {
@@ -475,9 +506,10 @@ export const Combat = {
     });
     this.kos.push({ worm, team: worm.team, kind: ko.kind, byTeam: ko.byTeam });
     if (this.fastForward) return;    // перемотка истории дуэли — без выкриков
-    // Утонувший уже под водой: выкрик — над её кромкой
+    // Утонувший уже под водой: выкрик — над её кромкой. Выбывший в показе
+    // чужого хода свой выкрик уже получил (onWormDown)
     const y = Math.min(worm.centerY, (CFG.WATER_Y ?? worm.centerY) - 10) - 34;
-    this.fx.callout(worm.x, y, ko.text, '#ffe9c2', 22);
+    if (!worm.down) this.fx.callout(worm.x, y, ko.text, '#ffe9c2', 22);
     this.koLog?.add(worm.team, `${TEAM_NAMES[worm.team] ?? ''}: ${ko.text}`);
   },
 };
