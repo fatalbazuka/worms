@@ -34,7 +34,8 @@
  * звука, как о друзьях):
  *   «⚔️ твой ход против X» — когда очередь перешла к игроку. Не пишем, если
  *   он прямо сейчас смотрит эту дуэль (опрашивал её за WATCH_MS) — он и так
- *   увидит; и не больше TURN_PINGS_PER_DAY таких сообщений в день одному;
+ *   увидит; и не больше TURN_PINGS_PER_DAY таких сообщений в день одному
+ *   (кроме дуэлей на срок меньше суток — там без него проиграют по времени);
  *   «⏳ осталось …» — один раз за ход, у каждого срока своё «за сколько»
  *   (duelTime.js remind: 3 минуты у 10-минутной, 2 часа у суточной);
  *   итог — обоим (при сдаче — только тому, кто не сдавался).
@@ -302,7 +303,10 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
       // ясно, что новое состояние он так и не открыл
       if (!late && seen && now() - seen < WATCH_MS) return null;
       const day = analytics.dayOf();
-      if (q.pinged.get(p.id, day).n >= TURN_PINGS_PER_DAY) return null;
+      // Короткий срок (меньше суток) игрок выбрал сам: без «твой ход» он
+      // проиграет по времени, поэтому дневной лимит на него не действует
+      const short = turnMsOf(d.turn_ms) < DAY_MS;
+      if (!short && q.pinged.get(p.id, day).n >= TURN_PINGS_PER_DAY) return null;
       q.ping.run(otherOf(d, p.id) ?? p.id, p.id, day, now());
     }
     return notify(p.id, `${text}\n\n/mute — не писать самому`,
