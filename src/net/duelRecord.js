@@ -6,22 +6,30 @@
  * movesBudget и thin под старым путём.
  *
  * Запись хода — массив cmds со временем от начала хода (at, мс):
- *   {k:'move', at, m}       — живой ход (protocol.captureMove);
+ *   {k:'track', at:0, v, n, d} — запись хода кадрами (net/track.js): по ней
+ *                             зритель показывает ход; с ней шагов (move) нет;
+ *   {k:'move', at, m}       — живой ход (protocol.captureMove): ходы без
+ *                             записи (старые, или запись не влезла);
  *   {k:'shot', at, cmd}     — приказ на выстрел (protocol.captureCommand);
  *   {k:'split', at, turn, t} — деление ракеты в полёте;
  *   {k:'boom', at, x, y, r, hits, near} — взрыв, только для разбора (/duellog).
- * Сервер берёт не больше 600 записей и 96 КБ на ход (server/duels.mjs).
+ * Сервер берёт не больше 600 записей и 96 КБ на ход (server/duels.mjs), но
+ * nginx перед ним пропускает тело /api до 64 КБ (deploy/nginx*.conf) —
+ * ход укладывается в TURN_BYTES.
  */
+
+/** Тело хода на сервер — не больше, байт JSON (с запасом до 64 КБ nginx). */
+export const TURN_BYTES = 60_000;
 
 /** Минимальный бюджет шагов в записи хода и значение thin() по умолчанию. */
 export const MAX_MOVES = 160;
 
 /**
- * Сколько шагов влезет в запрос: сервер берёт ход до 96 КБ, снимок
- * поля тоже там. Шаг в JSON — около 150 байт. От MAX_MOVES до 400.
+ * Сколько шагов влезет в запрос (ход без записи кадрами): снимок поля
+ * тоже там. Шаг в JSON — около 150 байт. От MAX_MOVES до 400.
  */
 export function movesBudget(state) {
-  const room = 80_000 - JSON.stringify(state ?? {}).length;
+  const room = TURN_BYTES - 4_000 - JSON.stringify(state ?? {}).length;
   return Math.max(MAX_MOVES, Math.min(400, Math.floor(room / 150)));
 }
 
