@@ -24,6 +24,7 @@
  *   battleStats.js задания, трюки и достижения за бой
  *   result.js      экран итога: заголовок, прогресс, рейтинг, кнопки, выход
  *   rewards.js     строки итога: KO, звёзды, Башня дня, опыт, цель, уровень
+ *   puzzle.js      «Задача дня»: цель, подсказки, показ решения, свой итог
  *
  * ЖИЗНЕННЫЙ ЦИКЛ. Экземпляр один на вкладку: scene.restart() и
  * scene.start('Game') зовут create() на том же объекте, а Phaser на
@@ -112,6 +113,7 @@ import { Share } from './game/share.js';
 import { BattleStats } from './game/battleStats.js';
 import { Result } from './game/result.js';
 import { Rewards } from './game/rewards.js';
+import { Puzzle } from './game/puzzle.js';
 
 export default class GameScene extends Phaser.Scene {
   /** Через сколько секунд ожидания соперника предложить выход. */
@@ -357,4 +359,4 @@ export default class GameScene extends Phaser.Scene {
 }
 
 mixin(GameScene, Setup, World, Spawn, Teams, Turn, Crates, Input, Camera, Combat, Tactics,
-  Net, Track, DuelUi, Emotes, Share, BattleStats, Result, Rewards);
+  Net, Track, DuelUi, Emotes, Share, BattleStats, Result, Rewards, Puzzle);

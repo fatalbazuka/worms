@@ -44,7 +44,7 @@ const startStyle = (portrait) => (portrait
 
 export class ModesPart {
   /**
-   * Режимы: бой с ботом, бой по сети, Подъём, Башня дня, Испытания,
+   * Режимы: бой с ботом, бой по сети, Подъём, Башня дня, Задачи дня, Испытания,
    * «Вечеринка» (её же открывают пять тапов по заголовку за 2,5 с).
    */
   showModes() {
@@ -67,6 +67,7 @@ export class ModesPart {
       ['online', 'Бой по сети', 'живой соперник · на рейтинг', () => this.showOnline()],
       ['ascent', 'Кампания «Подъём»', `пройдено ${done} из ${ASCENT.length}`, () => this.showAscent()],
       ['daily', 'Башня дня', 'одна башня на всех', () => this.showDailyTower()],
+      ['puzzles', 'Задачи дня', 'три позиции · один выстрел', () => this.showPuzzles()],
       ['challenges', 'Испытания', `★ ${stars} из ${CHALLENGES.length * 3}`, () => this.showChallenges()],
       ['party', 'Вечеринка', '3–4 команды · один телефон', () => this.showParty()],
     ];
@@ -81,7 +82,7 @@ export class ModesPart {
       const x = cols === 1 ? cx : cx + ((i % 2) ? 1 : -1) * (w / 2 + 12);
       const y = y0 + Math.floor(i / cols) * step;
       const look = { tower: ['green', 'ui_ic_quick'], online: ['blue', 'ui_ic_duel'], ascent: ['wood', 'ui_ic_modes'],
-        daily: ['wood', 'ui_ic_tours'], challenges: ['wood', 'ui_ic_tasks'], party: ['purple', 'ui_ic_friend'] }[key];
+        daily: ['wood', 'ui_ic_tours'], puzzles: ['orange', 'ui_ic_tasks'], challenges: ['wood', 'ui_ic_tasks'], party: ['purple', 'ui_ic_friend'] }[key];
       this._button(key, x, y, title, hint, go,
         { w, h, titleSize: 30, hintSize: 26, variant: look[0], icon: look[1] });
     });

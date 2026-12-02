@@ -68,6 +68,8 @@ export const Camera = {
    * ближайшего противника — чтобы было видно, по кому стрелять.
    */
   frameTurn(worm) {
+    // «Задача дня»: в кадре вся позиция разом (game/puzzle.js)
+    if (this.match.puzzle) { this._puzzleFrame(worm); return; }
     const enemies = this.worms.filter((w) => w.alive && w.team !== worm.team);
     let center = worm.x;
     if (enemies.length) {

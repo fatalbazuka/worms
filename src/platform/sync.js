@@ -10,7 +10,7 @@
  *   на сервере — только ключи из server/saves.mjs SAVE_KEYS):
  *     worms.skins.v1, worms.daily.v1, worms.challenges.v1, worms.ascent.v1,
  *     worms.ascentstars.v1, worms.cosmetics.v1, worms.level.v1,
- *     worms.ach.v1, worms.dailytower.v1
+ *     worms.ach.v1, worms.dailytower.v1, worms.puzzles.v1
  *   на устройстве + облако Telegram, на сервер НЕ уходит:
  *     worms.player.v1 (player.js; для аккаунта источник — /me на сервере)
  *   только на устройстве (на ноябрь 2026; искать — grep "'worms\."):
@@ -37,6 +37,7 @@ import { syncCosmeticsCloud } from './cosmetics.js';
 import { syncLevelCloud } from './levels.js';
 import { syncAchCloud } from './achievements.js';
 import { syncDailyTowerCloud } from './dailytower.js';
+import { syncPuzzlesCloud } from './puzzles.js';
 import { prefetchServerSave, serverSaveRead, serverSaveMerged, markServerSaveMerged } from './cloud.js';
 
 /**
@@ -49,7 +50,7 @@ export async function syncAllClouds() {
   const read = serverSaveRead();
   await Promise.all([
     syncSkinsCloud(), syncDailyCloud(), syncChallengesCloud(), syncAscentCloud(), syncCosmeticsCloud(),
-    syncLevelCloud(), syncAchCloud(), syncDailyTowerCloud(), syncAscentStarsCloud(),
+    syncLevelCloud(), syncAchCloud(), syncDailyTowerCloud(), syncAscentStarsCloud(), syncPuzzlesCloud(),
   ]);
   if (read && serverSaveRead()) markServerSaveMerged();
 }

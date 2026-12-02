@@ -41,6 +41,8 @@ export const Result = {
     this.tips?.destroy();
     // «☺» и «⋯» не висят поверх итога (рестарт собирает HUD с ними заново)
     this.hud.hideServiceButtons();
+    // «Задача дня» — свой итог: без опыта, заданий и рейтинга (game/puzzle.js)
+    if (this.match.mode === 'puzzle') { this._puzzleOver(winner); return; }
     if (this.net?.isDuel && !this.fastForward) {
       this.time.delayedCall(1800, () => this.tips?.show('duel_rating',
         '🏆 За победы в дуэлях растёт рейтинг: лига и место в топе — в разделе «Рейтинг»'));
@@ -430,6 +432,7 @@ export const Result = {
     else if (this.match.mode === 'challenge' && !this.match.tutorial) this.registry.set('returnTo', 'challenges');
     else if (this.match.mode === 'ascent') this.registry.set('returnTo', 'ascent');
     else if (this.match.mode === 'daily') this.registry.set('returnTo', 'daily');
+    else if (this.match.mode === 'puzzle') this.registry.set('returnTo', 'puzzles');
     if (new URLSearchParams(location.search).has('room')) {
       const url = new URL(location.href);
       url.searchParams.delete('room');

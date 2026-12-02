@@ -532,6 +532,52 @@ check('номер совместимости и заголовок одинак�
     chapterCleared('foot', new Set(foot)) && !chapterCleared('foot', new Set(foot.slice(1))));
 }
 
+// «Задачи дня»: цель по итогу выстрела, попытки и монеты, серия, свод с облаком
+{
+  const P = await import('../src/core/puzzles.js');
+  const w = (team, hp, alive = true, cause = '') => ({ team, hp, alive, cause });
+  const before = [w(0, 100), w(0, 100), w(1, 30)];
+  check('задачи дня: цель — добить, в воду, не задеть своего',
+    P.judgePuzzle('kill', before, [w(0, 100), w(0, 100), w(1, 0, false)]).ok
+      && !P.judgePuzzle('kill', before, [w(0, 100), w(0, 100), w(1, 5)]).ok
+      && !P.judgePuzzle('drown', before, [w(0, 100), w(0, 100), w(1, 0, false, 'взрыв')]).ok
+      && P.judgePuzzle('drown', before, [w(0, 100), w(0, 100), w(1, 0, false, 'утонул')]).ok
+      && P.judgePuzzle('spare', before, [w(0, 100), w(0, 92), w(1, 0, false)]).why === 'задет свой'
+      && !P.judgePuzzle('kill', [w(0, 100), w(1, 30), w(1, 30)], [w(0, 100), w(1, 0, false), w(1, 4)]).ok);
+  let st = null;
+  const day = '2026-12-02';
+  for (let i = 0; i < 4; i++) st = P.recordAttempt(st, day, 2).state;
+  const t2 = P.dayRecord(st, day)[2];
+  st = P.recordAttempt(st, day, 0).state;
+  const s0 = P.recordSolve(st, day, 0, 'easy');
+  const s0again = P.recordSolve(s0.state, day, 0, 'easy');
+  const after = P.recordAttempt(s0.state, day, 0);
+  check('задачи дня: не больше трёх попыток, монеты — раз, решённая попыток не тратит',
+    t2.t === P.PUZZLE_TRIES && s0.coins === P.PUZZLE_COINS.easy && s0again.coins === 0 && !after.counted
+      && s0.streak === 1 && s0.bonus === 0);
+  let s = { state: s0.state };
+  s = P.recordSolve(P.recordAttempt(s.state, day, 1).state, day, 1, 'medium');
+  const all = P.recordSolve(s.state, day, 2, 'hard');
+  check('задачи дня: бонус за все три — один раз', all.all === P.ALL_SOLVED_COINS
+    && P.recordSolve(all.state, day, 2, 'hard').all === 0);
+  // Серия: 3 дня подряд — бонус; пропуск — заново
+  let z = null;
+  const series = ['2026-12-01', '2026-12-02', '2026-12-03'].map((d) => { const r = P.recordSolve(z, d, 0, 'easy'); z = r.state; return r; });
+  check('задачи дня: серия и бонус на 3-й день, после пропуска — заново',
+    series.map((r) => r.streak).join() === '1,2,3' && series[2].bonus === P.puzzleStreakBonus(3)
+      && P.puzzleStreakNow(z, '2026-12-05') === 0 && P.recordSolve(z, '2026-12-05', 0, 'easy').streak === 1);
+  const a = P.recordAttempt(null, day, 1).state;
+  const b = P.recordSolve(P.recordAttempt(P.recordAttempt(null, day, 1).state, day, 1).state, day, 0, 'easy').state;
+  const m = P.mergePZ(a, b);
+  check('задачи дня: свод — больше попыток, решённое остаётся, и в обе стороны одинаково',
+    P.dayRecord(m, day)[1].t === 2 && P.dayRecord(m, day)[0].s === 1
+      && JSON.stringify(P.mergePZ(b, a)) === JSON.stringify(m) && P.normalizePZ('мусор').streak === 0);
+  // Выбор задачи на день: подряд идущие дни обходят весь пул без повторов
+  const seen = new Set();
+  for (let d = 0; d < 30; d++) seen.add(P.puzzleIndexOfDay(new Date(Date.UTC(2026, 0, 1 + d)).toISOString().slice(0, 10), 1, 30));
+  check('задачи дня: за 30 дней — 30 разных задач пула из 30', seen.size === 30);
+}
+
 console.log(failures.length
   ? `\nне прошло: ${failures.length}`
   : '\nпроверки подбора пройдены');

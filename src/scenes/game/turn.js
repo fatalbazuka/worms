@@ -52,7 +52,8 @@ export const Turn = {
    * целиться, и ход уходил бы в никуда.
    */
   canPlayerAct() {
-    return this.canAct() && !this.isBotTurn();
+    // Показ решения «Задачи дня» стреляет сам — игрок только смотрит
+    return this.canAct() && !this.isBotTurn() && !this.match.puzzle?.demo;
   },
 
   /** Кто-то ещё спускается на парашюте: ход не начинается и часы стоят. */
@@ -253,8 +254,19 @@ export const Turn = {
     }));
   },
 
-  /** null — играем дальше; иначе индекс победившей команды или -1 (ничья). */
-  checkVictory() {
+  /**
+   * null — играем дальше; иначе индекс победившей команды или -1 (ничья).
+   * atTurnEnd — зовёт TurnManager.next (ход затих); без него — гибель
+   * посреди хода (Combat.onWormDied): «Задача дня» решается только в конце.
+   */
+  checkVictory(atTurnEnd = false) {
+    // «Задача дня» (game/puzzle.js): один выстрел, итог — по цели задачи
+    if (this.match.mode === 'puzzle') {
+      const v = this.puzzleOutcome(atTurnEnd);
+      if (v === 'win') return this.myTeamIndex;
+      if (v === 'lose') return this.myTeamIndex === 0 ? 1 : 0;
+      return null;
+    }
     // Бой с Великаном: повалил — победа, выбили своих — поражение
     if (this.match.boss) {
       const mine = this.myTeamIndex;

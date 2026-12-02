@@ -3,6 +3,7 @@
  * и монстры «Подъёма» (с боссом на вершине).
  *
  * Кто зовёт: GameScene.create() (_spawnWorms, _spawnMonsters);
+ * готовая позиция «Задачи дня» — _placeWorms (match.placement);
  * addMonster — ещё и аффиксы/монстры по ходу боя (Великан зовёт слизней).
  *
  * ДЕТЕРМИНИЗМ: места бойцов — из this.rng, монстров — из subRng(seed,
@@ -40,6 +41,9 @@ export const Spawn = {
    * ДЕТЕРМИНИЗМ: места и высота десанта — из this.rng.
    */
   _spawnWorms() {
+    // «Задача дня»: бойцы на своих местах и со своим здоровьем (core/match.js
+    // puzzleMatch), без генератора — позицию проверил tools/puzzles.mjs
+    if (this.match.placement) { this._placeWorms(this.match.placement); return; }
     const sizes = this.match.teams.map((t) => t.worms ?? CFG.WORMS_PER_TEAM);
     const order = [];
     for (let i = 0; i < Math.max(...sizes); i++) {
@@ -74,6 +78,24 @@ export const Spawn = {
       worm.deployChute();
       this.worms.push(worm);
     });
+  },
+
+  /**
+   * Готовая позиция: [{team, x, y, hp}] по порядку — номер в команде по
+   * порядку появления. this.rng не трогает. Здоровье — своё (не больше
+   * CFG.MAX_HEALTH: полоска здоровья рассчитана на него).
+   */
+  _placeWorms(list) {
+    const idx = [];
+    for (const p of list) {
+      const n = idx[p.team] = (idx[p.team] ?? -1) + 1;
+      const worm = new Worm(this, p.x, p.y, p.team, n);
+      worm.snapToGround();
+      worm.fallStartY = worm.y;
+      // Здоровье — с порога, без «тающего» числа (WormView досчитывает вниз)
+      if (Number(p.hp) > 0) worm.health = worm.shownHealth = Math.min(CFG.MAX_HEALTH, Math.round(Number(p.hp)));
+      this.worms.push(worm);
+    }
   },
 
   /**

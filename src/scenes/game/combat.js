@@ -48,6 +48,8 @@ export const Combat = {
     // по тросу тоже: сначала долети.
     if (!allowed || this.turn.retreating || !w || !w.alive || (w.zip && !this.replaying)) return;
 
+    // «Задача дня»: выстрел — попытка в зачёт (game/puzzle.js)
+    if (this.match.puzzle && !this.replaying) this._puzzleFired();
     // Выстрел с уроном — потом посмотрим, попал ли (дразнилка на промах)
     if (!this.replaying && (this.turn.weapon?.explosion?.damage ?? 0) > 0) this._turnShot = { team: this.turn.currentTeam, hits: 0 };
     // Как стрелял — для трюков: с троса, с батута, откуда
