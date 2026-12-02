@@ -17,12 +17,13 @@
  *     (бомблеты). Зовётся из Projectile.detonate, вокруг вызова в
  *     scene.blastMul — множитель тактики (×0.3 невзведённая, ×1.4 прямое).
  *
- * Показ чужого хода: при scene.replaying fire() зовут ещё раз — для
- * картинки. scene.explode тогда только рисует, землю и урон приносит
- * снимок (net/protocol.applyState). Правило для оружия: здоровье и землю
- * при replaying не менять, кроме того, что снимок потом поправит сам.
- * Сейчас его нарушает бита (BatWeapon бьёт и толкает и при показе) —
- * гибель от неё у зрителя снимок не отменит: мёртвого он не воскрешает.
+ * Показ чужого хода: при scene.replaying fire() зовут ещё раз, и выстрел
+ * идёт настоящей физикой — воронки, урон, отброс (combat._replayExplode).
+ * Авторитетен снимок в конце хода (net/protocol.applyState): земля
+ * откатывается к точке до показа, здоровье и места берутся из снимка.
+ * Правила для оружия при replaying: не убивать (смертельный урон сам
+ * уходит в Worm._downInShow), бойцов с флагом down не трогать, в журналы
+ * хода и счётчики своего игрока не писать.
  *
  * Сцена, которой пользуется оружие: explode, drawBeam, addMine, addSpring,
  * addGas, worms, terrain, turnRng, replaying, fx.*, rig.shake.
@@ -56,7 +57,15 @@ import { Projectile } from '../entities/Projectile.js';
  * @property {'mine'|null} deploy  'mine' — легла и стала миной (магнитная мина)
  * @property {boolean} [walker]    овца: приземлилась — бежит сама
  * @property {number} [walkSpeed=70] скорость бега овцы, px/с
- * @property {boolean} [tapBoom]   тап в полёте (как сплит) взрывает на месте
+ * @property {boolean} [tapBoom]   тап в полёте (как сплит) подрывает на месте: граната,
+ *                                 овца; магнит на тот же тап зависает (его onDetonate)
+ * @property {number} [cruise=0]   базука: на вершине дуги (vy перестал быть < 0)
+ *                                 двигатель — столько секунд летит без тяжести
+ * @property {number} [cruiseBoost=1] во сколько раз скорость при зажигании
+ * @property {object} [field]      поле магнита (MAGNET_FIELD): {radius, speed, stiff,
+ *                                 grip, lift, mineSpeed} — стоит на месте и тянет
+ *                                 (ProjectileMotion._fieldStep); время — fuse
+ * @property {boolean} [armless]   тактика: не «взводится» (магнит — не взрыв)
  * @property {boolean} trail       рисовать след
  * @property {boolean} [pointed]   своя картинка смотрит носом по курсу (иначе кувыркается)
  * @property {number} [tilt=0]     поправка поворота картинки, рад (как нарисован файл)
@@ -71,7 +80,8 @@ import { Projectile } from '../entities/Projectile.js';
  * @property {number} damage       урон в эпицентре, hp; к краю линейно спадает
  * @property {number} knockback    импульс отброса в эпицентре, px/с (магнит — отрицательный)
  * @property {number} [shake]      сила тряски камеры
- * @property {boolean} [pull]      магнит: воронки нет, тянет к точке; ящики и батуты целы
+ * @property {boolean} [pull]      без воронки (разряд магнита): тянет к точке; ящики и батуты целы
+ * @property {boolean} [spareOwn]  святая: команду стрелка не ранит и не толкает
  * @property {boolean} [freeze]    снежок йети: задетый пропускает свой ход
  */
 
@@ -110,6 +120,12 @@ export class Weapon {
     this.rotational = cfg.rotational ?? false;
     // Без отхода после выстрела (тактика): «Окопаться» кончает ход сразу
     this.noRetreat = cfg.noRetreat ?? false;
+    // Что оружие делает — одной строкой: игрок видит её, когда берёт ствол
+    // в руки (Hud.weaponTip). tapHint — строка подсказки, пока снаряд в
+    // полёте и тап по экрану что-то делает (Hud._hintLine). Обе — ключи
+    // перевода (src/i18n/en.js)
+    this.hint = cfg.hint ?? '';
+    this.tapHint = cfg.tapHint ?? '';
 
     /** @type {ProjectileCfg} */
     this.projectile = Object.assign({
@@ -132,6 +148,8 @@ export class Weapon {
       boomerang: 0,       // >0 — возвратное ускорение бумеранга, px/с²
       hitDamage: 0,       // урон бумеранга по каждому, кого задел
       deploy: null,       // 'mine' — на земле становится миной (магнитная мина)
+      cruise: 0,          // >0 — базука: с вершины дуги летит прямо столько секунд
+      cruiseBoost: 1,     // рывок скорости при зажигании двигателя
       trail: true,
     }, cfg.projectile);
 

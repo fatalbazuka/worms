@@ -12,7 +12,7 @@
  * старой и новой версии посчитается по-разному (src/config.js, правила
  * core/match.js, RULES дуэлей в server/duels.mjs). Только вверх.
  */
-export const COMPAT = 2;
+export const COMPAT = 3;
 export const COMPAT_HEADER = 'x-worms-compat';
 /** Текст для старой версии — он же ключ перевода (src/i18n/en.js). */
 export const UPDATE_TEXT = 'Вышла новая версия игры — перезапусти её';

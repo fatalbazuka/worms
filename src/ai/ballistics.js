@@ -52,6 +52,10 @@ export function simulateShot(scene, x0, y0, vx, vy, weapon, ignoreWorm = null) {
   const gravity = CFG.GRAVITY * (p.gravityScale ?? 1);
   const push = wind * (p.windScale ?? 1);
   const drag = p.drag > 0 ? p.drag : 0;
+  // Двигатель базуки (ProjectileMotion._ignite): с вершины дуги — прямо
+  const cruise = p.cruise > 0 ? p.cruise : 0;
+  const boost = p.cruiseBoost ?? 1;
+  let cruiseLeft = 0, cruised = !cruise;
 
   // Бойцы за время полёта не двигаются: их прямоугольники считаем один
   // раз (как Worm.containsPoint), а не через геттеры на каждом подшаге
@@ -64,7 +68,11 @@ export function simulateShot(scene, x0, y0, vx, vy, weapon, ignoreWorm = null) {
   for (let t = 0; t < MAX_TIME; t += DT) {
     for (let s = 0; s < SUBSTEPS; s++) {
       vx += push * sub;
-      vy += gravity * sub;
+      if (cruiseLeft > 0) cruiseLeft -= sub;
+      else {
+        vy += gravity * sub;
+        if (!cruised && vy >= 0) { cruised = true; cruiseLeft = cruise; vx *= boost; vy *= boost; }
+      }
       if (drag) { vx *= dragK; vy *= dragK; }
 
       const nx = x + vx * sub;
@@ -120,7 +128,13 @@ export function muzzle(scene, worm, dx, dy) {
  *          'split' (сплит-ракета разделилась; итог — в parts);
  *   x, y — точка взрыва; worm — в кого попал напрямую; time — когда.
  *
- * opts.splitAt — через сколько секунд делить сплит-ракету (как тап игрока).
+ * opts.splitAt — через сколько секунд делить сплит-ракету (как тап игрока);
+ * у гранаты и магнита (projectile.tapBoom) тот же тап — подрыв на месте:
+ * итог 'terrain' в точке полёта на этот миг.
+ * opts.near {x, y} — запомнить, когда снаряд ближе всего пролетел мимо
+ * этой точки (до первого касания земли): пишется в тот же opts — nearT,
+ * nearPX, nearPY (без объекта на подшаг). Так бот находит, где подорвать
+ * гранату тапом прямо над целью.
  *
  * Самый горячий код бота: за решение — тысячи полётов, а решение стоит
  * кадр. Поэтому без замыканий и объектов на шаг, а ствол без повадок
@@ -149,6 +163,11 @@ export function simulateFlight(scene, x0, y0, vx, vy, weapon, owner = null, opts
   const splitAt = opts?.splitAt ?? null;
   const homeDelay = p.homeDelay ?? 0.6;
   const maxTime = Math.min(MAX_TIME, CFG.PROJECTILE_MAX_LIFE);
+  const cruise = p.cruise > 0 ? p.cruise : 0;
+  const boost = p.cruiseBoost ?? 1;
+  let cruiseLeft = 0, cruised = !cruise;
+  const nearX = opts?.near?.x, nearY = opts?.near?.y;
+  let nearD = Infinity;
 
   const boxes = wormBoxes(scene, null);
   let tubeX = -1e9, tubeY0 = 0, tubeY1 = -1;   // пролом гири: тут земли уже нет
@@ -167,7 +186,12 @@ export function simulateFlight(scene, x0, y0, vx, vy, weapon, owner = null, opts
     for (let s = 0; s < subs; s++) {
       const age = t + s * sub;
       if (splitAt !== null && age >= splitAt) {
+        if (p.tapBoom) return { kind: 'terrain', x, y, worm: null, time: age };
         return { kind: 'split', x, y, worm: null, time: age, parts: splitParts(scene, x, y, vx, vy, p) };
+      }
+      if (nearX !== undefined && !touched) {
+        const d = (x - nearX) * (x - nearX) + (y - nearY) * (y - nearY);
+        if (d < nearD) { nearD = d; opts.nearT = age; opts.nearPX = x; opts.nearPY = y; }
       }
       const locked = p.homing && age >= homeDelay;
       if (locked) {
@@ -191,7 +215,11 @@ export function simulateFlight(scene, x0, y0, vx, vy, weapon, owner = null, opts
         }
       }
       vx += windA * (locked ? 0.2 : 1) * sub;
-      if (!locked) vy += gravity * sub;
+      if (cruiseLeft > 0) cruiseLeft -= sub;
+      else {
+        if (!locked) vy += gravity * sub;
+        if (!cruised && vy >= 0) { cruised = true; cruiseLeft = cruise; vx *= boost; vy *= boost; }
+      }
       if (dragK !== 1) { vx *= dragK; vy *= dragK; }
       const nx = x + vx * sub, ny = y + vy * sub;
 

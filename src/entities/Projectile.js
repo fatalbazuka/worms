@@ -25,7 +25,8 @@
  *     интегратор и правила касаний «в уме» — правка здесь без правки там,
  *     и бот целится мимо;
  *   • поля читают снаружи — не переименовывать: тесты (pierced, stuck,
- *     bounces, walking, resting, digging, age), сеть (splitAt, armY),
+ *     bounces, walking, resting, digging, age), сеть и бот (splitAt,
+ *     splitSend, armY),
  *     тактика GameScene (launch), бот и тесты (direct);
  *   • землю мимо scene.explode снаряд режет сам (_carve: пролом, крот) —
  *     целыми координатами и с записью в журнал хода, иначе снимок и
@@ -97,17 +98,26 @@ export class Projectile {
 
   /**
    * Подшаг. Порядок правил несущий (и повторён в ai/ballistics.js):
-   * бурение, бумеранг, сплит по сети, доворот самонаводки, бег овцы,
+   * поле магнита, бурение, бумеранг, сплит по сети, доворот самонаводки, бег овцы,
    * прилипший и лежащий, интегрирование, вылет за мир, высота взвода
    * авиаракеты, боец на отрезке, земля на отрезке, касание земли.
    */
   _substep(dt) {
     const p = this.weapon.projectile;
 
+    // Поле магнита стоит на месте и тянет (ProjectileMotion._fieldStep)
+    if (p.field) { this._fieldStep(dt, p); return; }
     if (this.digging) { this._digStep(dt); return; }
     if (p.boomerang) { this._boomerangStep(dt, p); return; }
-    // Сплит по сети: соперник разделил ракету в этот момент полёта
-    if (this.splitAt != null && this.age >= this.splitAt) { this.split(); return; }
+    // Сплит по сети: соперник разделил ракету в этот момент полёта. Или
+    // бот «тапнул» (splitSend): его тап, как и тап игрока (combat.trySplit),
+    // уходит в сеть и в запись дуэли — иначе у зрителя граната бота
+    // долетала бы до фитиля, а сплит-ракета не делилась
+    if (this.splitAt != null && this.age >= this.splitAt) {
+      const t = this.age;
+      if (this.split() && this.splitSend) this.scene.net?.sendSplit?.({ turn: this.scene.turn.turnNumber, t });
+      return;
+    }
     if (p.homing && this.age >= p.homeDelay) this._steer(dt, p);
     // Овца на земле: бежит сама
     if (this.walking) { this._walkStep(dt, p); return; }
@@ -190,12 +200,13 @@ export class Projectile {
 
   /**
    * Сплит-ракета: тап в полёте — три ракеты веером по текущему курсу.
-   * Не разделил — рвётся при ударе, как обычная. Овца (tapBoom) на тот же
-   * тап рвётся на месте.
+   * Не разделил — рвётся при ударе, как обычная. Граната и овца (tapBoom)
+   * на тот же тап рвутся на месте, магнит — зависает там, где летел (его
+   * onDetonate ставит поле).
    * @returns {boolean} сработал ли тап
    */
   split() {
-    // Овца: тот же тап, только взрыв на месте
+    // Граната, овца, магнит: тот же тап, только подрыв на месте
     if (this.alive && this.weapon.projectile.tapBoom) { this.detonate(this.x, this.y); return true; }
     if (!this.alive || !this.weapon.projectile.split) return false;
     this.alive = false;
@@ -235,7 +246,7 @@ export class Projectile {
    */
   _blastMul(x, y) {
     const s = this.scene, p = this.weapon.projectile;
-    if (!s.tactics || !this.launch || p.fuse > 0 || p.sticky || p.walker) return 1;
+    if (!s.tactics || !this.launch || p.fuse > 0 || p.sticky || p.walker || p.armless) return 1;
     if (Math.hypot(x - this.launch.x, y - this.launch.y) < ARM_DIST) {
       s.fx?.callout?.(x, y - 40, 'не взвелась', '#c8ccd6', 24);
       return 0.3;

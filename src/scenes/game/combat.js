@@ -225,8 +225,9 @@ export const Combat = {
 
   /**
    * Взрыв по бойцам: урон по линейному спаду от центра, отброс (магнит —
-   * тяга), испуг рядом. Пока идёт проход, _blastBy/_blastCfg говорят
-   * _noteHit (Worm.damage → onWormHurt), чей это взрыв и какого оружия.
+   * тяга), испуг рядом; команду стрелка святая (cfg.spareOwn) пропускает.
+   * Пока идёт проход, _blastBy/_blastCfg говорят _noteHit (Worm.damage →
+   * onWormHurt), чей это взрыв и какого оружия.
    * ДЕТЕРМИНИЗМ: обход this.worms по порядку, урон — Math.round.
    * @returns {{felt:number, ouch:object|null, ouchDmg:number, foesHit:number,
    *   hits:Array<[number, number]>, near:number}} felt: 2 — задело своих,
@@ -251,6 +252,8 @@ export const Combat = {
     for (const w of this.worms) {
       // down — выбыл в показе чужого хода (у ходившего уже мёртв); вне показа не бывает
       if (!w.alive || w.down) continue;
+      // Святая своих не ранит и не толкает (explosion.spareOwn, HolyWeapon)
+      if (cfg.spareOwn && w.team === shooter) continue;
       const wx = w.x, wy = w.centerY;
       const d = Math.hypot(wx - x, wy - y);
       if (w.team !== shooter) near = Math.min(near, d);
