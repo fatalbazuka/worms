@@ -70,6 +70,21 @@ for (let i = 0; i < 2; i++) {
 }
 const [A, B] = pages;
 
+/**
+ * Выбить команду соперника вкладки p и дождаться конца боя. Урон бьём
+ * повторно, пока бой не кончится: в начале хода приходит снимок с сервера
+ * и может вернуть здоровье, выставленное раньше него (гонка теста, не игры).
+ */
+async function knockoutFoe(p) {
+  await p.waitForFunction(() => {
+    const s = window.__WORMS__.scene.getScene('Game');
+    if (s.turn.state === 'over') return true;
+    const foe = s.net.myTeam === 0 ? 1 : 0;
+    s.worms.filter((w) => w.team === foe).forEach((w) => w.damage(999));
+    return false;
+  }, null, { timeout: 40000, polling: 700 });
+}
+
 const menuReady = (p) => waitMenu(p);
 await Promise.all(pages.map(menuReady));
 
@@ -173,17 +188,9 @@ check('каждый знает имя и рейтинг соперника',
 
 // --- рейтинг за победу ---
 const before = st.map((x) => x.rating);
-await A.evaluate(() => {
-  const s = window.__WORMS__.scene.getScene('Game');
-  // Выбиваем команду соперника того, кто смотрит: победа достаётся
-  // владельцу этой вкладки
-  const foe = s.net.myTeam === 0 ? 1 : 0;
-  s.worms.filter((w) => w.team === foe).forEach((w) => w.damage(999));
-});
-await A.waitForFunction(
-  () => window.__WORMS__.scene.getScene('Game').turn.state === 'over',
-  null, { timeout: 40000 },
-);
+// Выбиваем команду соперника того, кто смотрит: победа достаётся
+// владельцу этой вкладки
+await knockoutFoe(A);
 await A.waitForTimeout(600);
 const afterA = await A.evaluate(
   () => JSON.parse(localStorage.getItem('worms.player.v1')));
@@ -267,12 +274,7 @@ await Promise.all(pages.map((p) => p.waitForFunction(
   null, { timeout: 40000 },
 )));
 const beforeCasual = await A.evaluate(() => JSON.parse(localStorage.getItem('worms.player.v1')));
-await A.evaluate(() => {
-  const s = window.__WORMS__.scene.getScene('Game');
-  const foe = s.net.myTeam === 0 ? 1 : 0;
-  s.worms.filter((w) => w.team === foe).forEach((w) => w.damage(999));
-});
-await A.waitForFunction(() => window.__WORMS__.scene.getScene('Game').turn.state === 'over', null, { timeout: 40000 });
+await knockoutFoe(A);
 await A.waitForTimeout(600);
 const afterCasual = await A.evaluate(() => JSON.parse(localStorage.getItem('worms.player.v1')));
 const overText = await A.evaluate(() => window.__WORMS__.scene.getScene('Game').children.list
