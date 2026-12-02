@@ -275,9 +275,20 @@ export function createGroupBot({ api, groups, players, username, appName = '', t
   /**
    * Таблица чата: одна карточка на неделю — правится; новой недели (или
    * карточки нет) — новое сообщение, закреп, если бот может. pointer — на
-   * /top ответить ссылкой на карточку (не чаще POINTER_GAP).
+   * /top ответить ссылкой на карточку (не чаще POINTER_GAP). Пока карточка
+   * чата отправляется, второй вызов ждёт тот же ответ — иначе пачка /top
+   * разом завела бы несколько карточек.
    */
-  async function showBoard(chat, { pointer = false, maxWait = 3000 } = {}) {
+  const boarding = new Map();
+  function showBoard(chat, opts = {}) {
+    const running = boarding.get(chat);
+    if (running) return running;
+    const p = showBoardNow(chat, opts).finally(() => boarding.delete(chat));
+    boarding.set(chat, p);
+    return p;
+  }
+
+  async function showBoardNow(chat, { pointer = false, maxWait = 3000 } = {}) {
     const gs = groups();
     const g = gs.byId(chat);
     if (!g || g.left_at) return null;
