@@ -206,6 +206,10 @@ export const Setup = {
     // (net/protocol.applyCommand → applyState); replayId — номер показа
     this.replaying = false;
     this.replayId = 0;
+    // Запись своего хода и показ чужого по записи (game/track.js)
+    this.trackRec = null;
+    this.trackPlay = null;
+    this.trackFlying = false;
     this.worms = [];
     this.projectiles = [];
     this.crates = [];

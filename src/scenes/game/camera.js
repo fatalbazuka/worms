@@ -44,13 +44,14 @@ export const Camera = {
 
   /** Кадр камеры: в полёте снаряда — по центру за ним, иначе — с «мёртвой зоной» за бойцом. */
   _updateCamera(dt, realDt) {
-    const flying = this.turn.state === STATE.FLYING && this.projectiles.length > 0;
+    // Показ по записи: у зрителя очередь стоит в прицеливании, летит ли — по записи
+    const flying = (this.turn.state === STATE.FLYING || this.trackFlying) && this.projectiles.length > 0;
     this.rig.update(dt, realDt, this._cameraTarget(), flying ? 'center' : 'deadzone');
   },
 
   /** За кем камера следит сейчас: за снарядом в полёте, иначе за бойцом. */
   _cameraTarget() {
-    if (this.turn.state === STATE.FLYING && this.projectiles.length) {
+    if ((this.turn.state === STATE.FLYING || this.trackFlying) && this.projectiles.length) {
       return this.projectiles[0];
     }
     if (this.turn.activeWorm) return this.turn.activeWorm;

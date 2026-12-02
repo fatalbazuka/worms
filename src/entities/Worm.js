@@ -641,8 +641,10 @@ export class Worm {
    * воронка под точкой отката, выкрик; _downView: призрак, тает), но боец
    * жив: down — физика и мишени его не видят, doomed — причина для
    * kill(doomed), когда снимок подтвердит гибель (protocol.applyState).
+   * quiet — показ по записи (net/trackPlay.js): взрыв, воронка и выкрик
+   * гибели уже в записи событиями, здесь — только вид бойца.
    */
-  _downInShow(cause) {
+  _downInShow(cause, { quiet = false } = {}) {
     if (this.down) return;
     this.down = true;
     this.doomed = cause;
@@ -650,7 +652,7 @@ export class Worm {
     this.hang = null;
     this.vx = 0; this.vy = 0;
     this.foldChute();
-    this.scene.onWormDown?.(this, cause);
+    if (!quiet) this.scene.onWormDown?.(this, cause);
     this._downView();
   }
 

@@ -239,8 +239,11 @@ export function buildIslands(terrain, rng) {
 }
 
 /**
- * Старты на нижней земле: команда 0 — в левой трети, остальные — в
- * правой (2 команды в дуэли), свои — не ближе 120 px. spots — точки
+ * Старты на нижней земле: вдвоём (дуэль, живой бой) команда 0 — в левой
+ * трети, соперник — в правой; в «Лобби» на 3–4 команды земля делится на
+ * равные полосы слева направо, по одной на команду. Свои — не ближе
+ * 120 px. Ветка на двоих — прежняя дословно: по ней строятся записанные
+ * дуэли. spots — точки
  * terrain.standSpots(), уже перемешанные от зерна (spawn.js), order —
  * [{team}] по очереди появления. Без генератора: выбор — первая
  * подходящая точка по порядку spots, поэтому у обоих игроков одинаков.
@@ -250,11 +253,29 @@ export function pickIslandStarts(terrain, spots, order) {
   const W = terrain.width;
   const floor = (terrain.groundY ?? CFG.GROUND_BASE) - ISLANDS_GROUND;
   const ground = spots.filter((p) => p.y > floor);
-  const zone = (team, p) => (team === 0 ? p.x > W * 0.06 && p.x < W * 0.34 : p.x > W * 0.66 && p.x < W * 0.94);
+  const teams = Math.max(...order.map((o) => o.team)) + 1;
+  if (teams <= 2) {
+    return pickIn(ground, order, 120,
+      (team, p) => (team === 0 ? p.x > W * 0.06 && p.x < W * 0.34 : p.x > W * 0.66 && p.x < W * 0.94));
+  }
+  // 3–4 команды: полоса команды с отступом от соседних (соперники не
+  // стартуют вплотную); земля в полосе занята камнями — отступ меньше,
+  // потом свои поближе
+  const band = 0.88 / teams;
+  for (const [pad, near] of [[0.15, 120], [0.15, 70], [0.08, 70]]) {
+    const got = pickIn(ground, order, near,
+      (team, p) => p.x > W * (0.06 + band * (team + pad)) && p.x < W * (0.06 + band * (team + 1 - pad)));
+    if (got) return got;
+  }
+  return null;
+}
+
+/** Первая подходящая точка каждому по порядку; свои — не ближе near px. */
+function pickIn(ground, order, near, zone) {
   const picked = [];
   for (const { team } of order) {
     const p = ground.find((q) => zone(team, q) && !picked.some((o) => o.p === q)
-      && picked.every((o) => o.team !== team || Math.abs(o.p.x - q.x) >= 120));
+      && picked.every((o) => o.team !== team || Math.abs(o.p.x - q.x) >= near));
     if (!p) return null;
     picked.push({ p, team });
   }

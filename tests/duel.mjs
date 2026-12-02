@@ -122,6 +122,19 @@ async function waitSent(p) {
   await p.waitForFunction(() => window.__WORMS__.scene.getScene('Game').net.uploaded, null, { timeout: 15000 }).catch(() => {});
 }
 
+/**
+ * Что видел ходивший: цифры урона (где и сколько) и места бойцов в миг
+ * выстрела — их же обязан показать повтор у соперника (moverLog по ходу).
+ */
+const moverLog = new Map();
+const spyMover = (p) => p.evaluate(() => {
+  const s = window.__WORMS__.scene.getScene('Game');
+  window.__mv = { dmg: [], shot: null };
+  const f = s.fx.damageNumber.bind(s.fx);
+  s.fx.damageNumber = (x, y, n) => { window.__mv.dmg.push([Math.round(x), Math.round(y), n]); return f(x, y, n); };
+  s.onShot = () => { window.__mv.shot ??= s.worms.map((w) => [Math.round(w.x), Math.round(w.y)]); };
+});
+
 async function playTurn(p, k, { kill = false } = {}) {
   // Ход мог кончиться сам: на «Островках» вода, поднявшись в начале хода,
   // топит бойца на нижней земле — тогда ход уходит без нас
@@ -133,6 +146,7 @@ async function playTurn(p, k, { kill = false } = {}) {
     await waitSent(p);
     return;
   }
+  await spyMover(p);
   await p.evaluate((kill) => {
     const s = window.__WORMS__.scene.getScene('Game');
     s.hud.setHelp?.(false);
@@ -185,6 +199,7 @@ async function playTurn(p, k, { kill = false } = {}) {
     s.fireActiveWorm(best.vx, best.vy);
   }, k);
   await waitSent(p);
+  moverLog.set(k, await p.evaluate(() => window.__mv));
   await p.waitForTimeout(300);
 }
 
@@ -313,16 +328,18 @@ for (let k = 2; k <= 7; k++) {
     return { phase: s.net.phase, act: s.canPlayerAct() };
   });
   if (during.phase === 'replay') check(`ход ${k}: пока идёт повтор хода соперника — ходить нельзя`, !during.act);
-  // Урон из повтора виден: цифра над бойцом, когда приходит итог хода
+  // Урон из повтора виден: те же цифры в тех же местах, что у ходившего,
+  // и бойцы в миг выстрела — там же (повтор идёт записью ходившего)
   if (during.phase === 'replay' && k !== 3) {
     // Точка отсчёта — когда история уже собрана и начался показ последнего хода
     await p.waitForFunction(() => { const n = window.__WORMS__.scene.getScene('Game').net; return n.showing || n.phase !== 'replay'; }, null, { timeout: 60000 }).catch(() => {});
     await p.evaluate(() => {
       const s = window.__WORMS__.scene.getScene('Game');
       if (s.__dmgSpy || !s.net.showing) return;
-      s.__dmgSpy = true; window.__shown = 0; window.__hp0 = s.worms.map((w) => w.health);
+      s.__dmgSpy = true; window.__shown = []; window.__shotAt = null;
       const f = s.fx.damageNumber.bind(s.fx);
-      s.fx.damageNumber = (x, y, n) => { window.__shown += n; return f(x, y, n); };
+      s.fx.damageNumber = (x, y, n) => { window.__shown.push([Math.round(x), Math.round(y), n]); return f(x, y, n); };
+      s.onShot = () => { window.__shotAt ??= s.worms.map((w) => [Math.round(w.x), Math.round(w.y)]); };
     });
   }
   if (k === 3 && during.phase === 'replay') {
@@ -342,10 +359,10 @@ for (let k = 2; k <= 7; k++) {
     const seen = await p.evaluate(() => {
       const s = window.__WORMS__.scene.getScene('Game');
       if (!s.__dmgSpy) return null;
-      const lost = s.worms.reduce((a, w, j) => a + Math.max(0, window.__hp0[j] - (w.alive ? w.health : window.__hp0[j])), 0);
-      return { lost, shown: window.__shown };
+      return { shown: window.__shown, shot: window.__shotAt };
     });
-    if (seen && seen.lost > 0) shownDamage.push(seen);
+    const mv = moverLog.get(k - 1);
+    if (seen && mv) shownDamage.push({ turn: k - 1, ...seen, mover: mv.dmg, moverShot: mv.shot });
   }
   replayChecks.push(...(await checksOf(p)).map((c) => ({ ...c, by: i, at: k })));
   if ((await phase(p)) === 'over') break;
@@ -384,14 +401,14 @@ for (let k = 2; k <= 7; k++) {
   if (k < 7) { await p.close(); pages[i] = null; }
 }
 
-if (shownDamage.length) {
-  // Повтор идёт настоящей физикой (combat._replayExplode), а шаги до выстрела —
-  // живой физикой зрителя: место бойца может отличаться на пару пикселей, и
-  // цифра — на пару hp. Итог всё равно приносит снимок; здесь ловим главное —
-  // попадание без цифры или цифру, далёкую от правды.
-  const near = (d) => d.shown > 0 && Math.abs(d.shown - d.lost) <= Math.max(3, Math.round(d.lost * 0.1));
-  check('урон из повтора хода соперника показан цифрой', shownDamage.every(near), JSON.stringify(shownDamage));
-} else console.log('  (в этой партии повторов с уроном по живому бойцу не случилось — показ цифр не проверен)');
+if (shownDamage.some((d) => d.mover.length)) {
+  // Повтор идёт записью ходившего (net/trackPlay.js), а не своей физикой:
+  // цифры урона — те же и над теми же местами, бойцы в миг выстрела — там
+  // же, где были у ходившего. Ровно, без допуска
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  check('урон из повтора хода соперника показан цифрой', shownDamage.every((d) => same(d.shown, d.mover)
+    && (!d.moverShot || same(d.shot, d.moverShot))), JSON.stringify(shownDamage));
+} else console.log('  (в этой партии повторов с уроном не случилось — показ цифр не проверен)');
 const bad = replayChecks.filter((c) => c.mine !== c.theirs);
 check('каждый ход, восстановленный другим браузером, сошёлся со свёрткой ходившего',
   replayChecks.length >= 6 && bad.length === 0, `${replayChecks.length} сверок, расхождений ${bad.length}: ${JSON.stringify(bad.slice(0, 3))}`);
@@ -470,7 +487,8 @@ check('в истории есть пропуск по сроку', serverTurns.s
     .flatMap((t) => JSON.parse(t.cmds).filter((c) => c.k === 'boom'));
   const dealt = booms.flatMap((b) => b.hits).reduce((a, [, dmg]) => a + dmg, 0);
   check('взрывы ходов записаны в историю: где, кого и на сколько задел',
-    booms.length >= moves.length - 1 && booms.every((b) => Number.isFinite(b.x) && Array.isArray(b.hits)) && dealt > 0,
+    // Взрыв — не в каждом ходе: снаряд мог уйти за край или в воду
+    booms.length >= Math.max(1, moves.length - 3) && booms.every((b) => Number.isFinite(b.x) && Array.isArray(b.hits)) && dealt > 0,
     `${booms.length} взрывов, урона ${dealt}`);
 }
 const real = await pages[0].evaluate(() => {

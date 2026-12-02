@@ -17,6 +17,7 @@
  *   combat.js      выстрел, взрыв, газ, мины, батуты, гибель, причина KO     [ДЕТ]
  *   tactics.js     трос, запас шагов, отход, «Окопаться», подсказки
  *   net.js         онлайн: комната, ожидание, статус, живые шаги, итог серверу
+ *   track.js       запись своего хода и показ чужого по записи (net/track*.js)
  *   duelUi.js      дуэль по переписке: кнопки повтора, плашки, статус
  *   emotes.js      эмоции бойцов
  *   share.js       кадр боя, клип, сторис
@@ -59,7 +60,10 @@
  *     _impact (tools/record_promo.mjs и tools/ads/* подменяют на
  *     экземпляре), rewatchDuel, botFor, inviteLink; window.__WORMS__.
  *
- * ФЛАГИ ПОКАЗА. replaying — показываем чужой выстрел настоящей физикой,
+ * ФЛАГИ ПОКАЗА. trackShow — чужой ход идёт по записи ходившего (trackPlay,
+ * net/trackPlay.js): update не двигает бойцов, снаряды и предметы — их
+ * ставит запись, trackFlying — у ходившего летел снаряд (камера); trackRec —
+ * своя запись хода (net/trackRec.js). replaying — показываем чужой выстрел настоящей физикой,
  * но мимо журналов и своих счётчиков и без гибели (Worm.down/doomed), итог
  * и земля — снимком (net/protocol.applyState); replayId — номер показа
  * (отложенные взрывы показа после снимка не гремят); fastForward — дуэль
@@ -101,6 +105,7 @@ import { Camera } from './game/camera.js';
 import { Combat } from './game/combat.js';
 import { Tactics } from './game/tactics.js';
 import { Net, WAIT_HINT } from './game/net.js';
+import { Track } from './game/track.js';
 import { DuelUi } from './game/duelUi.js';
 import { Emotes } from './game/emotes.js';
 import { Share } from './game/share.js';
@@ -220,9 +225,13 @@ export default class GameScene extends Phaser.Scene {
     const realDt = this._lastNow ? Math.min((now - this._lastNow) / 1000, 0.25) : 0;
     this._lastNow = now;
 
+    // Свой ход в сети и дуэли — в запись (кадр — до физики этого кадра)
+    this._trackRecTick();
     this._handleMovement(dt, realDt);
-    // Живой бой: очередь шагов соперника — следующий, когда показан прошлый
-    this.net?.pump?.();
+    // Чужой ход по записи ходившего: бойцов, снаряды и предметы ставит она,
+    // их физика ниже в это время стоит (show)
+    this._tickTrack();
+    const show = this.trackShow;
     this._tickMoveTrack();
     this._drawWalkBar();
     // Бот решает и «держит кнопку» до набора силы — оба шага на системных
@@ -231,10 +240,10 @@ export default class GameScene extends Phaser.Scene {
     this._tickCharge(realDt);
     this._streamMove(realDt);
 
-    for (const w of this.worms) w.update(dt);
+    if (!show) for (const w of this.worms) w.update(dt);
 
-    for (const c of this.crates) c.update(dt);
-    for (const m of this.mines) m.update(dt);
+    if (!show) for (const c of this.crates) c.update(dt);
+    if (!show) for (const m of this.mines) m.update(dt);
     if (this.mines.some((m) => !m.alive)) {
       this.mines = this.mines.filter((m) => m.alive);
     }
@@ -253,16 +262,16 @@ export default class GameScene extends Phaser.Scene {
     for (const m of this.monsters) m.update(dt);
     if (this.monsters.some((m) => !m.alive)) this.monsters = this.monsters.filter((m) => m.alive);
     for (const g of this.gas) g.update(dt);
-    for (const sp of this.springs) sp.update(dt);
+    if (!show) for (const sp of this.springs) sp.update(dt);
     if (this.springs.some((sp) => !sp.alive)) {
       this.springs = this.springs.filter((sp) => sp.alive);
     }
-    this._collectCrates();
+    if (!show) this._collectCrates();
     if (this.crates.some((c) => !c.alive)) {
       this.crates = this.crates.filter((c) => c.alive);
     }
 
-    for (const p of this.projectiles) p.update(dt);
+    if (!show) for (const p of this.projectiles) p.update(dt);
     if (this.projectiles.some((p) => !p.alive)) {
       this.projectiles = this.projectiles.filter((p) => p.alive);
     }
@@ -313,6 +322,10 @@ export default class GameScene extends Phaser.Scene {
   _shutdown() {
     // Сессия дуэли живёт одну сцену: перезапуск собирает её заново
     if (this.net?.isDuel) { this.net.destroy(); this.net = null; }
+    this.trackRec?.stop();
+    this.trackRec = null;
+    this.trackPlay?.stop();
+    this.trackPlay = null;
     this.duelUi = null;
     this.waitUi = null;
     this.waitStage = null;
@@ -344,4 +357,4 @@ export default class GameScene extends Phaser.Scene {
 }
 
 mixin(GameScene, Setup, World, Spawn, Teams, Turn, Crates, Input, Camera, Combat, Tactics,
-  Net, DuelUi, Emotes, Share, BattleStats, Result, Rewards);
+  Net, Track, DuelUi, Emotes, Share, BattleStats, Result, Rewards);

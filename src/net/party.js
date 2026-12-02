@@ -1,5 +1,5 @@
 import { captureState, applyState, stateHash } from './protocol.js';
-import { MovePlayback } from './playback.js';
+import { TrackStream } from './playback.js';
 import { reportProblem } from '../platform/report.js';
 import { randomId } from './transport.js';
 import { player, publicPid } from '../platform/player.js';
@@ -25,9 +25,10 @@ import { mustUpdate } from '../platform/update.js';
  *   боты «Боец». Каждый получивший запускает бой (launch — ставит меню).
  *   БОЙ. Правила partyMatch (core/match.js partyOnlineMatch), зерно общее,
  *   симуляция у всех своя и одинаковая. Ходы — как в бою на двоих
- *   (net/session.js): тот, кто ведёт команду, играет её и шлёт живые шаги
- *   (move), приказ (shot) и итоговый снимок (state); остальные смотрят
- *   показ (net/playback.js) и приводят состояние к снимку.
+ *   (net/session.js): тот, кто ведёт команду, играет её (сам или ботом),
+ *   шлёт куски записи хода (trk, net/trackRec.js) и итоговый снимок
+ *   (state); остальные проигрывают запись (net/playback.js →
+ *   net/trackPlay.js) и приводят состояние к снимку.
  *
  * Кто ведёт какую команду — ctl[team] = id человека. Свою команду ведёт её
  * человек; команду бота и команду ушедшего — «старший» (chief): первый по
@@ -49,8 +50,10 @@ import { mustUpdate } from '../platform/update.js';
  * создателя на старте):
  *   hi{name,skin,cos,pid,host}  roster{ids,members,n}  full{to}
  *   start{no,seed,seats,n,ctl,gone,fresh,live}  bye{}
- *   ping{turn,over,ctl?,gone?}  sync{to?}  state{state,hash}
- *   move{m,at}  shot{cmd}  split{turn,t}  emote{emote,team}
+ *   ping{turn,over,ctl?,gone?}  sync{to?}  state{state,hash,tend?}
+ *   trk{turn,src,seq,key,d}  emote{emote,team}
+ * Сменился ведущий посреди хода (ушедшего доигрывает бот старшего) —
+ * запись того же хода начинается заново с новым src.
  *
  * Для сцены это BattleNet (контракт — в шапке net/session.js): connected,
  * paired, myTeam, recTeam (команда, которую сейчас веду я), sceneReady,
@@ -143,7 +146,8 @@ export class PartySession {
     this.launch = null;             // запустить бой по this.game (ставит меню)
     this.onStatus = null;
     this.onDiverge = null;
-    this.playback = new MovePlayback(() => this.scene);
+    this.tracks = true;             // свой ход — записью (game/track.js), чужой — показом записи
+    this.stream = new TrackStream(() => (this.sceneReady ? this.scene : null));
     this.timers = [];
     this.dead = false;
     this._viewKey = '';
@@ -339,10 +343,7 @@ export class PartySession {
       case 'ping': return this._onPing(msg);
       case 'sync': return game ? this._onSync(msg) : undefined;
       case 'state': return game ? this._onState(msg) : undefined;
-      case 'move': return game ? this._onMove(msg) : undefined;
-      case 'shot': return game ? this._onShot(msg) : undefined;
-      case 'split':
-        return game && this.sceneReady ? this.playback.push({ k: 'split', turn: msg.turn, t: msg.t }) : undefined;
+      case 'trk': return game ? this._onTrk(msg) : undefined;
       case 'emote':
         return game && this.sceneReady && Number.isInteger(msg.team)
           ? this.scene?.showEmote?.(msg.team, msg.emote) : undefined;
@@ -466,7 +467,7 @@ export class PartySession {
     this.lastTurn = 0;
     this.synced = Boolean(fresh);
     this.sceneReady = false;
-    this.playback.clear();
+    this.stream.clear();
   }
 
   _onStart(msg) {
@@ -517,6 +518,9 @@ export class PartySession {
     const had = cur != null && this.drives(cur);
     this.ctl = next.slice();
     if (!this.sceneReady || cur == null || had || !this.drives(cur)) return;
+    // Показывали запись этого хода — дальше его ведёт бот здесь, с того, что показано
+    this.scene.trackAdopt?.();
+    this.stream.clear();
     const t = this.scene.turn;
     if (t.state === 'aim') t.timeLeft = Math.max(t.timeLeft ?? 0, 15);
     this.scene.fx?.banner?.(`${this.nameOf(cur)} не в сети · ход доигрывает бот`, '#ffd166', 2200);
@@ -569,33 +573,24 @@ export class PartySession {
     this._send({ type: 'state', state, hash: stateHash(state) });
   }
 
-  _onShot(msg) {
-    if (!this.sceneReady || !msg.cmd) return;
-    if (msg.cmd.turn < this.lastTurn) return;
-    this.lastTurn = msg.cmd.turn;
-    this.playback.push({ k: 'shot', cmd: msg.cmd });
-  }
-
-  _onMove(msg) {
-    if (!this.sceneReady || !msg.m) return;
-    if (msg.m.turn < this.lastTurn) return;
-    this.playback.push({ k: 'move', m: msg.m, at: typeof msg.at === 'number' ? msg.at : null });
-  }
-
-  pump() {
-    if (!this.sceneReady || !this.connected) return;
-    this.playback.pump();
+  /** Кусок записи хода — в очередь показа (как в net/session.js _onTrk). */
+  _onTrk(msg) {
+    if (!this.sceneReady || !(msg.turn >= this.lastTurn)) return;
+    this.stream.push(msg);
   }
 
   /** Снимок хода — как в net/session.js _onState (там подробности). */
   _onState(msg) {
     if (!this.sceneReady || !msg.state) return;
-    this.playback.drain();
     if (msg.state.full && this.synced && !this.forceFull) {
       const t = this.scene.turn;
       const behind = msg.state.turn > t.turnNumber || (msg.state.over && t.state !== 'over');
       if (!behind) return;
     }
+    this.stream.finish(msg, () => this._applyState(msg));
+  }
+
+  _applyState(msg) {
     this.forceFull = false;
     if (msg.state.full) {
       this.scene.explosionHistory = (msg.state.explosions ?? []).slice();
@@ -626,25 +621,23 @@ export class PartySession {
     }
   }
 
-  sendMove(m) {
-    if (!this.connected || !m) return;
-    this._send({ type: 'move', m, at: Math.round(performance.now()) });
+  /** Шаги, выстрел и деление — в записи хода (sendTrack); заглушки контракта BattleNet. */
+  sendMove() {}
+  sendSplit() {}
+  sendShot() {}
+
+  /** Кусок записи хода, который веду я (сам или ботом). */
+  sendTrack(chunk) {
+    if (this.connected) this._send({ type: 'trk', ...chunk });
   }
 
-  sendSplit(m) {
-    if (this.connected) this._send({ type: 'split', turn: m.turn, t: m.t });
-  }
-
-  sendShot(cmd) {
-    if (this.connected) this._send({ type: 'shot', cmd });
-  }
-
-  /** Ход отыгран: снимок шлёт тот, кто вёл эту команду (сам или ботом). */
+  /** Ход отыгран: снимок шлёт тот, кто вёл эту команду (сам или ботом); запись — раньше него. */
   sendState(actedTeam) {
     if (!this.connected || !this.drives(actedTeam)) return;
+    const end = this.scene.trackFinish?.()?.end;
     const state = captureState(this.scene);
     this.lastTurn = state.turn;
-    this._send({ type: 'state', state, hash: stateHash(state) });
+    this._send({ type: 'state', state, hash: stateHash(state), ...(Number.isFinite(end) ? { tend: end } : {}) });
     this._refreshCtl();
   }
 
@@ -664,7 +657,7 @@ export class PartySession {
   detachScene() {
     this.scene = null;
     this.sceneReady = false;
-    this.playback.clear();
+    this.stream.clear();
   }
 
   /** Партия доиграна — запись комнаты нужна дальше (следующая партия), забывать нечего. */

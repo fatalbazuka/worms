@@ -356,6 +356,15 @@ export class Terrain {
     return Boolean(u.solid);
   }
 
+  /**
+   * Закрыть точку отката, оставив землю как есть: показ чужого хода по
+   * записи оборвался, и ход дальше ведёт это устройство («Лобби»: бот
+   * старшего доигрывает за ушедшего — game/track.js trackAdopt).
+   */
+  commit() {
+    this._undo = null;
+  }
+
   _clearSolidCircle(cx, cy, radius) {
     const r2 = radius * radius;
     const x0 = Math.max(0, Math.floor(cx - radius));

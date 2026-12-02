@@ -40,7 +40,8 @@ import { isTowerRoom } from '../net/rooms.js';
  * описание не менять на месте, только копией.
  *
  * ИНВАРИАНТЫ.
- *   • towerMatch().rules уходят в onlineMatch и в net/duel.js duelMatch:
+ *   • towerMatch().rules (через islandsMatch) уходят в onlineMatch,
+ *     partyOnlineMatch и в net/duel.js duelMatch:
  *     их считают оба клиента (и старые, из кэша) — это протокол, а не
  *     настройка. dailyMatch — правила общей таблицы дня: одинаковы у всех.
  *   • dailySeed совпадает с server/dailytower.mjs (сверяет tests/api.mjs).
@@ -116,9 +117,11 @@ export function towerMatch(botLevel = null) {
 }
 
 /**
- * «Островки» — карта дуэлей по переписке с правил 6 (net/duel.js
- * duelMatch): правила башни, но карта shapes.js islands — широкая земля
- * внизу и ярусы островков над ней, старт на земле по разные стороны.
+ * «Островки» — карта всех боёв с людьми: дуэлей по переписке с правил 6
+ * (net/duel.js duelMatch), живого боя и «Лобби» (onlineMatch, partyMatch)
+ * и быстрого боя с ботом-подменой (fallbackMatch): правила башни, но
+ * карта shapes.js islands — широкая земля внизу и ярусы островков над
+ * ней, старт на земле по разные стороны (в «Лобби» — полосами).
  * flood.death — вода идёт вверх с хода after+1 ИЛИ сразу со следующего
  * хода после первой гибели (что раньше; World.applyFlood). step 80: от
  * исходной воды (1440) до верхнего яруса (~350) — около 14 ходов.
@@ -135,7 +138,7 @@ export function islandsMatch(botLevel = null) {
 }
 
 /**
- * Секретный режим «Вечеринка»: 3–4 команды на одной башне, каждая —
+ * Секретный режим «Вечеринка»: 3–4 команды на «Островках», каждая —
  * человек (по очереди на одном телефоне) или бот. Спрятан от обычного
  * меню (вход — пять тапов по заголовку «Режимы»), рейтинг не трогает.
  * seats — по месту на команду: 'human' или уровень бота ('rookie'…).
@@ -143,14 +146,16 @@ export function islandsMatch(botLevel = null) {
  */
 export function partyMatch(seats = ['human', 'human', 'human']) {
   const n = Math.max(3, Math.min(4, seats.length));
-  const m = towerMatch(null);
+  const m = islandsMatch(null);
   return {
     ...m,
     party: true,
     teams: seats.slice(0, n).map((s) => (s === 'human'
       ? { worms: 2, control: 'human' }
       : { worms: 2, control: 'bot', level: s })),
-    rules: { ...m.rules, flood: { after: 4 * n, step: 85 } },
+    // Вода — по ходам, не от первой гибели: при 3–4 командах первая
+    // гибель приходит рано, и бой сжимался бы раньше, чем все сходили
+    rules: { ...m.rules, flood: { after: 4 * n, step: 80 } },
   };
 }
 
@@ -279,19 +284,21 @@ export function challengeMatch(id) {
 
 /** Сетевая партия: обе стороны — люди, состав как в обычной быстрой игре. */
 export function onlineMatch(room = null) {
-  // Все сетевые бои — на башне: и рейтинг, и без рейтинга, и турниры, и
-  // с другом по ссылке. Режим по-прежнему зашит в код комнаты, карта — нет.
+  // Все сетевые бои — на «Островках», как дуэли: и рейтинг, и без рейтинга,
+  // и турниры, и с другом по ссылке. Режим по-прежнему зашит в код
+  // комнаты, карта — нет.
   // ?map=classic в адресе — прежняя широкая карта: для отладки и для
   // проверки сетевого движка в tests/net.mjs
   const classic = new URLSearchParams(globalThis.location?.search ?? '').get('map') === 'classic';
   if (classic && !isTowerRoom(room)) return { ...HOTSEAT, mode: 'online' };
-  return { ...towerMatch(null), mode: 'online' };
+  return { ...islandsMatch(null), mode: 'online' };
 }
 
 /**
- * Быстрый бой, где соперник не нашёлся: башня против бота. В рейтинг не
- * идёт — бой с ботом рейтинг не двигает нигде. Игроку это говорится прямо.
+ * Быстрый бой, где соперник не нашёлся: «Островки» против бота — та же
+ * карта, что и с человеком. В рейтинг не идёт — бой с ботом рейтинг не
+ * двигает нигде. Игроку это говорится прямо.
  */
 export function fallbackMatch() {
-  return { ...towerMatch('fighter'), fallback: true };
+  return { ...islandsMatch('fighter'), fallback: true };
 }

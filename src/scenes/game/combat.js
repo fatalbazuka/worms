@@ -74,6 +74,7 @@ export const Combat = {
       // выстрела (тактика) ждал бы часов, которые ещё стоят
       this.net?.begin?.();
       const cmd = captureCommand(this, vx, vy);
+      this.trackRec?.fire();
       this.onShot?.(cmd);
       this.net?.sendShot(cmd);
     }
@@ -435,6 +436,8 @@ export const Combat = {
    * Worm.kill) повторяет её у соперника.
    */
   onWormDied(worm, cause = '') {
+    // Своя запись хода: у зрителя гибель покажется в этот миг (net/trackRec.js)
+    this.trackRec?.died(worm, cause);
     this._noteKo(worm, cause);
     // Трюки: кого добил своим выстрелом и кто из них ушёл в воду; свой
     // выбыл — «Ни царапины» уже не будет (утонувшему урона не наносят)

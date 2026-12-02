@@ -1,6 +1,6 @@
 import { captureState, applyState, applyCommand, smoothable } from './protocol.js';
 import { turnHashOf } from './hash.js';
-import { movesBudget, thin } from './duelRecord.js';
+import { movesBudget, thin, TURN_BYTES } from './duelRecord.js';
 import { setPending, refused, markRewarded, loadStats, saveStats } from './duelStore.js';
 import { towerMatch, islandsMatch } from '../core/match.js';
 import { STATE } from '../core/TurnManager.js';
@@ -21,19 +21,20 @@ import { reportProblem } from '../platform/report.js';
  *   1. сцена строится с зерна дуэли — карта, бойцы, первый ход у всех одни;
  *   2. ходы из истории накатываются мгновенно — снимок за снимком, пропуск
  *      — просто передача очереди (как «время вышло» без единого действия);
- *   3. последний ход соперника показывается по приказам в обычном темпе —
- *      «повтор хода соперника», — и в конце приходит его снимок;
- *   4. дальше ходит игрок: всё, что он делает (шаги, трос, оружие, прицел,
- *      выстрел), пишется со временем от начала хода — это те же сообщения,
- *      что онлайн шлёт сопернику, — а когда ход затих, на сервер уходят
- *      приказы и снимок итога.
+ *   3. последний ход соперника показывается в обычном темпе — «повтор хода
+ *      соперника»: по записи ходившего ({k:'track'}, net/trackPlay.js) —
+ *      ровно то, что было у него; ход без записи (старый) — приказами и
+ *      своей физикой, как раньше; в конце приходит его снимок;
+ *   4. дальше ходит игрок: ход пишется записью кадрами (game/track.js) и,
+ *      для разбора и запаса, приказами со временем от начала хода, а когда
+ *      ход затих, на сервер уходят запись, приказы и снимок итога.
  * Соперник-бот (server/simbots.mjs): его ход разыгрывает здесь тот же ИИ,
- * что в бою с ботом, — для игрока это повтор, — и он уходит на сервер
- * раньше своего (/botturn).
+ * что в бою с ботом, — для игрока это повтор, — пишется так же и уходит на
+ * сервер раньше своего (/botturn).
  *
  * Почему не одни приказы: физика идёт по кадровой дельте, и на другом
  * телефоне тот же выстрел ляжет чуть иначе (так же и в онлайне,
- * net/protocol.js). Снимок — истина, приказы — картинка.
+ * net/protocol.js). Снимок — истина, запись — картинка того же хода.
  *
  * Свёртка (turnHash) — после каждого хода: у ходившего — по живой партии,
  * у восстановившего — по собранной из истории. Не совпало — пишем в
@@ -47,7 +48,9 @@ import { reportProblem } from '../platform/report.js';
  * Инварианты:
  *   • тело хода на сервер — {turn, cmds, state(+frozen[]), hash, prevHash,
  *     prevTurn, over, winner?}; сервер требует state.turn === turn+1 и
- *     state.team === turn % 2 (если не конец), cmds ≤ 600, тело ≤ 96 КБ;
+ *     state.team === turn % 2 (если не конец), cmds ≤ 600, тело ≤ 96 КБ
+ *     (nginx — 64 КБ: ход укладывается в TURN_BYTES, запись прореживается);
+ *     сервер отдаёт запись кадрами только у последнего хода истории;
  *   • записи cmds — duelRecord.js; server/bot.mjs (/duellog) читает shot и boom;
  *   • duelMatch: правила по версии дуэли (rules ≥ 2 — арсенал, ≥ 3 —
  *     тактика, ≥ 6 — карта «Островки»); начатая по старым правилам
@@ -55,8 +58,9 @@ import { reportProblem } from '../platform/report.js';
  *   • сессия живёт одну сцену: GameScene._shutdown её гасит, пересмотр и
  *     ход соперника перезапускают сцену с новой дуэлью в registry 'duel'.
  *     После destroy() ожидания (_wait) не кончаются, а сцену больше не зовут;
- *   • показ хода (_show) идёт живой физикой сцены, а снимок в конце правит
- *     всё, кроме гибели: она необратима (applyState мёртвого не воскрешает),
+ *   • показ хода по записи (_showTrack) ничего не считает: снимок после
+ *     него совпадает с показанным. Старый показ (_show без записи) идёт
+ *     живой физикой сцены, а снимок в конце правит всё, кроме гибели: она необратима (applyState мёртвого не воскрешает),
  *     её воронка остаётся там, где боец погиб у зрителя. С выстрела
  *     (applyCommand → scene.replaying) до снимка зритель гибели не
  *     насчитает: смертельный урон и вода только показывают гибель (Worm._downInShow), а
@@ -154,6 +158,7 @@ export class DuelSession {
     this.paired = true;
     this.synced = true;
     this.sceneReady = true;
+    this.tracks = true;        // свой ход (и ход бота) пишется записью кадрами (game/track.js)
     this.ready = false;        // история ещё не восстановлена — ходить нельзя
     this.phase = 'replay';     // replay | botplay | play | sent | wait | over
     this.rec = null;           // запись хода, который сейчас пишется (свой или бота)
@@ -357,6 +362,8 @@ export class DuelSession {
     this.showing = true;
     await this._pause(t.kind === 'skip' ? 1400 : 700);
     if (t.kind === 'skip') { this.showing = false; this._pass(); return; }
+    const track = (t.cmds ?? []).find((c) => c?.k === 'track');
+    if (track && !this.skip && (await this._showTrack(t, track))) return;
     const cmds = (t.cmds ?? []).slice().sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
     let shot = false;
     // Соперник мог ходить минуту — смотреть это минуту незачем: дорога до
@@ -415,6 +422,29 @@ export class DuelSession {
     this.showing = false;
     this.showEnd = null;
     this._applyInstant(t);
+  }
+
+  /**
+   * Повтор по записи ходившего (net/trackPlay.js): ровно то, что было у
+   * него, по часам; «Пропустить» обрывает. В конце — его снимок: после
+   * записи он совпадает с показанным.
+   * @returns {Promise<boolean>} false — запись битая, показывать старым путём
+   */
+  async _showTrack(t, track) {
+    const s = this.scene;
+    const p = s.playTrack(track);
+    if (!p) return false;
+    // Сколько ещё смотреть — строка «повтор · ещё N с» (DuelUi._duelStatus)
+    while (!p.done && !this.skip && !this.dead) {
+      this.showEnd = Date.now() + p.remaining();
+      await Promise.race([p.finished, this._pause(250)]);
+    }
+    if (this.dead) return true;
+    s.trackStop();
+    this.showing = false;
+    this.showEnd = null;
+    this._applyInstant(t);
+    return true;
   }
 
   /** История восстановлена: кому что делать дальше. */
@@ -562,8 +592,14 @@ export class DuelSession {
     const state = captureState(s);
     state.frozen = s.worms.map((w) => (w.frozen ? 1 : 0));
     const isOver = s.turn.state === STATE.OVER;
+    // Запись кадрами — в остаток тела хода; с ней шаги не нужны. Не влезла
+    // и прореженная (или записи нет) — шаги, как раньше
+    const rest = this.rec.cmds.filter((c) => c.k !== 'move');
+    const room = TURN_BYTES - 1_500 - JSON.stringify(state).length - JSON.stringify(rest).length;
+    const track = s.trackFinish?.({ budget: room })?.track;
+    const cmds = track ? [...rest, { k: 'track', at: 0, ...track }] : thin(this.rec.cmds, movesBudget(state));
     const payload = {
-      turn: this.rec.n, cmds: thin(this.rec.cmds, movesBudget(state)), state, hash: turnHash(s, state),
+      turn: this.rec.n, cmds, state, hash: turnHash(s, state),
       prevHash: this.prevHash, prevTurn: this.prevTurn,
       over: isOver, ...(isOver ? { winner: s.checkVictory() ?? -1 } : {}),
     };

@@ -47,6 +47,16 @@ export class Mine {
     if (magnetic && this.view.setTint) this.view.setTint(0x9fc8ff);
   }
 
+  /** Взвелась: картинка с красным огнём (и показ хода по записи — net/trackPlay.js). */
+  _armView() {
+    if (this.own && has(this.scene, 'shot_mine_on')) {
+      this.view.setTexture('shot_mine_on');
+    } else if (this.view.setTexture && has(this.scene, 'proj_mine_on')) {
+      this.view.setTexture('proj_mine_on');
+      if (this.scene.anims.exists('proj_mine_on')) this.view.play('proj_mine_on');
+    }
+  }
+
   /** Ползёт по полу к ближайшему врагу в радиусе; стенка — стоп. */
   _crawl(dt) {
     let best = null, bd = 190;
@@ -96,12 +106,7 @@ export class Mine {
       this.armTimer -= dt;
       if (this.armTimer <= 0) {
         this.armed = true;
-        if (this.own && has(this.scene, 'shot_mine_on')) {
-          this.view.setTexture('shot_mine_on');
-        } else if (this.view.setTexture && has(this.scene, 'proj_mine_on')) {
-          this.view.setTexture('proj_mine_on');
-          if (this.scene.anims.exists('proj_mine_on')) this.view.play('proj_mine_on');
-        }
+        this._armView();
       }
     } else if (this.fuse > 0) {
       this.fuse -= dt;
