@@ -12,6 +12,10 @@
  * адрес не берут: поднимают свой сервер с поддельным Telegram в процессе.
  * Сервер получает SIM_BOTS=0 (без ботов-игроков в базе), порт — любой
  * свободный (PORT — свой).
+ *
+ * Тихий режим: когда вывод не в терминал (модель, CI, перенаправление в файл)
+ * или передан -q, строки «  ok …» не печатаются — видны провалы, итоги наборов
+ * и время. -v — печатать всё и в этом случае.
  */
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -55,7 +59,9 @@ const ALL = ['match', 'terrain', 'server', 'api', 'weapons', 'smoke', 'desktop',
   'supabase', 'telegram', 'tgapp', 'duel'];
 // Быстрые: без браузера или с коротким браузерным прогоном, всё вместе — пара минут
 const QUICK = ['match', 'terrain', 'server', 'api', 'weapons', 'smoke'];
-const args = process.argv.slice(2);
+const flags = process.argv.slice(2);
+const quiet = flags.includes('-q') || (!process.stdout.isTTY && !flags.includes('-v'));
+const args = flags.filter((a) => a !== '-q' && a !== '-v');
 // quick можно дополнить: node tests/run.mjs quick net
 const suites = args.length === 0 ? ALL
   : ALL.filter((s) => args.includes(s) || (args.includes('quick') && QUICK.includes(s)));
@@ -72,8 +78,17 @@ for (const suite of suites) {
   const c = await new Promise((resolve) => {
     const child = spawn(process.execPath,
       ['--disable-warning=ExperimentalWarning', `tests/${suite}.mjs`, `http://127.0.0.1:${port}`],
-      { stdio: 'inherit' });
-    child.on('exit', (n) => resolve(n ?? 1));
+      { stdio: quiet ? ['inherit', 'pipe', 'inherit'] : 'inherit' });
+    if (quiet) {
+      let tail = '';
+      child.stdout.on('data', (c) => {
+        const lines = (tail + c).split('\n');
+        tail = lines.pop();
+        for (const l of lines) if (!/^\s*ok\s/.test(l)) process.stdout.write(l + '\n');
+      });
+      child.stdout.on('end', () => { if (tail && !/^\s*ok\s/.test(tail)) process.stdout.write(tail + '\n'); });
+    }
+    child.on('close', (n) => resolve(n ?? 1));
   });
   took.push(`${suite} ${Math.round((Date.now() - t0) / 1000)} с${c ? ' ✗' : ''}`);
   if (c) code = c;

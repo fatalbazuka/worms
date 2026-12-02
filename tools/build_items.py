@@ -6,6 +6,8 @@
   assets/raw/items/hands.png — оружие в перчатке: значки арсенала и то,
                                что боец держит в руках
   assets/raw/items/shots.png — снаряды в полёте, мины, ящики, парашют, крюк
+  assets/raw/items/weapons2.png — оружие 25–32: ряды 1–2 в перчатке, 3–4 в полёте
+                               (снаряды берутся только у тех, кто летит)
 
 На выходе — отдельные картинки в assets/items/ с прозрачным фоном, каждая
 обрезана по содержимому и вписана в квадрат SIZE (крупнее экранного размера
@@ -34,6 +36,9 @@ SHOTS = [
     'mine', 'mine_on', 'mortar', 'airmissile',
     'crate_weapon', 'crate_health', 'chute', 'hook',
 ]
+# weapons2.png: клетки 1–8 — hand_*, 9–16 — shot_*; None — клетка-эффект, не нужна
+HANDS2 = ['pepper', 'twister', 'bubble', 'plunger', 'swap', 'quake', 'statue', 'uppercut']
+SHOTS2 = ['pepper', 'twister', 'bubble', 'plunger', None, None, 'statue', None]
 
 
 def key_out(im):
@@ -56,6 +61,8 @@ def cut(sheet_path, names, prefix, size):
     sheet = key_out(Image.open(sheet_path))
     step = sheet.width / GRID
     for i, name in enumerate(names):
+        if name is None:
+            continue
         cx, cy = i % GRID, i // GRID
         cell = sheet.crop((round(cx * step), round(cy * step),
                            round((cx + 1) * step), round((cy + 1) * step)))
@@ -64,13 +71,15 @@ def cut(sheet_path, names, prefix, size):
         k = size / max(art.size)
         art = art.resize((max(1, round(art.width * k)), max(1, round(art.height * k))), Image.LANCZOS)
         art.save(OUT / f'{prefix}_{name}.png')
-    print(f'{sheet_path.name}: {len(names)} картинок {prefix}_*.png до {size}px')
+    print(f'{sheet_path.name}: {sum(n is not None for n in names)} картинок {prefix}_*.png до {size}px')
 
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     cut(RAW / 'hands.png', HANDS, 'hand', 96)
     cut(RAW / 'shots.png', SHOTS, 'shot', 72)
+    cut(RAW / 'weapons2.png', HANDS2, 'hand', 96)
+    cut(RAW / 'weapons2.png', [None] * 8 + SHOTS2, 'shot', 72)
 
 
 if __name__ == '__main__':

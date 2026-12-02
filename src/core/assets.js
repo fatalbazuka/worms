@@ -74,10 +74,12 @@ export const IMAGES = {
  * картинки нет, остаётся прежняя.
  */
 const HANDS = ['bazooka', 'grenade', 'cluster', 'mole', 'banana', 'holy', 'dynamite', 'mine',
-  'airstrike', 'shotgun', 'bat', 'teleport', 'mortar', 'hook', 'weight', 'sticky', 'spring'];
+  'airstrike', 'shotgun', 'bat', 'teleport', 'mortar', 'hook', 'weight', 'sticky', 'spring',
+  'pepper', 'twister', 'bubble', 'plunger', 'swap', 'quake', 'statue', 'uppercut'];
 const SHOTS = ['bazooka', 'grenade', 'cluster', 'bomblet', 'mole', 'banana', 'holy', 'dynamite',
   'mine', 'mine_on', 'mortar', 'airmissile', 'crate_weapon', 'crate_health', 'chute', 'hook',
-  'weight', 'sticky', 'spring', 'rock', 'snowball', 'fireball'];
+  'weight', 'sticky', 'spring', 'rock', 'snowball', 'fireball',
+  'pepper', 'twister', 'bubble', 'plunger', 'statue'];
 for (const id of HANDS) IMAGES[`hand_${id}`] = `assets/items/hand_${id}.png`;
 for (const id of SHOTS) IMAGES[`shot_${id}`] = `assets/items/shot_${id}.png`;
 // Нарисованные отдельно (tools/build_new_weapons.py): бумеранг, самонаводка
