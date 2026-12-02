@@ -13,7 +13,7 @@
  *   серия дней       — remind(), вечером, раз в день (analytics.remindDue);
  *   друзья           — «обогнал», вызов на бой (server/friends.mjs, inviteDuel);
  *   соперники        — «обогнал тебя в рейтинге» (server/social.mjs);
- *   дуэли            — «твой ход», «осталось 2 часа», итог, ход бота (server/duels.mjs);
+ *   дуэли            — «твой ход», «осталось …» (по сроку хода), итог, отмена, ход бота (server/duels.mjs);
  *   комната башни    — «друг принял вызов» (bot/rooms.mjs, knockRoom);
  *   турниры          — соперник, итог, отмена, «время вышло» (server/tournaments.mjs),
  *                      анонс турнира недели (server/weekly.mjs);
@@ -194,7 +194,8 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
       ? '/stats — your stats\n/top — top 10\n/tours — tournaments\n/promo CODE — activate a promo code\n/bug text — report a bug\n/id — your id\n/mute — no reminders, friend or duel messages\n/unmute — turn them back on'
       : '/stats — статистика\n/top — топ-10\n/tours — турниры\n/promo КОД — активировать промокод\n/bug текст — сообщить о баге\n/id — твой id'
       + '\n/mute — не писать о серии, друзьях и дуэлях\n/unmute — снова писать'
-      + '\n\n⚔️ Позвать друга на дуэль: в чате с ним напиши @' + (username || 'бот') + ', нажми пробел и выбери карточку.')
+      + '\n\n⚔️ Позвать друга на дуэль: в чате с ним напиши @' + (username || 'бот') + ', нажми пробел и выбери карточку.'
+      + ' На ход — сутки; другой срок: @' + (username || 'бот') + ' 10м, 1ч или 3д.')
       + (admin ? `\n\n${ADMIN_HELP}` : ''), playAndInvite(en)),
     // Жалоба: текст после /bug — админу (server/reports.mjs)
     '/bug': ({ chat, me, en, args }) => {

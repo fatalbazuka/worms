@@ -457,6 +457,8 @@ export class DuelSession {
         // Сдался или пропустил три хода — боем это не видно, итог от сервера
         if (d.reason === 'resign') s.fx.banner(d.winner === this.myTeam ? 'Соперник сдался' : 'Ты сдался', '#ffd166', 2600);
         if (d.reason === 'timeout') s.fx.banner('Три хода пропущено подряд', '#ffd166', 2600);
+        // Короткий срок, а первый ход не сделан вовремя — дуэль отменена (server/duels.mjs)
+        if (d.reason === 'noshow') s.fx.banner('Дуэль отменена: первый ход не сделан вовремя', '#ffd166', 2600);
         s.turn._gameOver(d.winner ?? -1);
       }
       return;

@@ -5,6 +5,12 @@
  * списка, по кнопке бота ?duel=ID, по коду приглашения startapp) и значок
  * «твой ход» для главного экрана.
  *
+ * Срок хода (net/duelTime.js): выбирается на «Кого вызвать» рядом «на ход:
+ * 10 мин · 1 час · 1 день · 3 дня» (кнопки duel-time-<мс>) и запоминается;
+ * все вызовы отсюда — с другом, по рейтингу, «Любой по силе», карточкой и
+ * «Позвать» из топа или ?rival= — берут запомненный. В списке срок — плашкой
+ * «⏱ 10 мин» у имени соперника.
+ *
  * Экспорт: DuelsPart — методы для MenuScene.prototype (через src/core/mixin.js).
  * Зовут: карточка «Дуэль» и плашка «Твой ход» на главном, топ друзей
  * и знакомых, «Путь новичка», глубокие ссылки в MenuScene.create, ?rival=,
@@ -30,6 +36,10 @@ import { shareChessInvite } from '../../net/invite.js';
 import { haptic, inTelegram, refLink, shareLink } from '../../platform/telegram.js';
 import { leftText, ellipsize, seenText } from './format.js';
 import { leagueOf } from '../../platform/league.js';
+import { TURN_TIMES, savedTurnMs, saveTurnMs, turnTimeLabel } from '../../net/duelTime.js';
+
+/** Где на «Кого вызвать» начинается список: выше — вкладки и выбор срока. */
+const PICK_TOP = 324;
 
 export class DuelsPart {
   /**
@@ -77,7 +87,7 @@ export class DuelsPart {
     this.showDuels();
     this._duelNote('подбираю соперника по силе…');
     try {
-      const d = await createDuel({ random: true });
+      const d = await createDuel({ random: true, turnMs: savedTurnMs() });
       trackStep('invite');
       haptic('win');
       this.openDuel(d.id);
@@ -97,7 +107,8 @@ export class DuelsPart {
     this.showDuels();
     this._duelNote(friend ? `вызываю: ${friend.name}…` : 'готовлю вызов…');
     try {
-      const d = await createDuel(friend ? { opponent: friend.id, theyFirst: true } : { link: true, theyFirst: true });
+      const turnMs = savedTurnMs();
+      const d = await createDuel(friend ? { opponent: friend.id, theyFirst: true, turnMs } : { link: true, theyFirst: true, turnMs });
       trackStep('invite');
       if (friend && d.existing) {
         this.showDuels();
@@ -110,7 +121,7 @@ export class DuelsPart {
         this._duelNote(`Вызов ушёл: ${friend.name} ходит первым · бот напишет, когда твой ход`, 6000);
         return;
       }
-      const shared = await shareChessInvite(d.code);
+      const shared = await shareChessInvite(d.code, d.turnMs);
       this.showDuels();
       this._duelNote(shared ? 'Вызов отправлен · ждать не надо: бот напишет, когда твой ход' : 'ссылка на вызов скопирована', 6000);
     } catch (e) {
@@ -159,7 +170,7 @@ export class DuelsPart {
   showDuels() {
     this.section = this.showDuels;
     this._clear();
-    this._title('Дуэли', 'по очереди · на ход сутки');
+    this._title('Дуэли', 'по очереди · на ход от 10 минут до 3 дней');
     const cx = this.W / 2;
     const note = this.add.text(cx, 150, 'загружаю…', font(this.fz(this.fs(14)), 700, UI.textDim)).setOrigin(0.5, 0);
     this.items.push(note);
@@ -224,14 +235,18 @@ export class DuelsPart {
       this._rowHero(add, lx0 + 52, y + h - 2, h, d.opponent?.skin, 0.9);
       const nx = lx0 + 104;
       const room = (tall ? lx1 - 190 : lx1 - 360) - nx;
-      this._fit(add(this.add.text(nx, y + h / 2 - 2, d.opponent ? ellipsize(d.opponent.name, tall ? 13 : 20) : 'по ссылке',
-        font(this.fz(this.fs(15)), 800, UI.text)).setOrigin(0, 1)), room);
+      // Срок хода — плашкой справа от имени: «⏱ 10 мин»
+      const chip = add(this.add.text(0, y + h / 2 - 6, `⏱ ${turnTimeLabel(d.turnMs)}`,
+        font(this.fz(this.fs(11)), 800, '#ffe9c2')).setOrigin(0, 1).setPadding(8, 2, 8, 2).setBackgroundColor('#00000055'));
+      const name = this._fit(add(this.add.text(nx, y + h / 2 - 2, d.opponent ? ellipsize(d.opponent.name, tall ? 13 : 20) : 'по ссылке',
+        font(this.fz(this.fs(15)), 800, UI.text)).setOrigin(0, 1)), Math.max(60, room - chip.displayWidth - 12));
+      chip.setX(nx + name.displayWidth + 12);
       let line, color = UI.textDim;
       if (d.invite) line = 'вызов отправлен';
       else if (d.status === 'open' && !d.myTurn) line = 'ждём, кто примет ссылку';
       else if (d.myTurn) { line = `твой ход ${d.turn} · осталось ${leftText(d.deadline)}`; color = '#8ef0a0'; }
       else if (d.status === 'active') line = `ход соперника · у него ${leftText(d.deadline)}`;
-      else if (d.status === 'cancelled') line = 'отменена';
+      else if (d.status === 'cancelled') line = d.reason === 'noshow' ? 'отменена · первый ход не сделан вовремя' : 'отменена';
       else {
         const won = d.winner === d.me;
         line = d.winner === null ? 'ничья'
@@ -244,7 +259,7 @@ export class DuelsPart {
       const label = d.invite ? 'Позвать' : d.myTurn ? 'Ходить' : going ? 'Ждём' : 'Итог';
       const by = tall && going ? y + h / 2 - 26 : y + h / 2;
       const tap = d.invite
-        ? () => shareChessInvite(d.code).then((ok) => { if (!ok) this._duelNote('ссылка на вызов скопирована'); })
+        ? () => shareChessInvite(d.code, d.turnMs).then((ok) => { if (!ok) this._duelNote('ссылка на вызов скопирована'); })
         : () => this.openDuel(d.id);
       this._button(`duel-open-${d.id}`, bx, by, label, '', tap,
         { w: 160, h: tall && going ? 50 : 56, titleSize: 26, variant: d.myTurn ? 'primary' : 'normal' });
@@ -269,7 +284,9 @@ export class DuelsPart {
    * и дуэлям) — он ходит первым, бот ему напишет; с кем дуэль уже идёт —
    * «Открыть». По рейтингу — «Любой по силе» и до шести ближайших по
    * рейтингу (/api/duels/rivals): ходишь первым и сразу в бой.
-   * Тесты: showDuelPick('friends' | 'rating'), кнопки pick-<id>, pick-any.
+   * Под вкладками — срок хода (_turnTimeRow): касается всех вызовов отсюда.
+   * Тесты: showDuelPick('friends' | 'rating'), кнопки pick-<id>, pick-any,
+   * duel-time-<мс>.
    */
   showDuelPick(scope = this.pickScope ?? 'friends') {
     this.section = this.showDuelPick;
@@ -292,6 +309,8 @@ export class DuelsPart {
       this._inviteButton(cx, 300, Math.min(W - 64, 460));
       return;
     }
+    note.setY(PICK_TOP);
+    this._turnTimeRow(212);
     const load = scope === 'friends'
       ? Promise.all([fetchFriends(), fetchDuels()]).then(([f, d]) => ({ rows: f.friends.filter((r) => !r.me), duels: d?.items ?? [] }))
       : Promise.all([fetchRivals(), fetchDuels()]).then(([r, d]) => ({ rows: r.items, duels: d?.items ?? [], rating: r.rating }));
@@ -310,7 +329,7 @@ export class DuelsPart {
     const lw = Math.min(W - 48, 980);
     const lx0 = cx - lw / 2, lx1 = cx + lw / 2;
     const friends = scope === 'friends';
-    let y = 214;
+    let y = PICK_TOP;
     // Сверху: друзьям — позвать нового (карточка в любой чат), по рейтингу — подбор одним тапом
     if (friends) {
       this._button('pick-invite', cx, y + 40, '＋ Позвать нового друга', 'в любой чат · обоим по коробке',
@@ -362,11 +381,42 @@ export class DuelsPart {
     this._scrollable(y + rows.length * rowH + 20);
   }
 
+  /**
+   * «На ход: 10 мин · 1 час · 1 день · 3 дня» на «Кого вызвать»: подпись на
+   * y, кнопки ниже. Тап запоминает срок (net/duelTime.js) и перерисовывает
+   * только эту строку — список не грузится заново.
+   */
+  _turnTimeRow(y) {
+    const W = this.W, cx = W / 2;
+    const lw = Math.min(W - 48, 640);
+    const gap = 10;
+    const bw = Math.floor((lw - gap * (TURN_TIMES.length - 1)) / TURN_TIMES.length);
+    const objs = [];
+    const draw = () => {
+      for (const o of objs) o.destroy();
+      this.items = this.items.filter((o) => !objs.includes(o));
+      objs.length = 0;
+      const cur = savedTurnMs();
+      const cap = this.add.text(cx, y, '⏱ сколько на ход — у каждого', font(this.fz(this.fs(13)), 800, UI.accent)).setOrigin(0.5, 0);
+      this.items.push(cap);
+      objs.push(cap);
+      TURN_TIMES.forEach((ms, i) => {
+        const x = cx - lw / 2 + bw / 2 + i * (bw + gap);
+        this._button(`duel-time-${ms}`, x, y + 56, turnTimeLabel(ms), '', () => {
+          if (ms === savedTurnMs()) return;
+          saveTurnMs(ms);
+          draw();
+        }, { w: bw, h: 52, variant: ms === cur ? 'green' : 'normal', titleSize: 21, into: objs });
+      });
+    };
+    draw();
+  }
+
   /** Вызов соперника по рейтингу: ходишь первым — сразу в бой. */
   async _rivalDuel(r) {
     this._duelNote(`вызываю: ${r.name}…`);
     try {
-      const d = await createDuel({ opponent: r.id });
+      const d = await createDuel({ opponent: r.id, turnMs: savedTurnMs() });
       trackStep('invite');
       haptic('win');
       this.openDuel(d.id);

@@ -20,6 +20,8 @@ import { isCasualRoom, randomRoom, queueOf } from '../src/net/rooms.js';
 import { isCasualRoom as serverCasual } from '../server/lib/rooms.js';
 import { COMPAT as clientCompat, COMPAT_HEADER as clientCompatHeader } from '../src/net/compat.js';
 import { COMPAT as serverCompat, COMPAT_HEADER as serverCompatHeader } from '../server/lib/compat.js';
+import { TURN_TIMES as clientTurnTimes, DEFAULT_TURN_MS as clientTurnDefault } from '../src/net/duelTime.js';
+import { TURN_TIMES as serverTurnTimes, DEFAULT_TURN_MS as serverTurnDefault, parseTurnTime } from '../server/lib/duelTime.js';
 import { checker } from './browser.mjs';
 
 const { check, failures } = checker();
@@ -110,6 +112,17 @@ check('номер совместимости и заголовок одинак�
   check('сервер понимает режим так же, как клиент',
     codes.every((c) => isCasualRoom(c) === serverCasual(c)));
 }
+
+// --- сроки хода дуэли: игра предлагает ровно те, что примет сервер ---
+// (чужой срок сервер молча превратит в сутки — игрок выбрал бы одно, а играл другое)
+check('сроки хода дуэли одинаковы у клиента и сервера, по умолчанию — сутки',
+  clientTurnTimes.join() === serverTurnTimes.map((t) => t.ms).join() && clientTurnDefault === serverTurnDefault
+    && serverTurnDefault === 86_400_000, `${clientTurnTimes} | ${serverTurnTimes.map((t) => t.ms)}`);
+check('бот-игрок «думает» не дольше половины срока хода и не мгновенно; напоминание — до середины срока',
+  serverTurnTimes.every((t) => t.think[0] >= 1 && t.think[1] * 60_000 <= t.ms / 2 && t.remind < t.ms / 2));
+check('срок из инлайн-запроса бота: 10м, 1ч, 3d — да; 5м и мусор — нет',
+  parseTurnTime('10м') === 600_000 && parseTurnTime(' 1 ч') === 3600_000 && parseTurnTime('3d') === 3 * 86_400_000
+    && parseTurnTime('сутки') === 86_400_000 && parseTurnTime('5м') === null && parseTurnTime('привет') === null && parseTurnTime('') === null);
 
 // --- без рейтинга: коридор открыт сразу, разница в 900 не мешает ---
 {

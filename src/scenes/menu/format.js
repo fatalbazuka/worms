@@ -26,12 +26,16 @@ export function seenText(at) {
   return days > 30 ? 'в игре давно' : `в игре ${days} дн. назад`;
 }
 
-/** Сколько осталось на ход до deadline (мс): «23 ч», «40 мин». */
+/** Сколько осталось на ход до deadline (мс): «3 дн.», «23 ч», «40 мин». */
 export function leftText(deadline) {
   const ms = Math.max(0, (deadline ?? 0) - Date.now());
+  // Больше двух суток (срок «3 дня») — днями: «72 ч» читается хуже
+  if (ms > 2 * 86400_000) return `${Math.ceil(ms / 86400_000)} дн.`;
   // Вверх: только что начатый ход — «24 ч», как в сообщении бота
-  if (ms >= 3600_000) return `${Math.ceil(ms / 3600_000)} ч`;
-  return `${Math.max(1, Math.round(ms / 60_000))} мин`;
+  const min = Math.max(1, Math.round(ms / 60_000));
+  // «60 мин» — это уже час
+  if (ms >= 3600_000 || min >= 60) return `${Math.ceil(ms / 3600_000)} ч`;
+  return `${min} мин`;
 }
 
 /** Ник не длиннее n знаков: лишнее — многоточием («Константи…»). */

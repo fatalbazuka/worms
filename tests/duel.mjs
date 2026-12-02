@@ -16,7 +16,9 @@
  *   • партия не пустая: земля изрыта, здоровье убавилось;
  *   • ждущий видит ход соперника сам, без перезахода (опрос сервера);
  *   • правила 6: карта «Островки», старт на земле; первая гибель поднимает
- *     воду со следующего хода — у обоих одинаково (floodDeath).
+ *     воду со следующего хода — у обоих одинаково (floodDeath);
+ *   • срок хода: Аня выбрала «1 час» на «Кого вызвать» — вызов из топа друзей
+ *     уходит с ним, а реванш с экрана итога — с тем же сроком.
  *
  * Сервер и поддельный Telegram — в этом же процессе, на одном порту
  * (DUEL_PORT, по умолчанию любой свободный).
@@ -221,6 +223,15 @@ await A.evaluate(() => {
   m.topFrom = 'tab';
   m.showTop('rating', 'friends');
 });
+// Срок хода — «1 час» на «Кого вызвать»: запоминается и уходит со всеми вызовами
+await A.evaluate(() => window.__WORMS__.scene.getScene('Menu').showDuelPick('friends'));
+await A.waitForFunction(() => Boolean(window.__WORMS__.scene.getScene('Menu').buttonHandlers?.['duel-time-3600000']), null, { timeout: 15000 });
+await A.evaluate(() => window.__WORMS__.scene.getScene('Menu').buttonHandlers['duel-time-3600000']());
+await A.evaluate(() => {
+  const m = window.__WORMS__.scene.getScene('Menu');
+  m.topFrom = 'tab';
+  m.showTop('rating', 'friends');
+});
 // Друзья в списке — под публичным id (Telegram ID чужих наружу не уходит)
 const boryaBtn = `duel-${db.prepare("select pub_id from player where id = 'tg812'").get()?.pub_id}`;
 await A.waitForFunction((k) => Boolean(window.__WORMS__.scene.getScene('Menu').buttonHandlers?.[k]), boryaBtn, { timeout: 15000 });
@@ -229,6 +240,9 @@ await A.waitForFunction(() => window.__WORMS__.scene.getScene('Menu').section ==
   && /ходит первым/.test(window.__WORMS__.scene.getScene('Menu').duelNoteText?.text ?? ''), null, { timeout: 15000 });
 const duelId = db.prepare("select id from duel where p1 = 'tg812' and p2 = 'tg811' order by id desc").get()?.id;
 check('«Вызвать» у друга: дуэль создана, Боря ходит первым, Аня никого не ждёт (список дуэлей)', Number.isInteger(duelId), String(duelId));
+check('срок хода, выбранный на «Кого вызвать», запомнен и ушёл с вызовом из топа',
+  db.prepare('select turn_ms from duel where id = ?').get(duelId)?.turn_ms === 3600_000
+    && await A.evaluate(() => localStorage.getItem('worms.duelTime.v1')) === '3600000');
 const called = tgCalls.filter((c) => c.method === 'sendMessage' && c.params.chat_id === 812 && /на дуэль/.test(c.params.text));
 check('Боре бот пишет «Аня зовёт на дуэль — твой ход первый» с кнопкой в партию', called.length === 1
   && /Аня зовёт тебя на дуэль/.test(called[0].params.text)
@@ -511,6 +525,20 @@ const lastTurn = serverTurns.at(-1);
 check('«Пересмотреть ход»: последний ход показан заново, итог тот же',
   before.can && sawReplay && (lastTurn.kind !== 'move' || after === lastTurn.hash),
   JSON.stringify({ ...before, sawReplay, after, server: lastTurn.hash }));
+// --- реванш: Боря сдался, Аня с экрана итога зовёт снова — с тем же сроком ---
+{
+  if (app.duels.byId(duelId).status === 'active') await app.duels.resign({ id: 'tg812' }, duelId);
+  await pages[0]?.close();
+  pages[0] = await open(0, `?duel=${duelId}`);
+  const ok = await pages[0].waitForFunction(() => Boolean(window.__WORMS__.scene.getScene('Game')?.overHandlers?.rematch), null, { timeout: 120000 })
+    .then(() => true, () => false);
+  if (ok) await pages[0].evaluate(() => window.__WORMS__.scene.getScene('Game').overHandlers.rematch());
+  const re = async () => db.prepare("select * from duel where id != ? and status = 'active' and (p1 = 'tg811' or p2 = 'tg811')").get(duelId);
+  for (let i = 0; i < 40 && ok && !(await re()); i++) await pages[0].waitForTimeout(250);
+  const r = await re();
+  check('реванш с экрана итога: новая дуэль с тем же соперником и тем же сроком хода (1 час)',
+    ok && r && r.turn_ms === 3600_000 && [r.p1, r.p2].includes('tg812'), JSON.stringify(r && { p1: r.p1, p2: r.p2, turn_ms: r.turn_ms }));
+}
 check('ни расхождений, ни ошибок в консоли', diverged.length === 0 && errors.length === 0, [...diverged, ...errors].slice(0, 5).join(' | '));
 console.log(`  ходов в дуэли: ${turns}`);
 

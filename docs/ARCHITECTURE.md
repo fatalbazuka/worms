@@ -98,6 +98,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | net/sessionStore.js | запись живой партии на устройстве (`worms.session.v1`) — для возврата после перезапуска |
 | net/transport.js, supabase.js, connect.js | транспорт (Supabase Realtime или подставной из тестов) и выбор канала для партии и лобби |
 | net/duel.js + duelRecord.js + duelStore.js | дуэль по переписке: запись хода ({k:'track'} или шаги с прореживанием), повтор хода соперника, очередь отправки |
+| net/duelTime.js | срок хода дуэли на выбор (10 мин, 1 час, 1 день, 3 дня), подписи и последний выбор (worms.duelTime.v1); список — как в server/lib/duelTime.js |
 | net/lobby.js, matchmaker.js, rooms.js, invite.js | лобби и столы, подбор по рейтингу, коды комнат и режим боя, приглашение в дуэль |
 | net/compat.js, platform/update.js | номер совместимости боя (заголовок API, hello/hi живого боя; то же число — server/lib/compat.js) и перезапуск игры, когда вышла новая версия |
 | net/server.js | клиент API игры (`/api/*`) |
@@ -129,7 +130,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | db.mjs | схема SQLite и миграции (`MIGRATIONS`, только дописывать) |
 | players.mjs | игроки: из Telegram, по почте, по логину |
 | matches.mjs, lib/elo.js | итог сетевого боя и Эло |
-| duels.mjs | дуэли по переписке: ходы, сроки, бот-соперник |
+| duels.mjs, lib/duelTime.js | дуэли по переписке: ходы, сроки (срок хода — у дуэли, turn_ms), напоминания, бот-соперник |
 | tournaments.mjs, weekly.mjs | турниры (сетка на выбывание), «Турнир недели» |
 | seasons.mjs, social.mjs, friends.mjs | сезоны, лиги и лента, друзья и вызовы |
 | shop.mjs, promo.mjs, saves.mjs, media.mjs | магазин за звёзды, промокоды, прогресс, картинки для сторис |

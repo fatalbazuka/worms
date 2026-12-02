@@ -20,6 +20,7 @@ import { FIRST_CLEAR_COINS, TASK_BY_ID } from '../../core/daily.js';
 import { battleXp } from '../../core/levels.js';
 import { ascentMatch, challengeMatch, rookieMatch } from '../../core/match.js';
 import { inviteToChess } from '../../net/invite.js';
+import { turnTimeLabel } from '../../net/duelTime.js';
 import { isCasualRoom, isTournamentRoom } from '../../net/rooms.js';
 import { createDuel, loggedIn, track, trackStep } from '../../net/server.js';
 import { claimChapterBoxes, markAscentDone } from '../../platform/ascent.js';
@@ -229,7 +230,8 @@ export const Result = {
     this._achBattleEnd(winner);
     this._achResult();
 
-    // Дуэль: реванш — новая дуэль с тем же соперником, или к списку дуэлей
+    // Дуэль: реванш — новая дуэль с тем же соперником и тем же сроком хода
+    // (на кнопке: «Реванш · 10 мин»), или к списку дуэлей
     if (duel) {
       for (const o of this.duelUi ?? []) o.destroy();
       this.duelUi = null;
@@ -237,9 +239,10 @@ export const Result = {
       this._duelSub = sub;
       sub.setText(this._duelRatingText());
       const foe = this.net.opponent;
-      this.gameOverUi.push(this._overButton(-140, 'Реванш', () => {
+      const turnMs = this.net.duel?.turnMs;
+      this.gameOverUi.push(this._overButton(-140, `Реванш · ${turnTimeLabel(turnMs)}`, () => {
         sub.setText('создаю дуэль…');
-        createDuel({ opponent: foe.id }).then((d) => {
+        createDuel({ opponent: foe.id, turnMs }).then((d) => {
           // С ним уже идёт другая дуэль — она в списке
           if (d.existing) { this.toMenu('duels'); return; }
           this.registry.set('duel', { ...d, turns: [] });
@@ -375,8 +378,11 @@ export const Result = {
   _overButton(dx, label, onTap, key = null, dy = 0) {
     const w = 250, h = 76;
     const x = CFG.VIEW_W / 2 + dx, y = CFG.VIEW_H / 2 + 118 + dy;
-    // Центры кнопок наружу — тестам, чтобы не считать раскладку у себя
-    if (key) (this.overButtons ??= {})[key] = { x, y };
+    // Центры кнопок и их действия наружу — тестам, чтобы не считать раскладку у себя
+    if (key) {
+      (this.overButtons ??= {})[key] = { x, y };
+      (this.overHandlers ??= {})[key] = onTap;
+    }
     // Главная кнопка — красная, вторая — спокойная: у каждой своя текстура
     const variant = dx < 0 ? 'primary' : 'normal';
     ensureButton(this, `ui-over-${w}x${h}-${variant}`, w, h, variant);

@@ -43,7 +43,8 @@
  *
  * Глубокие ссылки (один раз за запуск, флаги в registry *LinkUsed):
  * ?tour=ID|list — турниры; ?rival=ID — вызов «обидчика» на дуэль; ?top=1 —
- * рейтинг, ?top=friends — топ друзей; ?duel=ID — сразу в дуэль; код дуэли
+ * рейтинг, ?top=friends — топ друзей; ?duel=ID — сразу в дуэль; ?duels=1 —
+ * список дуэлей (бот: «дуэль отменена»); код дуэли
  * из startapp Telegram — принять вызов; startapp=party_КОД или ?party=КОД —
  * в комнату «Лобби» (joinParty). Шлёт их бот (server/: сообщения
  * про сезон, обгон друга, «твой ход», карточка вызова).
@@ -192,6 +193,10 @@ export default class MenuScene extends Phaser.Scene {
       // Кнопка из сообщения бота «друг тебя обогнал» — сразу к топу друзей
       this.registry.set('topLinkUsed', true);
       this.time.delayedCall(300, () => this._openRating('friends'));
+    } else if (params.get('duels') === '1' && !this.registry.get('duelLinkUsed')) {
+      // «⚔️ Дуэли» из сообщения бота «дуэль отменена» — к списку дуэлей
+      this.registry.set('duelLinkUsed', true);
+      this.time.delayedCall(300, () => { this.duelsFrom = 'tab'; this.showDuels(); });
     } else if (/^\d+$/.test(params.get('duel') ?? '') && !this.registry.get('duelLinkUsed')) {
       // Кнопка «⚔️ Ходить» из сообщения бота — сразу в дуэль
       this.registry.set('duelLinkUsed', true);

@@ -6,7 +6,7 @@
  */
 
 /**
- * Описание бота. long — экран до «Старт» (до 512 знаков), short — профиль
+ * Описание бота. long — экран до «Старт» (до 512 знаков: сейчас ~430/460), short — профиль
  * бота и превью ссылки (до 120). '' — по умолчанию (русский), en — английский.
  * «18 видов оружия» отстало от игры (в src/weapons их больше) — это
  * продуктовый текст, правится вместе с витриной (docs/store).
@@ -17,7 +17,7 @@ export const DESCRIPTIONS = {
     long: '💥 Smiles — пошаговая артиллерия со смайликами прямо в Telegram.\n\n'
       + '🏰 Бои на высокой башне: цепляйся тросом, стреляй рогаткой, роняй врагов с этажей.\n'
       + '🎯 18 видов оружия: сплит-ракета, бумеранг, самонаводка, святая граната — и ящики с редкостью.\n'
-      + '🤝 Онлайн-дуэли, турниры, таблица дня. Вызови друга из любого чата.\n'
+      + '🤝 Онлайн-дуэли (на ход от 10 минут до 3 дней), турниры, таблица дня. Вызови друга из любого чата.\n'
       + '🎁 Задания каждый день, серия, скины и кампания с боссами.\n\n'
       + 'Жми «Старт» — и в бой!',
   },
@@ -26,7 +26,7 @@ export const DESCRIPTIONS = {
     long: '💥 Smiles — turn-based smiley artillery right in Telegram.\n\n'
       + '🏰 Battle on a tall tower: swing on a rope, shoot with a slingshot, knock enemies off the floors.\n'
       + '🎯 18 weapons: split rocket, boomerang, homing missile, holy grenade — plus crates with rarity.\n'
-      + '🤝 Online duels, tournaments, a daily leaderboard. Challenge a friend from any chat.\n'
+      + '🤝 Online duels (10 minutes to 3 days per move), tournaments, a daily leaderboard. Challenge a friend from any chat.\n'
       + '🎁 Daily tasks, streaks, skins and a campaign with bosses.\n\n'
       + 'Tap «Start» and fight!',
   },

@@ -1,40 +1,50 @@
 import { loggedIn, createDuel, prepareDuelChallenge } from './server.js';
 import { copyText } from './transport.js';
 import { inTelegram, shareMessage, shareLink, duelLink, partyLink } from '../platform/telegram.js';
+import { savedTurnMs, turnTimeLabel } from './duelTime.js';
 
 /**
  * Одно приглашение на всё: шахматная партия. Позвал — и ушёл: друг
  * открывает карточку когда угодно и ходит первым, бот пишет «твой ход».
  * Новичку по такой ссылке — коробка, как по реферальной (server/shop.mjs).
  *
- * Экспорты: CHESS_SHARE_TEXT (ключ перевода в src/i18n/en.js — ни символа не
- * менять), shareChessInvite (MenuScene), inviteToChess (GameScene),
- * shareParty — позвать в «Лобби» (menu/party.js, GameScene).
+ * Срок хода (net/duelTime.js) — в тексте ссылки; карточку Telegram пишет
+ * сервер по сроку самой дуэли (server/bot/inline.mjs).
+ *
+ * Экспорты: chessShareText(turnMs) (собирает ключ перевода src/i18n/en.js
+ * «Зову на дуэль в Smiles ⚔️ Ходим по очереди, на ход — {0}. Твой ход
+ * первый» — ни символа не менять без словаря), shareChessInvite (MenuScene),
+ * inviteToChess (GameScene), shareParty — позвать в «Лобби» (menu/party.js,
+ * GameScene).
  */
-export const CHESS_SHARE_TEXT = 'Зову на дуэль в Smiles ⚔️ Ходим по очереди, когда удобно — твой ход первый';
+export const chessShareText = (turnMs) => `Зову на дуэль в Smiles ⚔️ Ходим по очереди, на ход — ${turnTimeLabel(turnMs)}. Твой ход первый`;
 
-/** Отправить вызов-ссылку: карточкой в Telegram, иначе ссылкой, иначе в буфер. @returns {Promise<boolean>} */
-export async function shareChessInvite(code) {
+/**
+ * Отправить вызов-ссылку: карточкой в Telegram, иначе ссылкой, иначе в буфер.
+ * turnMs — срок хода этой дуэли (для текста ссылки).
+ * @returns {Promise<boolean>}
+ */
+export async function shareChessInvite(code, turnMs) {
   const link = duelLink(code);
   if (inTelegram()) {
     const id = await prepareDuelChallenge(code, link);
     if (shareMessage(id)) return true;
   }
-  if (shareLink(link, CHESS_SHARE_TEXT)) return true;
+  if (shareLink(link, chessShareText(turnMs))) return true;
   copyText(link);
   return false;
 }
 
 /**
- * Позвать на шахматную партию: незанятый вызов (у игрока он один) и
- * карточка в выбор чата. Без входа партии нет — вернёт null; отказ сервера
+ * Позвать на шахматную партию: незанятый вызов (у игрока он один на срок;
+ * срок — последний выбранный) и карточка в выбор чата. Без входа партии нет — вернёт null; отказ сервера
  * (createDuel) — исключением ApiError.
  * @returns {Promise<{duel: object, shared: boolean} | null>}
  */
 export async function inviteToChess() {
   if (!loggedIn()) return null;
-  const duel = await createDuel({ link: true, theyFirst: true });
-  const shared = await shareChessInvite(duel.code);
+  const duel = await createDuel({ link: true, theyFirst: true, turnMs: savedTurnMs() });
+  const shared = await shareChessInvite(duel.code, duel.turnMs);
   return { duel, shared };
 }
 

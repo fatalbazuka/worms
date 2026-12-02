@@ -54,7 +54,8 @@
  *     beginCharge/releaseCharge, adjustAim, slingHint/cancelHint/hookHint,
  *     waitingPeer, moveInput, mouseFire, sling, slingAim, aimAnywhere,
  *     tactics, hooksLeft, hookPerTurn, loadout/loadoutIdx, coach;
- *   • тесты и tools/* — overButtons {ключ: {x, y}} (_overButton), waitUi,
+ *   • тесты и tools/* — overButtons {ключ: {x, y}} и overHandlers {ключ: действие}
+ *     (_overButton), waitUi,
  *     duelUi, rewatchBtn, skipBtn, netStatusText, xpGain, achGot,
  *     gameOverUi, onShot (крючок теста: выстрел зовёт this.onShot?.(cmd)),
  *     _impact (tools/record_promo.mjs и tools/ads/* подменяют на

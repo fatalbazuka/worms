@@ -172,6 +172,7 @@ export const Setup = {
    */
   _initState() {
     this.overButtons = null;
+    this.overHandlers = null;
     // Phaser на рестарте уничтожает все объекты сцены — ссылка на прошлую
     // полоску шагов (walkGfx) вела бы на мёртвый объект, и полоска пропадала
     this.walkGfx = null;

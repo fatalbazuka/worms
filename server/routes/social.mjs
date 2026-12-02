@@ -39,16 +39,18 @@ export function socialRoutes({ auth, limits, friends, duels, bot }) {
       const { room, duel, link } = await readJson(req);
       // Комната башни с другом или своя дуэль-вызов, ссылка — на неё же
       const code = String(duel ?? room ?? '').toUpperCase();
+      let turnMs = null;
       if (duel != null) {
         const d = duels.byCode(code);
         if (!d || d.p1 !== me.id || d.status !== 'open') throw new HttpError(400, 'не та дуэль');
+        turnMs = d.turn_ms;                  // карточка пишет «на ход …» этой дуэли
       } else if (!isTowerCode(code)) throw new HttpError(400, 'не та комната');
       const param = duel != null ? `duel_${code}` : code;
       const url = String(link ?? '');
       if (!/^https:\/\/t\.me\/[\w/]+\?startapp=[A-Za-z0-9_-]+$/.test(url) || !url.endsWith(`startapp=${param}`)) {
         throw new HttpError(400, 'не та ссылка');
       }
-      const id = await bot.prepareChallenge(me, code, url, { duel: duel != null });
+      const id = await bot.prepareChallenge(me, code, url, { duel: duel != null, turnMs });
       if (!id) throw new HttpError(503, 'карточка сейчас недоступна');
       return { id };
     } },

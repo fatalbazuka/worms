@@ -30,7 +30,7 @@
  *   event        статистика (open, battle, step) по дням; daily_tower — «Башня дня»
  *   save_kv      player_id*+key* — прогресс игры строкой JSON (server/saves.mjs)
  *   promo, promo_use (code*, player_id*) — промокоды
- *   duel, duel_turn (duel_id*, n*) — дуэли по переписке (server/duels.mjs)
+ *   duel, duel_turn (duel_id*, n*) — дуэли по переписке (server/duels.mjs); duel.turn_ms — срок хода
  *   client_report мониторинг: ошибки игры, рассинхрон, жалобы, ошибки сервера (server/reports.mjs)
  *   friend_ping  журнал сообщений бота с лимитами: kind overtake|duel|duel_turn|rival
  *   room_owner   кто позвал в комнату башни (server/bot/rooms.mjs)
@@ -493,6 +493,11 @@ const MIGRATIONS = [
   `
   alter table duel add column loss integer;
   alter table match add column loss integer;
+  `,
+  // 29: срок хода дуэли, мс (server/lib/duelTime.js: 10 минут, 1 час, 1 день,
+  // 3 дня — выбирает вызвавший). null — дуэль до этого шага: 1 день, как было
+  `
+  alter table duel add column turn_ms integer;
   `,
 ];
 

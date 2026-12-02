@@ -535,6 +535,16 @@ check('«твой ход» бот не пишет', !calls('sendMessage').some((
   await hook({ update_id: 9002, inline_query: { id: 'iq2', from: { id: 555, first_name: 'Вася', language_code: 'ru' }, query: 'а' } });
   const again = calls('answerInlineQuery').at(-1)?.params?.results?.[0]?.reply_markup?.inline_keyboard?.[0]?.[0]?.url ?? '';
   check('инлайн: повторный запрос — тот же вызов', again === duel, again);
+  // Срок хода — после имени бота: «@бот 1ч» — свой вызов на час, карточка о нём пишет
+  await hook({ update_id: 9003, inline_query: { id: 'iq3', from: { id: 555, first_name: 'Вася', language_code: 'ru' }, query: '1ч' } });
+  const hour = calls('answerInlineQuery').at(-1)?.params?.results?.[0];
+  const hourCode = /startapp=duel_([A-Z2-9]{6})$/.exec(hour?.reply_markup?.inline_keyboard?.[0]?.[0]?.url ?? '')?.[1];
+  check('инлайн «@бот 1ч»: отдельный вызов со сроком 1 час, в карточке «на ход 1 час»; без срока — сутки',
+    hourCode && hourCode !== code && /на ход 1 час/.test(hour.input_message_content.message_text)
+      && /на ход 24 часа/.test(a.results[0].input_message_content.message_text)
+      && db.prepare('select turn_ms from duel where code = ?').get(hourCode)?.turn_ms === 3600_000
+      && db.prepare('select turn_ms from duel where code = ?').get(code)?.turn_ms === 86_400_000,
+    hour?.input_message_content?.message_text);
   check('при запуске: вебхук принимает инлайн-запросы',
     calls('setWebhook').at(-1)?.params.allowed_updates?.includes('inline_query'));
 }
@@ -980,6 +990,71 @@ check('«твой ход» бот не пишет', !calls('sendMessage').some((
   await call('POST', `/api/duels/${d2.id}/turn`, turn(1), A.token);
   check('после /mute «твой ход» не приходит', msgsTo(7002).length === toBmuted);
 
+  // Срок хода на выбор (10 минут, 1 час, 1 день, 3 дня): хранится у дуэли, по нему —
+  // сроки, напоминание и пропуск; старый клиент (без поля) и чужое число — сутки
+  {
+    const P = await login(7011, 'Быстрый'), Q = await login(7012, 'Шустрый'), S = await login(7013, 'Соня'), Z = await login(7014, 'Засоня');
+    const quick = (await call('POST', '/api/duels', { opponent: Q.player.publicId, turnMs: 600_000 }, P.token)).data.duel;
+    const row = ddb.prepare('select turn_ms, deadline from duel where id = ?').get(quick.id);
+    const old = (await call('POST', '/api/duels', { opponent: S.player.publicId }, P.token)).data.duel;
+    const odd = (await call('POST', '/api/duels', { link: true, theyFirst: true, turnMs: 12345 }, P.token)).data.duel;
+    const listQ = (await call('GET', '/api/duels', null, Q.token)).data.items.find((x) => x.id === quick.id);
+    check('срок хода хранится у дуэли и виден обоим; запрос без срока (старый клиент) и с чужим числом — сутки',
+      quick.turnMs === 600_000 && row.turn_ms === 600_000 && row.deadline === clock + 600_000 && listQ?.turnMs === 600_000
+        && old.turnMs === 86_400_000 && old.deadline === clock + 86_400_000 && odd.turnMs === 86_400_000,
+      JSON.stringify({ quick: quick.turnMs, row, old: old.turnMs, odd: odd.turnMs }));
+    // Старая дуэль (до миграции, turn_ms null) — сутки
+    ddb.prepare('update duel set turn_ms = null where id = ?').run(old.id);
+    check('дуэль без срока в базе (до миграции) — сутки',
+      (await call('GET', `/api/duels/${old.id}`, null, P.token)).data.duel.turnMs === 86_400_000);
+    await call('POST', `/api/duels/${old.id}/resign`, null, P.token);
+    await call('POST', `/api/duels/${odd.id}/resign`, null, P.token);
+    // Короткий срок: оба сходили; Быстрый молчит — за 3 минуты напоминание, через 10 — пропуск
+    const toQ0 = msgsTo(7012).length;
+    await call('POST', `/api/duels/${quick.id}/turn`, turn(1), P.token);
+    const qMsg = msgsTo(7012).slice(toQ0).map((m) => m.params.text).join(' | ');
+    await call('POST', `/api/duels/${quick.id}/turn`, turn(2), Q.token);
+    const dl = ddb.prepare('select deadline from duel where id = ?').get(quick.id).deadline;
+    clock += 7 * 60_000 + 30_000;
+    const r1 = await dapp.duels.tick();
+    const remindP = msgsTo(7011).at(-1)?.params.text ?? '';
+    clock += 3 * 60_000;
+    const r2 = await dapp.duels.tick();
+    const qd = (await call('GET', `/api/duels/${quick.id}`, null, Q.token)).data.duel;
+    check('10 минут на ход: срок следующего хода — 10 минут, напоминание за 3 минуты, потом пропуск и очередь сопернику на те же 10 минут',
+      /на ход 10 минут/.test(qMsg) && dl === clock - 3 * 60_000 - 7 * 60_000 - 30_000 + 600_000
+        && r1.reminded >= 1 && /Осталось 3 минуты на ход против Шустрый/.test(remindP) && r2.skipped >= 1
+        && qd.turn === 4 && qd.myTurn === true && qd.turns.at(-1).kind === 'skip' && qd.deadline === clock + 600_000,
+      `${qMsg.split('\n')[0]} ${JSON.stringify(r1)} ${remindP.split('\n')[0]} ${JSON.stringify(r2)} ${qd.turn}`);
+    await call('POST', `/api/duels/${quick.id}/resign`, null, P.token);
+    // Короткий срок, а вызванный так и не начал: вызов отменяется — без рейтинга и без поражения
+    const rZ0 = ddb.prepare('select rating, wins, losses from player where id = ?').get(Z.player.id);
+    const toZ0 = msgsTo(7014).length;
+    const nap = (await call('POST', '/api/duels', { opponent: Z.player.publicId, theyFirst: true, turnMs: 3600_000 }, P.token)).data.duel;
+    await new Promise((res) => setTimeout(res, 100));              // «зовёт на дуэль» уходит без ожидания
+    const invite = msgsTo(7014).slice(toZ0).map((m) => m.params.text).join(' | ');
+    clock += 3600_000 + 1000;
+    const r3 = await dapp.duels.tick();
+    const nd = (await call('GET', `/api/duels/${nap.id}`, null, P.token)).data.duel;
+    const rZ1 = ddb.prepare('select rating, wins, losses from player where id = ?').get(Z.player.id);
+    const toP = msgsTo(7011).at(-1)?.params ?? {};
+    check('1 час на ход, вызванный не начал: дуэль отменена (noshow), рейтинг и счёт не тронуты, обоим сообщение',
+      /на ход 1 час/.test(invite) && /вызов отменится/.test(invite) && r3.cancelled === 1
+        && nd.status === 'cancelled' && nd.reason === 'noshow' && nd.delta === null
+        && JSON.stringify(rZ0) === JSON.stringify(rZ1) && /Засоня не успел сделать первый ход/.test(toP.text ?? '')
+        && toP.reply_markup?.inline_keyboard?.[0]?.[0]?.web_app?.url.endsWith('?duels=1')
+        && /отменена/.test(msgsTo(7014).at(-1)?.params.text ?? ''),
+      `${invite.split('\n')[1]} ${JSON.stringify(r3)} ${nd.status}/${nd.reason} ${toP.text}`);
+    // На сутки — как было: не начавший получает обычный пропуск, а не отмену
+    const day = (await call('POST', '/api/duels', { opponent: Z.player.publicId, theyFirst: true }, P.token)).data.duel;
+    clock += 86_400_000 + 1000;
+    const r4 = await dapp.duels.tick();
+    const dayRow = ddb.prepare('select status, turn, skips1 from duel where id = ?').get(day.id);
+    check('на сутки не начавший — обычный пропуск хода, не отмена',
+      r4.cancelled === 0 && dayRow.status === 'active' && dayRow.turn === 2 && dayRow.skips1 === 1, `${JSON.stringify(r4)} ${JSON.stringify(dayRow)}`);
+    await call('POST', `/api/duels/${day.id}/resign`, null, P.token);
+  }
+
   // Не больше пяти идущих дуэлей у игрока
   const made = [];
   for (let i = 0; i < 6; i++) made.push((await call('POST', '/api/duels', { link: true }, A.token)).status);
@@ -1124,10 +1199,16 @@ check('«твой ход» бот не пишет', !calls('sendMessage').some((
       && bt.status === 200 && bt.data.duel.turn === 3 && bt.data.duel.myTurn === true && row?.player_id === duel.p2,
     `${t1.status} ${early.myTurn} ${earlyBot.status} ${pinged.length} ${JSON.stringify(ready.botTurn)} ${bt.status}`);
   // «⚔️ ДУЭЛЬ»: соперник по силе одним тапом — живых нет, значит бот; ходит нажавший
-  const rnd = await call('POST', '/api/duels', { random: true }, H.token);
+  const rnd = await call('POST', '/api/duels', { random: true, turnMs: 600_000 }, H.token);
   check('«⚔️ ДУЭЛЬ»: соперник по силе одним тапом (бот, если живых нет), ходит нажавший',
     rnd.status === 200 && rnd.data.duel.myTurn === true && bots.some((b) => b.pub_id === rnd.data.duel.opponent?.id),
     `${rnd.status} ${JSON.stringify(rnd.data?.duel?.opponent)}`);
+  // Бот «думает» по сроку: на 10 минут — минуты, не 10–20 минут, как на сутки
+  await call('POST', `/api/duels/${rnd.data.duel.id}/turn`, turn(1), H.token);
+  const quickBot = sdb.prepare('select bot_due, deadline, turn_ms from duel where id = ?').get(rnd.data.duel.id);
+  check('дуэль с ботом на 10 минут: бот отвечает за 1–4 минуты, его срок — те же 10 минут',
+    quickBot.turn_ms === 600_000 && quickBot.bot_due >= clock + 60_000 && quickBot.bot_due <= clock + 4 * 60_000
+      && quickBot.deadline === quickBot.bot_due + 600_000, JSON.stringify({ ...quickBot, clock }));
   // Слоты: с ботами у человека не больше 2 дуэлей, и они не мешают вызвать друга
   const F = (await call('POST', '/api/telegram', { initData: await signInitData({
     query_id: 'q', user: { id: 9102, first_name: 'Друг' }, auth_date: String(Math.floor(clock / 1000)) }, BOT) })).data;
