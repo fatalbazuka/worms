@@ -23,6 +23,10 @@
  *    натяжение) и «с любого места» (scene.aimAnywhere: повёл пальцем по
  *    полю в свой ход — рычаг вырастает под пальцем, hud.padFloat).
  *
+ * Тап в полёте (сплит-ракета, граната, овца — scene.canSplit/trySplit):
+ * только короткий тап, как у троса — нажал и отпустил без сдвига, быстрее
+ * TAP_TIME; палец, который ведёт камеру, снаряд не трогает.
+ *
  * Крюк (где scene.hookPerTurn > 0): касание поля без движения, короче
  * TAP_TIME, — трос в эту точку (scene.tryHook). Пока палец прижат, виден
  * пунктир до точки зацепа; повёл пальцем — это уже протяжка камеры.
@@ -92,8 +96,11 @@ export class AimController {
     // Жест ведёт этот палец: движения и отпускание других (стик, кнопки)
     // его не трогают — см. onMove/onUp
     this.pointerId = pointer.id;
-    // Своя сплит-ракета в полёте: тап по полю делит её
-    if (this.scene.trySplit?.()) return;
+    // Свой снаряд с тапом в полёте (сплит, граната, овца…): срабатывает от
+    // КОРОТКОГО тапа — нажал и отпустил без сдвига (onUp). Повёл пальцем —
+    // это камера, снаряд летит дальше
+    this.splitTap = this.scene.canSplit?.()
+      ? { x: pointer.x, y: pointer.y, at: performance.now(), id: pointer.id } : null;
     if (this.desktop) { this._mouseDown(pointer); return; }
 
     const w = this.worm;
@@ -167,6 +174,8 @@ export class AimController {
   }
 
   onMove(pointer) {
+    if (this.splitTap && pointer.id === this.splitTap.id
+      && Math.hypot(pointer.x - this.splitTap.x, pointer.y - this.splitTap.y) >= CFG.TAP_MOVE) this.splitTap = null;
     if (this.desktop && this.mode !== 'pan') this.aimAtPointer(pointer);
     if (!this.mode || !pointer.isDown) return;
     if (!this._ownPointer(pointer)) return;
@@ -281,6 +290,13 @@ export class AimController {
   onUp(pointer) {
     if (!this._ownPointer(pointer)) return;
     this.pointerId = null;
+    const st = this.splitTap;
+    this.splitTap = null;
+    if (st && st.id === pointer.id && performance.now() - st.at < CFG.TAP_TIME && this.scene.trySplit?.()) {
+      this.scene.rig.panEnd();
+      this.mode = null; this.tap = null; this.anyStart = false;
+      return;
+    }
     this.scene.rig.panEnd();
     this.anyStart = false;
     // Палец не двигался и не задержался — это тап: трос в сторону точки.

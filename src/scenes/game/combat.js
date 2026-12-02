@@ -349,11 +349,19 @@ export const Combat = {
     if (owner && w.team !== owner.team) this._impact(w.x, w.centerY, dmg, 1);
   },
 
-  /** Тап в полёте: своя сплит-ракета делится. @returns {boolean} поймали ли тап */
+  /** Свой снаряд, который откликается на тап в полёте, или null. */
+  _tapProjectile() {
+    if (this.replaying || this.isBotTurn() || !this.isLocalTeam(this.turn.currentTeam)) return null;
+    return this.projectiles.find((x) => x.alive && (x.weapon.projectile.split || x.weapon.projectile.tapBoom)
+      && x.owner === this.turn.activeWorm) ?? null;
+  },
+
+  /** Есть ли что тапнуть в полёте (AimController ждёт короткого тапа). */
+  canSplit() { return Boolean(this._tapProjectile()); },
+
+  /** Тап в полёте: своя сплит-ракета делится, граната рвётся. @returns {boolean} поймали ли тап */
   trySplit() {
-    if (this.replaying || this.isBotTurn() || !this.isLocalTeam(this.turn.currentTeam)) return false;
-    const p = this.projectiles.find((x) => x.alive && (x.weapon.projectile.split || x.weapon.projectile.tapBoom)
-      && x.owner === this.turn.activeWorm);
+    const p = this._tapProjectile();
     if (!p) return false;
     const t = p.age;
     if (!p.split()) return false;

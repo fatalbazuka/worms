@@ -49,7 +49,7 @@
  *     skinFor, cosmeticsFor, setGravityMul, myTeamIndex, turnRng; blastMul
  *     ставит Projectile.detonate, barrelsPending — Props;
  *   • ui/* и ai/Bot.js — canAct, canPlayerAct, canHook, hookAnchor,
- *     tryHook, trySplit, digIn, focusCamera, shareInvite, toMenu,
+ *     tryHook, canSplit, trySplit, digIn, focusCamera, shareInvite, toMenu,
  *     beginCharge/releaseCharge, adjustAim, slingHint/cancelHint/hookHint,
  *     waitingPeer, moveInput, mouseFire, sling, slingAim, aimAnywhere,
  *     tactics, hooksLeft, hookPerTurn, loadout/loadoutIdx, coach;

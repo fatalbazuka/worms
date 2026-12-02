@@ -118,7 +118,7 @@ const MAGNET_FIELD = new Weapon({
   color: 0xff5a6e,
   projectile: {
     radius: 8, gravityScale: 0, windScale: 0, fuse: 1.6, trail: false,
-    field: { radius: 170, speed: 330, stiff: 5, grip: 9, lift: 22, mineSpeed: 150 },
+    field: { radius: 220, speed: 480, stiff: 7, grip: 12, lift: 22, mineSpeed: 220 },
   },
   explosion: MAGNET_ZAP,
 });
