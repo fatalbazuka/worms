@@ -404,8 +404,8 @@ const fb = await page.evaluate(() => {
   const s = window.__WORMS__.scene.getScene('Game');
   return { fallback: Boolean(s.match.fallback), shape: s.shape.id, bot: s.match.teams[1].control, net: Boolean(s.net) };
 });
-check('«Сразу с ботом» — башня против бота, без сети и рейтинга',
-  fb.fallback && fb.shape === 'tower' && fb.bot === 'bot' && !fb.net, JSON.stringify(fb));
+check('«Сразу с ботом» — «Островки» против бота, без сети и рейтинга',
+  fb.fallback && fb.shape === 'islands' && fb.bot === 'bot' && !fb.net, JSON.stringify(fb));
 
 // --- рогатка не стреляет, когда хотели двинуть камеру ---
 // События подаются прямо в обработчик: через CDP касание идёт сотни
