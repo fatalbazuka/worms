@@ -64,6 +64,14 @@
  * же ИИ, что в бою с ботом, и шлёт POST /api/duels/:id/botturn. Пропал ход
  * бота — значит, человек не открыл дуэль: пропуск боту не засчитывается.
  *
+ * Вызов из группы (server/groups.mjs, миграция 30): ссылка «позвал и ушёл»
+ * с chat_id — create({chatId}). Принять её может не автор и не бот-игрок
+ * (join; кто в чате — проверяет groups.checkJoin до join). Свой незанятый
+ * вызов — свой в каждом чате и отдельно от инлайн-карточки. Модуль групп
+ * узнаёт о дуэлях хуками: onJoined(d) — вызов приняли, onEnd(d) — дуэль
+ * окончена или отменена (после транзакции); groupView(d, meId) — поле
+ * group в view (чат, место в таблице чата).
+ *
  * Подводные камни: moverOf — по чётности хода, а не по полю; record() и
  * tick() пишут ход и очередь одной транзакцией (tx не вкладывается);
  * onRated в tick() зовётся внутри транзакции, в record()/resign() — после.
@@ -104,7 +112,8 @@ const FINISHED_SHOWN = 7 * 86400_000;       // доигранные видны �
  * @param {(rated: object) => void} [o.onRated] бой на рейтинг засчитан: друзья, лента, лиги (createApp)
  * @param {(playerId: string, text: string, opts?: object) => Promise<any>} o.notify сообщение от бота
  */
-export function createDuels({ db, players, analytics, notify, onRated = () => {}, now = () => Date.now(), log = console }) {
+export function createDuels({ db, players, analytics, notify, onRated = () => {}, now = () => Date.now(), log = console,
+  onJoined = () => {}, onEnd = () => {}, groupView = () => null }) {
   const q = {
     byId: db.prepare('select * from duel where id = ?'),
     byCode: db.prepare('select * from duel where code = ?'),
@@ -141,8 +150,11 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
                            updated_at = ? where id = ?`),
     // Незанятый вызов-ссылка — свой на каждый срок: карточка уже ушла в чаты
     // с «на ход 10 минут», менять ей срок нельзя
+    // и свой в каждом чате (chat_id; 0 — не из группы: инлайн, кнопка в игре)
     openInvite: db.prepare(`select * from duel where p1 = ? and p2 is null and status = 'open' and turn = 1
-                              and created_at > ? and coalesce(turn_ms, ${DAY_MS}) = ? order by created_at desc limit 1`),
+                              and created_at > ? and coalesce(turn_ms, ${DAY_MS}) = ? and coalesce(chat_id, 0) = ?
+                            order by created_at desc limit 1`),
+    setChat: db.prepare('update duel set chat_id = ? where id = ?'),
     seen1: db.prepare('update duel set seen1 = ? where id = ?'),
     seen2: db.prepare('update duel set seen2 = ? where id = ?'),
     reminded: db.prepare('update duel set reminded_turn = turn where id = ?'),
@@ -259,6 +271,7 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
       // покажет повтором, как обычный ход соперника
       ...(botReadyFor(d, meId) ? { botTurn: { level: simOf(mover), team: mover === d.p1 ? 0 : 1 } } : {}),
       ...(invite ? { invite: true } : {}),
+      ...(d.chat_id ? { group: safeGroupView(d, meId) } : {}),
       skips: [d.skips1, d.skips2],
       ...(d.code && d.p1 === meId ? { code: d.code } : {}),
       updatedAt: d.updated_at,
@@ -278,6 +291,18 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
       });
     }
     return out;
+  }
+
+  /** Поле group в view (server/groups.mjs); сбой модуля групп дуэль не ломает. */
+  function safeGroupView(d, meId) {
+    try { return groupView(d, meId) ?? null; } catch (e) { log.warn?.('[duels] группа', e.message); return null; }
+  }
+
+  /** Дуэль окончена или отменена — модулю групп (карточка, итог в чат, таблица). */
+  function ended(id) {
+    const d = q.byId.get(id);
+    if (!d?.chat_id) return;
+    try { onEnd(d); } catch (e) { log.warn?.('[duels] группа: итог', e.message); }
   }
 
   /** Своя дуэль или ошибка. */
@@ -442,17 +467,20 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
    * turnMs — срок хода (duelTime.js TURN_TIMES); чего там нет (и старый
    * клиент без поля) — 1 день. Реванш присылает срок прошлой дуэли.
    */
-  function create(me, { opponent = null, code: playerCode = null, link = false, theyFirst = false, turnMs = null } = {}) {
+  function create(me, { opponent = null, code: playerCode = null, link = false, theyFirst = false, turnMs = null, chatId = null } = {}) {
     const t = now();
     const per = turnMsOf(turnMs);
+    // Вызов из группы — только «позвал и ушёл» ссылкой (server/groups.mjs)
+    const chat = link && theyFirst && Number.isSafeInteger(chatId) && chatId !== 0 ? chatId : null;
     if (link && theyFirst) {
-      const open = q.openInvite.get(me.id, t - OPEN_TTL, per);
-      if (open) return { duel: view(open, me.id) };
+      const open = q.openInvite.get(me.id, t - OPEN_TTL, per, chat ?? 0);
+      if (open) return { duel: view(open, me.id), ...(chat ? { existing: true } : {}) };
     }
     const seed = randomInt(1, 2 ** 31);
     if (link) {
       if (slotsFull(me.id, null)) return busy();
       const id = q.add.run(me.id, null, code(), seed, 'open', theyFirst ? null : t + per, t, t, per).lastInsertRowid;
+      if (chat) q.setChat.run(chat, id);
       return { duel: view(q.byId.get(id), me.id) };
     }
     // Вызвать можно любого: друга, знакомого, игрока из рейтинга или по
@@ -516,6 +544,8 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
     const d = q.byCode.get(String(rawCode ?? '').toUpperCase());
     if (!d || d.status !== 'open') return { status: 404, error: 'дуэль уже началась или отменена' };
     if (d.p1 === me.id) return { duel: view(d, me.id) };
+    // Вызов из группы принимают только люди с Telegram (кто в чате — groups.checkJoin)
+    if (d.chat_id && (simOf(me.id) || !me.tg_id)) return { status: 403, error: 'этот вызов — для участников чата' };
     if (slotsFull(me.id, d.p1)) return busy();
     const t = now();
     // Создатель ещё не ходил (вызов «позвал и ушёл») — первым ходит принявший;
@@ -524,7 +554,11 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
     else q.join.run(me.id, t + turnMsFor(d), t, d.id);
     // Принявший ходит сейчас и сам — писать ему «твой ход» не о чем
     q.notified.run(d.id);
-    return { duel: view(q.byId.get(d.id), me.id) };
+    const fresh = q.byId.get(d.id);
+    if (fresh.chat_id) {
+      try { onJoined(fresh); } catch (e) { log.warn?.('[duels] группа: принят', e.message); }
+    }
+    return { duel: view(fresh, me.id) };
   }
 
   /** Дуэль целиком, с историей ходов. Отмечает, что игрок её смотрит. */
@@ -611,6 +645,7 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
     });
     const fresh = q.byId.get(d.id);
     afterRated(rated);
+    if (fin) ended(d.id);
     if (fin) await resultNotice(fresh, simOf(moverId) ? { only: me.id } : {});
     // Ход бота разыграл сам соперник — он прямо сейчас ходит, писать незачем
     else if (moverId !== me.id) q.notified.run(fresh.id);
@@ -626,6 +661,7 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
     const t = now();
     if (!d.p2) {
       q.cancel.run(t, t, d.id);
+      ended(d.id);
       return { duel: view(q.byId.get(d.id), me.id) };
     }
     const rated = tx(db, () => {
@@ -633,6 +669,7 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
       return rateDuel(d.id);
     });
     afterRated(rated);
+    ended(d.id);
     const fresh = q.byId.get(d.id);
     await resultNotice(fresh, { only: otherOf(d, me.id) });
     return { duel: view(fresh, me.id) };
@@ -665,6 +702,7 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
         if (!bot && turnMsFor(d) < DAY_MS && !q.moved.get(d.id, mover)) {
           q.noshow.run(t, t, d.id);
           out.cancelled++;
+          ended(d.id);
           await noshowNotice(q.byId.get(d.id), mover);
           continue;
         }
@@ -682,6 +720,7 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
           return false;
         });
         const fresh = q.byId.get(d.id);
+        if (lost) ended(d.id);
         if (lost) { out.lost++; await resultNotice(fresh); } else { out.skipped++; await turnNotice(fresh, bot ? null : mover); }
       }
       // «Твой ход» не писали, потому что игрок смотрел дуэль, — а он ушёл,
@@ -701,7 +740,7 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
           + (fresh ? 'Не успеешь — дуэль отменится.' : `Не успеешь — ход пропадёт, а ${MAX_SKIPS} пропуска подряд — поражение.`));
         if (ok) out.reminded++;
       }
-      for (const { id } of q.staleOpen.all(t - OPEN_TTL)) q.cancel.run(t, t, id);
+      for (const { id } of q.staleOpen.all(t - OPEN_TTL)) { q.cancel.run(t, t, id); ended(id); }
       // Бот «сходил» — человеку «твой ход»: сам ход разыграет его игра
       for (const d of q.botReady.all(t)) {
         q.botPinged.run(d.id);

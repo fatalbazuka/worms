@@ -33,7 +33,7 @@ import { eloDelta, player, recordResult, START_RATING } from '../../platform/pla
 import { grantBoxes, syncCampaignBoxes, grantChapterSkins } from '../../platform/skins.js';
 import { SKIN_BY_ID } from '../../core/skins.js';
 import { canStory } from '../../platform/story.js';
-import { forgetStartRoom, haptic, refLink, shareLink } from '../../platform/telegram.js';
+import { backToChat, forgetStartRoom, haptic, inTelegram, openedFromGroup, refLink, shareLink } from '../../platform/telegram.js';
 import { ensureButton, font, UI } from '../../ui/theme.js';
 
 export const Result = {
@@ -251,9 +251,19 @@ export const Result = {
         }).catch((e) => sub.setText(e.message));
       }, 'rematch'));
       this.gameOverUi.push(this._overButton(140, 'Мои дуэли', () => this.toMenu('duels'), 'duels'));
+      // Вызов из группы: место в таблице чата (сервер досчитает после
+      // последнего хода — onDuelSent) и «В чат», если пришли оттуда
+      const group = this.net.duel?.group;
+      const toChat = Boolean(group) && inTelegram() && (openedFromGroup() || Boolean(group.link));
+      if (group) {
+        this._duelGroup = this.rig.ui(this.add.text(CFG.VIEW_W / 2, CFG.VIEW_H / 2 + 38, this._duelGroupText(),
+          font(16, 800, '#8ef0a0')).setOrigin(0.5).setScrollFactor(0).setDepth(DEPTH.HUD + 11));
+        this.gameOverUi.push(this._duelGroup);
+      }
+      if (toChat) this.gameOverUi.push(this._overButton(-140, '💬 В чат', () => backToChat(group.link), 'chat', 96));
       // Чем кончилось — посмотреть ещё раз
       if (this.net?.isDuel && (this.net.duel.turns ?? []).length) {
-        this.gameOverUi.push(this._overButton(0, '↺ Пересмотреть ход', () => this.rewatchDuel(), 'rewatch', 96));
+        this.gameOverUi.push(this._overButton(toChat ? 140 : 0, '↺ Пересмотреть ход', () => this.rewatchDuel(), 'rewatch', 96));
       }
       return;
     }

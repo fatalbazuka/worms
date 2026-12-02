@@ -7,8 +7,9 @@
  *
  * Кто зовёт: Net._setupNet — _setupDuel; net/duel.js — onDuelSent,
  * onDuelUpdate, onDuelDiverge; Net._updateNetStatus — _duelStatus;
- * экран итога — _duelRatingText, rewatchDuel; тесты (duel, tgapp) —
- * rewatchBtn, skipBtn, rewatchDuel.
+ * экран итога — _duelRatingText, _duelGroupText (вызов из группы: место в
+ * таблице чата), rewatchDuel; тесты (duel, tgapp) — rewatchBtn, skipBtn,
+ * rewatchDuel.
  *
  * Сессия дуэли живёт одну сцену: GameScene._shutdown её закрывает, а
  * перезапуск сцены (пересмотр, новый ход соперника) собирает заново из
@@ -77,14 +78,27 @@ export const DuelUi = {
   },
 
   /**
+   * Строка итога дуэли из группы (duel.group — server/groups.mjs): место в
+   * недельной таблице чата. '' — дуэль не из группы.
+   */
+  _duelGroupText() {
+    const g = this.net?.duel?.group;
+    if (!g) return '';
+    if (!g.rank) return g.title ? `в таблице чата «${g.title}» побед за неделю пока нет` : 'в таблице чата побед за неделю пока нет';
+    return g.title ? `в таблице чата «${g.title}» ты ${g.rank}-й` : `в таблице чата ты ${g.rank}-й`;
+  },
+
+  /**
    * Свой ход ушёл на сервер (ok) или нет — показать, что дальше. После
-   * конца дуэли — только обновить строку рейтинга (её сдвиг считает сервер).
+   * конца дуэли — только обновить строку рейтинга (её сдвиг считает сервер)
+   * и место в таблице чата.
    */
   onDuelSent(ok, error = '') {
     if (this.gameOverUi) {
       if (!ok) this.fx.banner(error || 'ход не отправлен', '#ff9a9a', 2600);
       else {
         if (this._duelSub?.active) this._duelSub.setText(this._duelRatingText());
+        if (this._duelGroup?.active) this._duelGroup.setText(this._duelGroupText());
         syncMe(true);
       }
       return;

@@ -17,6 +17,12 @@
  * Ответы на команды и платежи этим не задеты: входящее сообщение игрока
  * снимает отметку раньше ответа (bot.handleUpdate, players.upsertTg).
  * Вызовы без chat_id (счета, возврат звёзд, inline) хуки не трогают.
+ *
+ * request(name, params) — то же, но ответ целиком: {ok, result} или
+ * {ok: false, error_code, description, parameters} (retry_after у 429,
+ * migrate_to_chat_id у группы, ставшей супергруппой). Нужен группам
+ * (server/bot/groups.mjs): им важно, почему Telegram отказал. Хуки 403 и
+ * skip — те же, что у call (они только про личные чаты).
  */
 export function createTelegramApi({ token = '', base = 'https://api.telegram.org', log = console,
   onForbidden = () => {}, skip = () => false } = {}) {
@@ -24,6 +30,7 @@ export function createTelegramApi({ token = '', base = 'https://api.telegram.org
     return {
       enabled: false,
       async call(method) { log.warn?.(`[bot] нет токена, ${method} пропущен`); return null; },
+      async request(method) { log.warn?.(`[bot] нет токена, ${method} пропущен`); return { ok: false, error_code: 0, description: 'no token' }; },
     };
   }
   const root = `${base.replace(/\/+$/, '')}/bot${token}`;
@@ -32,33 +39,40 @@ export function createTelegramApi({ token = '', base = 'https://api.telegram.org
     const id = Number(params?.chat_id);
     return Number.isSafeInteger(id) && id > 0 ? id : null;
   };
+  /** Вызов с ответом Telegram целиком (см. шапку); сеть упала — error_code 0. */
+  async function request(method, params = {}) {
+    const chat = userChat(params);
+    if (chat && skip(chat)) return { ok: false, error_code: 0, description: 'skipped: blocked' };
+    let res;
+    try {
+      res = await fetch(`${root}/${method}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(params),
+        signal: AbortSignal.timeout(10_000),
+      });
+    } catch (e) {
+      log.warn?.(`[bot] ${method}: сеть — ${e.message}`);
+      return { ok: false, error_code: 0, description: e.message };
+    }
+    let data = null;
+    try { data = await res.json(); } catch { data = null; }
+    if (!data?.ok) {
+      const code = data?.error_code ?? res.status;
+      log.warn?.(`[bot] ${method}: ${data?.description ?? res.status}`);
+      if (chat && code === 403) {
+        try { onForbidden(chat, String(data?.description ?? '')); } catch (e) { log.warn?.('[bot] отметка 403', e.message); }
+      }
+      return { ok: false, error_code: code, description: String(data?.description ?? ''), parameters: data?.parameters ?? {} };
+    }
+    return { ok: true, result: data.result };
+  }
   return {
     enabled: true,
+    request,
     async call(method, params = {}) {
-      const chat = userChat(params);
-      if (chat && skip(chat)) return null;
-      let res;
-      try {
-        res = await fetch(`${root}/${method}`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(params),
-          signal: AbortSignal.timeout(10_000),
-        });
-      } catch (e) {
-        log.warn?.(`[bot] ${method}: сеть — ${e.message}`);
-        return null;
-      }
-      let data = null;
-      try { data = await res.json(); } catch { data = null; }
-      if (!data?.ok) {
-        log.warn?.(`[bot] ${method}: ${data?.description ?? res.status}`);
-        if (chat && (data?.error_code ?? res.status) === 403) {
-          try { onForbidden(chat, String(data?.description ?? '')); } catch (e) { log.warn?.('[bot] отметка 403', e.message); }
-        }
-        return null;
-      }
-      return data.result;
+      const r = await request(method, params);
+      return r.ok ? r.result : null;
     },
   };
 }

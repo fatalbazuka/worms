@@ -132,6 +132,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | matches.mjs, lib/elo.js | итог сетевого боя и Эло |
 | duels.mjs, lib/duelTime.js | дуэли по переписке: ходы, сроки (срок хода — у дуэли, turn_ms), напоминания, бот-соперник |
 | tournaments.mjs, weekly.mjs | турниры (сетка на выбывание), «Турнир недели» |
+| groups.mjs + bot/groups.mjs | игра в групповых чатах: открытый вызов, «Лучший стрелок чата», недельный сундук; тексты в чат и лимит сообщений в группу |
 | seasons.mjs, social.mjs, friends.mjs | сезоны, лиги и лента, друзья и вызовы |
 | shop.mjs, promo.mjs, saves.mjs, media.mjs | магазин за звёзды, промокоды, прогресс, картинки для сторис |
 | dailytower.mjs | «Башня дня» |

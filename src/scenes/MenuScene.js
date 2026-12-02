@@ -68,7 +68,7 @@
 import { CFG } from '../config.js';
 import { onAccountChange } from '../net/server.js';
 import { closeOverlay } from '../ui/Overlay.js';
-import { onHomeScreenChange, startDuelCode, startPartyCode } from '../platform/telegram.js';
+import { onHomeScreenChange, startDuelCode, startDuelId, startPartyCode } from '../platform/telegram.js';
 import { music } from '../audio/Music.js';
 import { syncCampaignBoxes } from '../platform/skins.js';
 import { onAchievement } from '../platform/achievements.js';
@@ -148,7 +148,7 @@ export default class MenuScene extends Phaser.Scene {
     // пару секунд загрузки новичок жал «ИГРАТЬ» и уходил не туда
     const params = new URLSearchParams(globalThis.location?.search ?? '');
     const toDuel = !this.registry.get('duelLinkUsed')
-      && ((/^\d+$/.test(params.get('duel') ?? '')) || Boolean(startDuelCode()));
+      && ((/^\d+$/.test(params.get('duel') ?? '')) || Boolean(startDuelCode()) || Boolean(startDuelId()));
     if (toDuel) this._showOpening();
     else this.showRoot();
 
@@ -201,6 +201,10 @@ export default class MenuScene extends Phaser.Scene {
       // Кнопка «⚔️ Ходить» из сообщения бота — сразу в дуэль
       this.registry.set('duelLinkUsed', true);
       this.time.delayedCall(100, () => this.openDuel(Number(params.get('duel'))));
+    } else if (startDuelId() && !this.registry.get('duelLinkUsed')) {
+      // «Открыть дуэль» с карточки вызова в группе (startapp=dl_<id>)
+      this.registry.set('duelLinkUsed', true);
+      this.time.delayedCall(100, () => this.openDuel(startDuelId()));
     } else if (startDuelCode() && !this.registry.get('duelLinkUsed')) {
       // Ссылка на дуэль от друга: принимаем и сразу в неё
       this.registry.set('duelLinkUsed', true);
