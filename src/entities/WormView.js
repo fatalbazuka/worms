@@ -279,7 +279,7 @@ export const WormView = {
 
   /**
    * Пузырь вокруг бойца (Worm.bubble; у зрителя — бит записи WF.BUBBLE):
-   * эмодзи 🫧 или кружок, чуть колышется. Нет пузыря — картинку долой.
+   * прозрачный шар с бликом, чуть дышит. Нет пузыря — картинку долой.
    */
   _syncBubble(rx, ry) {
     if (!this.bubble || !this.alive) {
@@ -288,13 +288,16 @@ export const WormView = {
     }
     const s = this.scene;
     if (!this.bubbleView) {
-      this.bubbleView = s.rig.world(s.textures.exists('emoji_bubbles')
-        ? s.add.image(0, 0, 'emoji_bubbles').setScale(64 / 128).setAlpha(0.75)
-        : s.add.circle(0, 0, 30, 0x9fe3ff, 0.25).setStrokeStyle(3, 0xe8fbff, 0.9));
-      this.bubbleView.setDepth(DEPTH.WORM + 1);
+      const g = s.add.graphics();
+      g.fillStyle(0x9fe3ff, 0.18).fillCircle(0, 0, 26);
+      g.lineStyle(3, 0xe8fbff, 0.9).strokeCircle(0, 0, 26);
+      g.lineStyle(2, 0xb8f0ff, 0.6).strokeCircle(0, 0, 22);
+      g.fillStyle(0xffffff, 0.85).fillEllipse(-10, -13, 10, 6);
+      g.fillStyle(0xffffff, 0.6).fillCircle(11, 12, 2.5);
+      this.bubbleView = s.rig.world(g.setDepth(DEPTH.WORM + 1));
     }
     const k = 1 + Math.sin(s.time.now / 140) * 0.05;
-    this.bubbleView.setPosition(rx, ry - CFG.WORM_H / 2).setScale((this.bubbleView.texture?.key === 'emoji_bubbles' ? 64 / 128 : 1) * k);
+    this.bubbleView.setPosition(rx, ry - CFG.WORM_H / 2).setScale(k, 2 - k);
   },
 
   /** Надгробие на месте гибели — если под ним осталась земля. */

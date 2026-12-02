@@ -260,7 +260,7 @@ export const ProjectileView = {
       // След по украшению стрелка: свой цвет, радуга или точки-звёздочки;
       // без украшения — по виду ствола (trailStyle), иначе простая линия
       const cos = this.owner?.cos && item('trail', this.owner.cos.trail);
-      if (!cos && wp.trailStyle) { this._drawStyledTrail(this.trail, wp.trailStyle); return; }
+      if (!cos?.price && wp.trailStyle) { this._drawStyledTrail(this.trail, wp.trailStyle); return; }
       const n = pts.length;
       for (let i = 2; i < n; i += 2) {
         const a = (i / n) * (cos?.price ? 0.85 : 0.45);
