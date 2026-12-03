@@ -18,7 +18,7 @@ import { CHALLENGES } from '../../campaign/challenges.js';
 import { loadProgress, markDone } from '../../campaign/missions.js';
 import { COMBO_CAP, FIRST_CLEAR_COINS, TASK_BY_ID } from '../../core/daily.js';
 import { battleXp } from '../../core/levels.js';
-import { ascentMatch, challengeMatch, rookieMatch } from '../../core/match.js';
+import { ascentMatch, challengeMatch, rangeMatch, rookieMatch } from '../../core/match.js';
 import { tr } from '../../i18n/index.js';
 import { inviteToChess } from '../../net/invite.js';
 import { turnTimeLabel } from '../../net/duelTime.js';
@@ -45,6 +45,8 @@ export const Result = {
     this.hud.hideServiceButtons();
     // «Задача дня» — свой итог: без опыта, заданий и рейтинга (game/puzzle.js)
     if (this.match.mode === 'puzzle') { this._puzzleOver(winner); return; }
+    // «Полигон» — тоже свой: только «Ещё раз» и «В меню», без наград
+    if (this.match.mode === 'range') { this._rangeOver(); return; }
     if (this.net?.isDuel && !this.fastForward) {
       this.time.delayedCall(1800, () => this.tips?.show('duel_rating',
         '🏆 За победы в дуэлях растёт рейтинг: лига и место в топе — в разделе «Рейтинг»'));
@@ -376,6 +378,25 @@ export const Result = {
       if (m) return { label: 'Дальше', match: ascentMatch(m.id) };
     }
     return null;
+  },
+
+  /** Итог «Полигона»: мишени выбиты — заново или в меню. Без монет, опыта и заданий. */
+  _rangeOver() {
+    const W = CFG.VIEW_W, H = CFG.VIEW_H, cx = W / 2;
+    const ui = (o, d = 11) => { this.rig.ui(o.setScrollFactor(0).setDepth(DEPTH.HUD + d)); this.gameOverUi.push(o); return o; };
+    this.gameOverUi = [];
+    this.fx.raiseBanners();
+    this.koLog?.clear();
+    ui(this.add.rectangle(0, 0, W, H, 0x070b14, 0.55).setOrigin(0, 0), 10);
+    const alive = this.worms.some((w) => w.alive && w.team === this.myTeamIndex);
+    ui(this.add.text(cx, H / 2 - 40, alive ? 'Мишени выбиты' : 'Сам себя подбил', font(46, 900, alive ? '#8ef0a0' : '#ff9a9a')).setOrigin(0.5));
+    ui(this.add.text(cx, H / 2 + 10, 'полигон · без наград', font(22, 800, UI.text)).setOrigin(0.5));
+    if (alive) this.fx.confetti();
+    this.time.delayedCall(350, () => {
+      if (!this.gameOverUi) return;
+      this._overButton(-140, 'Ещё раз', () => this._startNext(rangeMatch()), 'again');
+      this._overButton(140, 'В меню', () => this.toMenu(), 'menu');
+    });
   },
 
   _startNext(match) {

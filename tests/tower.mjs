@@ -100,7 +100,7 @@ let [a, b] = await Promise.all(pages.map(info));
 check('оба получили «Островки» с тросом по коду комнаты, правила с тактикой',
   a.shape === 'islands' && b.shape === 'islands' && a.sling && b.sling && a.hooks === 2 && a.flood && a.tactics && b.tactics,
   `${a.shape}/${b.shape}, тросов ${a.hooks}, тактика ${a.tactics}/${b.tactics}`);
-check('первый ход партии — без троса', a.firstHooks === 0 && b.firstHooks === 0, `${a.firstHooks}/${b.firstHooks}`);
+check('первый ход партии — один трос', a.firstHooks === 1 && b.firstHooks === 1, `${a.firstHooks}/${b.firstHooks}`);
 check('карта и расстановка у обоих одни', a.terrain === b.terrain && a.pos === b.pos, `${a.pos} | ${b.pos}`);
 check('вид карты и тема у обоих одни', a.variant && a.variant === b.variant && a.biome === b.biome,
   `${a.variant}/${a.biome} | ${b.variant}/${b.biome}`);

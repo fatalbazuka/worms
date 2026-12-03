@@ -197,6 +197,18 @@ export class TeleportWeapon extends TargetedWeapon {
  * (ProjectileMotion._smash). Кто под ним прятался этажом ниже — тоже получит.
  */
 export class DropWeapon extends AirstrikeWeapon {
+  /**
+   * На широкой карте падает отвесно ровно в точку прицела: снос авиаудара
+   * (старт в 40 px сбоку и 60 px/с вбок) уводил одиночный груз на
+   * 50–100 px мимо полосы прицела — попасть было нельзя. На башне — как у
+   * авиаудара (там старт уже рассчитан на попадание в landX).
+   */
+  plan(scene, owner, vx, vy) {
+    const r = super.plan(scene, owner, vx, vy);
+    if (!r.t.tall) r.missiles = r.missiles.map((m) => ({ ...m, x: m.landX, vx: 0 }));
+    return r;
+  }
+
   fire(scene, x, y, vx, vy, owner) {
     const out = [];
     for (const m of this.plan(scene, owner, vx, vy).missiles) {

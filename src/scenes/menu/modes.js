@@ -23,7 +23,7 @@
  */
 import { UI, font } from '../../ui/theme.js';
 import { TEAM_COLORS, TEAM_NAMES } from '../../config.js';
-import { towerMatch, challengeMatch, ascentMatch, dailyMatch, partyMatch } from '../../core/match.js';
+import { towerMatch, challengeMatch, ascentMatch, dailyMatch, partyMatch, rangeMatch } from '../../core/match.js';
 import { CHALLENGES, challengeOpen, totalStars, STAR_COINS } from '../../campaign/challenges.js';
 import { ASCENT, CHAPTERS, ascentOpen, bossName, chapterOf } from '../../campaign/ascent.js';
 import { AFFIXES, DEFAULT_AFFIXES } from '../../entities/Affixes.js';
@@ -69,6 +69,7 @@ export class ModesPart {
       ['daily', 'Башня дня', 'одна башня на всех', () => this.showDailyTower()],
       ['puzzles', 'Задачи дня', 'три позиции · один выстрел', () => this.showPuzzles()],
       ['challenges', 'Испытания', `★ ${stars} из ${CHALLENGES.length * 3}`, () => this.showChallenges()],
+      ['range', 'Полигон', 'всё оружие · мишени', () => this.start(rangeMatch())],
       ['party', 'Вечеринка', '3–4 команды · один телефон', () => this.showParty()],
     ];
     // «Классика» и «Свои правила» убраны из списка: старые широкие карты
@@ -82,7 +83,7 @@ export class ModesPart {
       const x = cols === 1 ? cx : cx + ((i % 2) ? 1 : -1) * (w / 2 + 12);
       const y = y0 + Math.floor(i / cols) * step;
       const look = { tower: ['green', 'ui_ic_quick'], online: ['blue', 'ui_ic_duel'], ascent: ['wood', 'ui_ic_modes'],
-        daily: ['wood', 'ui_ic_tours'], puzzles: ['orange', 'ui_ic_tasks'], challenges: ['wood', 'ui_ic_tasks'], party: ['purple', 'ui_ic_friend'] }[key];
+        daily: ['wood', 'ui_ic_tours'], puzzles: ['orange', 'ui_ic_tasks'], challenges: ['wood', 'ui_ic_tasks'], range: ['green', 'ui_ic_modes'], party: ['purple', 'ui_ic_friend'] }[key];
       this._button(key, x, y, title, hint, go,
         { w, h, titleSize: 30, hintSize: 26, variant: look[0], icon: look[1] });
     });
