@@ -73,6 +73,7 @@ export class Inventory {
 
     this.fix = (o, d = D) => scene.rig.ui(o.setScrollFactor(0).setDepth(d));
     applyScale(isDesktop() ? 1 : 1.5);
+    this._fitScale();
 
     this._build();
     this.close();
@@ -83,6 +84,21 @@ export class Inventory {
   }
 
   get isOpen() { return this._open; }
+
+  /**
+   * Прокрутки у панели нет, поэтому она обязана влезть в экран целиком:
+   * под палец плашки крупные, и при всём реестре (33 ствола, «Полигон»)
+   * нижние ряды уезжали за край — долистать до них было нечем. Ужимаем
+   * масштаб ступенями, пока панель не встанет, но не мельче 0.8.
+   */
+  _fitScale() {
+    const groups = this._groups();
+    const availH = CFG.VIEW_H - SCREEN_MARGIN * 2;
+    for (let k = K; k > 0.8 && this._panelHeight(groups, this._pickCols(groups)) > availH;) {
+      k = Math.max(0.8, Math.round((k - 0.05) * 100) / 100);
+      applyScale(k);
+    }
+  }
 
   // ------------------------------------------------------------- раскладка
 

@@ -103,7 +103,7 @@ const BEE = new Weapon({
  * Разряд магнита: взрыв без воронки, когда поле гаснет. Общий объект у
  * магнита и его поля — по нему _noteHit и tools/sim узнают, чей удар.
  */
-const MAGNET_ZAP = { radius: 0, damageRadius: 60, damage: 14, knockback: 0, pull: true, shake: 0.005 };
+const MAGNET_ZAP = { radius: 0, damageRadius: 85, damage: 28, knockback: 0, pull: true, shake: 0.007 };
 
 /**
  * Поле магнита: ставит MagnetWeapon.onDetonate там, где магнит лёг (или
@@ -123,7 +123,7 @@ const MAGNET_FIELD = new Weapon({
   color: 0xff5a6e,
   projectile: {
     radius: 8, gravityScale: 0, windScale: 0, fuse: 1.6, trail: false,
-    field: { radius: 220, speed: 480, stiff: 7, grip: 12, lift: 22, mineSpeed: 220 },
+    field: { radius: 280, speed: 560, stiff: 7, grip: 12, lift: 22, mineSpeed: 260 },
   },
   explosion: MAGNET_ZAP,
 });
@@ -671,7 +671,7 @@ export const WEAPONS = [
     sound: '',
     projectile: {
       radius: 16, gravityScale: 0, windScale: 0, trail: false, armless: true,
-      twister: { life: 2.6, speed: 200, radius: 30, height: 96, damage: 15, hold: 1.1, fling: 440 },
+      twister: { life: 2.6, speed: 200, radius: 30, height: 96, damage: 22, hold: 1.1, fling: 500 },
     },
     explosion: NO_BLAST,
     hint: 'идёт по земле, подхватывает всех на пути и швыряет',
@@ -691,7 +691,7 @@ export const WEAPONS = [
     sound: 'blub',
     projectile: {
       radius: 9, windScale: 0.9, gravityScale: 0.45, drag: 0.35, armless: true, trailStyle: 'bubbles',
-      bubble: { time: 2.4, rise: 85, drift: 0.4, damage: 6 },
+      bubble: { time: 2.4, rise: 110, drift: 0.4, damage: 12 },
     },
     explosion: NO_BLAST,
     hint: 'запирает бойца в пузырь: всплывёт, лопнет — и вниз',
@@ -711,9 +711,9 @@ export const WEAPONS = [
     crateAmmo: 2,
     sound: '',
     range: 540,
-    pull: 560,
-    lift: 300,
-    explosion: { radius: 0, damageRadius: 0, damage: 14, knockback: 0, shake: 0.003 },
+    pull: 640,
+    lift: 320,
+    explosion: { radius: 0, damageRadius: 0, damage: 22, knockback: 0, shake: 0.003 },
     hint: 'присасывается к бойцу и дёргает его к тебе',
   }),
 
@@ -751,7 +751,7 @@ export const WEAPONS = [
     sound: '',
     projectile: {
       radius: 14, gravityScale: 0, windScale: 0, trail: false, armless: true, fuse: 1.9,
-      quake: { pulses: 5, every: 0.34, push: 240, hop: 190, damage: 10 },
+      quake: { pulses: 5, every: 0.34, push: 300, hop: 240, damage: 14 },
     },
     explosion: NO_BLAST,
     hint: 'трясёт всю карту: все, кроме тебя, подскакивают и съезжают',

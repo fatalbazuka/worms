@@ -98,6 +98,9 @@ export const pads = {
     // Подпись под кругом отмены — пока игрок не привык (GameScene.cancelHint)
     this.cancelLabel = this.fix(this.scene.add.text(0, 0, 'отпусти здесь — отмена', font(18, 800, '#ffe0e0'))
       .setOrigin(0.5, 0).setStroke('#10131a', 5).setVisible(false), DEPTH.HUD + 1);
+    // Надпись на кнопке удара (бита, апперкот — game/input.js tapTiming)
+    this.padLabel = this.fix(this.scene.add.text(0, 0, '', font(22, 900, '#1a1410'))
+      .setOrigin(0.5).setVisible(false), DEPTH.HUD + 1);
   },
 
   /** Попал ли палец в рычаг (с запасом вокруг). */
@@ -130,6 +133,19 @@ export const pads = {
     g.clear();
     const w = scene.turn.activeWorm;
     const ready = scene.canPlayerAct() && w && !w.zip && !scene.turn.retreating && !scene.coach?.lockShot;
+    // Бита и апперкот: вместо рычага — кнопка. Первое нажатие пускает
+    // стрелку шкалы, второе бьёт; от шкалы зависит только дальность отброса
+    if (scene.turn.weapon?.timing && !scene.isBotTurn?.()) {
+      const run = Boolean(scene.timing), r = p.r + 6;
+      g.fillStyle(0x10131a, 0.35).fillCircle(p.x, p.y + 4, r);
+      g.fillStyle(run ? 0xff7a45 : 0xffd166, ready ? 1 : 0.4).fillCircle(p.x, p.y, r);
+      g.lineStyle(4, 0x1a1410, ready ? 0.9 : 0.3).strokeCircle(p.x, p.y, r);
+      this.padLabel.setPosition(p.x, p.y).setText(run ? 'УДАР!' : 'ПУСК')
+        .setAlpha(ready ? 1 : 0.5).setVisible(true);
+      this.cancelLabel.setVisible(false);
+      return;
+    }
+    this.padLabel?.setVisible(false);
     // Палец на рычаге — показываем его; иначе подсказка тянет сама
     let pull = this.padPull;
     if (!pull && ready && scene.aim?.padHint) pull = scene.aim.padHint;

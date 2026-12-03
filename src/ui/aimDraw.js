@@ -128,9 +128,10 @@ export const aimDraw = {
   },
 
   /**
-   * Начало дуги для того, что бросают рукой (граната, банан): первые
-   * полсекунды полёта тем же счётом, что и у настоящего снаряда. Куда она
-   * в итоге ляжет, не видно — только как пойдёт из руки.
+   * Начало дуги для того, что бросают рукой (граната, банан): тем же
+   * счётом, что и у настоящего снаряда, но только первая половина пути до
+   * земли (и не дольше 0.6 с). Куда она в итоге ляжет, не видно — только
+   * как пойдёт из руки.
    */
   _drawThrowArc(o, vx, vy, weapon) {
     const p = weapon.projectile;
@@ -141,15 +142,21 @@ export const aimDraw = {
     const r0 = terrain.raycast(o.x, o.y, o.x + (vx / d) * CFG.MUZZLE_OFFSET, o.y + (vy / d) * CFG.MUZZLE_OFFSET);
     let x = r0.hit ? r0.freeX : r0.x, y = r0.hit ? r0.freeY : r0.y;
     const dt = 1 / 60;
-    const steps = 36;
-    for (let i = 1; i <= steps; i++) {
+    // Сначала — весь путь до первого касания земли (или ухода за карту),
+    // рисуем только первую половину: иначе дуга упиралась в цель и
+    // граната попадала «по линейке». Не длиннее прежних 36 кадров
+    const pts = [];
+    for (let i = 1; i <= 600; i++) {
       vx += this.scene.wind * (p.windScale ?? 1) * dt;
       vy += CFG.GRAVITY * (p.gravityScale ?? 1) * dt;
       x += vx * dt; y += vy * dt;
-      if (terrain.solidAt(x, y)) break;
-      if (i % 3) continue;
+      if (terrain.solidAt(x, y) || y > terrain.height || x < 0 || x > terrain.width) break;
+      pts.push([x, y]);
+    }
+    const steps = Math.min(36, Math.floor(pts.length / 2));
+    for (let i = 3; i <= steps; i += 3) {
       this.gfx.fillStyle(0xffffff, 0.9 * (1 - i / (steps + 6)));
-      this.gfx.fillCircle(x, y, 3.2);
+      this.gfx.fillCircle(pts[i - 1][0], pts[i - 1][1], 3.2);
     }
   },
 
@@ -197,6 +204,42 @@ export const aimDraw = {
       const speed = charge * CFG.AIM_MAX_POWER;
       this._drawTarget(d.x * speed, d.y * speed, weapon);
     }
+  },
+
+  /**
+   * Шкала удара (бита, апперкот) над бойцом: красное по краям, зелёное в
+   * центре, стрелка ходит туда-обратно (scene.timingNeedle). До первого
+   * нажатия стрелка стоит у края и висит подсказка; стрелка «куда
+   * смотрит» — в какую сторону полетит сосед. Размеры — в экранных px.
+   */
+  _drawTiming() {
+    const scene = this.scene;
+    const w = this.worm;
+    if (!w || w.zip) { this.timingLabel?.setVisible(false); return; }
+    const z = scene.rig.zoom;
+    const o = this.origin();
+    const W = 150 / z, H = 16 / z;
+    const cx = o.x, cy = o.y - 64 / z;
+    const g = this.gfx;
+    const bands = [0xe0453a, 0xf08a2c, 0xf2d03b, 0x48c95a, 0xf2d03b, 0xf08a2c, 0xe0453a];
+    const sizes = [0.18, 0.14, 0.12, 0.12, 0.12, 0.14, 0.18];
+    g.fillStyle(0x0b1018, 0.75).fillRoundedRect(cx - W / 2 - 4 / z, cy - H / 2 - 4 / z, W + 8 / z, H + 8 / z, 6 / z);
+    let x = cx - W / 2;
+    bands.forEach((c, i) => { g.fillStyle(c, 1).fillRect(x, cy - H / 2, W * sizes[i], H); x += W * sizes[i]; });
+    const running = Boolean(scene.timing);
+    const nx = cx + (running ? scene.timingNeedle() : -1) * (W / 2);
+    g.fillStyle(0xffffff, 1).fillTriangle(nx - 7 / z, cy - H / 2 - 10 / z, nx + 7 / z, cy - H / 2 - 10 / z, nx, cy - H / 2 + 2 / z);
+    g.fillRect(nx - 1.5 / z, cy - H / 2, 3 / z, H);
+    // Куда полетит сосед: стрелка от бойца в сторону взгляда
+    const side = w.facing >= 0 ? 1 : -1;
+    g.lineStyle(3 / z, 0xffffff, 0.7).lineBetween(o.x + side * 14 / z, o.y - 4 / z, o.x + side * 40 / z, o.y - 18 / z);
+    g.fillStyle(0xffffff, 0.7).fillCircle(o.x + side * 40 / z, o.y - 18 / z, 4 / z);
+    if (!this.timingLabel) {
+      this.timingLabel = scene.rig.world(scene.add.text(0, 0, '', font(18, 800, '#ffffff')).setOrigin(0.5, 1)
+        .setDepth(DEPTH.AIM).setStroke('#0b1018', 5));
+    }
+    this.timingLabel.setText(running ? 'жми, когда в зелёном!' : 'жми — пустить стрелку')
+      .setScale(1 / z).setPosition(cx, cy - H / 2 - 12 / z).setVisible(true);
   },
 
   /** Шкала силы: столько шариков, сколько набрано, от бойца вдоль прицела. */
