@@ -218,7 +218,7 @@ export const Input = {
 
   /**
    * Сброс на начало хода (зовёт TurnManager.begin/forceTurn): прицел,
-   * тросы и шаги на ход (первый ход с тактикой — без троса), потоп,
+   * тросы и шаги на ход (первый ход каждой команды с тактикой — один трос), потоп,
    * заряд, чужой прицел. ДЕТЕРМИНИЗМ: applyFlood — уровень воды как
    * функция номера хода (правит CFG.WATER_Y/DROWN_Y).
    */
@@ -226,8 +226,9 @@ export const Input = {
     this.aimAngle = CFG.AIM_ANGLE_START;
     this.hooksLeft = this.hookPerTurn;
     this.walkLeft = this.walkPerTurn;
-    // Первый ход партии — без троса: к сопернику не долететь с порога
-    if (this.tactics && this.turn.turnNumber <= 1) this.hooksLeft = 0;
+    // Первый ход каждой команды — ровно один трос: и у начавшего, и у
+    // ответившего (раньше первый ходивший оставался совсем без троса)
+    if (this.tactics && this.turn.turnNumber <= this.match.teams.length) this.hooksLeft = Math.min(1, this.hookPerTurn);
     this.applyFlood();
     this.cancelCharge();
     this.mouseFire = false;

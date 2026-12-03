@@ -285,8 +285,8 @@ const map = await pages[1].evaluate(() => {
     sides: s.worms.every((w) => (w.team === 0 ? w.x < W / 2 : w.x > W / 2)),
   };
 });
-check('дуэль правил 7: «Островки», все на земле по разные стороны, в первый ход без троса, шагов 440',
-  map.shape === 'islands' && map.ground && map.sides && map.hooks === 0 && map.walk === 440 && map.death, JSON.stringify(map));
+check('дуэль правил 7: «Островки», все на земле по разные стороны, в первый ход один трос, шагов 440',
+  map.shape === 'islands' && map.ground && map.sides && map.hooks === 1 && map.walk === 440 && map.death, JSON.stringify(map));
 // Часы стоят, пока игрок не тронул экран, и идут после первого касания
 await pages[1].waitForTimeout(1500);
 const idle = await pages[1].evaluate(() => window.__WORMS__.scene.getScene('Game').turn.timeLeft);
