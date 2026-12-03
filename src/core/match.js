@@ -209,6 +209,22 @@ export function tutorialMatch() {
   return { ...m, tutorial: true, rules: { ...m.rules, flood: null, tactics: true, hook: 1, walk: 260 } };
 }
 
+/**
+ * «Полигон»: всё оружие без счёта патронов, против трёх мишеней (бот
+ * «dummy» пропускает ход) на «Островках» без воды. Ни монет, ни рейтинга,
+ * ни заданий — итог свой (game/result.js → _rangeOver). Арсенал боя
+ * (core/loadout.js) сюда не применяется: режим не из его списка.
+ */
+export function rangeMatch() {
+  const m = islandsMatch(null);
+  return {
+    ...m,
+    mode: 'range',
+    teams: [{ worms: 1, control: 'human' }, { worms: 3, control: 'bot', level: 'dummy' }],
+    rules: { ...m.rules, flood: null, unlimited: true, turnTime: 90 },
+  };
+}
+
 /** Варианты настроек быстрой игры — для меню и проверки сохранённых. */
 export const QUICK_OPTIONS = {
   worms: [2, 3, 4, 1],

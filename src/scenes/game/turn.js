@@ -138,7 +138,7 @@ export const Turn = {
 
   /**
    * Патроны по правилам партии: «Окопаться» только с тактикой,
-   * rules.ammo/enemyAmmo, rules.only. ДЕТЕРМИНИЗМ: до _applyLoadout.
+   * rules.unlimited («Полигон»), rules.ammo/enemyAmmo, rules.only. ДЕТЕРМИНИЗМ: до _applyLoadout.
    */
   _applyAmmoRules() {
     // «Окопаться» — только в партиях с тактикой
@@ -152,6 +152,10 @@ export const Turn = {
       }
     };
     this.match.teams.forEach((t, team) => {
+      // «Полигон»: у человека всё оружие без счёта (кроме «Окопаться» без тактики)
+      if (this.rules.unlimited && t.control !== 'bot') {
+        WEAPONS.forEach((w, i) => { if (i !== gi || this.tactics) this.turn.ammo[team][i] = null; });
+      }
       set(team, t.control === 'bot' ? this.rules.enemyAmmo : this.rules.ammo);
       // rules.only: у игрока остаётся только это оружие (испытание «Только граната»)
       if (t.control !== 'bot' && Array.isArray(this.rules.only)) {
