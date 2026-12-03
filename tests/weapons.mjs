@@ -614,7 +614,12 @@ await np.waitForFunction(() => window.__WORMS__.scene.getScene('Game')?.canPlaye
       cursor = (b?.x ?? cursor) + gap + 260;
       if (!b) return false;
       // Остальных — на свои места подальше от стенда, на землю
-      const far = s.terrain.standSpots().filter((q) => Math.abs(q.x - b.x) > 700 && q.y < CFG.WATER_Y - 60);
+      let far = s.terrain.standSpots().filter((q) => Math.abs(q.x - b.x) > 700 && q.y < CFG.WATER_Y - 60);
+      // Мест нет — за спину стрелку: лучи и снаряды стенда летят вправо
+      if (!far.length) {
+        far = [260, 330, 400].map((d) => ({ x: b.x - d, y: s.terrain.surfaceYAt(b.x - d, 0) }))
+          .filter((q) => q.x > 40 && q.y !== null).map((q) => ({ x: q.x, y: q.y - 1 }));
+      }
       s.worms.forEach((w, i) => {
         if (w === shooter || w === target || !w.alive || !far.length) return;
         const q = far[(i * 7) % far.length];
@@ -689,15 +694,6 @@ await np.waitForFunction(() => window.__WORMS__.scene.getScene('Game')?.canPlaye
       out.pepper = { dmg, patches: n0, still, burn, once, hop: Math.round(hop), atEnd, afterTurn: n1, afterTwo: s.fire.length };
       s.fire.forEach((x) => x.destroy()); s.fire = [];
     }
-    // Вихрь: идёт к мишени по земле, подхватывает, поднимает и бросает вперёд
-    if (place(170)) {
-      const y0 = target.y, x0 = target.x;
-      fire('twister', 620, -100);
-      let top = y0, caught = false;
-      run(500, () => { top = Math.min(top, target.y); caught ||= Boolean(s.projectiles[0]?.caught?.has(target)); });
-      settle();
-      out.twister = { caught, lifted: Math.round(y0 - top), moved: Math.round(target.x - x0), dmg: 100 - target.health, self: 100 - shooter.health };
-    }
     // Пузырь: попал — мишень в пузыре, всплывает, лопается и падает
     if (place(160)) {
       const y0 = target.y;
@@ -751,6 +747,15 @@ await np.waitForFunction(() => window.__WORMS__.scene.getScene('Game')?.canPlaye
       run(200, () => { top = Math.min(top, target.y); });
       settle();
       out.uppercut = { lifted: Math.round(y0 - top), sideways: Math.round(Math.abs(target.x - x0)), dmg: 100 - target.health, clear };
+    }
+    // Вихрь (последним: бросок может утопить мишень, а она нужна стендам выше): идёт к мишени по земле, подхватывает, поднимает и бросает вперёд
+    if (place(170)) {
+      const y0 = target.y, x0 = target.x;
+      fire('twister', 620, -100);
+      let top = y0, caught = false;
+      run(500, () => { top = Math.min(top, target.y); caught ||= Boolean(s.projectiles[0]?.caught?.has(target)); });
+      settle();
+      out.twister = { caught, lifted: Math.round(y0 - top), moved: Math.round(target.x - x0), dmg: 100 - target.health, self: 100 - shooter.health };
     }
     s.scene.resume();
     return out;

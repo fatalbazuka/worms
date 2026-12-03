@@ -123,7 +123,7 @@ const MAGNET_FIELD = new Weapon({
   color: 0xff5a6e,
   projectile: {
     radius: 8, gravityScale: 0, windScale: 0, fuse: 1.6, trail: false,
-    field: { radius: 280, speed: 560, stiff: 7, grip: 12, lift: 70, mineSpeed: 260 },
+    field: { radius: 280, speed: 560, stiff: 7, grip: 12, lift: 22, mineSpeed: 260 },
   },
   explosion: MAGNET_ZAP,
 });
@@ -671,7 +671,7 @@ export const WEAPONS = [
     sound: '',
     projectile: {
       radius: 16, gravityScale: 0, windScale: 0, trail: false, armless: true,
-      twister: { life: 2.6, speed: 200, radius: 30, height: 96, damage: 22, hold: 1.1, fling: 560 },
+      twister: { life: 2.6, speed: 200, radius: 30, height: 96, damage: 22, hold: 1.1, fling: 500 },
     },
     explosion: NO_BLAST,
     hint: 'идёт по земле, подхватывает всех на пути и швыряет',
