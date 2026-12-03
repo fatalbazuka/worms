@@ -17,6 +17,9 @@ import { STATE } from '../../core/TurnManager.js';
 import { WEAPONS } from '../../weapons/index.js';
 import { isDesktop } from '../../platform/device.js';
 
+/** Полный размах стрелки шкалы удара (бита, апперкот) туда и обратно, мс. */
+export const TIMING_PERIOD = 1100;
+
 export const Input = {
   /** Клавиши боя (this.keys — опрос в _handleMovement) и обработчик горячих клавиш. */
   _setupKeyboard() {
@@ -141,6 +144,15 @@ export const Input = {
     // Состояние читаем опросом, а не событиями: так тач-кнопка и пробел
     // не могут разъехаться по порядку событий.
     const pressed = this.moveInput.fire || k.fire.isDown || this.mouseFire;
+    // Бита и апперкот — не заряд, а шкала удара: нажал — стрелка пошла,
+    // нажал ещё раз — удар (tapTiming). Ловим только нажатие, не удержание
+    if (this.turn.weapon?.timing && !this.isBotTurn()) {
+      if (pressed && !this._firePressed) this.tapTiming();
+      this._firePressed = pressed;
+      if (this.charging) this.cancelCharge();
+      return;
+    }
+    this._firePressed = pressed;
     if (pressed && !this.charging) this.beginCharge();
     else if (!pressed && this.charging) this.releaseCharge();
   },
@@ -190,6 +202,41 @@ export const Input = {
     return face;
   },
 
+  /**
+   * Шкала удара (бита, апперкот): первое нажатие пускает стрелку по шкале
+   * «красное — зелёное — красное», второе останавливает её и бьёт. Чем
+   * ближе к центру, тем сильнее (timingPower). Направление — куда смотрит
+   * боец, под 30° вверх. Стрелка — только интерфейс (performance.now):
+   * в бой уходит обычный вектор выстрела, как у всего оружия.
+   */
+  tapTiming() {
+    if (!this.canPlayerAct?.() || this.turn.retreating) return;
+    const w = this.turn.activeWorm;
+    if (!w || !w.alive || w.zip) return;
+    if (!this.timing) {
+      this.timing = { t0: performance.now() };
+      this.haptic?.('tap');
+      return;
+    }
+    const p = this.timingPower();
+    this.timing = null;
+    const a = Math.PI / 6;
+    const speed = p * CFG.AIM_MAX_POWER;
+    this.fireActiveWorm(w.facing * Math.cos(a) * speed, -Math.sin(a) * speed);
+  },
+
+  /** Где стрелка: −1…1 (0 — центр), полный размах туда-обратно за TIMING_PERIOD мс. */
+  timingNeedle() {
+    if (!this.timing) return 0;
+    const t = (performance.now() - this.timing.t0) / TIMING_PERIOD;
+    return Math.sin(t * Math.PI * 2 - Math.PI / 2);
+  },
+
+  /** Сила удара по стрелке: центр — 1, край — 0.2. */
+  timingPower() {
+    return 0.2 + 0.8 * (1 - Math.abs(this.timingNeedle()));
+  },
+
   /** Начать набор силы (игрок держит «Огонь» или бот «нажал» кнопку). */
   beginCharge() {
     if (!this.canAct()) return;      // заряд набирает и бот, той же кнопкой
@@ -224,6 +271,7 @@ export const Input = {
    */
   resetAim() {
     this.aimAngle = CFG.AIM_ANGLE_START;
+    this.timing = null;
     this.hooksLeft = this.hookPerTurn;
     this.walkLeft = this.walkPerTurn;
     // Первый ход каждой команды — ровно один трос: и у начавшего, и у

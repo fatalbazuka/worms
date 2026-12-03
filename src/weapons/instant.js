@@ -18,6 +18,7 @@
  * отдаёт им null, кроме апперкота (наследник биты — решатель биты).
  */
 import { Weapon } from './base.js';
+import { CFG } from '../config.js';
 
 /**
  * Мгновенное оружие: дробовик (и база для лазера, биты, «Окопаться»).
@@ -197,6 +198,17 @@ export class BatWeapon extends InstantWeapon {
     super(cfg);
     // Машинный ключ причины урона (Worm.damage, core/knockouts.js)
     this.cause = cfg.cause ?? 'бита';
+    // Сила — не натяжкой, а шкалой удара (game/input.js tapTiming)
+    this.timing = true;
+  }
+
+  /**
+   * Множитель толчка от силы удара p (0…1, длина вектора / AIM_MAX_POWER):
+   * 0.8 — прежний толчок, центр шкалы (1) — на четверть сильнее, промах
+   * по шкале (0.2) — вдвое слабее. Бот бьёт с силой 0.8 (ai/solvers.js).
+   */
+  powerScale(p) {
+    return 0.25 + 0.9375 * Math.max(0, Math.min(1, p));
   }
 
   /**
@@ -204,8 +216,9 @@ export class BatWeapon extends InstantWeapon {
    * косинус прицела): бита — в сторону удара и вверх. Его же считает бот
    * (ai/solvers.js solveBat) — формула одна.
    */
-  impulse(dx) {
-    return { ix: dx * this.explosion.knockback, iy: -Math.abs(this.explosion.knockback) * 0.55 };
+  impulse(dx, k = 1) {
+    const kb = this.explosion.knockback * k;
+    return { ix: dx * kb, iy: -Math.abs(kb) * 0.55 };
   }
 
   /** Вид удара: след взмаха и вспышка у кулака. */
@@ -230,6 +243,7 @@ export class BatWeapon extends InstantWeapon {
     const len = Math.hypot(vx, vy) || 1;
     const dx = vx / len;
     const side = dx >= 0 ? 1 : -1;
+    const k = this.powerScale(len / CFG.AIM_MAX_POWER);
     const ox = owner ? owner.x : x;
     const oy = owner ? owner.centerY : y;
 
@@ -241,7 +255,7 @@ export class BatWeapon extends InstantWeapon {
       if (gapX < -6 || gapX > this.range) continue;
       if (gapY > this.range * 0.8) continue;
       // Бьём в сторону удара и вверх — иначе цель просто вжимается в землю
-      const { ix, iy } = this.impulse(dx);
+      const { ix, iy } = this.impulse(dx, k);
       w.applyImpulse(ix, iy);
       w.damage(this.explosion.damage, this.cause);
       hit++;
@@ -261,8 +275,8 @@ export class BatWeapon extends InstantWeapon {
  * (ai/solvers.js solveBat берёт impulse() отсюда).
  */
 export class UppercutWeapon extends BatWeapon {
-  impulse(dx) {
-    const kb = this.explosion.knockback;
+  impulse(dx, k = 1) {
+    const kb = this.explosion.knockback * k;
     return { ix: Math.sign(dx || 1) * kb * 0.2, iy: -kb };
   }
 

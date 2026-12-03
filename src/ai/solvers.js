@@ -26,6 +26,9 @@ import { SCORE } from './scoring.js';
  * Бойца решатели не двигают, кроме teleportShot: он на время прикидки
  * ставит worm.x/y в точку переноса и возвращает обратно.
  */
+
+/** Сила удара бота битой и апперкотом: толчок как до шкалы удара (BatWeapon.powerScale). */
+const BAT_POWER = 0.8;
 export const solverMethods = {
   /**
    * Лучший выстрел этим стволом по цели (без промаха).
@@ -232,7 +235,7 @@ export const solverMethods = {
     let best = null;
     for (const ang of [0.05, 0.35, 0.7]) {
       // Толчок — той же формулой, что у самого удара (бита — вбок и вверх, апперкот — вверх)
-      const { ix: kx, iy: ky } = weapon.impulse(Math.cos(ang) * facing);
+      const { ix: kx, iy: ky } = weapon.impulse(Math.cos(ang) * facing, weapon.powerScale(BAT_POWER));
       // Цель летит точкой из своего центра; себя же она не задевает
       const fly = simulateFlight(this.scene, target.x, target.centerY, kx, ky,
         { projectile: { gravityScale: 1, windScale: 0 } }, target);
@@ -242,7 +245,7 @@ export const solverMethods = {
       else if (drop > CFG.FALL_SAFE) value += Math.min(CFG.FALL_DMG_MAX, (drop - CFG.FALL_SAFE) * CFG.FALL_DMG_PER_PX);
       if (value >= hp) value = hp + SCORE.KILL;
       const score = SCORE.BASE - value + self + this.ammoCost(weapon);
-      if (!best || score < best.score) best = { angle: ang, power: 0.35, facing, weapon: weaponIndex, score };
+      if (!best || score < best.score) best = { angle: ang, power: BAT_POWER, facing, weapon: weaponIndex, score };
     }
     return best;
   },

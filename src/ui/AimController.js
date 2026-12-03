@@ -109,6 +109,16 @@ export class AimController {
     // pointer.worldX смотрит на камеру неба — мировую точку берём у рига
     const p = this.scene.rig.worldPoint(pointer);
 
+    // Бита и апперкот: натяжки нет — рычаг или касание бойца работают как
+    // кнопка шкалы удара (game/input.js tapTiming); остальное — камера
+    if (this.scene.turn.weapon?.timing) {
+      const rig = this.scene.rig;
+      const onWorm = w && Math.hypot(pointer.x - rig.screenX(o.x), pointer.y - rig.screenY(o.y)) <= CFG.SLING_GRAB;
+      if (canAim && (this.scene.hud.padHit?.(pointer) || onWorm)) { this.scene.tapTiming(); return; }
+      this._beginPan(pointer);
+      return;
+    }
+
     if (this.scene.slingAim) {
       // Рычаг: касание в нём — всегда натяжение, без угадывания по скорости
       // Тренировка: до шага «Выстрел» рычаг заперт
@@ -334,7 +344,8 @@ export class AimController {
           );
         }
         if (this.scene.slingAim) this.scene.fx.sound('twang');
-        this.scene.fireActiveWorm(shot.vx, shot.vy);
+        // Бита и апперкот бьют только шкалой удара, не жестом
+        if (!this.scene.turn.weapon?.timing) this.scene.fireActiveWorm(shot.vx, shot.vy);
       }
     }
     this._endGesture();
@@ -422,11 +433,20 @@ export class AimController {
       return;
     }
     if (!w || !scene.canPlayerAct()) {
+      this.timingLabel?.setVisible(false);
       if (this.crosshair) this.crosshair.setVisible(false);
       this.hintLabel?.setVisible(false);
       return;
     }
 
+    if (!scene.turn.weapon?.timing) this.timingLabel?.setVisible(false);
+    // Бита и апперкот: вместо прицела — шкала удара над бойцом
+    if (scene.turn.weapon?.timing) {
+      if (this.crosshair) this.crosshair.setVisible(false);
+      this.hintLabel?.setVisible(false);
+      this._drawTiming();
+      return;
+    }
     // Свайп имеет приоритет; иначе показываем прицел кнопочной схемы
     if (this.mode === 'aim') { this.padHint = null; this.hintLabel?.setVisible(false); this._drawSwipe(); }
     else if (scene.slingAim && !this.desktop && !scene.charging) {
