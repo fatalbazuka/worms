@@ -112,6 +112,26 @@ const FINISHED_SHOWN = 7 * 86400_000;       // доигранные видны �
  * @param {(rated: object) => void} [o.onRated] бой на рейтинг засчитан: друзья, лента, лиги (createApp)
  * @param {(playerId: string, text: string, opts?: object) => Promise<any>} o.notify сообщение от бота
  */
+/**
+ * Итог, который объявил ходивший (over: true, winner), подтверждается его же
+ * снимком (captureState): state.over поднят; у проигравшей команды живых нет,
+ * у победителя есть; ничья (-1) — живых нет ни у кого. Других концов у
+ * партии дуэли нет: игра кончает её только по checkVictory (game/turn.js —
+ * «кого выбили»: снаряд, вода, падение — всё это alive = false), а сдача,
+ * три пропуска и отмена идут мимо хода (resign, tick). Бойцы в снимке — в
+ * порядке появления, команды чередуются (game/spawn.js, у дуэли 2 на 2):
+ * команда бойца i — i % 2.
+ * Это проверка правдоподобия, а не пересчёт: снимок пишет сам клиент, и
+ * подделавший и его (а не одно поле winner) её пройдёт.
+ */
+export function outcomeFits(state, winner) {
+  const worms = state?.worms;
+  if (state?.over !== true || !Array.isArray(worms) || worms.length < 2 || worms.length % 2) return false;
+  const alive = [0, 1].map((team) => worms.some((w, i) => i % 2 === team && w && w.alive === true));
+  if (winner === -1) return !alive[0] && !alive[1];
+  return alive[winner] && !alive[1 - winner];
+}
+
 export function createDuels({ db, players, analytics, notify, onRated = () => {}, now = () => Date.now(), log = console,
   onJoined = () => {}, onEnd = () => {}, groupView = () => null }) {
   const q = {
@@ -614,6 +634,11 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
     // история разъедется у следующего, кто будет её восстанавливать
     if (over ? ![0, 1, -1].includes(winner) : (state.turn !== n + 1 || state.team !== n % 2)) {
       return { status: 400, error: 'ход не сходится с очередью' };
+    }
+    // Конец партии — только если его подтверждает сам снимок (см. outcomeFits)
+    if (over && !outcomeFits(state, winner)) {
+      log.warn?.(`[duels] дуэль ${d.id}, ход ${n}: итог ${winner} не сходится со снимком — отклонён (${me.id})`);
+      return { status: 400, error: 'плохой ход' };
     }
     const hash = typeof body.hash === 'string' ? body.hash.slice(0, 32) : null;
     const t = now();

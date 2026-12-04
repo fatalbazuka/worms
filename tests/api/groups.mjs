@@ -80,7 +80,11 @@ import { check, tgCalls, tgMembers, fakeTg, BOT, clock, setClock, mediaDir, call
     `${own.status} ${sim.status} ${stranger.status} ${joined.status} ${edit?.params.text}`);
 
   // Доиграть: принявший (p1) побеждает — итог одной строкой в чат и таблица чата
-  const play = async (winTok, d, winnerTeam = 0) => call('POST', `/api/duels/${d}/turn`, turn(1, { over: true, winner: winnerTeam }), winTok);
+  // Конец партии: в снимке живы только бойцы победителя (команда бойца i — i % 2)
+  const endState = (team) => ({ turn: 1, team: 0, over: true,
+    worms: [0, 1, 2, 3].map((i) => ({ x: 10 * i, y: 2, hp: i % 2 === team ? 50 : 0, alive: i % 2 === team })) });
+  const play = async (winTok, d, winnerTeam = 0) => call('POST', `/api/duels/${d}/turn`,
+    turn(1, { state: endState(winnerTeam), over: true, winner: winnerTeam }), winTok);
   await play(B.token, joined.data.duel.id);
   await settle();
   const res1 = toChat().filter((x) => /итоги/.test(x.params.text ?? '')).at(-1);

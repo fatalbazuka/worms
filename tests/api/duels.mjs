@@ -36,6 +36,9 @@ import { check, fakeTg, BOT, clock, setClock, mediaDir, callAt, calls } from './
   // Ход как его шлёт игра: приказы для показа и снимок итога — очередь у соперника
   const turn = (n, extra = {}) => ({ turn: n, cmds: [{ k: 'shot', at: 900, cmd: { type: 'shot', turn: n, worm: 0, vx: 300, vy: -200 } }],
     state: { turn: n + 1, team: n % 2, worms: [{ x: 1, y: 2, hp: 100, alive: true }] }, hash: `h${n}`, ...extra });
+  // Снимок конца партии: 2 на 2, команда бойца i — i % 2; живы только бойцы команд из alive
+  const endState = (n, alive) => ({ turn: n, team: (n + 1) % 2, over: true,
+    worms: [0, 1, 2, 3].map((i) => ({ x: 10 * i, y: 2, hp: alive.includes(i % 2) ? 40 : 0, alive: alive.includes(i % 2) })) });
 
   // Вызвать можно любого — и не друга (из рейтинга, по коду); одна идущая дуэль на пару
   let r = await call('POST', '/api/duels', { opponent: C.player.id }, A.token);
@@ -166,7 +169,25 @@ import { check, fakeTg, BOT, clock, setClock, mediaDir, callAt, calls } from './
   const before = msgsTo(7001).length;
   const rA0 = ddb.prepare('select rating, wins, losses from player where id = ?').get(A.player.id);
   const rC0 = ddb.prepare('select rating, wins, losses from player where id = ?').get(C.player.id);
-  r = await call('POST', `/api/duels/${link.id}/turn`, { ...turn(2), state: { turn: 2, team: 1, over: true, worms: [] }, over: true, winner: 1 }, C.token);
+  // Подделка итога: победа при живых бойцах соперника в своём же снимке, ничья при
+  // живых, снимок без over — сервер отклоняет «плохой ход», дуэль идёт, рейтинг на месте
+  const fakes = [
+    { ...turn(2), over: true, winner: 1 },
+    { ...turn(2), state: endState(2, [0, 1]), over: true, winner: 1 },
+    { ...turn(2), state: endState(2, [0]), over: true, winner: 1 },
+    { ...turn(2), state: endState(2, [1]), over: true, winner: -1 },
+    { ...turn(2), state: { ...endState(2, [1]), over: false }, over: true, winner: 1 },
+  ];
+  const fakeRes = [];
+  for (const body of fakes) fakeRes.push(await call('POST', `/api/duels/${link.id}/turn`, body, C.token));
+  const afterFake = (await call('GET', `/api/duels/${link.id}`, null, C.token)).data.duel;
+  const rC0f = ddb.prepare('select rating, wins, losses from player where id = ?').get(C.player.id);
+  check('итог, которого нет в снимке ходившего, отклоняется: дуэль идёт, рейтинг не тронут',
+    fakeRes.every((x) => x.status === 400 && x.data?.error === 'плохой ход')
+      && afterFake.status === 'active' && afterFake.turn === 2 && afterFake.myTurn === true
+      && rC0f.rating === rC0.rating && rC0f.wins === rC0.wins,
+    `${fakeRes.map((x) => `${x.status} ${x.data?.error}`).join(' | ')} ${afterFake.status} ${afterFake.turn}`);
+  r = await call('POST', `/api/duels/${link.id}/turn`, { ...turn(2), state: endState(2, [1]), over: true, winner: 1 }, C.token);
   check('последний ход с победой — дуэль окончена, проигравшему итог',
     r.data?.duel?.status === 'finished' && r.data.duel.winner === 1 && r.data.duel.reason === 'kill'
       && msgsTo(7001).slice(before).some((m) => /проиграна/.test(m.params.text)), JSON.stringify(r.data?.duel));
