@@ -20,10 +20,21 @@
  * многоразовая, поэтому скин, который у игрока уже есть (куплен или
  * подарен), onPreCheckout второй раз оплатить не даёт — как и
  * POST /api/shop/buy.
+ *
+ * Окно между pre_checkout и successful_payment: скин ещё не «есть», а
+ * списание уже одобрено. Второй счёт на тот же скин (вторая вкладка, двойное
+ * нажатие, та же многоразовая ссылка), одобренный в это окно, списал бы
+ * звёзды второй раз и ничего не дал. Поэтому одобренная покупка скина
+ * помнится (paying, в памяти, PAYING_MS) до своего successful_payment, и
+ * другой pre_checkout на тот же скин того же игрока в это время отклоняется.
+ * Повтор того же pre_checkout (тот же id) — не второй счёт. После
+ * перезапуска сервера память пуста — окно снова открыто, но это секунды.
  */
 import { shopItem } from '../shop.mjs';
 
 export const DONATE_AMOUNTS = [10, 50, 100];
+/** Сколько помним одобренную, но ещё не пришедшую оплату скина, мс. */
+export const PAYING_MS = 2 * 60_000;
 
 /**
  * @param {object} o
@@ -39,6 +50,8 @@ export function createPayments({ db, api, players, tournaments, send, playButton
     payRefunded: db.prepare('update payment set refunded_at = ? where charge_id = ?'),
     payTotal: db.prepare('select coalesce(sum(amount), 0) as s, count(*) as n from payment where refunded_at is null'),
   };
+  /** «игрок:товар» → {id, at}: скин одобрен к оплате, successful_payment ещё не пришёл (см. шапку). */
+  const paying = new Map();
 
   async function invoice({ purpose, ref, player, amount, title, description }) {
     return api.call('createInvoiceLink', {
@@ -112,6 +125,16 @@ export function createPayments({ db, api, players, tournaments, send, playButton
       if (!it) error = 'Такого товара больше нет.';
       else if (it.stars !== pq.total_amount) error = 'Цена изменилась — открой магазин заново.';
       else if (it.kind === 'skin' && shop?.owned(p.id).skins.includes(it.skin)) error = 'Этот скин у тебя уже есть.';
+      else if (it.kind === 'skin') {
+        const key = `${p.id}:${it.id}`;
+        const was = paying.get(key);
+        if (was && was.id !== pq.id && now() - was.at < PAYING_MS) error = 'Этот скин у тебя уже есть.';
+        else {
+          // Брошенные оплаты (successful_payment так и не пришёл) не копятся
+          for (const [k, v] of paying) if (now() - v.at >= PAYING_MS) paying.delete(k);
+          paying.set(key, { id: pq.id, at: now() });
+        }
+      }
     } else error = 'Неизвестная покупка.';
     await api.call('answerPreCheckoutQuery', error
       ? { pre_checkout_query_id: pq.id, ok: false, error_message: error }
@@ -124,6 +147,7 @@ export function createPayments({ db, api, players, tournaments, send, playButton
     const { purpose, ref, playerId } = parsePayload(sp.invoice_payload);
     const chargeId = sp.telegram_payment_charge_id;
     const fresh = q.payAdd.run(chargeId, playerId, msg.from.id, sp.total_amount, purpose, ref, now()).changes > 0;
+    if (purpose === 'shop') paying.delete(`${playerId}:${ref}`);
     if (!fresh) return;                                   // Telegram прислал повтор
     if (purpose === 'tour') {
       const t = tournaments.byId(Number(ref));
