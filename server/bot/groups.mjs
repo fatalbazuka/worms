@@ -396,6 +396,9 @@ export function createGroupBot({ api, groups, players, username, appName = '', t
     // 4. Таблица: изменилась — поправить (не чаще BOARD_EDIT_GAP); после
     // первого итога в чате карточки ещё нет — появится
     const fresh = gs.byId(chat);
+    // Пока шли отправки, группа могла стать супергруппой (migrate: у неё
+    // новый chat_id, по старому записи нет) — таблицу пошлёт pump по новому
+    if (!fresh) return;
     if (fresh.board_dirty && (!fresh.board_msg || fresh.board_week !== gs.weekStart() || !fresh.board_at
       || now() - fresh.board_at >= BOARD_EDIT_GAP)) {
       await showBoard(chat);
