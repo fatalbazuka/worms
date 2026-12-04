@@ -35,6 +35,7 @@
  *   STATIC_DIR          — папка с игрой, если раздавать её этим же процессом
  *   TELEGRAM_APP        — короткое имя мини-приложения (t.me/бот/ИМЯ) для ссылок инлайн-вызова
  *   MEDIA_DIR           — куда класть картинки сторис и клипы (рядом с базой, папка media)
+ *   WORMS_MEDIA_MAX_MB  — потолок папки media в МБ (1024): она на томе базы, переполнение — 507
  *   SIM_BOTS            — 0: не заводить игроков-ботов при запуске (тесты); иначе заводятся,
  *                         если /simbots не выключены
  *
@@ -117,12 +118,12 @@ import { startTicker, keepSetupBot } from './ticker.mjs';
 export function createApp({
   db, botToken = '', trustProxy = false, staticDir = null, now = () => Date.now(),
   adminIds = [], publicUrl = '', telegramApiBase = 'https://api.telegram.org', secret = '', tz = 'Europe/Moscow',
-  log = console, mediaDir = null, appName = '', simRandom = Math.random, loginLimit = 10, groupLimits = {},
+  log = console, mediaDir = null, mediaMaxMb = undefined, appName = '', simRandom = Math.random, loginLimit = 10, groupLimits = {},
 }) {
   const admins = new Set(adminIds.map(Number).filter(Boolean));
   const limits = createLimits({ loginLimit });
   // Картинки для сторис и клипы: лежат несколько дней (server/media.mjs)
-  const media = createMedia({ dir: mediaDir, now });
+  const media = createMedia({ dir: mediaDir, now, maxMb: mediaMaxMb });
   // Заблокировал бота (Telegram ответил 403) — пометка, и сам бот ему больше
   // не пишет, пока игрок не придёт снова (server/tgapi.mjs, players.setBlocked)
   const api = createTelegramApi({
@@ -298,6 +299,7 @@ if (isMain) {
     tz: env.BOT_TZ || 'Europe/Moscow',
     appName: env.TELEGRAM_APP || '',
     mediaDir: env.MEDIA_DIR || join(dirname(resolve(env.DB_PATH || './data/worms.db')), 'media'),
+    mediaMaxMb: env.WORMS_MEDIA_MAX_MB || undefined,
   });
   // Боты-игроки заводятся сами при первом запуске (SIM_BOTS=0 — нет: тесты)
   if (env.SIM_BOTS !== '0' && handle.simbots.enabled()) handle.simbots.ensure();
