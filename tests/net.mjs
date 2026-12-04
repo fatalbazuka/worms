@@ -131,8 +131,18 @@ let a = await info(A), b = await info(B);
 // Порог низкий намеренно: важно не «быстро», а «не придушено». Два
 // браузера на программном рендере дают 7-10 кадров; фоновая
 // вкладка давала 1-2 кадра в секунду — вот что этот порог ловит.
-check('ни одна сторона не придушена по кадрам', a.fps >= 5 && b.fps >= 5,
-  `${a.fps} / ${b.fps} fps`);
+// Один замер ловил и минутную просадку нагруженной машины (тесты соседей),
+// поэтому меряем несколько раз за ~6 с: придушенная вкладка не наберёт
+// 5 кадров ни в одном замере, а неподавленная наберёт, как только отпустит
+const fpsOf = (p) => p.evaluate(() => Math.round(window.__WORMS__.scene.getScene('Game').game.loop.actualFps));
+let fpsA = a.fps, fpsB = b.fps;
+for (let i = 0; i < 12 && (fpsA < 5 || fpsB < 5); i++) {
+  await A.waitForTimeout(500);
+  fpsA = Math.max(fpsA, await fpsOf(A));
+  fpsB = Math.max(fpsB, await fpsOf(B));
+}
+check('ни одна сторона не придушена по кадрам', fpsA >= 5 && fpsB >= 5,
+  `${fpsA} / ${fpsB} fps (первый замер ${a.fps} / ${b.fps})`);
 check('оба клиента спарились', a.myTeam !== null && b.myTeam !== null,
   `${a.myTeam} / ${b.myTeam}`);
 check('команды разные', a.myTeam !== b.myTeam, `${a.myTeam} vs ${b.myTeam}`);
@@ -166,12 +176,16 @@ check('право хода ровно у одного', rights.filter(Boolean).l
     s.hud.setHelp(false);
     s.moveInput.right = true;
     s.adjustAim(0.35);
-    // Заряд копится, пока «Огонь» нажат; кнопку держим, выстрел не отпускаем
+    // Заряд копится, пока «Огонь» нажат; кнопку держим, выстрел не отпускаем.
+    // Полный заряд стреляет сам (через CHARGE_TIME), а зрителю под нагрузкой
+    // нужно больше: держим заряд на половине, пока проверка не кончится
     s.moveInput.fire = true;
+    window.__holdCharge = setInterval(() => { if (s.charge > 0.5) s.charge = 0.5; }, 20);
     setTimeout(() => { s.moveInput.right = false; }, 700);
   });
-  await watcher.waitForTimeout(400);
-  const live = await watcher.evaluate(() => {
+  // Зритель видит ход с задержкой (куски по 100 мс, запас показа, кадры
+  // нагруженной машины): ждём, пока он догонит стрелка, — не фиксированную паузу
+  const watchNow = () => watcher.evaluate(() => {
     const s = window.__WORMS__.scene.getScene('Game');
     const w = s.turn.activeWorm;
     return {
@@ -179,13 +193,26 @@ check('право хода ровно у одного', rights.filter(Boolean).l
       crosshair: Boolean(s.aim.crosshair?.visible), timeLeft: s.turn.timeLeft,
     };
   });
-  const shooterNow = await shooter.evaluate(() => {
+  const shooterPos = () => shooter.evaluate(() => {
     const s = window.__WORMS__.scene.getScene('Game');
+    return { x: Math.round(s.turn.activeWorm.x), aim: s.aimAngle, walking: s.moveInput.right };
+  });
+  let live = await watchNow();
+  let shooterNow = await shooterPos();
+  for (let i = 0; i < 40; i++) {
+    if (!shooterNow.walking && live.x !== before.x && Math.abs(live.x - shooterNow.x) < 40
+      && live.remoteAim && live.crosshair && Math.abs(live.aim - shooterNow.aim) < 0.05 && live.remoteCharge > 0) break;
+    await watcher.waitForTimeout(150);
+    live = await watchNow();
+    shooterNow = await shooterPos();
+  }
+  await shooter.evaluate(() => {
+    const s = window.__WORMS__.scene.getScene('Game');
+    clearInterval(window.__holdCharge);
     // Сначала гасим заряд, потом отпускаем кнопку: иначе отпускание — выстрел
     s.cancelCharge();
     s.moveInput.fire = false;
     s.moveInput.right = false;
-    return { x: Math.round(s.turn.activeWorm.x), aim: s.aimAngle };
   });
   check('зритель видит, как соперник идёт', live.x !== before.x && Math.abs(live.x - shooterNow.x) < 40,
     `было ${before.x}, у стрелка ${shooterNow.x}, у зрителя ${live.x}`);
