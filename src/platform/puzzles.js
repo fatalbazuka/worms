@@ -9,7 +9,7 @@
  * Ключ — данные игроков, его же знает server/saves.mjs SAVE_KEYS.
  */
 import {
-  normalizePZ, dayRecord, recordAttempt, recordSolve, puzzleStreakNow, mergePZ, PUZZLE_TRIES,
+  normalizePZ, dayRecord, recordAttempt, recordSolve, puzzleStreakNow, mergePZ,
 } from '../core/puzzles.js';
 import { dayKey } from '../core/daily.js';
 import { readJson, writeJson, syncCloud } from './store.js';
@@ -22,12 +22,6 @@ function save(st) { return writeJson(STORE_KEY, st); }
 
 /** Записи дня: [{t: попыток, s: решена, c: монеты выданы}×3]. */
 export function puzzleDay(day = dayKey()) { return dayRecord(load(), day); }
-
-/** Можно ли ещё играть задачу в зачёт: не решена и попытки остались. */
-export function puzzleOpen(day, slot) {
-  const e = puzzleDay(day)[slot];
-  return Boolean(e) && !e.s && e.t < PUZZLE_TRIES;
-}
 
 /** Серия дней на сегодня (0 — прервана или не начиналась). */
 export function puzzleStreak(day = dayKey()) { return puzzleStreakNow(load(), day); }

@@ -1,0 +1,133 @@
+/**
+ * Набор api, часть «stats-shop» (tests/api.mjs грузит части по очереди в одном процессе,
+ * на одном сервере и одной базе — порядок важен: части опираются на состояние от прежних).
+ * Статистика и напоминания, магазин и подарки.
+ */
+import { signInitData } from '../../server/lib/telegram.js';
+import { check, BOT, ADMIN, clock, setClock, app, call, hook, calls, login } from './env.mjs';
+
+// ------------------------------------------------- статистика и напоминания
+{
+  // Полдень по Москве в известный день — чтобы «вчера», «сегодня» и вечер не
+  // зависели от того, когда идёт тест
+  setClock(Date.UTC(2026, 10, 17, 9, 0));            // 17 ноября, 12:00 МСК
+  const ann = await login(41, 'Аня');
+  const ivan = await login(42, 'Иван');
+  const r1 = await call('POST', '/api/event', { name: 'open', props: { streak: 3 } }, ann.token);
+  await call('POST', '/api/event', { name: 'open', props: { streak: 1 } }, ivan.token);
+  await call('POST', '/api/event', { name: 'battle', props: { mode: 'fallback', won: true, turns: 9 } }, ann.token);
+  const bad = await call('POST', '/api/event', { name: 'hack', props: {} }, ann.token);
+  const anon = await call('POST', '/api/event', { name: 'open', props: {} });
+  check('события принимаются от вошедших; чужие имена и анонимы — нет',
+    r1.data?.ok === true && bad.data?.ok === false && anon.status === 401);
+  check('серия из события запоминается', app.players.byId('tg41').last_streak === 3);
+
+  // На следующий день Аня зашла, Иван — нет. В обед ещё рано
+  setClock(Date.UTC(2026, 10, 18, 9, 0));            // 18 ноября, 12:00 МСК
+  await call('POST', '/api/event', { name: 'open', props: { streak: 4 } }, ann.token);
+  const before = calls('sendMessage').length;
+  check('днём не напоминаем', await app.bot.remind() === 0 && calls('sendMessage').length === before);
+
+  setClock(Date.UTC(2026, 10, 18, 16, 30));          // 19:30 МСК
+  const sent = await app.bot.remind();
+  const msg = calls('sendMessage').at(-1)?.params;
+  check('вечером напоминаем тому, кто был вчера и не был сегодня',
+    sent === 1 && msg?.chat_id === 42 && /Серия 1 день/.test(msg.text)
+      && msg.reply_markup?.inline_keyboard?.[0]?.[0]?.web_app, msg?.text?.split('\n')[0]);
+  check('дважды за вечер не напоминаем', await app.bot.remind() === 0);
+
+  // Отписка: на следующий вечер Аня (была вчера, сегодня нет) — отписана
+  await hook({ message: { from: { id: 41, first_name: 'Аня' }, chat: { id: 41, type: 'private' }, text: '/mute' } });
+  setClock(Date.UTC(2026, 10, 19, 16, 30));          // 19 ноября, 19:30 МСК
+  const muted = await app.bot.remind();
+  check('после /mute не напоминаем', muted === 0 && !calls('sendMessage').slice(-2).some((c) => c.params.chat_id === 41 && /Серия/.test(c.params.text)));
+
+  setClock(Date.UTC(2026, 10, 18, 16, 40));
+  await call('POST', '/api/event', { name: 'step', props: { step: 'first_shot' } }, ann.token);
+  const junk = await call('POST', '/api/event', { name: 'step', props: { step: 'hack' } }, ann.token);
+  await hook({ message: { from: { id: ADMIN }, chat: { id: ADMIN, type: 'private' }, text: '/metrics' } });
+  const rep = calls('sendMessage').at(-1)?.params.text ?? '';
+  check('/metrics у админа: игроки, новички, бои, возврат',
+    /Сегодня \(2026-11-18\): игроков 1/.test(rep) && /Вчера: игроков 2/.test(rep)
+      && /Вчерашние новички вернулись сегодня: 1 из 2/.test(rep), rep.split('\n').slice(0, 4).join(' | '));
+  check('/metrics: воронка новичков и возврат через 3 и 7 дней',
+    /выстрелил 1/.test(rep) && /Через 3 дня: \d+ из \d+/.test(rep) && junk.data?.ok === false,
+    rep.split('\n').slice(4, 7).join(' | '));
+  await hook({ message: { from: { id: 3 }, chat: { id: 3, type: 'private' }, text: '/metrics' } });
+  check('/metrics не админу не показывается', !/игроков/.test(calls('sendMessage').at(-1)?.params.text ?? ''));
+}
+
+// ------------------------------------------------------ магазин и подарки
+{
+  setClock(Date.now());
+  const buyer = await login(51, 'Покупатель');
+  let shop = await call('GET', '/api/shop', null, buyer.token);
+  check('магазин: товары и пустой профиль покупок',
+    shop.data?.items?.some((i) => i.id === 'box5' && i.stars === 99) && shop.data.owned.boxes === 0);
+  const buy = await call('POST', '/api/shop/buy', { item: 'box5' }, buyer.token);
+  const inv = calls('createInvoiceLink').at(-1)?.params;
+  check('счёт на 5 коробок — 99 звёзд', buy.data?.invoice && inv?.currency === 'XTR' && inv.prices[0].amount === 99,
+    JSON.stringify(inv?.prices));
+  const bad = await call('POST', '/api/shop/buy', { item: 'box1000' }, buyer.token);
+  check('несуществующий товар не продаётся', bad.status === 400);
+
+  await hook({ pre_checkout_query: { id: 'pq-shop', from: { id: 51 }, total_amount: 50, invoice_payload: inv.payload } });
+  check('чужая цена в оплате отклоняется', calls('answerPreCheckoutQuery').at(-1)?.params.ok === false);
+  await hook({ pre_checkout_query: { id: 'pq-shop2', from: { id: 51 }, total_amount: 99, invoice_payload: inv.payload } });
+  check('верная цена — оплата разрешена', calls('answerPreCheckoutQuery').at(-1)?.params.ok === true);
+  await hook({ message: { from: { id: 51 }, chat: { id: 51, type: 'private' },
+    successful_payment: { invoice_payload: inv.payload, total_amount: 99, telegram_payment_charge_id: 'shop-1' } } });
+  shop = await call('GET', '/api/shop', null, buyer.token);
+  check('после оплаты 5 коробок положены игроку', shop.data.owned.boxes === 5);
+  await call('POST', '/api/shop/buy', { item: 'skin-devil' }, buyer.token);
+  const skinInv = calls('createInvoiceLink').at(-1)?.params;
+  await hook({ message: { from: { id: 51 }, chat: { id: 51, type: 'private' },
+    successful_payment: { invoice_payload: skinInv.payload, total_amount: skinInv.prices[0].amount, telegram_payment_charge_id: 'shop-2' } } });
+  shop = await call('GET', '/api/shop', null, buyer.token);
+  check('купленный скин положен игроку', shop.data.owned.skins.includes('devil') && /Чертёнок/.test(skinInv.title));
+  await hook({ message: { from: { id: ADMIN }, chat: { id: ADMIN, type: 'private' }, text: '/refund shop-1' } });
+  shop = await call('GET', '/api/shop', null, buyer.token);
+  check('после возврата звёзд коробки из покупок уходят', shop.data.owned.boxes === 0);
+
+  // Друг по ссылке: новичку и пригласившему — по коробке
+  const hostBefore = (await call('GET', '/api/shop', null, buyer.token)).data.owned.boxes;
+  const guest = await login(52, 'Новичок', {});
+  const viaRef = await call('POST', '/api/telegram', { initData: await signInitData({
+    query_id: 'q', user: { id: 53, first_name: 'Друг' }, start_param: 'ref_51', auth_date: String(Math.floor(clock / 1000)),
+  }, BOT) });
+  const friendShop = await call('GET', '/api/shop', null, viaRef.data.token);
+  const hostShop = await call('GET', '/api/shop', null, buyer.token);
+  const note = calls('sendMessage').at(-1)?.params;
+  check('новичок по ссылке друга: обоим по коробке, другу — сообщение',
+    friendShop.data.owned.boxes === 1 && hostShop.data.owned.boxes === hostBefore + 1
+      && note?.chat_id === 51 && /по твоему приглашению/.test(note.text), `${friendShop.data.owned.boxes}/${hostShop.data.owned.boxes}`);
+  const again = await call('POST', '/api/telegram', { initData: await signInitData({
+    query_id: 'q', user: { id: 53, first_name: 'Друг' }, start_param: 'ref_51', auth_date: String(Math.floor(clock / 1000)),
+  }, BOT) });
+  check('повторный вход по той же ссылке подарков не даёт',
+    (await call('GET', '/api/shop', null, again.data.token)).data.owned.boxes === 1);
+  const self = await call('POST', '/api/telegram', { initData: await signInitData({
+    query_id: 'q', user: { id: 54, first_name: 'Хитрый' }, start_param: 'ref_54', auth_date: String(Math.floor(clock / 1000)),
+  }, BOT) });
+  check('по своей же ссылке подарка нет', (await call('GET', '/api/shop', null, self.data.token)).data.owned.boxes === 0);
+  // Друг сначала нажал /start в чате с ботом, а игру открыл по ссылке позже
+  await hook({ message: { from: { id: 56, first_name: 'Осторожный' }, chat: { id: 56, type: 'private' }, text: '/start' } });
+  const hostMid = (await call('GET', '/api/shop', null, buyer.token)).data.owned.boxes;
+  const late = await call('POST', '/api/telegram', { initData: await signInitData({
+    query_id: 'q', user: { id: 56, first_name: 'Осторожный' }, start_param: 'ref_51', auth_date: String(Math.floor(clock / 1000)),
+  }, BOT) });
+  check('подарок за друга есть, даже если он сперва нажал /start в боте',
+    (await call('GET', '/api/shop', null, late.data.token)).data.owned.boxes === 1
+      && (await call('GET', '/api/shop', null, buyer.token)).data.owned.boxes === hostMid + 1);
+  // Вызов на бой: карточка с кнопкой в комнату башни
+  const ch = await call('POST', '/api/challenge', { room: 'ZWAB12', link: 'https://t.me/worms_test_bot/game?startapp=ZWAB12' }, buyer.token);
+  const prep = calls('savePreparedInlineMessage').at(-1)?.params;
+  check('вызов на бой: карточка с кнопкой «Принять вызов» в ту же комнату',
+    ch.status === 200 && prep?.user_id === 51
+      && prep.result.reply_markup.inline_keyboard[0][0].url.endsWith('startapp=ZWAB12') && prep.allow_group_chats,
+    JSON.stringify(prep?.result?.reply_markup));
+  const badLink = await call('POST', '/api/challenge', { room: 'ZWAB12', link: 'https://evil.test/?startapp=ZWAB12' }, buyer.token);
+  const badRoom = await call('POST', '/api/challenge', { room: 'A1B2C3', link: 'https://t.me/worms_test_bot/game?startapp=A1B2C3' }, buyer.token);
+  check('вызов на бой: чужая ссылка и не башня — отказ', badLink.status === 400 && badRoom.status === 400);
+  check('обычный вход без ссылки подарка не даёт', (await call('GET', '/api/shop', null, guest.token)).data.owned.boxes === 0);
+}

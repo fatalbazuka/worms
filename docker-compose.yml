@@ -51,6 +51,8 @@ services:
       BOT_TZ: ${BOT_TZ:-Europe/Moscow}
       # Ссылки инлайн-вызова ведут в мини-приложение t.me/бот/TELEGRAM_APP
       TELEGRAM_APP: ${TELEGRAM_APP:-}
+      # Потолок папки картинок и клипов (МБ): она на томе базы. Пусто — 1024
+      WORMS_MEDIA_MAX_MB: ${WORMS_MEDIA_MAX_MB:-}
     volumes:
       - worms_data:/data
 
