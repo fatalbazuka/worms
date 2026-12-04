@@ -690,48 +690,61 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
     ticking = true;
     try {
       const t = now();
-      for (const d of q.due.all(t)) {
-        const mover = moverOf(d);
-        if (!mover) continue;
-        // Ход бота разыгрывает игра соперника-человека: пропал он — значит,
-        // человек не открыл дуэль. Боту пропуск не засчитываем (иначе брошенная
-        // партия кончалась бы победой человека) и «не успел» не пишем
-        const bot = Boolean(simOf(mover));
-        // Короткий срок, а не успел тот, кто ещё ни разу не ходил: вызов не
-        // принят — отмена без рейтинга (шапка). Бот тут ни при чём — см. выше
-        if (!bot && turnMsFor(d) < DAY_MS && !q.moved.get(d.id, mover)) {
-          q.noshow.run(t, t, d.id);
-          out.cancelled++;
-          ended(d.id);
-          await noshowNotice(q.byId.get(d.id), mover);
-          continue;
-        }
-        const lost = tx(db, () => {
-          q.addTurn.run(d.id, d.turn, mover, 'skip', null, null, null, t);
-          const inc = bot ? 0 : 1;
-          const s1 = d.p1 === mover ? d.skips1 + inc : d.skips1, s2 = d.p2 === mover ? d.skips2 + inc : d.skips2;
-          if (Math.max(s1, s2) >= MAX_SKIPS) {
-            q.next.run(d.turn + 1, null, s1, s2, t, d.id);
-            q.finish.run(otherOf(d, mover), 'timeout', t, t, d.id);
-            afterRated(rateDuel(d.id));
-            return true;
+      for (const old of q.due.all(t)) {
+        // Список взят разом, а внутри — await (рассылка, секунды): за это время
+        // игрок мог сходить или сдаться. Работаем только по свежей строке и
+        // только если ход и срок те же; сбой одной дуэли не роняет остальные
+        const d = q.byId.get(old.id);
+        if (!d || d.status !== 'active' || d.turn !== old.turn || d.deadline !== old.deadline
+          || d.deadline == null || d.deadline > t) continue;
+        try {
+          const mover = moverOf(d);
+          if (!mover) continue;
+          // Ход бота разыгрывает игра соперника-человека: пропал он — значит,
+          // человек не открыл дуэль. Боту пропуск не засчитываем (иначе брошенная
+          // партия кончалась бы победой человека) и «не успел» не пишем
+          const bot = Boolean(simOf(mover));
+          // Короткий срок, а не успел тот, кто ещё ни разу не ходил: вызов не
+          // принят — отмена без рейтинга (шапка). Бот тут ни при чём — см. выше
+          if (!bot && turnMsFor(d) < DAY_MS && !q.moved.get(d.id, mover)) {
+            q.noshow.run(t, t, d.id);
+            out.cancelled++;
+            ended(d.id);
+            await noshowNotice(q.byId.get(d.id), mover);
+            continue;
           }
-          q.next.run(d.turn + 1, t + turnMsFor(d), s1, s2, t, d.id);
-          return false;
-        });
-        const fresh = q.byId.get(d.id);
-        if (lost) ended(d.id);
-        if (lost) { out.lost++; await resultNotice(fresh); } else { out.skipped++; await turnNotice(fresh, bot ? null : mover); }
+          const lost = tx(db, () => {
+            q.addTurn.run(d.id, d.turn, mover, 'skip', null, null, null, t);
+            const inc = bot ? 0 : 1;
+            const s1 = d.p1 === mover ? d.skips1 + inc : d.skips1, s2 = d.p2 === mover ? d.skips2 + inc : d.skips2;
+            if (Math.max(s1, s2) >= MAX_SKIPS) {
+              q.next.run(d.turn + 1, null, s1, s2, t, d.id);
+              q.finish.run(otherOf(d, mover), 'timeout', t, t, d.id);
+              afterRated(rateDuel(d.id));
+              return true;
+            }
+            q.next.run(d.turn + 1, t + turnMsFor(d), s1, s2, t, d.id);
+            return false;
+          });
+          const fresh = q.byId.get(d.id);
+          if (lost) ended(d.id);
+          if (lost) { out.lost++; await resultNotice(fresh); } else { out.skipped++; await turnNotice(fresh, bot ? null : mover); }
+        } catch (e) { log.warn?.(`[duels] срок хода, дуэль ${d.id}: ${e.message}`); }
       }
       // «Твой ход» не писали, потому что игрок смотрел дуэль, — а он ушёл,
       // не дождавшись: новое состояние так и не открыл. Досылаем
-      for (const d of q.unnotified.all(t - NOTIFY_LATE)) {
+      for (const old of q.unnotified.all(t - NOTIFY_LATE)) {
+        // Как выше: после await строка могла устареть — берём свежую, тот же ход
+        const d = q.byId.get(old.id);
+        if (!d || d.status !== 'active' || d.turn !== old.turn) continue;
         const mover = moverOf(d);
         const seen = mover === d.p1 ? d.seen1 : d.seen2;
         if (seen && seen > d.updated_at) { q.notified.run(d.id); continue; }
         if (await turnNotice(d, null, { late: true })) out.late++;
       }
-      for (const d of q.remindDue.all({ now: t })) {
+      for (const old of q.remindDue.all({ now: t })) {
+        const d = q.byId.get(old.id);
+        if (!d || d.status !== 'active' || d.turn !== old.turn) continue;
         q.reminded.run(d.id);
         const foe = nameOf(otherOf(d, moverOf(d)));
         // Короткий срок и ещё не начал — пропуск отменит вызов, а не отнимет ход
