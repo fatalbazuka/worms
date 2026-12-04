@@ -187,11 +187,22 @@ await A.evaluate(() => {
   const target = s.worms.find((w) => w.team === foe);
   // Взрыв рядом с соперником — короткая отдача в руку, как от попадания
   s.explode(target.x, target.centerY, { radius: 10, damageRadius: 40, damage: 10, knockback: 0, shake: 0 });
-  s.worms.filter((w) => w.team === foe).forEach((w) => w.damage(999));
 });
+// Добиваем повторно, пока бой не кончится (как knockoutFoe в tests/lobby.mjs):
+// полный снимок соперника после спаривания (sync) может прийти позже удара
+// и вернуть здоровье — гонка теста, не игры (см. отчёт аудита: ход до sync)
+await A.waitForFunction(() => {
+  const s = window.__WORMS__.scene.getScene('Game');
+  if (s.turn.state === 'over') return true;
+  const foe = s.net.myTeam === 0 ? 1 : 0;
+  s.worms.filter((w) => w.team === foe).forEach((w) => w.damage(999));
+  return false;
+}, null, { timeout: 40000, polling: 700 }).catch(() => {});
 await Promise.all([A, B].map((p) => p.waitForFunction(
   () => window.__WORMS__.scene.getScene('Game').turn.state === 'over', null, { timeout: 40000 }).catch(() => {})));
-await A.waitForTimeout(2500);
+// Итог доходит до сервера отчётами обоих — ждём его, а не фиксированную паузу
+for (let i = 0; i < 40 && app.tournaments.get(t.id, null).status !== 'finished'; i++) await A.waitForTimeout(250);
+await A.waitForTimeout(500);
 const tt = app.tournaments.get(t.id, null);
 check('итог матча засчитан, турнир окончен, чемпион — победитель', tt.status === 'finished'
   && app.players.resolve(tt.winner?.id)?.id === `tg${ADMIN}`, `${tt.status}, чемпион ${tt.winner?.name}`);
