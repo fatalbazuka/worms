@@ -13,6 +13,11 @@
  * upload(req) — из POST /api/media (лимит media в маршруте); serve() — из
  * handle (index.mjs), без входа: адрес — 24 случайных hex-знака. Отдача
  * понимает Range (видео в WebView просит кусками) и CORS для Telegram Web.
+ *
+ * Папка лежит на том же томе, что и база: лимит media — на игрока, а игроков
+ * заводит кто угодно. Поэтому у папки общий потолок (maxMb, по умолчанию
+ * MEDIA_MAX_MB; на сервере — WORMS_MEDIA_MAX_MB): не влезает и после чистки
+ * старых — 507, файл не пишем. Кончится место — встанет SQLite, а с ним всё.
  */
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -24,6 +29,8 @@ import { HttpError } from './http.mjs';
 
 export const MEDIA_LIMIT = 8 * 1024 * 1024;
 const KEEP_MS = 3 * 24 * 3600 * 1000;
+/** Общий потолок папки media по умолчанию, МБ. */
+export const MEDIA_MAX_MB = 1024;
 const TYPES = {
   'image/jpeg': 'jpg',
   'image/png': 'png',
@@ -82,17 +89,24 @@ function toMp4(src, dst) {
   });
 }
 
-export function createMedia({ dir, now = () => Date.now() }) {
+export function createMedia({ dir, now = () => Date.now(), maxMb = MEDIA_MAX_MB }) {
   if (dir) mkdirSync(dir, { recursive: true });
+  const mb = Number(maxMb);
+  const maxBytes = (Number.isFinite(mb) && mb > 0 ? mb : MEDIA_MAX_MB) * 1024 * 1024;
 
+  /** Стереть старше KEEP_MS. @returns {number} сколько байт осталось в папке */
   function sweep() {
-    if (!dir) return;
+    if (!dir) return 0;
     const t = now();
+    let used = 0;
     for (const f of readdirSync(dir)) {
       try {
-        if (t - statSync(join(dir, f)).mtimeMs > KEEP_MS) unlinkSync(join(dir, f));
+        const st = statSync(join(dir, f));
+        if (t - st.mtimeMs > KEEP_MS) unlinkSync(join(dir, f));
+        else used += st.size;
       } catch { /* уже стёрт */ }
     }
+    return used;
   }
 
   /** Принять файл. @returns {{id, ext, path}} */
@@ -103,7 +117,8 @@ export function createMedia({ dir, now = () => Date.now() }) {
     if (!ext) throw new HttpError(415, 'только JPEG, PNG, WebM или MP4');
     const body = await readBody(req, MEDIA_LIMIT);
     if (body.length < 64) throw new HttpError(400, 'пустой файл');
-    sweep();
+    // Чистка старых — и сразу итог: не влезает и после неё — отказ
+    if (sweep() + body.length > maxBytes) throw new HttpError(507, 'хранилище файлов переполнено, попробуй позже');
     const id = randomBytes(12).toString('hex');
     const file = join(dir, `${id}.${ext}`);
     await writeFile(file, body);
