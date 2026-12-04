@@ -18,6 +18,7 @@
 from pathlib import Path
 import numpy as np
 from PIL import Image
+from png_opt import save_png   # tools/png_opt.py: PNG покомпактнее, размеры те же
 
 ROOT = Path(__file__).resolve().parent.parent
 RAW = ROOT / 'assets/raw/locations'
@@ -83,8 +84,9 @@ def build_terrain():
 
         for t in themes:
             d = ROOT / 'assets/terrain' / t
-            soil.save(d / 'soil.png', optimize=True)
-            cap.save(d / 'grass.png', optimize=True)
+            # Без потерь: палитра давала на земле заметную рябь
+            save_png(soil, d / 'soil.png')
+            save_png(cap, d / 'grass.png')
         print(f'{name}: soil {SOIL}², cap {w}x{CAP_H} (из {bottom} px) → {", ".join(themes)}')
 
 

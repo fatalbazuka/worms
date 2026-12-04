@@ -12,6 +12,7 @@ DISC_Y — доля высоты, где центр диска).
 """
 from pathlib import Path
 from PIL import Image
+from png_opt import save_png   # tools/png_opt.py: PNG покомпактнее, размеры те же
 import sys
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -34,7 +35,7 @@ def main():
         art = art.resize((round(art.width * k), round(art.height * k)), Image.LANCZOS)
         out = Image.new('RGBA', (SIZE, SIZE), (0, 0, 0, 0))
         out.paste(art, ((SIZE - art.width) // 2, SIZE - 4 - art.height), art)
-        out.save(ROOT / f'assets/ui/medal_{mid}.png', optimize=True)
+        save_png(out, ROOT / f'assets/ui/medal_{mid}.png', lossy=True)
         print(f'medal_{mid}.png {art.width}x{art.height}')
 
 

@@ -13,6 +13,7 @@ import colorsys
 import math
 from pathlib import Path
 from PIL import Image, ImageDraw
+from png_opt import save_png   # tools/png_opt.py: PNG покомпактнее, размеры те же
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / 'assets/items'
@@ -27,7 +28,7 @@ def canvas(w, h):
 
 def finish(im, w, h, name):
     im = im.resize((w, h), Image.LANCZOS)
-    im.save(OUT / f'{name}.png')
+    save_png(im, OUT / f'{name}.png', lossy=True)
     print(name, im.size)
 
 

@@ -14,6 +14,7 @@
 """
 from pathlib import Path
 from PIL import Image
+from png_opt import save_png   # tools/png_opt.py: PNG покомпактнее, размеры те же
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / 'assets' / 'items'
@@ -55,5 +56,5 @@ for file, cols, rows, cells in SHEETS:
         img = cell.crop(box)
         k = height / img.height
         img = img.resize((max(1, round(img.width * k)), height), Image.LANCZOS)
-        img.save(OUT / f'{name}.png')
+        save_png(img, OUT / f'{name}.png', lossy=True)
         print('ok', name, img.size)

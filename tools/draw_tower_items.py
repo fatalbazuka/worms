@@ -12,6 +12,7 @@ shot_<id> — в полёте или на земле.
 """
 from pathlib import Path
 from PIL import Image, ImageDraw
+from png_opt import save_png   # tools/png_opt.py: PNG покомпактнее, размеры те же
 
 OUT = Path(__file__).resolve().parent.parent / 'assets' / 'items'
 SS = 4                      # рисуем крупнее и уменьшаем — сглаживание
@@ -24,7 +25,7 @@ def canvas(w, h):
 
 def done(img, name):
     w, h = img.size
-    img.resize((w // SS, h // SS), Image.LANCZOS).save(OUT / f'{name}.png')
+    save_png(img.resize((w // SS, h // SS), Image.LANCZOS), OUT / f'{name}.png', lossy=True)
     print('ok', name)
 
 
