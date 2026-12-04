@@ -92,11 +92,22 @@ export class ApiError extends Error {
   constructor(message, status, field = null) { super(message); this.status = status; this.field = field; }
 }
 
-/** Запрос к API с токеном. Не 2xx или не JSON — ApiError с текстом сервера. */
+/**
+ * Сколько ждать ответа API. Без срока «застывшее» мобильное соединение держит
+ * fetch минутами: ход дуэли не доходит до своих повторов, опрос встаёт.
+ * Долгих запросов (длинный опрос, загрузки) через call() нет — медиа идёт мимо.
+ */
+const CALL_TIMEOUT_MS = 25000;
+const timeoutSignal = () => (typeof AbortSignal !== 'undefined' && AbortSignal.timeout
+  ? AbortSignal.timeout(CALL_TIMEOUT_MS) : undefined);
+
+/** Запрос к API с токеном. Не 2xx или не JSON — ApiError с текстом сервера; сеть и срок — «сервер недоступен». */
 async function call(method, path, body) {
   let res;
+  const signal = timeoutSignal();
   try {
     res = await fetch(apiUrl(path), {
+      signal,
       method,
       headers: {
         ...(body ? { 'content-type': 'application/json' } : {}),
@@ -110,6 +121,8 @@ async function call(method, path, body) {
   }
   let data = null;
   try { data = await res.json(); } catch { data = null; }
+  // Срок вышел, пока читали тело, — это та же недоступность, а не ответ сервера
+  if (!data && signal?.aborted) throw new ApiError('сервер недоступен', 0);
   if (!res.ok || !data) {
     // Сервер не пускает эту версию в бой (server/lib/compat.js) — перезапуск
     if (res.status === 426 || data?.update) mustUpdate();
