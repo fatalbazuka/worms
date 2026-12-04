@@ -7,15 +7,23 @@
  * где data_check_string — все поля, кроме hash, в виде «ключ=значение»,
  * отсортированные и склеенные через перевод строки.
  *
- * Файл чистый: только WebCrypto, никаких импортов, — его гоняет и
+ * Файл чистый: WebCrypto и одно сравнение из node:crypto, — его гоняет и
  * сервер (server/auth.mjs, server/players.mjs), и тесты (tests/server.mjs,
- * tests/api.mjs подписывают initData и виджет через sign*).
+ * tests/api.mjs подписывают initData и виджет через sign*). В браузер не идёт.
  *
  * Подпись сверяется с hash, а возраст — по auth_date (maxAgeSec, сутки):
  * старую подпись не принять. Ослаблять эти проверки нельзя: это весь вход.
  */
 
+import { timingSafeEqual } from 'node:crypto';
+
 const enc = new TextEncoder();
+
+/** Совпадает ли подпись (hex) с присланной — за время, не зависящее от места расхождения. */
+function sameSig(sig, hash) {
+  const a = Buffer.from(sig, 'utf8'), b = Buffer.from(String(hash).toLowerCase(), 'utf8');
+  return a.length === b.length && timingSafeEqual(a, b);
+}
 
 async function hmac(keyBytes, msgBytes) {
   const key = await crypto.subtle.importKey(
@@ -46,7 +54,7 @@ export async function verifyInitData(initData, botToken, { maxAgeSec = 86400, no
 
   const secret = await hmac(enc.encode('WebAppData'), enc.encode(botToken));
   const sig = hex(await hmac(secret, enc.encode(checkString(params))));
-  if (sig !== hash.toLowerCase()) return { ok: false, reason: 'подпись не сошлась' };
+  if (!sameSig(sig, hash)) return { ok: false, reason: 'подпись не сошлась' };
 
   const authDate = Number(params.get('auth_date'));
   if (!Number.isFinite(authDate) || now / 1000 - authDate > maxAgeSec) {
@@ -95,7 +103,7 @@ export async function verifyLoginWidget(data, botToken, { maxAgeSec = 86400, now
   const check = fields.map((k) => `${k}=${data[k]}`).join('\n');
   const key = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(botToken)));
   const sig = hex(await hmac(key, enc.encode(check)));
-  if (sig !== hash.toLowerCase()) return { ok: false, reason: 'подпись не сошлась' };
+  if (!sameSig(sig, hash)) return { ok: false, reason: 'подпись не сошлась' };
   const authDate = Number(data.auth_date);
   if (!Number.isFinite(authDate) || now / 1000 - authDate > maxAgeSec) return { ok: false, reason: 'подпись устарела' };
   if (!Number.isFinite(Number(data.id))) return { ok: false, reason: 'нет пользователя' };
