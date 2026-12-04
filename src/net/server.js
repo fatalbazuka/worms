@@ -458,6 +458,14 @@ export async function sendDuelBotTurn(id, payload) {
   return call('POST', `/duels/${Number(id)}/botturn`, payload);
 }
 
+/**
+ * Оконченная ходом соперника дуэль восстановлена здесь: свёртка итога и кто
+ * победил по этой сцене — серверу (server/duels.mjs confirm). Ответ не нужен.
+ */
+export async function confirmDuelEnd(id, body) {
+  return call('POST', `/duels/${Number(id)}/confirm`, body);
+}
+
 export async function resignDuel(id) {
   return (await call('POST', `/duels/${Number(id)}/resign`, {})).duel;
 }

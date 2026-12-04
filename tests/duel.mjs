@@ -507,6 +507,15 @@ check('сервер подтверждает: у следующего игрок
     && moves.every((t) => !t.seen_hash || t.seen_hash === t.hash), JSON.stringify(serverTurns));
 check('в истории есть пропуск по сроку', serverTurns.some((t) => t.kind === 'skip'));
 {
+  // Партия кончилась боем — соперник ходившего, собрав её, сам сообщил серверу,
+  // что вышло у него (net/duel.js _confirmEnd → duels.confirm): итог сошёлся
+  const fin = () => db.prepare('select status, reason, check_status from duel where id = ?').get(duelId);
+  if (fin().status === 'finished' && ['kill', 'draw'].includes(fin().reason)) {
+    for (let i = 0; i < 40 && !fin().check_status; i++) await pages[0].waitForTimeout(250);
+    check('оконченную боем дуэль соперник ходившего подтвердил: итог сошёлся', fin().check_status === 'ok', JSON.stringify(fin()));
+  } else console.log('  (партия не кончилась боем — подтверждение итога не проверено)');
+}
+{
   // Взрывы своего хода — в истории: кого и на сколько задел (для /duellog)
   const booms = db.prepare("select cmds from duel_turn where duel_id = ? and kind = 'move'").all(duelId)
     .flatMap((t) => JSON.parse(t.cmds).filter((c) => c.k === 'boom'));

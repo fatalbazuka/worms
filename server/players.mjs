@@ -1,7 +1,7 @@
 /**
  * Игроки: заводятся из Telegram (вход в мини-приложение или /start в
  * боте), id — tg<id>; аккаунты сайта (почта или логин от админа) и боты —
- * u<hex>. Здесь же вид игрока наружу (view), Эло-итог (rate), топы, код
+ * u<hex>. Здесь же вид игрока наружу (view), Эло-итог (rate; откат спорной дуэли — unrate), топы, код
  * игрока, бан, поиск для админки, история боёв по сети.
  *
  * Главное: createPlayers({db, now, adminIds}); skinSql(idCol) — SQL надетого
@@ -27,7 +27,7 @@
  *   • name_key — логин для сайта (исторически «ник в нижнем регистре»).
  */
 import { randomBytes, randomInt } from 'node:crypto';
-import { START_RATING } from './lib/elo.js';
+import { MIN_RATING, START_RATING } from './lib/elo.js';
 import { displayName } from './lib/telegram.js';
 import { CODE_ABC } from './lib/rooms.js';
 import { SIMBOTS_HIDDEN_SQL } from './simbots.mjs';
@@ -87,6 +87,12 @@ export function createPlayers({ db, now = () => Date.now(), adminIds = new Set()
     won: db.prepare(`update player set rating = ?, wins = wins + 1, streak = streak + 1, season_games = season_games + 1,
                      best_streak = max(best_streak, streak + 1) where id = ?`),
     lost: db.prepare('update player set rating = ?, losses = losses + 1, streak = 0, season_games = season_games + 1 where id = ?'),
+    // Откат rate (спорная дуэль, server/duels.mjs confirm): серию проигравшего
+    // не вернуть — она уже обнулена; у победителя — на одну меньше
+    unwon: db.prepare(`update player set rating = max(?, rating - ?), wins = max(0, wins - 1), streak = max(0, streak - 1),
+                       season_games = max(0, season_games - 1) where id = ?`),
+    unlost: db.prepare(`update player set rating = rating + ?, losses = max(0, losses - 1),
+                        season_games = max(0, season_games - 1) where id = ?`),
     duels: db.prepare(`select * from match where (p1 = ? or p2 = ?) and status in ('confirmed', 'disputed')
                        order by settled_at desc limit ?`),
   };
@@ -188,6 +194,17 @@ export function createPlayers({ db, now = () => Date.now(), adminIds = new Set()
     q.lost.run(loserRating, loserId);
   }
 
+  /**
+   * Откат rate: победитель отдаёт gain (не ниже MIN_RATING), проигравшему
+   * возвращается loss, счёт побед/поражений и игр сезона — на одну меньше.
+   * Серию проигравшего не вернуть. Сезон мог смениться между боем и откатом —
+   * тогда рейтинг сдвигается от уже сброшенного.
+   */
+  function unrate(winnerId, gain, loserId, loss) {
+    q.unwon.run(MIN_RATING, gain, winnerId);
+    q.unlost.run(loss, loserId);
+  }
+
   /** Игрок наружу: без служебных полей, с местом в таблице и статистикой. */
   function view(p, { self = false } = {}) {
     if (!p) return null;
@@ -234,7 +251,7 @@ export function createPlayers({ db, now = () => Date.now(), adminIds = new Set()
   return {
     byId: (id) => q.byId.get(id),
     byTg: (tgId) => q.byTg.get(Number(tgId)),
-    upsertTg, markApp, byLogin, setLogin, byEmail, setEmail, view, isAdmin, duelHistory, codeOf, byCode, rate,
+    upsertTg, markApp, byLogin, setLogin, byEmail, setEmail, view, isAdmin, duelHistory, codeOf, byCode, rate, unrate,
     publicId, idFor, resolve, setBlocked, isBlocked,
     /** Регистрация с сайта по почте: id u<hex>, без Telegram. */
     createEmail: (email, name, passHash) => {

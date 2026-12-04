@@ -32,7 +32,8 @@
  *   save_kv      player_id*+key* — прогресс игры строкой JSON (server/saves.mjs)
  *   promo, promo_use (code*, player_id*) — промокоды
  *   duel, duel_turn (duel_id*, n*) — дуэли по переписке (server/duels.mjs); duel.turn_ms — срок хода;
- *                duel.chat_id/chat_msg/chat_card/chat_posted — вызов из группы (server/groups.mjs)
+ *                duel.chat_id/chat_msg/chat_card/chat_posted — вызов из группы (server/groups.mjs);
+ *                duel.check_* — подтверждение итога соперником (миграция 32)
  *   tg_group (chat_id*), tg_group_member (chat_id*, player_id*), group_chest (chat_id*, week*) — группы с ботом
  *   client_report мониторинг: ошибки игры, рассинхрон, жалобы, ошибки сервера (server/reports.mjs)
  *   friend_ping  журнал сообщений бота с лимитами: kind overtake|duel|duel_turn|rival
@@ -562,6 +563,20 @@ const MIGRATIONS = [
     created_at integer not null,
     primary key (day, player_id, n)
   );
+  `,
+  // 32: подтверждение итога дуэли соперником (server/duels.mjs confirm):
+  // check_status — null (не подтверждена), ok, disputed (свёртки или итог не
+  // сошлись: рейтинг дуэли откачен), old (окончена до этого шага — не
+  // подтверждается); check_by — кто сообщил, check_hash/check_winner — что
+  // вышло у него (0, 1 — команда, -1 — ничья), check_at — когда
+  `
+  alter table duel add column check_status text;
+  alter table duel add column check_by text;
+  alter table duel add column check_hash text;
+  alter table duel add column check_winner integer;
+  alter table duel add column check_at integer;
+  update duel set check_status = 'old' where status = 'finished';
+  create index if not exists duel_check on duel (check_status, check_at);
   `,
 ];
 

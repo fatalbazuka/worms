@@ -13,6 +13,8 @@
  *   POST /api/duels/:id/turn {turn, cmds, state, hash, prevHash, prevTurn, over, winner} → {duel, repeated?}
  *   POST /api/duels/:id/botturn {…}         → {duel}   ход соперника-бота, разыгранный у этого игрока
  *   POST /api/duels/:id/resign              → {duel}
+ *   POST /api/duels/:id/confirm {turn, hash, winner} → {check}  соперник восстановил последний ход
+ *        оконченной дуэли: что вышло у него (duels.confirm); старый клиент не шлёт — дуэль «не подтверждена»
  * Ход — приказы и снимок: тело до 96 КБ. Ошибка дуэли — {status, error[, duel]}
  * из duels.mjs; вместе с ошибкой клиент получает свежую дуэль (поле duel).
  * Лимит duel (20 в час на игрока) общий с POST /api/room/knock.
@@ -52,7 +54,7 @@ export function duelRoutes({ auth, limits, duels, groups = null }) {
       return r;
     } })),
     // auth — раньше разбора метода: чужой метод без входа получает 401, со входом — 404
-    { method: '*', path: /^\/api\/duels\/(\d+)(?:\/(turn|botturn|resign))?$/, run: async ({ req, match }) => {
+    { method: '*', path: /^\/api\/duels\/(\d+)(?:\/(turn|botturn|resign|confirm))?$/, run: async ({ req, match }) => {
       const me = auth.me(req);
       const [, id, action = ''] = match;
       if (action !== 'resign') fresh(req);
@@ -66,6 +68,7 @@ export function duelRoutes({ auth, limits, duels, groups = null }) {
         // Ход соперника-бота, разыгранный у этого игрока (server/simbots.mjs)
         case 'POST botturn': return fail(await duels.submitBot(me, id, await readJson(req, TURN_BODY)));
         case 'POST resign': return fail(await duels.resign(me, id));
+        case 'POST confirm': return fail(duels.confirm(me, id, await readJson(req)));
         default: throw notFound();
       }
     } },

@@ -189,7 +189,9 @@ export function createApp({
   }
   // Вызовы из групп (server/groups.mjs) узнают о дуэлях хуками — группы заводятся следом
   const duels = createDuels({ db, players, analytics, onRated, now, log, notify,
-    onJoined: (d) => groups?.onJoined(d), onEnd: (d) => groups?.onEnd(d), groupView: (d, meId) => groups?.viewFor(d, meId) ?? null });
+    onJoined: (d) => groups?.onJoined(d), onEnd: (d) => groups?.onEnd(d), groupView: (d, meId) => groups?.viewFor(d, meId) ?? null,
+    // Итог дуэли оспорен соперником (duels.confirm) — админу сразу, как жалоба
+    onDisputed: (d, line) => Promise.resolve(bot?.notifyAdmins(`⚖️ Спорная дуэль\n${line}`)).catch(() => {}) });
   groups = createGroups({ db, players, duels: () => duels, api, out: () => bot.groupChat, limits, tz, now, log });
   // Игроки-боты: играют между собой и вызывают людей на дуэли (server/simbots.mjs)
   const simbots = createSimBots({ db, players, duels, analytics, social, now, log, random: simRandom });

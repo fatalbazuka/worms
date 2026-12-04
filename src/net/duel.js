@@ -5,7 +5,7 @@ import { setPending, refused, markRewarded, loadStats, saveStats } from './duelS
 import { towerMatch, islandsMatch } from '../core/match.js';
 import { STATE } from '../core/TurnManager.js';
 import { CFG } from '../config.js';
-import { fetchDuel, sendDuelTurn, sendDuelBotTurn, ApiError } from './server.js';
+import { fetchDuel, sendDuelTurn, sendDuelBotTurn, confirmDuelEnd, ApiError } from './server.js';
 import { Bot } from '../ai/Bot.js';
 import { reportProblem } from '../platform/report.js';
 
@@ -51,6 +51,9 @@ import { reportProblem } from '../platform/report.js';
  *     state.team === turn % 2 (если не конец), cmds ≤ 600, тело ≤ 96 КБ
  *     (nginx — 64 КБ: ход укладывается в TURN_BYTES, запись прореживается);
  *     сервер отдаёт запись кадрами только у последнего хода истории;
+ *   • оконченную ходом соперника дуэль, восстановив, подтверждаем серверу
+ *     (_confirmEnd → POST /duels/:id/confirm {turn, hash, winner}): поле
+ *     необязательное, сервер без него оставляет дуэль «не подтверждённой»;
  *   • записи cmds — duelRecord.js; server/bot.mjs (/duellog) читает shot и boom;
  *   • duelMatch: правила по версии дуэли (rules ≥ 2 — арсенал, ≥ 3 —
  *     тактика, ≥ 6 — карта «Островки», ≥ 7 — арсенал 8, новое оружие,
@@ -314,6 +317,25 @@ export class DuelSession {
     else if (show) this._applyInstant(last);
     if (this.dead) return;
     this._settle();
+    this._confirmEnd();
+  }
+
+  /**
+   * Дуэль кончилась ходом соперника, и он здесь восстановлен: что вышло —
+   * свёртка (как в _check) и победитель по этой сцене — серверу. Следующего
+   * хода, с которым ушёл бы prevHash, у оконченной дуэли нет. Сервер сам
+   * решает, нужно ли это (только соперник ходившего, только дуэль людей,
+   * только раз — поле check у дуэли); ответ не нужен, сбой — не беда.
+   */
+  _confirmEnd() {
+    const d = this.duel;
+    const last = (d.turns ?? []).at(-1);
+    if (d.status !== 'finished' || d.check || !['kill', 'draw'].includes(d.reason)) return;
+    if (!last || last.kind !== 'move' || last.team === this.myTeam) return;
+    const c = this.checks.filter((x) => x.n === last.n).at(-1);
+    if (!c) return;
+    confirmDuelEnd(d.id, { turn: last.n, hash: c.mine, winner: this.scene.checkVictory() ?? -1 })
+      .catch((e) => console.warn('[duel] итог не подтверждён', e.message));
   }
 
   /** Ход из истории — сразу итогом: снимок или передача очереди. */
