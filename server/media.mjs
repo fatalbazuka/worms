@@ -68,7 +68,10 @@ function hasFfmpeg() {
 
 function toMp4(src, dst) {
   return new Promise((resolve) => {
-    const p = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-i', src,
+    // Вход — чужой файл: формат задан явно (только WebM, как в upload), а
+    // протоколы — только файл. Иначе ffmpeg узнаёт формат по содержимому, и
+    // плейлист/concat вместо клипа мог бы читать другие файлы или сеть
+    const p = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-protocol_whitelist', 'file', '-f', 'matroska,webm', '-i', src,
       '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '24', '-pix_fmt', 'yuv420p',
       // Сторис требует чётные стороны
       '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2', '-movflags', '+faststart', '-an', dst],
