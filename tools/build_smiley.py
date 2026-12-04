@@ -25,6 +25,7 @@ CELL x CELL с прозрачным фоном, персонаж смотрит 
 import sys
 from pathlib import Path
 from PIL import Image, ImageFilter
+from png_opt import save_png   # tools/png_opt.py: PNG покомпактнее, размеры те же
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / 'assets/raw/smiley/sheet.png'
@@ -104,7 +105,7 @@ def build(src, out_path):
     # пять раз легче — 25 скинов грузятся при запуске, на мобильном
     # интернете тяжёлые листы обрывались и бойцы становились заглушками
     out = out.quantize(colors=256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE)
-    out.save(out_path, optimize=True)
+    save_png(out, out_path)
     print(f'{Path(out_path).name}: {len(cells)} кадров {CELL}x{CELL}')
 
 

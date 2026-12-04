@@ -17,6 +17,7 @@
 """
 from pathlib import Path
 from PIL import Image
+from png_opt import save_png   # tools/png_opt.py: PNG покомпактнее, размеры те же
 
 ROOT = Path(__file__).resolve().parent.parent
 RAW = ROOT / 'assets/raw/items'
@@ -70,7 +71,7 @@ def cut(sheet_path, names, prefix, size):
         art = cell.crop(bb)
         k = size / max(art.size)
         art = art.resize((max(1, round(art.width * k)), max(1, round(art.height * k))), Image.LANCZOS)
-        art.save(OUT / f'{prefix}_{name}.png')
+        save_png(art, OUT / f'{prefix}_{name}.png', lossy=True)
     print(f'{sheet_path.name}: {sum(n is not None for n in names)} картинок {prefix}_*.png до {size}px')
 
 

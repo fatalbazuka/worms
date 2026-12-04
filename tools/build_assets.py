@@ -23,6 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from PIL import Image
 from wa import frames, strip, to_rgba, union_box
+from png_opt import save_png   # tools/png_opt.py: PNG покомпактнее, размеры те же
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAW_GEN = os.path.join(ROOT, 'assets', 'raw', 'general')
@@ -91,7 +92,7 @@ def gen(*parts):
 def save(img, name):
     path = os.path.join(OUT, name)
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    img.save(path, optimize=True)
+    save_png(img, path)
     return path
 
 
