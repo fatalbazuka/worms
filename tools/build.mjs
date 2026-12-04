@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * Сборка для развёртывания без Docker: складывает в dist/ ровно то, что
- * нужно браузеру, и пишет env.js из переменных окружения. Сборщика кода
- * нет и не нужно — dist/ можно отдавать любым статическим сервером:
+ * нужно браузеру, и пишет env.js из переменных окружения. dist/ можно
+ * отдавать любым статическим сервером:
  *
  *   TELEGRAM_BOT=имя_бота npm run build
  *   rsync -a --delete dist/ user@server:/var/www/worms/
@@ -14,16 +14,26 @@
  * игра открывается и в обычном браузере. Формат env.js держать в лад с
  * тем скриптом — игра читает window.WORMS_NET/WORMS_TG/WORMS_UI/WORMS_API
  * (и WORMS_TELEGRAM_ONLY, который пишет только контейнер).
+ *
+ * Склейка кода. Как стадия bundle в Dockerfile: src/main.js склеивается
+ * esbuild'ом (npx, той же версии) в dist/game.js, и env.js получает
+ * window.WORMS_BUNDLE = true — index.html грузит один файл вместо ~180.
+ * esbuild не в зависимостях игры: нет сети к npm или склейка упала —
+ * сборка идёт дальше без game.js, игра грузит src/main.js как раньше.
+ * BUNDLE=0 — не склеивать вовсе. src/ в dist остаётся всегда: это
+ * запасной путь, если game.js не доехал до браузера.
  * Аккаунты и рейтинг — отдельный процесс: node server/index.mjs
  * (systemd-юнит в deploy/worms-api.service).
  */
-import { cpSync, mkdirSync, rmSync, writeFileSync, existsSync, readdirSync, readFileSync } from 'node:fs';
+import { cpSync, mkdirSync, rmSync, writeFileSync, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { dirname, join, relative, sep } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const out = join(root, process.env.OUT_DIR || 'dist');
+// resolve, а не join: абсолютный OUT_DIR (/tmp/…) иначе уезжал внутрь репозитория
+const out = resolve(root, process.env.OUT_DIR || 'dist');
 
 const FILES = ['index.html', 'manifest.webmanifest'];
 // admin — страница админки (PUBLIC_URL/admin/), как в образе web (Dockerfile)
@@ -46,6 +56,22 @@ for (const d of DIRS) {
 }
 
 const env = process.env;
+
+// Склейка (см. шапку). Сбой — не ошибка сборки: остаётся src/main.js
+const ESBUILD = 'esbuild@0.24.0';   // та же версия, что в Dockerfile
+let bundled = false;
+if (env.BUNDLE !== '0') {
+  const r = spawnSync('npx', ['--yes', ESBUILD, join(root, 'src', 'main.js'), '--bundle', '--format=esm',
+    '--minify', '--sourcemap', `--outfile=${join(out, 'game.js')}`, '--log-level=warning'],
+  { stdio: 'inherit', timeout: 180000 });
+  const file = join(out, 'game.js');
+  bundled = r.status === 0 && existsSync(file) && statSync(file).size > 0;
+  if (!bundled) {
+    rmSync(file, { force: true });
+    rmSync(`${file}.map`, { force: true });
+    console.warn('склейка не вышла — игра будет грузить src/main.js');
+  }
+}
 const str = (v) => JSON.stringify(String(v));
 const pick = (pairs) => pairs
   .filter(([, v]) => v)
@@ -70,7 +96,9 @@ const walkVer = (dir) => {
 };
 walkVer(join(out, 'src'));
 verHash.update(readFileSync(join(out, 'index.html')));
-const version = `window.WORMS_VERSION = ${str(verHash.digest('hex').slice(0, 8))};\n`;
+// В одинарных кавычках, как у контейнера: platform/update.js ищет версию
+// в свежем env.js регулярным выражением с ' (шестнадцатеричное — экранировать нечего)
+const version = `window.WORMS_VERSION = '${verHash.digest('hex').slice(0, 8)}';\n`;
 // Отпечаток assets/ — сброс кэша картинок (как deploy/40-worms-env.sh)
 const assetHash = createHash('md5');
 const walkAssets = (dir) => {
@@ -87,10 +115,11 @@ writeFileSync(join(out, 'env.js'), [
   'window.WORMS_NET = Object.assign({', net, '}, window.WORMS_NET || {});',
   'window.WORMS_TG = Object.assign({', tg, '}, window.WORMS_TG || {});',
   '',
-].filter((l) => l !== '').join('\n') + '\n' + ui + version + assets);
+].filter((l) => l !== '').join('\n') + '\n' + ui + version + assets
+  + (bundled ? 'window.WORMS_BUNDLE = true;\n' : ''));
 
 if (!existsSync(join(out, 'vendor', 'phaser.min.js'))) {
   console.error('нет vendor/phaser.min.js — игра не запустится без CDN');
   process.exit(1);
 }
-console.log(`готово: ${relative(root, out) || '.'}/`);
+console.log(`готово: ${relative(root, out) || '.'}/${bundled ? ' (код склеен в game.js)' : ''}`);

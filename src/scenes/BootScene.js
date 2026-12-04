@@ -13,14 +13,15 @@
  *
  * Отсутствие любого файла не ломает игру: ключ попадает в общий Set
  * missing (core/assets.js), и вместо спрайта рисуется плейсхолдер. Что не
- * догрузилось, грузится второй раз (в каждом заходе); не догрузились даже
- * так бойцы — экран с причиной и кнопками «Повторить» и «играть без них».
+ * догрузилось, грузится ещё до двух раз с паузой 0.7 и 1.5 с (в каждом
+ * заходе, RETRY_DELAYS); не догрузились даже так бойцы — экран с причиной
+ * и кнопками «Повторить» и «играть без них».
  *
  * Размеры кадров спрайтшитов берутся из sprite-meta.js, который
  * генерирует tools/build_assets.py вместе с самими картинками.
  *
  * Подводные камни: create() вызывается повторно (после догрузки и по
- * «играть без них») — флаги retried, shownFail и started не дают
+ * «играть без них») — счётчик tries и флаги shownFail, started не дают
  * зациклиться; анимации листа создаются, только когда лист загружен
  * (_makeAnims зовётся после каждого захода); этап журнала запуска
  * 'boot_scene' — из server/bootlog.mjs STAGES.
@@ -32,6 +33,10 @@ import { startRoom } from '../platform/telegram.js';
 // Шрифт экрана загрузки. Не UI.fontFamily: там запасной "Trebuchet MS", и
 // без приехавшего «Worms UI» экран загрузки выглядел бы иначе, чем всегда
 const FONT = '"Worms UI", system-ui, sans-serif';
+
+// Паузы перед повторами недогруженного: обрыв на плохой сети часто
+// длится долю секунды, повтор сразу же попадал в тот же обрыв
+const RETRY_DELAYS = [700, 1500];
 
 /** Все ключи манифеста по порядку: картинки, эмодзи, листы (с размерами кадра). */
 function manifestKeys() {
@@ -85,21 +90,24 @@ export default class BootScene extends Phaser.Scene {
   }
 
   /**
-   * Второй заход за тем, что не догрузилось. На слабом мобильном интернете
+   * Повторы за тем, что не догрузилось. На слабом мобильном интернете
    * часть картинок обрывалась, и вместо бойцов рисовались зелёные
-   * квадраты-заглушки до следующего запуска. Один повтор почти всегда
-   * спасает: обрыв случайный, а не «файла нет».
+   * квадраты-заглушки до следующего запуска. Повтор почти всегда спасает:
+   * обрыв случайный, а не «файла нет». До двух повторов с паузой.
    */
   create() {
     globalThis.__BOOT?.mark('boot_scene');   // журнал запуска (index.html)
-    if (missing.size && !this.retried) {
-      this.retried = true;
-      const again = [...missing];
-      missing.clear();
-      for (const key of again) this._queue(key);
+    this.tries = this.tries ?? 0;
+    if (missing.size && this.tries < RETRY_DELAYS.length) {
+      const delay = RETRY_DELAYS[this.tries++];
       this.label?.setText('Догружаю…');
-      this.load.once('complete', () => this.create());
-      this.load.start();
+      this.time.delayedCall(delay, () => {
+        const again = [...missing];
+        missing.clear();
+        for (const key of again) this._queue(key);
+        this.load.once('complete', () => this.create());
+        this.load.start();
+      });
       return;
     }
     this._makeAnims();
@@ -148,21 +156,22 @@ export default class BootScene extends Phaser.Scene {
   }
 
   /**
-   * Фоновый заход: боевые картинки, со своим повтором того, что не
-   * доехало. В конце — анимации их листов, сигнал «готово» для
+   * Фоновый заход: боевые картинки, со своими повторами того, что не
+   * доехало (до двух, с паузой RETRY_DELAYS). В конце — анимации их листов, сигнал «готово» для
    * GameScene.preload (reportBattleAssets) и выключение Boot.
    */
   _loadBattle() {
     const keys = this.battleKeys;
-    let retried = false;
-    const onProgress = (p) => reportBattleAssets(retried ? 0.99 : Math.min(p, 0.99));
+    let tries = 0;
+    const onProgress = (p) => reportBattleAssets(tries ? 0.99 : Math.min(p, 0.99));
     const done = () => {
       const failed = keys.filter((key) => missing.has(key));
-      if (failed.length && !retried) {
-        retried = true;
-        for (const key of failed) { missing.delete(key); this._queue(key); }
-        this.load.once('complete', done);
-        this.load.start();
+      if (failed.length && tries < RETRY_DELAYS.length) {
+        this.time.delayedCall(RETRY_DELAYS[tries++], () => {
+          for (const key of failed) { missing.delete(key); this._queue(key); }
+          this.load.once('complete', done);
+          this.load.start();
+        });
         return;
       }
       this.load.off('progress', onProgress);

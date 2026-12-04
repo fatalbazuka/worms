@@ -223,6 +223,11 @@
     align-items: center; justify-content: center;
     color: #ffb4b4; background: #0b1021; text-align: center;
     padding: 24px; line-height: 1.5; font-size: 15px;
+    flex-direction: column; gap: 18px;
+  }
+  #fatal button {
+    font: 800 18px system-ui, sans-serif; color: #1a1408; background: #ffd166;
+    border: 0; border-radius: 10px; padding: 12px 26px; cursor: pointer;
   }
   /* Бой ландшафтный: в портрете видна четверть карты, поэтому вместо него
      показываем просьбу повернуть устройство. */
@@ -372,12 +377,41 @@
       'https://unpkg.com/phaser@3.80.1/dist/phaser.min.js',
     ];
 
-    function load(src, ok, fail) {
+    // Скрипт с повторами: на плохой сети и через VPN запрос иногда
+    // обрывается, и без повтора игра не стартовала вовсе. До двух повторов
+    // с паузой 0.7 и 1.5 с, только потом fail. Модуль (module) при повторе
+    // получает свой адрес (&r=N): браузер помнит провалившийся модуль по
+    // адресу и второй раз за ним не пойдёт
+    var RETRY = [700, 1500];
+    function load(src, ok, fail, module, attempt) {
+      attempt = attempt || 0;
       var s = document.createElement('script');
-      s.src = src;
+      if (module) s.type = 'module';
+      s.src = module && attempt ? src + (src.indexOf('?') < 0 ? '?' : '&') + 'r=' + attempt : src;
       s.onload = ok;
-      s.onerror = fail;
-      document.head.appendChild(s);
+      s.onerror = function () {
+        s.remove();
+        if (attempt < RETRY.length) {
+          setTimeout(function () { load(src, ok, fail, module, attempt + 1); }, RETRY[attempt]);
+        } else fail();
+      };
+      (module ? document.body : document.head).appendChild(s);
+    }
+
+    // Экран «не загрузилось»: текст и кнопка «Обновить». Экран — до
+    // перевода игры (i18n подключает main.js), поэтому только по-русски
+    function fatal(text) {
+      var el = document.getElementById('fatal');
+      el.textContent = '';
+      var p = document.createElement('div');
+      p.textContent = text;
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = 'Обновить';
+      btn.onclick = function () { location.reload(); };
+      el.appendChild(p);
+      el.appendChild(btn);
+      el.style.display = 'flex';
     }
 
     // SDK и Phaser друг от друга не зависят: качаем оба сразу (раньше Phaser
@@ -395,20 +429,27 @@
     function loadPhaser(i) {
       if (window.Phaser) { phaserDone = true; return maybeStart(); }
       if (i >= phaser.length) {
-        var el = document.getElementById('fatal');
-        el.style.display = 'flex';
-        el.textContent = 'Не удалось загрузить Phaser 3. Проверьте сеть и обновите страницу.';
+        fatal('Не удалось загрузить Phaser 3. Проверьте сеть и обновите страницу.');
         return;
       }
       load(phaser[i], function () { phaserDone = true; maybeStart(); },
         function () { loadPhaser(i + 1); });
     }
 
+    // Код игры. Собранная версия (Dockerfile, npm run build) кладёт рядом
+    // склеенный game.js и ставит WORMS_BUNDLE в env.js — один запрос вместо
+    // ~180. Не доехал и с повторами — запасной путь src/main.js (он в
+    // сборке остаётся всегда). Несобранная версия (npm run dev, тесты)
+    // грузит src/main.js сразу. Метка версии — отпечаток кода (env.js
+    // WORMS_VERSION), без неё — отпечаток картинок
     function start() {
-      var m = document.createElement('script');
-      m.type = 'module';
-      m.src = './src/main.js';
-      document.body.appendChild(m);
+      var failSrc = function () {
+        fatal('Не удалось загрузить игру. Проверьте сеть и обновите страницу.');
+      };
+      var fromSrc = function () { load('./src/main.js', null, failSrc, true); };
+      if (!window.WORMS_BUNDLE) return fromSrc();
+      var v = window.WORMS_VERSION || window.WORMS_ASSETS || '';
+      load('./game.js' + (v ? '?v=' + encodeURIComponent(v) : ''), null, fromSrc, true);
     }
 
     // Без SDK игра всё равно запустится — как в обычном браузере
