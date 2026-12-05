@@ -9,7 +9,11 @@
  *                           seed, rand} и обвесить сцену счётчиками;
  *   run(кадров, {fps})    — прокрутить кадры виртуального времени; ответ
  *                           {done, over, stuck, limit, lost, …};
+ *                           cfg.turnLog — вести журнал ходов (ствол, урон, что было в запасе),
+ *                           cfg.ban = {team, weapon} — запретить ствол команде (tools/sim/balance.mjs);
  *   result()              — сводка боя (урон по стволам, аномалии, время решений);
+ *   lab({weapon, aim, place}) — после start: один выстрел любым стволом без бота
+ *                           (стволы, которыми бот не стреляет; balance.mjs lab);
  *   toMenu(), counts()    — в меню; сколько висит текстур, слушателей, узлов.
  * window.__simRealNow — настоящие часы (performance.now подменён).
  * window.__simRenderEvery (до загрузки) — рисовать каждый N-й кадр, 0 — никакой.
@@ -35,14 +39,18 @@ window.__simRealNow = realNow;
 const g = window.__WORMS__;
 g.loop.sleep();
 
-const [{ Bot, BOT_LEVELS }, { Worm }, { WEAPONS, BOMBLET, AIR_MISSILE, SPLITLET, STATUE }, { CFG }, M, { STATE }] = await Promise.all([
+const [{ Bot, BOT_LEVELS }, { Worm }, { WEAPONS, BOMBLET, AIR_MISSILE, SPLITLET, STATUE }, { CFG }, M, { STATE },
+  { GasCloud }, { FirePatch }] = await Promise.all([
   import('/src/ai/Bot.js'),
   import('/src/entities/Worm.js'),
   import('/src/weapons/index.js'),
   import('/src/config.js'),
   import('/src/core/match.js'),
   import('/src/core/TurnManager.js'),
+  import('/src/entities/Gas.js'),
+  import('/src/entities/Fire.js'),
 ]);
+const WEAPON_INDEX = Object.fromEntries(WEAPONS.map((w, i) => [w.id, i]));
 
 // Тестовый уровень: точность и стволы «Снайпера», но патронов на всё, что
 // бот умеет, — не меньше двух: иначе до редких стволов дело не доходило бы
@@ -112,9 +120,22 @@ BLAST_OWNER.set(SPLITLET.explosion, 'mortar');
 BLAST_OWNER.set(STATUE.explosion, 'statue');
 const CAUSE_OWNER = {
   'бита': 'bat', 'бумеранг': 'boomerang', 'апперкот': 'uppercut', 'огонь': 'pepper', 'вихрь': 'twister',
-  'пузырь': 'bubble', 'вантуз': 'plunger', 'тряска': 'quake',
+  'пузырь': 'bubble', 'вантуз': 'plunger', 'тряска': 'quake', 'газ': 'gas',
 };
-const newStat = () => ({ shots: 0, hitTurns: 0, foeDamage: 0, selfDamage: 0, kills: 0 });
+// fallFoe — урон чужим от падения после выстрела (входит и в foeDamage):
+// бита, апперкот, магнит, пузырь, вихрь, трясучка бьют в основном им
+const newStat = () => ({ shots: 0, hitTurns: 0, foeDamage: 0, selfDamage: 0, kills: 0, fallFoe: 0, selfKills: 0 });
+
+// Газ и огонь жгут в чужие ходы: урон — тому, кто их пустил, а не тому, чей ход
+for (const [Cls, method, id] of [[GasCloud, 'tick', 'gas'], [FirePatch, '_burn', 'pepper']]) {
+  const orig = Cls.prototype[method];
+  Cls.prototype[method] = function (...a) {
+    if (!cur) return orig.apply(this, a);
+    const prev = cur.blast;
+    cur.blast = { id, team: this.owner?.team ?? null };
+    try { return orig.apply(this, a); } finally { cur.blast = prev; }
+  };
+}
 
 const origDamage = Worm.prototype.damage;
 Worm.prototype.damage = function (amount, cause = '') {
@@ -125,7 +146,17 @@ Worm.prototype.damage = function (amount, cause = '') {
   const lost = before - this.health;
   if (lost <= 0) return;
   const t = cur.turn;
-  if (cause === 'падение') { cur.fallDamage += lost; return; }
+  if (cause === 'падение') {
+    cur.fallDamage += lost;
+    // Падение после выстрела этого хода — на ствол хода (сброс битой, магнитом…)
+    if (!t?.fired || !t.weapon || cur.monsterPhase) return;
+    const fw = (cur.weapons[t.weapon] ??= newStat());
+    if (this.team === t.team) { fw.selfDamage += lost; t.selfDamage = (t.selfDamage ?? 0) + lost; if (!this.alive) fw.selfKills++; return; }
+    fw.foeDamage += lost; fw.fallFoe += lost; t.foeDamage += lost;
+    (t.hit ??= new Set()).add(t.weapon);
+    if (!this.alive) { fw.kills++; t.kills = (t.kills ?? 0) + 1; }
+    return;
+  }
   const src = cur.blast ?? (CAUSE_OWNER[cause] ? { id: CAUSE_OWNER[cause], team: t?.team } : null);
   // Монстры и события места ходят после выстрела — их урон не на ствол
   const key = src?.id ?? (cur.monsterPhase ? 'monsters' : (t?.weapon && t.fired ? t.weapon : 'env'));
@@ -134,10 +165,13 @@ Worm.prototype.damage = function (amount, cause = '') {
   const own = team != null && this.team === team;
   const w = (cur.weapons[key] ??= newStat());
   if (own) w.selfDamage += lost; else w.foeDamage += lost;
-  if (t && !own && key === t.weapon) t.foeDamage += lost;
+  // Бита и дробовик бьют внутри fire(), ещё до onFired: ствол хода — тот, что в руках
+  const turnWeapon = t?.weapon ?? (t && !cur.monsterPhase ? game()?.turn.weapon?.id : null);
+  if (t && !own && key === turnWeapon) t.foeDamage += lost;
   if (t && !own) (t.hit ??= new Set()).add(key);
   if (t && own) t.selfDamage = (t.selfDamage ?? 0) + lost;
-  if (!this.alive && !own) w.kills++;
+  if (!this.alive && !own) { w.kills++; if (t) t.kills = (t.kills ?? 0) + 1; }
+  if (!this.alive && own) w.selfKills++;
 };
 const origKill = Worm.prototype.kill;
 Worm.prototype.kill = function (cause = '') {
@@ -145,8 +179,9 @@ Worm.prototype.kill = function (cause = '') {
     cur.deaths[cause || '?'] = (cur.deaths[cause || '?'] ?? 0) + 1;
     // Утонул после толчка — добил тот ствол, которым стреляли в этот ход
     const t = cur.turn;
-    if (cause === 'утонул' && t?.fired && t.weapon && this.team !== t.team) {
-      (cur.weapons[t.weapon] ??= newStat()).kills++;
+    if (cause === 'утонул' && t?.fired && t.weapon && !cur.monsterPhase) {
+      if (this.team !== t.team) { (cur.weapons[t.weapon] ??= newStat()).kills++; t.kills = (t.kills ?? 0) + 1; }
+      else (cur.weapons[t.weapon] ??= newStat()).selfKills++;
     }
   }
   return origKill.call(this, cause);
@@ -186,8 +221,40 @@ function finishTurn() {
   if (!t) return;
   // Ход с попаданием — для каждого ствола, чей удар в этот ход задел чужих
   for (const k of t.hit ?? []) (cur.weapons[k] ??= newStat()).hitTurns++;
-  cur.turns.push({ n: t.n, team: t.team, weapon: t.weapon, shots: t.shots, dmg: t.foeDamage, self: t.selfDamage ?? 0, end: t.end, booms: t.booms, from: t.from, aim: t.aim });
+  cur.turns.push({ n: t.n, team: t.team, weapon: t.weapon, first: t.first ?? null, shots: t.shots, dmg: t.foeDamage, self: t.selfDamage ?? 0,
+    kills: t.kills ?? 0, end: t.end, booms: t.booms, from: t.from, aim: t.aim, level: t.level ?? null, avail: t.avail ?? null });
   cur.turn = null;
+}
+
+/**
+ * Запрет ствола одной стороне (cfg.ban = {team, weapon}) — для замера
+ * «вклада в победу»: у команды патронов этого ствола нет, ящик его не
+ * вернёт (запрет держится каждый кадр, см. run).
+ */
+function enforceBan(s) {
+  const b = cur?.cfg.ban;
+  if (!b) return;
+  const i = WEAPON_INDEX[b.weapon];
+  if (i == null) return;
+  if (s.turn.ammo[b.team][i] !== 0) s.turn.ammo[b.team][i] = 0;
+  // Ствол уже в руках (остался с прошлого хода) — не страшно: выбрать его
+  // нельзя (setWeaponIndex проверяет патроны), а бот выбирает заново
+}
+
+/**
+ * Какие из известных боту стволов есть у ходящей команды в начале хода:
+ * доля выбора считается от ходов, где ствол был доступен.
+ */
+function noteAvail(s) {
+  const t = cur?.turn;
+  if (!t) return;
+  const bot = s.botFor(t.team);
+  if (!bot?.level?.weapons) return;
+  t.level = bot.level.id;
+  t.avail = bot.level.weapons.filter((id) => {
+    const i = WEAPON_INDEX[id];
+    return i != null && s.turn.ammoOf(i, t.team) > 0;
+  });
 }
 
 /** Обёртки на экземпляр сцены: ход, выстрел, конец хода, итог. */
@@ -205,6 +272,7 @@ function instrument(s, cfg) {
     }
   }
   const tm = s.turn;
+  enforceBan(s);
   // Сцена в Phaser одна на все запуски: обёртки на экземпляре пережили бы
   // бой и легли бы друг на друга (со старым TurnManager внутри). Поэтому
   // каждый раз заворачиваем исходные методы класса
@@ -213,10 +281,14 @@ function instrument(s, cfg) {
   s.onTurnBegin = () => {
     finishTurn();
     cur.turn = { n: tm.turnNumber, team: tm.currentTeam, weapon: null, fired: false, shots: 0, foeDamage: 0, end: null };
-    return begin();
+    const r = begin();
+    enforceBan(s);
+    noteAvail(s);
+    return r;
   };
   // Первый ход уже начался в create — заводим его вручную
   cur.turn = { n: tm.turnNumber, team: tm.currentTeam, weapon: null, fired: false, shots: 0, foeDamage: 0, end: null };
+  noteAvail(s);
   const runMonsters = proto.runMonsters.bind(s);
   s.runMonsters = () => { cur.monsterPhase = true; return runMonsters(); };
   const fired = tm.onFired.bind(tm);
@@ -225,6 +297,7 @@ function instrument(s, cfg) {
     const id = tm.weapon.id;
     if (t) {
       t.fired = true; t.weapon = id; t.shots++;
+      t.first ??= id;
       const w = tm.activeWorm;
       if (w && !t.from) t.from = { x: Math.round(w.x), y: Math.round(w.y), hang: w.hang ?? null };
       if (!t.aim) t.aim = { angle: +s.aimAngle.toFixed(2), facing: w?.facing };
@@ -416,6 +489,7 @@ window.__sim = {
         // Экран итога: ещё секунда, чтобы он отрисовался
         if (cur.gameTime - cur.endTime > 1.5) break;
       } else if (cur.stuck || cur.gameTime > maxGameTime || s.turn.turnNumber > maxTurns) break;
+      if (cur.cfg.ban) enforceBan(s);
       stepFrame(dt, RENDER_EVERY > 0 && cur.frames % RENDER_EVERY === 0);
       cur.frames++;
       cur.gameTime += dt / 1000;
@@ -442,10 +516,94 @@ window.__sim = {
       passes: cur.passes, maxProjectiles: cur.maxProjectiles,
       decideMs: cur.decideMs,
       selfTurns: cur.turns.filter((t) => t.self > 0),
+      // Ходы целиком (для замера баланса): ствол, урон, добивания, что было в запасе
+      turnLog: cur.cfg.turnLog ? cur.turns.map(({ booms, from, aim, ...t }) => t) : undefined,
       timeouts: cur.turns.filter((t) => t.end === 'timeout').length,
       survivors: s ? s.worms.filter((w) => w.alive).map((w) => `${w.team}:${w.health}`) : [],
     };
     return r;
+  },
+
+  /**
+   * Лаборатория одного выстрела (tools/sim/balance.mjs lab): сразу после
+   * start(cfg) — боты обеих сторон выключены, первый боец стреляет стволом
+   * weapon в ближайшего чужого, и ход доигрывается до начала следующего.
+   * Так меряются и стволы, которыми бот не умеет стрелять.
+   *
+   *   aim: {elev, power} — угол над горизонтом к цели (градусы) и сила 0…1;
+   *        {direct, power} — прямо на цель, повёрнуто на direct градусов вверх;
+   *   place: 'adjacent' — сперва поставить стрелка вплотную к цели (бита, апперкот).
+   *
+   * Ответ: урон чужим/своим (снятое здоровье, гибель — всё оставшееся),
+   * гибели, расстояние до цели. Газ и огонь меряются только за этот ход.
+   */
+  async lab({ weapon, aim, place = null, maxTime = 30 }) {
+    const s = game();
+    if (!s) return { ok: false, error: 'нет боя' };
+    const stub = { level: { id: 'lab', passive: true, weapons: [] }, phase: 'lab', update() {}, reset() {} };
+    s.bots = s.bots.map(() => stub);
+    const tm = s.turn;
+    const dt = 1000 / 60;
+    const step = (sec, until) => {
+      for (let i = 0; i < sec * 60; i++) {
+        if (until?.()) return true;
+        stepFrame(dt, false);
+        cur.frames++; cur.gameTime += dt / 1000;
+      }
+      return !!until?.();
+    };
+    if (!step(15, () => s.canAct())) return { ok: false, error: 'ход не начался' };
+    const w = tm.activeWorm;
+    const foes = s.worms.filter((x) => x.alive && x.team !== w.team);
+    if (!foes.length) return { ok: false, error: 'нет целей' };
+    const near = (from) => foes.reduce((m, f) => (Math.hypot(f.x - from.x, f.y - from.y) < Math.hypot(m.x - from.x, m.y - from.y) ? f : m));
+    let target = near(w);
+    if (place === 'adjacent') {
+      let placed = false;
+      for (const side of [-1, 1]) {
+        const x = target.x + side * 26;
+        for (let dy = -40; dy <= 4 && !placed; dy += 4) {
+          if (w.bodyClear(x, target.y + dy)) { w.x = x; w.y = target.y + dy; placed = true; }
+        }
+        if (placed) break;
+      }
+      if (!placed) return { ok: false, error: 'некуда встать' };
+      w.vx = 0; w.vy = 0; w.fallStartY = w.y; w.grounded = false;
+      step(3, () => w.grounded && Math.abs(w.vx) < 1 && Math.abs(w.vy) < 1);
+      if (!w.alive) return { ok: false, error: 'стрелок упал' };
+      w.fallStartY = w.y;
+      target = near(w);
+      if (!s.canAct()) return { ok: false, error: 'ход ушёл' };
+    }
+    const i = WEAPON_INDEX[weapon];
+    tm.ammo[w.team][i] = 5;
+    tm.setWeaponIndex(i);
+    if (tm.weaponIndex !== i) return { ok: false, error: 'ствол не взят' };
+    const dx = target.x - w.x, dy = target.centerY - w.centerY;
+    const facing = dx >= 0 ? 1 : -1;
+    w.facing = facing;
+    const P = (aim.power ?? 0.7) * CFG.AIM_MAX_POWER;
+    let ang;   // угол вектора выстрела в координатах экрана
+    if (aim.direct != null) ang = Math.atan2(dy, dx) - facing * aim.direct * Math.PI / 180;
+    else ang = facing > 0 ? -aim.elev * Math.PI / 180 : Math.PI + aim.elev * Math.PI / 180;
+    s.aimAngle = ang;
+    const hp = s.worms.map((x) => (x.alive ? x.health : 0));
+    const n0 = tm.turnNumber;
+    const deaths0 = { ...cur.deaths };
+    s.fireActiveWorm(Math.cos(ang) * P, Math.sin(ang) * P);
+    if (!cur.turn?.fired) return { ok: false, error: 'не выстрелил' };
+    step(maxTime, () => tm.turnNumber !== n0 || cur.winner !== undefined);
+    const out = { ok: true, dist: Math.round(Math.hypot(dx, dy)), dx: Math.round(dx), dy: Math.round(dy), foe: 0, self: 0, foeKills: 0, selfKills: 0,
+      targetLost: 0, causes: {} };
+    s.worms.forEach((x, k) => {
+      const lost = hp[k] - (x.alive ? x.health : 0);
+      if (lost <= 0) return;
+      if (x.team === w.team) { out.self += lost; if (!x.alive && hp[k] > 0) out.selfKills++; } else { out.foe += lost; if (!x.alive && hp[k] > 0) out.foeKills++; }
+      if (x === target) out.targetLost = lost;
+    });
+    for (const [k, v] of Object.entries(cur.deaths)) if (v - (deaths0[k] ?? 0) > 0) out.causes[k] = v - (deaths0[k] ?? 0);
+    out.done = tm.turnNumber !== n0 || cur.winner !== undefined;
+    return out;
   },
 
   /** Сколько чего висит в игре — для проверки утечек между боями. */
