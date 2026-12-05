@@ -584,6 +584,18 @@ const MIGRATIONS = [
   `
   alter table tournament_match add column reminded_at integer;
   `,
+  // 34: выдача оплаченного (server/bot/payments.mjs): платёж пишется первым,
+  // выдача — отдельно и повторяется на тике, пока не выйдет. delivery — null
+  // (платёж до этого шага: выдан как было), pending (ждёт выдачи), done,
+  // manual (выдать нельзя — решает админ); delivery_tries — неудачных попыток,
+  // delivery_error — последняя ошибка, delivery_at — последняя попытка или выдача
+  `
+  alter table payment add column delivery text;
+  alter table payment add column delivery_tries integer not null default 0;
+  alter table payment add column delivery_error text;
+  alter table payment add column delivery_at integer;
+  create index if not exists payment_delivery on payment (delivery);
+  `,
 ];
 
 export function openDb(path) {

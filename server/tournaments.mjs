@@ -431,6 +431,7 @@ export function createTournaments({ db, now = () => Date.now(), notify = async (
 
   return {
     create, join, addPaid, joinProblem, leave, start, cancel, report, settle, tick,
+    entered: (tid, playerId) => Boolean(q.entry.get(tid, playerId)),
     list, get, historyFor, byId: (id) => q.t.get(id),
   };
 }

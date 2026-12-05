@@ -106,7 +106,8 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
     });
   }
 
-  const payments = createPayments({ db, api, players, tournaments, send, playButton, shop, now });
+  const payments = createPayments({ db, api, players, tournaments, send, playButton, shop, now, log,
+    notifyAdmins: (text) => notifyAdmins(text) });
   const rooms = createRoomOwners({ db, send, playButton, publicUrl, now });
   const inline = createInline({ api, players, duels, rooms, username: () => username, appName, log });
   const groupBot = createGroupBot({ api, groups, players, username: () => username, appName, tz, log, now, ...groupLimits });
@@ -386,7 +387,7 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
   }
 
   return {
-    handleUpdate, setup, notify, notifyAdmins, remind, inviteDuel,
+    handleUpdate, setup, notify, notifyAdmins, remind, inviteDuel, payTick: payments.tick,
     refund: payments.refund, donateInvoice: payments.donateInvoice, tourInvoice: payments.tourInvoice,
     shopInvoice: payments.shopInvoice, prepareChallenge: inline.prepareChallenge, knockRoom: rooms.knockRoom,
     groupChat: groupBot,

@@ -29,12 +29,32 @@
  * другой pre_checkout на тот же скин того же игрока в это время отклоняется.
  * Повтор того же pre_checkout (тот же id) — не второй счёт. После
  * перезапуска сервера память пуста — окно снова открыто, но это секунды.
+ *
+ * Оплата прошла, выдача сорвалась (миграция 34). Звёзды при сбое сами НЕ
+ * возвращаются — оплаченное выдаётся, пока не выйдет:
+ *   1. платёж пишется первым (insert or ignore по charge_id — повтор от
+ *      Telegram ничего не дублирует) с delivery = 'pending'. Не записался
+ *      (сбой базы) — платёж помнится в памяти (unsaved) и пишется снова на
+ *      тике; админу — строка сразу. Telegram вебхук не повторит (ответ 200:
+ *      иначе одно битое обновление держало бы очередь бота);
+ *   2. выдача (grant): взнос — запись в турнир, скин/коробки — сама строка
+ *      payment (её считает shop.owned), «поддержать» — спасибо. Бросила —
+ *      delivery_tries + 1, админу строка о сбое (один раз), повтор на тике
+ *      (tick, не чаще RETRY_MS); вышло после сбоя — админу «выдано». Выдать
+ *      нельзя по сути (товара больше нет; после сбоя места в турнире уже нет)
+ *      — delivery = 'manual', админу: решить руками (/refund).
+ * Единственный автоматический возврат — прежний: при первой попытке места в
+ * турнире закончились, пока шла оплата (это правило турнира, не сбой).
+ * Одну выдачу два раза не начинаем (busy): тик не трогает платёж, который
+ * сейчас выдаёт onPaid.
  */
 import { shopItem } from '../shop.mjs';
 
 export const DONATE_AMOUNTS = [10, 50, 100];
 /** Сколько помним одобренную, но ещё не пришедшую оплату скина, мс. */
 export const PAYING_MS = 2 * 60_000;
+/** Не чаще этого повторяем сорвавшуюся выдачу, мс. */
+export const RETRY_MS = 60_000;
 
 /**
  * @param {object} o
@@ -42,16 +62,28 @@ export const PAYING_MS = 2 * 60_000;
  * @param {(text?, params?) => object|undefined} o.playButton кнопка «в игру» (bot.mjs)
  * @param {{owned: (playerId: string) => {skins: string[]}}|null} o.shop что у игрока уже есть (server/shop.mjs)
  */
-export function createPayments({ db, api, players, tournaments, send, playButton, shop = null, now = () => Date.now() }) {
+export function createPayments({ db, api, players, tournaments, send, playButton, shop = null, now = () => Date.now(),
+  notifyAdmins = async () => {}, log = console }) {
   const q = {
-    payAdd: db.prepare(`insert or ignore into payment (charge_id, player_id, tg_id, amount, purpose, ref, created_at)
-                        values (?, ?, ?, ?, ?, ?, ?)`),
+    payAdd: db.prepare(`insert or ignore into payment (charge_id, player_id, tg_id, amount, purpose, ref, created_at, delivery)
+                        values (?, ?, ?, ?, ?, ?, ?, 'pending')`),
+    payDone: db.prepare("update payment set delivery = 'done', delivery_at = ? where charge_id = ? and delivery = 'pending'"),
+    payFail: db.prepare(`update payment set delivery_tries = delivery_tries + 1, delivery_error = ?, delivery_at = ?
+                         where charge_id = ?`),
+    payManual: db.prepare("update payment set delivery = 'manual', delivery_error = ?, delivery_at = ? where charge_id = ?"),
+    payPending: db.prepare(`select * from payment where delivery = 'pending' and refunded_at is null
+                              and (delivery_at is null or delivery_at <= ?) order by created_at limit 20`),
     pay: db.prepare('select * from payment where charge_id = ?'),
     payRefunded: db.prepare('update payment set refunded_at = ? where charge_id = ?'),
     payTotal: db.prepare('select coalesce(sum(amount), 0) as s, count(*) as n from payment where refunded_at is null'),
   };
   /** «игрок:товар» → {id, at}: скин одобрен к оплате, successful_payment ещё не пришёл (см. шапку). */
   const paying = new Map();
+  /** charge_id → платёж, который не удалось записать в базу (см. шапку, п. 1). */
+  const unsaved = new Map();
+  /** charge_id, которые сейчас выдаются: второй раз ту же выдачу не начинаем. */
+  const busy = new Set();
+  const alert = (text) => { try { Promise.resolve(notifyAdmins(text)).catch(() => {}); } catch { /* оповещение — не повод */ } };
 
   async function invoice({ purpose, ref, player, amount, title, description }) {
     return api.call('createInvoiceLink', {
@@ -141,31 +173,120 @@ export function createPayments({ db, api, players, tournaments, send, playButton
       : { pre_checkout_query_id: pq.id, ok: true });
   }
 
-  /** successful_payment: записать платёж (один раз) и выдать покупку. */
+  /** Платёж строкой для админа. */
+  function payLine(p) {
+    const who = players.byId(p.player_id ?? p.playerId);
+    return `${who?.name ?? 'игрок'} (${p.player_id ?? p.playerId}), ${p.amount} ⭐, ${p.purpose}:${p.ref}, платёж ${p.charge_id ?? p.chargeId}`;
+  }
+
+  /** Записать платёж. @returns {boolean} новый (не повтор) */
+  function record(r) {
+    return q.payAdd.run(r.chargeId, r.playerId, r.tgId, r.amount, r.purpose, r.ref, now()).changes > 0;
+  }
+
+  /**
+   * Выдать оплаченное p (строка payment). first — первая попытка, сразу после
+   * оплаты. Бросает — сбой (повторим); {manual} — выдать нельзя.
+   * @returns {Promise<{text?: string, markup?: object, manual?: string}>}
+   */
+  async function grant(p, first) {
+    if (p.purpose === 'tour') {
+      const tid = Number(p.ref);
+      const t = tournaments.byId(tid);
+      const ok = { text: `✅ Взнос принят — ты в турнире «${t?.name}».`, markup: playButton('🏆 Открыть турнир', `?tour=${p.ref}`) };
+      if (tournaments.entered?.(tid, p.player_id)) return ok;          // прошлая попытка успела записать
+      if (tournaments.addPaid(tid, p.player_id, p.charge_id)) return ok;
+      if (!first) return { manual: 'места в турнире уже нет (выдача сорвалась раньше)' };
+      await refund(p.charge_id);
+      return { text: 'Места в турнире закончились, пока шла оплата. Звёзды вернутся на счёт.' };
+    }
+    if (p.purpose === 'shop') {
+      if (!shopItem(p.ref)) return { manual: 'такого товара больше нет' };
+      return { text: '✅ Покупка прошла! Открой игру — она уже в твоём профиле.', markup: playButton() };
+    }
+    if (p.purpose === 'donate') return { text: `💛 Спасибо за ${p.amount} ⭐! Это правда помогает игре.` };
+    return { manual: 'неизвестная покупка' };
+  }
+
+  /** Одна попытка выдачи платежа p. @returns {Promise<boolean>} выдано */
+  async function deliver(p, first = false) {
+    if (busy.has(p.charge_id)) return false;
+    busy.add(p.charge_id);
+    try {
+      let out;
+      try {
+        out = await grant(p, first);
+      } catch (e) {
+        q.payFail.run(String(e?.message ?? e).slice(0, 200), now(), p.charge_id);
+        log.error?.('[payments] выдача сорвалась', p.charge_id, e);
+        if (!p.delivery_tries) {
+          alert(`⚠️ Оплата прошла, выдача сорвалась: ${payLine(p)}. Ошибка: ${String(e?.message ?? e).slice(0, 200)}. `
+            + 'Повторяю сам, звёзды не возвращаю.');
+        }
+        return false;
+      }
+      if (out.manual) {
+        q.payManual.run(out.manual, now(), p.charge_id);
+        alert(`⚠️ Оплата прошла, а выдать нельзя: ${payLine(p)} — ${out.manual}. Реши руками: /refund ${p.charge_id}`);
+        return false;
+      }
+      q.payDone.run(now(), p.charge_id);
+      if (p.delivery_tries) alert(`✅ Выдано после сбоя (попыток: ${p.delivery_tries + 1}): ${payLine(p)}.`);
+      if (out.text) await send(p.tg_id, out.text, out.markup);
+      return true;
+    } finally {
+      busy.delete(p.charge_id);
+    }
+  }
+
+  /** successful_payment: записать платёж (один раз), потом выдать покупку. */
   async function onPaid(msg) {
     const sp = msg.successful_payment;
     const { purpose, ref, playerId } = parsePayload(sp.invoice_payload);
     const chargeId = sp.telegram_payment_charge_id;
-    const fresh = q.payAdd.run(chargeId, playerId, msg.from.id, sp.total_amount, purpose, ref, now()).changes > 0;
     if (purpose === 'shop') paying.delete(`${playerId}:${ref}`);
-    if (!fresh) return;                                   // Telegram прислал повтор
-    if (purpose === 'tour') {
-      const t = tournaments.byId(Number(ref));
-      if (tournaments.addPaid(Number(ref), playerId, chargeId)) {
-        await send(msg.chat.id, `✅ Взнос принят — ты в турнире «${t?.name}».`, playButton('🏆 Открыть турнир', `?tour=${ref}`));
-      } else {
-        await refund(chargeId);
-        await send(msg.chat.id, 'Места в турнире закончились, пока шла оплата. Звёзды вернутся на счёт.');
-      }
-    } else if (purpose === 'shop') {
-      await send(msg.chat.id, '✅ Покупка прошла! Открой игру — она уже в твоём профиле.', playButton());
-    } else {
-      await send(msg.chat.id, `💛 Спасибо за ${sp.total_amount} ⭐! Это правда помогает игре.`);
+    const r = { chargeId, playerId, tgId: msg.from.id, amount: sp.total_amount, purpose, ref };
+    let fresh;
+    try {
+      fresh = record(r);
+    } catch (e) {
+      unsaved.set(chargeId, r);
+      log.error?.('[payments] платёж не записан', chargeId, e);
+      alert(`⚠️ Оплата прошла, но не записалась в базу: ${payLine(r)}. Ошибка: ${String(e?.message ?? e).slice(0, 200)}. `
+        + 'Повторяю сам, звёзды не возвращаю.');
+      return;
     }
+    if (!fresh) return;                                   // Telegram прислал повтор
+    await deliver(q.pay.get(chargeId), true);
+  }
+
+  let ticking = false;
+  /**
+   * Раз в полминуты (ticker.mjs): записать платежи, которые не записались, и
+   * выдать то, что ждёт выдачи (не чаще RETRY_MS на платёж).
+   * @returns {Promise<number>} сколько выдано
+   */
+  async function tick() {
+    if (ticking) return 0;
+    ticking = true;
+    let n = 0;
+    try {
+      for (const [chargeId, r] of unsaved) {
+        try { record(r); } catch { continue; }
+        unsaved.delete(chargeId);
+        alert(`✅ Платёж записан после сбоя: ${payLine(r)}.`);
+      }
+      for (const p of q.payPending.all(now() - RETRY_MS)) {
+        if (await deliver(p, false)) n++;
+      }
+    } finally {
+      ticking = false;
+    }
+    return n;
   }
 
   /** Сколько платежей и звёзд без возвратов (/stars). */
   function totals() { return q.payTotal.get(); }
 
-  return { donateInvoice, tourInvoice, shopInvoice, refund, onPreCheckout, onPaid, totals };
+  return { donateInvoice, tourInvoice, shopInvoice, refund, onPreCheckout, onPaid, totals, tick };
 }
