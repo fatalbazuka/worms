@@ -53,7 +53,7 @@
  *   • ui/* и ai/Bot.js — canAct, canPlayerAct, canHook, hookAnchor,
  *     tryHook, canSplit, trySplit, digIn, focusCamera, shareInvite, toMenu,
  *     beginCharge/releaseCharge, adjustAim, slingHint/cancelHint/hookHint,
- *     waitingPeer, moveInput, mouseFire, sling, slingAim, aimAnywhere,
+ *     waitingPeer, unsyncedPeer, moveInput, mouseFire, sling, slingAim, aimAnywhere,
  *     tactics, hooksLeft, hookPerTurn, loadout/loadoutIdx, coach;
  *   • тесты и tools/* — overButtons {ключ: {x, y}} и overHandlers {ключ: действие}
  *     (_overButton), waitUi,

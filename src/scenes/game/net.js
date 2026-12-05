@@ -7,7 +7,7 @@
  *
  * Кто зовёт: GameScene.create() — _setupNet; GameScene.update() —
  * _tickMoveTrack, _streamMove, _updateNetStatus; TurnManager —
- * awaitingPeer, holdForPeer; net/session.js — startNetMatch,
+ * awaitingPeer, holdForPeer; net/session.js — startNetMatch, onTableBusy,
  * onPeerRematch; net/duel.js — followMove (и читает _moveTrack); Hud —
  * shareInvite, inviteLink; экран итога — _reportToServer.
  *
@@ -137,6 +137,16 @@ export const Net = {
   },
 
   /**
+   * Живой бой на двоих: спарились, но полного снимка соперника ещё нет
+   * (net.synced). Ходить нельзя (canAct) — поздний снимок затёр бы ход.
+   * Дуэль и «Лобби» 3–4 сюда не входят: у них своя готовность.
+   */
+  get unsyncedPeer() {
+    const net = this.net;
+    return Boolean(net?.paired && !net.isDuel && !net.isParty && !net.synced);
+  },
+
+  /**
    * Плашка «Ждём соперника». Первые секунды молчит (по быстрому бою встреча
    * — дело мгновения), потом говорит, что ждём, а через WAIT_HINT секунд
    * предлагает выход: друга, похоже, сейчас нет в игре.
@@ -251,6 +261,8 @@ export const Net = {
     const mine = this.turn.currentTeam === this.net.myTeam;
     let text = mine ? 'ваш ход' : 'ход соперника';
     let color = mine ? '#8ef0a0' : '#ffd166';
+    // Снимка соперника ещё нет — ходить нельзя (canAct), так и пишем
+    if (this.unsyncedPeer) { text = 'подключаемся…'; color = '#ffd166'; }
     if (this.net.peerLost) {
       const left = Math.max(0, Math.ceil(CFG.NET_GONE - this.net.peerSilence));
       text = `соперник не в сети · ждём ${left} с`;
@@ -415,6 +427,19 @@ export const Net = {
     if (this.turn.state === STATE.OVER) return;
     this.fx.banner('соперник не вернулся', '#ff9a9a', 2600);
     this.turn._gameOver(this.net.myTeam);
+  },
+
+  /**
+   * Стол занят (net/session.js, full): хозяин уже спарился с другим — мы
+   * третьи. Обратно в «Онлайн» к списку столов, там же — почему.
+   * Зовётся из обработчика сообщения, сцена может быть посреди рестарта.
+   */
+  onTableBusy() {
+    // Повторно не позовут: сессия после full молчит (rejected)
+    this.toMenu();
+    // После toMenu: та сама ставит returnTo только для своих режимов
+    this.registry.set('returnTo', 'online');
+    this.registry.set('menuNote', 'комната заполнена — мест больше нет');
   },
 
   /** Соперник нажал реванш раньше нас — покажем это. */

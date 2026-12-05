@@ -38,6 +38,10 @@ export const Turn = {
     if (this.replaying) return false;         // идёт показ чужого хода
     if (this.net?.isDuel && !this.net.ready) return false;   // дуэль: история ещё восстанавливается
     if (this.waitingPeer) return false;        // соперник ещё не пришёл
+    // Живой бой после (пере)спаривания: пока не пришёл полный снимок
+    // соперника, ход не наш — снимок применится безусловно и сотрёт
+    // сделанное. Часы идут: не придёт снимок — ход истечёт сам, а не повиснет
+    if (this.unsyncedPeer) return false;
     if (this.landing()) return false;          // десант ещё в воздухе
     if (this.turn.activeWorm?.skipping) return false;  // замёрз — ход пропускает
     // В сетевой партии ходит только тот, чья команда сейчас на очереди

@@ -46,6 +46,10 @@ export { sessionIdFor, pendingSession, forgetSession } from './sessionStore.js';
  * проставляет транспорт; с другим COMPAT партия не начинается):
  *   hello{id,seed,v,name,rating,skin,cos,pid,paired,team}  (v — net/compat.js)  ping{turn,over}
  *   sync{}  trk{turn,src,seq,key,d}  state{state,hash,tend?}  rematch{}  emote{emote}
+ *   full{to} — «стол занят»: спаренный отвечает им на hello третьего (_stranger);
+ *   получатель (to — его id) уходит в лобби. Старый клиент full не знает и молчит.
+ * Сообщения от отправителя не различаются (from транспортный), поэтому
+ * третьего надо отсечь на hello, пока он не начал слать снимки.
  * trk — кусок записи хода (net/track.js), tend — время её конца: зритель
  * доигрывает запись до него и только потом кладёт снимок. Прежние
  * move/shot/split (COMPAT 3) больше не шлются.
@@ -118,6 +122,7 @@ export class NetSession {
     this.pingTimer = null;
     this.syncTimer = null;
     this.dead = false;         // destroy(): больше не оживать (см. start)
+    this.rejected = false;     // стол занят: нас не взяли (full), в партию не входим
     this._resume = () => this.resume();
   }
 
@@ -199,11 +204,23 @@ export class NetSession {
   }
 
   _onMessage(msg) {
+    // Нас не взяли (стол занят): сессия молчит, сцена уже уводит в меню
+    if (this.rejected) return undefined;
     // Своё собственное имя в чужом приветствии — две вкладки одного
     // браузера взяли один сохранённый идентификатор. Берём новый.
     if (msg.type === 'hello' && msg.id === this.id) {
       this.id = sessionIdFor(this.room, /* fresh */ true);
       this._hello();
+      return undefined;
+    }
+    // Третий за спаренным столом: отказ, и его приветствие не считается
+    // голосом соперника (иначе он продлевал бы «соперник в сети»)
+    if (msg.type === 'hello' && this._stranger(msg)) {
+      this.transport.send({ type: 'full', to: msg.id });
+      return undefined;
+    }
+    if (msg.type === 'full') {
+      if (msg.to === this.id) this._onFull();
       return undefined;
     }
     this.lastPeerSeen = Date.now();
@@ -231,6 +248,25 @@ export class NetSession {
     };
   }
 
+  /**
+   * Чужой за уже спаренным столом: не прежний соперник по идентификатору
+   * сессии и не тот же игрок (pid) под новым. Прежний соперник давно молчит
+   * (peerLost) — принимаем: это он вернулся, потеряв и то и другое.
+   * Зовётся до обновления lastPeerSeen — иначе peerLost всегда ложь.
+   */
+  _stranger(msg) {
+    if (!this.paired || msg.id === this.peerId || this.peerLost) return false;
+    if (msg.pid && msg.pid === this.opponent?.id) return false;
+    return true;
+  }
+
+  /** Стол занят: партия у хозяина уже с другим. Сессию гасим, сцена уводит в лобби. */
+  _onFull() {
+    this.rejected = true;
+    this._status('комната заполнена — мест больше нет');
+    this.scene.onTableBusy?.();
+  }
+
   _onHello(msg) {
     // Другая версия игры посчитает бой иначе. Соперник новее — перезапускаемся;
     // старше (до номеров v нет) — не начинаем с ним партию
@@ -243,8 +279,8 @@ export class NetSession {
       // сцена пересоберётся — слать сейчас бесполезно
       const back = msg.id === this.peerId;
       if (!back) {
-        // Соперник потерял сохранённый идентификатор и пришёл под новым.
-        // Комната приватная, третьему тут взяться неоткуда
+        // Соперник потерял сохранённый идентификатор и пришёл под новым
+        // (тот же pid или прежний давно молчит — чужих отсёк _stranger)
         this.peerId = msg.id;
       }
       this.opponent = this._opponentFrom(msg, this.opponent);

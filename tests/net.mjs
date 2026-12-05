@@ -304,6 +304,57 @@ check('A не считает соперника ушедшим', !(await A.evalu
 const link = await A.evaluate(() => window.__WORMS__.scene.getScene('Game').inviteLink());
 check('ссылка-приглашение содержит комнату', link.includes(`room=${ROOM}`), link);
 
+// --- до полного снимка ходить нельзя ---
+// Поздний снимок соперника применяется безусловно и стирает сделанное
+// (раньше так «откатывался» удар в начале боя). Пока synced ложь — хода нет.
+{
+  a = await info(A);
+  const shooter = a.team === a.myTeam ? A : B;
+  await shooter.waitForFunction(() => window.__WORMS__.scene.getScene('Game').canPlayerAct(),
+    null, { timeout: 15000 }).catch(() => {});
+  const gate = await shooter.evaluate(() => {
+    const s = window.__WORMS__.scene.getScene('Game');
+    const before = s.canPlayerAct();
+    s.net.synced = false;
+    const unsynced = s.canPlayerAct();
+    s.net.synced = true;
+    return { before, unsynced, after: s.canPlayerAct() };
+  });
+  check('без полного снимка соперника ход закрыт', gate.before && !gate.unsynced && gate.after,
+    JSON.stringify(gate));
+}
+
+// --- третий за спаренным столом ---
+// Двое вошли за один стол почти разом: хозяин спарился с первым, второго
+// нельзя принять за «вернувшегося соперника» — ему «стол занят».
+{
+  const res = await A.evaluate(async () => {
+    const { COMPAT } = await import('/src/net/compat.js');
+    const net = window.__WORMS__.scene.getScene('Game').net;
+    const sent = [];
+    const send = net.transport.send.bind(net.transport);
+    net.transport.send = (m) => { sent.push(m); send(m); };
+    const was = { peer: net.peerId, opp: net.opponent?.name };
+    globalThis.__netIn('TESTRM', {
+      type: 'hello', id: 'zz-third', seed: 1, v: COMPAT, name: 'Третий', rating: 1500,
+      pid: 'third-pid', paired: false, team: null, from: 'tx-third',
+    });
+    net.transport.send = send;
+    return { was, peer: net.peerId, opp: net.opponent?.name, full: sent.some((m) => m.type === 'full' && m.to === 'zz-third'),
+      hello: sent.some((m) => m.type === 'hello') };
+  });
+  check('третий не заменил соперника', res.peer === res.was.peer && res.opp === res.was.opp, JSON.stringify(res));
+  check('третьему ответили «стол занят», не приветствием', res.full && !res.hello, JSON.stringify(res));
+  // Получивший отказ уходит в «Онлайн» (B здесь играет роль третьего)
+  await B.evaluate(() => {
+    const net = window.__WORMS__.scene.getScene('Game').net;
+    globalThis.__netIn('TESTRM', { type: 'full', to: net.id, from: 'tx-host' });
+  });
+  const back = await B.waitForFunction(() => window.__WORMS__.scene.isActive('Menu')
+    && !window.__WORMS__.scene.isActive('Game'), null, { timeout: 10000 }).then(() => true).catch(() => false);
+  check('получивший отказ вернулся в меню', back);
+}
+
 check('нет ошибок и расхождений', errors.length === 0, errors.slice(0, 5).join(' | '));
 
 await Promise.all(browsers.map((br) => br.close()));
