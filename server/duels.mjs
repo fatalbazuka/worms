@@ -21,8 +21,8 @@
  * подтверждать (outcomeFits), иначе ход отклоняется. Последний ход «увидеть»
  * через prevHash некому, поэтому соперник, открыв оконченную дуэль, сам
  * сообщает, что у него вышло (confirm, POST /api/duels/:id/confirm):
- * совпало — дуэль подтверждена, нет — спорная, рейтинг дуэли откатывается,
- * победитель остаётся. Это не пересчёт боя: подделку снимка вместе со
+ * совпало — дуэль подтверждена, нет — спорная: только пометка и строка
+ * админу, рейтинг и победитель остаются. Это не пересчёт боя: подделку снимка вместе со
  * свёрткой не видно (подробно — у confirm).
  *
  * Очередь. Ход n делает p1 при нечётном n и p2 при чётном: команды в бою
@@ -238,7 +238,6 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
     lastTurn: db.prepare('select * from duel_turn where duel_id = ? order by n desc limit 1'),
     checked: db.prepare(`update duel set check_status = ?, check_by = ?, check_hash = ?, check_winner = ?, check_at = ?
                          where id = ? and check_status is null`),
-    unDelta: db.prepare('update duel set delta = 0, loss = 0 where id = ?'),
   };
 
   const moverOf = (d) => (d.turn % 2 === 1 ? d.p1 : d.p2);
@@ -725,10 +724,11 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
    * некому) и только первый ответ: дальше — как есть.
    *
    * Совпало — check_status = ok. Не совпало — disputed: обе свёртки и обе
-   * версии итога в базе, рейтинг дуэли откатывается у обоих (players.unrate,
-   * delta/loss = 0), админу — строка (onDisputed), в журнал — warn.
-   * Победитель НЕ меняется: жалоба — тоже лишь слово клиента. Откат не
-   * трогает то, что уже разошлось от onRated (лента, лиги, «обогнал»).
+   * версии итога в базе, админу — строка (onDisputed), в журнал — warn.
+   * Рейтинг и победитель НЕ меняются: жалоба — тоже лишь слово клиента
+   * (проигравший с подправленным клиентом иначе откатывал бы любую честную
+   * дуэль), а честный рассинхрон последнего хода не должен стоить победы.
+   * Решает админ; счётчик спорных — в сводке и карточке игрока.
    *
    * Чего это не ловит: свёртку зритель считает по сцене, собранной из
    * присланного снимка (applyState), — снимок, подделанный вместе со
@@ -750,19 +750,14 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
     const claimed = d.winner ? (d.winner === d.p1 ? 0 : 1) : -1;
     const ok = (!last.hash || last.hash === hash) && winner === claimed;
     const t = now();
-    const rolled = tx(db, () => {
-      if (!q.checked.run(ok ? 'ok' : 'disputed', me.id, hash, winner, t, d.id).changes) return null;
-      q.seenHash.run(hash, d.id, last.n);
-      if (ok || !d.winner || !d.delta) return null;
-      const loserId = otherOf(d, d.winner);
-      players.unrate(d.winner, d.delta, loserId, d.loss ?? d.delta);
-      q.unDelta.run(d.id);
-      return { gain: d.delta, loss: d.loss ?? d.delta };
+    tx(db, () => {
+      if (q.checked.run(ok ? 'ok' : 'disputed', me.id, hash, winner, t, d.id).changes) q.seenHash.run(hash, d.id, last.n);
     });
     const fresh = q.byId.get(d.id);
     if (fresh.check_status === 'disputed' && fresh.check_at === t) {
       const line = `дуэль ${d.id}: итог спорный — у ${nameOf(last.player_id)} (${last.player_id}) ход ${last.n} ${last.hash} победа ${claimed},`
-        + ` у ${nameOf(me.id)} (${me.id}) ${hash} победа ${winner}${rolled ? `; рейтинг откачен (+${rolled.gain}/−${rolled.loss})` : ''}`;
+        + ` у ${nameOf(me.id)} (${me.id}) ${hash} победа ${winner}`
+        + (d.winner && d.delta ? `; рейтинг не тронут (+${d.delta}/−${d.loss ?? d.delta})` : '');
       log.warn?.(`[duels] ${line}`);
       try { onDisputed(fresh, line); } catch (e) { log.warn?.('[duels] спорная: оповещение', e.message); }
     }

@@ -208,11 +208,13 @@ import { check, fakeTg, BOT, clock, setClock, mediaDir, callAt, calls } from './
       chess && chess.won === true && chess.delta === d.delta && chess.opponent?.name === 'Хозяин', JSON.stringify(hist.slice(0, 3)));
   }
   // Соперник восстановил последний ход и сообщил, что у него вышло (duels.confirm).
-  // Не сошлось — дуэль спорная: рейтинг откачен у обоих, победитель тот же, админу строка
+  // Не сошлось — дуэль спорная: рейтинг и победитель на месте (автоматического отката нет), админу строка
   {
     const rating = (id) => ({ ...ddb.prepare('select rating, wins, losses from player where id = ?').get(id) });
     const self = await call('POST', `/api/duels/${link.id}/confirm`, { turn: 2, hash: 'h2', winner: 1 }, C.token);
     const toAdmin = msgsTo(7001).length;          // в этом наборе админ — Хозяин (adminIds)
+    const rA1 = rating(A.player.id), rC1 = rating(C.player.id);
+    const delta0 = ddb.prepare('select delta from duel where id = ?').get(link.id).delta;
     const bad = await call('POST', `/api/duels/${link.id}/confirm`, { turn: 2, hash: 'feedbeef', winner: 1 }, A.token);
     const rA2 = rating(A.player.id), rC2 = rating(C.player.id);
     const again = await call('POST', `/api/duels/${link.id}/confirm`, { turn: 2, hash: 'h2', winner: 1 }, A.token);
@@ -221,14 +223,14 @@ import { check, fakeTg, BOT, clock, setClock, mediaDir, callAt, calls } from './
     await new Promise((res) => setTimeout(res, 100));   // админу бот пишет, не дожидаясь ответа
     const row = { ...ddb.prepare('select check_status, check_by, check_hash, check_winner, winner, delta from duel where id = ?').get(link.id) };
     const alert = msgsTo(7001).slice(toAdmin).map((m) => m.params.text).join(' | ');
-    check('итог не сошёлся у соперника — дуэль спорная, рейтинг откачен у обоих, победитель тот же, админу строка',
+    check('итог не сошёлся у соперника — дуэль спорная, рейтинг и победитель на месте, админу строка',
       self.status === 200 && self.data.check === null && bad.status === 200 && bad.data.check === 'disputed' && again.data?.check === 'disputed'
-        && rA2.rating === rA0.rating && rA2.losses === rA0.losses && rC2.rating === rC0.rating && rC2.wins === rC0.wins
+        && JSON.stringify([rA2, rC2]) === JSON.stringify([rA1, rC1])
         && JSON.stringify([rA3, rC3]) === JSON.stringify([rA2, rC2])
-        && viewA.check === 'disputed' && viewA.winner === 1 && viewA.status === 'finished' && viewA.delta === 0
+        && viewA.check === 'disputed' && viewA.winner === 1 && viewA.status === 'finished' && delta0 > 0 && typeof viewA.delta === 'number' && row.delta === delta0
         && row.check_by === A.player.id && row.check_hash === 'feedbeef' && row.check_winner === 1 && row.winner === C.player.id
-        && /Спорная дуэль/.test(alert) && /рейтинг откачен/.test(alert) && warns.some((w) => /итог спорный/.test(w)),
-      `${JSON.stringify(self.data)} ${JSON.stringify(bad.data)} ${JSON.stringify([rA0, rA2, rC0, rC2])} ${JSON.stringify(row)} ${alert}`);
+        && /Спорная дуэль/.test(alert) && /рейтинг не тронут/.test(alert) && warns.some((w) => /итог спорный/.test(w)),
+      `${JSON.stringify(self.data)} ${JSON.stringify(bad.data)} ${JSON.stringify([rA1, rA2, rC1, rC2])} ${JSON.stringify(row)} ${alert}`);
 
     // Совпало — подтверждена, рейтинг на месте
     const dd = (await call('POST', '/api/duels', { opponent: B.player.id }, A.token)).data.duel;
