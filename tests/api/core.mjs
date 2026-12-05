@@ -101,6 +101,43 @@ t = (await call('GET', `/api/tournaments/${tid2}`, null, a.token)).data.tourname
 check('трое в сетке на четверых: один проходит без игры', t.rounds[0].filter((m) => m.status === 'done' && !m.p2).length === 1
   && t.rounds[0].filter((m) => m.status === 'pending').length === 1);
 
+// Спорный матч не держит турнир вечно: админу напоминание раз в 12 ч, через 48 ч — жребий
+// от id матча, игрокам «решён по регламенту», дальше — финал с прошедшим без игры
+{
+  const pm = t.rounds[0].find((m) => m.status === 'pending');
+  const pRoom = (await call('GET', `/api/tournaments/${tid2}`, null, tok[pm.p1.id])).data.tournament.my.room;
+  await call('POST', '/api/result', { room: pRoom, seed: 7, opponent: pm.p2.id, won: true }, tok[pm.p1.id]);
+  r = await call('POST', '/api/result', { room: pRoom, seed: 7, opponent: pm.p1.id, won: true }, tok[pm.p2.id]);
+  const disputed = r.data.match === 'disputed';
+  const realNow = clock;
+  const toAdmin = () => calls('sendMessage').filter((x) => x.params.chat_id === ADMIN).map((x) => x.params.text);
+  const admin0 = toAdmin().length;
+  const status = () => db.prepare('select status, winner from tournament_match where id = ?').get(pm.id);
+  setClock(realNow + 11 * 3600_000); app.tournaments.tick();
+  setClock(realNow + 12 * 3600_000 + 1000); app.tournaments.tick(); app.tournaments.tick();
+  setClock(realNow + 24 * 3600_000 + 2000); app.tournaments.tick();
+  setClock(realNow + 47 * 3600_000); app.tournaments.tick();
+  const mid = { ...status() };
+  await new Promise((res) => setTimeout(res, 200));
+  const reminders = toAdmin().slice(admin0).filter((x) => /⏰ Спор в турнире/.test(x)).length;
+  const toPlayers = calls('sendMessage').length;
+  setClock(realNow + 48 * 3600_000 + 1000); app.tournaments.tick(); app.tournaments.tick();
+  await new Promise((res) => setTimeout(res, 200));
+  const fin = { ...status() };
+  const coin = (await import('../../server/tournaments.mjs')).disputeCoin(pm.id);
+  const after = (await call('GET', `/api/tournaments/${tid2}`, null, a.token)).data.tournament;
+  setClock(realNow);
+  const sent = calls('sendMessage').slice(toPlayers).map((x) => x.params.text);
+  check('спорный матч: напоминания админу раз в 12 ч, через 48 ч — жребий, обоим «по регламенту», турнир идёт дальше',
+    disputed && mid.status === 'disputed' && reminders === 3
+      && fin.status === 'done' && fin.winner === realId(coin === 1 ? pm.p1.id : pm.p2.id)
+      && sent.filter((x) => /решён по регламенту/.test(x)).length === 2
+      && sent.filter((x) => /решил жребий/.test(x)).length === 1
+      && !sent.some((x) => /жреби/.test(x) && /регламенту/.test(x))
+      && after.status === 'running' && after.rounds[1]?.[0]?.status === 'pending',
+    `${disputed} ${JSON.stringify([mid, fin, coin, reminders])} ${sent.join(' | ')}`);
+}
+
 // ------------------------------------------------------------------ звёзды
 r = await call('POST', '/api/stars/donate', { amount: 50 }, a.token);
 const inv = calls('createInvoiceLink').at(-1)?.params;

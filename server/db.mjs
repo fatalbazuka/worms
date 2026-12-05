@@ -578,6 +578,12 @@ const MIGRATIONS = [
   update duel set check_status = 'old' where status = 'finished';
   create index if not exists duel_check on duel (check_status, check_at);
   `,
+  // 33: спорный матч турнира (server/tournaments.mjs tick): когда админу
+  // последний раз напоминали о споре (null — ещё нет; отсчёт — от settled_at,
+  // времени спора). Через 48 часов без /settle матч решает жребий.
+  `
+  alter table tournament_match add column reminded_at integer;
+  `,
 ];
 
 export function openDb(path) {
