@@ -96,6 +96,8 @@ import { PuzzlesPart } from './menu/puzzles.js';
 const RETURN_TO = {
   challenges: 'showChallenges', daily: 'showDailyTower', ascent: 'showAscent', duels: 'showDuels',
   puzzles: 'showPuzzles',
+  // Живой бой не начался — стол занят (game/net.js onTableBusy)
+  online: 'showOnline',
   // Из итога «Лобби» — обратно в комнату ожидания
   party: 'showPartyRoom',
   // «Что дальше» с экрана итога — в свой раздел
@@ -166,7 +168,15 @@ export default class MenuScene extends Phaser.Scene {
     if (!Object.hasOwn(RETURN_TO, to)) return;
     this.registry.set('returnTo', null);
     const section = RETURN_TO[to];
-    if (section) this.time.delayedCall(30, () => this[section]());
+    // Почему вернули (registry 'menuNote', один раз) — подписью поверх раздела
+    const note = this.registry.get('menuNote');
+    this.registry.set('menuNote', null);
+    if (section) {
+      this.time.delayedCall(30, () => {
+        this[section]();
+        if (note) this._toast(note, { hold: 3500 });
+      });
+    }
   }
 
   /**

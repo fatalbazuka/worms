@@ -81,6 +81,17 @@ import { check, BOT, ADMIN, clock, setClock, app, call, hook, calls, login } fro
   check('после оплаты 5 коробок положены игроку', shop.data.owned.boxes === 5);
   await call('POST', '/api/shop/buy', { item: 'skin-devil' }, buyer.token);
   const skinInv = calls('createInvoiceLink').at(-1)?.params;
+  // Оплата скина одобрена, а successful_payment ещё не пришёл: второй счёт на тот же
+  // скин (вторая вкладка, та же ссылка) не одобряется — иначе звёзды ушли бы дважды.
+  // Повтор того же pre_checkout — одобряется (это не второй счёт)
+  const pq = (id) => hook({ pre_checkout_query: { id, from: { id: 51 }, total_amount: skinInv.prices[0].amount, invoice_payload: skinInv.payload } });
+  const answer = () => calls('answerPreCheckoutQuery').at(-1)?.params;
+  await pq('pq-skin1'); const first = answer();
+  await pq('pq-skin1'); const repeat = answer();
+  await pq('pq-skin2'); const second = answer();
+  check('скин: пока первая оплата не пришла, второй счёт на него не одобряется',
+    first?.ok === true && repeat?.ok === true && second?.ok === false && /уже есть/.test(second?.error_message ?? ''),
+    JSON.stringify([first, repeat, second]));
   await hook({ message: { from: { id: 51 }, chat: { id: 51, type: 'private' },
     successful_payment: { invoice_payload: skinInv.payload, total_amount: skinInv.prices[0].amount, telegram_payment_charge_id: 'shop-2' } } });
   shop = await call('GET', '/api/shop', null, buyer.token);

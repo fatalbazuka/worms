@@ -21,7 +21,7 @@
  *                pub_id (публичный id p<hex> — чужим наружу вместо id),
  *                blocked_at (Telegram ответил 403 — сам бот не пишет)
  *   session      token_hash* (SHA-256 токена), player_id, created_at, seen_at
- *   match        бой по сети на рейтинг: room+seed, p1/p2, p1_claim/p2_claim,
+ *   match        бой по сети на рейтинг: room+seed+пара (уникально, шаг 35), p1/p2, p1_claim/p2_claim,
  *                status pending|confirmed|disputed, delta
  *   tournament, tournament_player (tid*, player_id*, charge_id взноса),
  *   tournament_match (round, slot, room T…, claims, winner, status, deadline)
@@ -32,7 +32,8 @@
  *   save_kv      player_id*+key* — прогресс игры строкой JSON (server/saves.mjs)
  *   promo, promo_use (code*, player_id*) — промокоды
  *   duel, duel_turn (duel_id*, n*) — дуэли по переписке (server/duels.mjs); duel.turn_ms — срок хода;
- *                duel.chat_id/chat_msg/chat_card/chat_posted — вызов из группы (server/groups.mjs)
+ *                duel.chat_id/chat_msg/chat_card/chat_posted — вызов из группы (server/groups.mjs);
+ *                duel.check_* — подтверждение итога соперником (миграция 32)
  *   tg_group (chat_id*), tg_group_member (chat_id*, player_id*), group_chest (chat_id*, week*) — группы с ботом
  *   client_report мониторинг: ошибки игры, рассинхрон, жалобы, ошибки сервера (server/reports.mjs)
  *   friend_ping  журнал сообщений бота с лимитами: kind overtake|duel|duel_turn|rival
@@ -562,6 +563,66 @@ const MIGRATIONS = [
     created_at integer not null,
     primary key (day, player_id, n)
   );
+  `,
+  // 32: подтверждение итога дуэли соперником (server/duels.mjs confirm):
+  // check_status — null (не подтверждена), ok, disputed (свёртки или итог не
+  // сошлись: пометка для админа, рейтинг не трогается), old (окончена до этого шага — не
+  // подтверждается); check_by — кто сообщил, check_hash/check_winner — что
+  // вышло у него (0, 1 — команда, -1 — ничья), check_at — когда
+  `
+  alter table duel add column check_status text;
+  alter table duel add column check_by text;
+  alter table duel add column check_hash text;
+  alter table duel add column check_winner integer;
+  alter table duel add column check_at integer;
+  update duel set check_status = 'old' where status = 'finished';
+  create index if not exists duel_check on duel (check_status, check_at);
+  `,
+  // 33: спорный матч турнира (server/tournaments.mjs tick): когда админу
+  // последний раз напоминали о споре (null — ещё нет; отсчёт — от settled_at,
+  // времени спора). Через 48 часов без /settle матч решает жребий.
+  `
+  alter table tournament_match add column reminded_at integer;
+  `,
+  // 34: выдача оплаченного (server/bot/payments.mjs): платёж пишется первым,
+  // выдача — отдельно и повторяется на тике, пока не выйдет. delivery — null
+  // (платёж до этого шага: выдан как было), pending (ждёт выдачи), done,
+  // manual (выдать нельзя — решает админ); delivery_tries — неудачных попыток,
+  // delivery_error — последняя ошибка, delivery_at — последняя попытка или выдача
+  `
+  alter table payment add column delivery text;
+  alter table payment add column delivery_tries integer not null default 0;
+  alter table payment add column delivery_error text;
+  alter table payment add column delivery_at integer;
+  create index if not exists payment_delivery on payment (delivery);
+  `,
+  // 35: запись боя на рейтинг (server/matches.mjs) — ключ room + seed + пара
+  // игроков, а не room + seed: посторонний, узнавший код стола и зерно, своим
+  // первым отчётом больше не занимает запись настоящей пары. Уникальность
+  // в sqlite не снять без пересборки таблицы — пересобираем (столбцы и id
+  // те же, порядок столбцов тот же: loss — последний, как после шага 28)
+  `
+  create table match_v35 (
+    id         integer primary key,
+    room       text not null,
+    seed       integer not null,
+    p1         text not null references player (id),
+    p2         text not null references player (id),
+    p1_claim   text not null check (p1_claim in ('win', 'loss')),
+    p2_claim   text check (p2_claim in ('win', 'loss')),
+    status     text not null default 'pending' check (status in ('pending', 'confirmed', 'disputed')),
+    delta      integer,
+    created_at integer not null,
+    settled_at integer,
+    loss       integer
+  );
+  insert into match_v35 (id, room, seed, p1, p2, p1_claim, p2_claim, status, delta, created_at, settled_at, loss)
+    select id, room, seed, p1, p2, p1_claim, p2_claim, status, delta, created_at, settled_at, loss from match;
+  drop table match;
+  alter table match_v35 rename to match;
+  create unique index match_pair on match (room, seed, min(p1, p2), max(p1, p2));
+  create index if not exists match_p1 on match (p1, status);
+  create index if not exists match_p2 on match (p2, status);
   `,
 ];
 

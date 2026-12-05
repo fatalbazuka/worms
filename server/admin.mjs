@@ -42,6 +42,10 @@ export function createAdmin({ db, players, analytics, tournaments, shop, saves, 
                          coalesce(sum(case when created_at >= ? then amount else 0 end), 0) as week
                        from payment where refunded_at is null`),
     payments: db.prepare('select * from payment where player_id = ? order by created_at desc limit 30'),
+    // Спорные дуэли игрока (server/duels.mjs confirm): итог объявлял он и соперник
+    // его не подтвердил (claimed) — или он сам не подтвердил итог соперника (raised)
+    disputes: db.prepare(`select coalesce(sum(check_by != $p), 0) as claimed, coalesce(sum(check_by = $p), 0) as raised
+                          from duel where check_status = 'disputed' and (p1 = $p or p2 = $p)`),
     bonus: db.prepare('select * from bonus where player_id = ? order by created_at desc limit 30'),
     events: db.prepare('select day, name, props, created_at from event where player_id = ? order by id desc limit 30'),
     refs: db.prepare('select count(*) as n from player where referred_by = ?'),
@@ -121,6 +125,7 @@ export function createAdmin({ db, players, analytics, tournaments, shop, saves, 
       duels: players.duelHistory(p.id, 15),
       events: q.events.all(p.id).map((r) => ({ ...r })),
       referrals: q.refs.get(p.id).n,
+      disputes: { ...q.disputes.get({ p: p.id }) },
     };
   }
 

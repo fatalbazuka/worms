@@ -74,6 +74,8 @@ export function createReports({ db, notifyAdmins = async () => null, analytics =
     newPlayers: db.prepare('select count(*) as n from player where created_at >= ? and sim is null'),
     played: db.prepare('select count(distinct player_id) as n from (select p1 as player_id from duel where updated_at >= ? union all select p2 from duel where updated_at >= ?)'),
     duelsDone: db.prepare("select count(*) as n from duel where status = 'finished' and finished_at >= ?"),
+    // Итог дуэли оспорен соперником (server/duels.mjs confirm, миграция 32)
+    duelsDisputed: db.prepare("select count(*) as n from duel where check_status = 'disputed' and check_at >= ?"),
     setting: db.prepare('select value from setting where key = ?'),
     setSetting: db.prepare('insert or replace into setting (key, value) values (?, ?)'),
   };
@@ -151,7 +153,8 @@ export function createReports({ db, notifyAdmins = async () => null, analytics =
   function digest() {
     const since = now() - 24 * 3600_000;
     const head = `☀️ Сводка за сутки\nновых игроков: ${q.newPlayers.get(since).n} · играли в дуэли: ${q.played.get(since, since).n}`
-      + ` · дуэлей доиграно: ${q.duelsDone.get(since).n}`;
+      + ` · дуэлей доиграно: ${q.duelsDone.get(since).n}`
+      + (q.duelsDisputed.get(since).n ? ` · спорных: ${q.duelsDisputed.get(since).n}` : '');
     return `${head}\n\n${summary(24)}`;
   }
 

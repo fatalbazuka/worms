@@ -8,6 +8,7 @@
  *   weekly.tick      — «Турнир недели» (только когда бот настроен: иначе
  *                      анонс ушёл бы в никуда);
  *   bot.remind       — вечернее напоминание о серии;
+ *   bot.payTick      — оплата прошла, а выдача сорвалась: повтор (bot/payments.mjs);
  *   duels.tick       — просроченный ход — пропуск, за 2 часа — напоминание,
  *                      досылка «твой ход», ход бота наступил;
  *   simbots.tick     — партии ботов между собой и вызовы людям, днём;
@@ -30,6 +31,7 @@ export function startTicker(handle, { log = console, every = TICK_MS } = {}) {
       try { handle.weekly.tick(); } catch (e) { log.error('[weekly] tick', e); }
     }
     handle.bot.remind().catch((e) => log.error('[bot] напоминания', e));
+    handle.bot.payTick?.().catch((e) => log.error('[bot] выдача оплаченного', e));
     handle.duels.tick().catch((e) => log.error('[duels] tick', e));
     try { handle.simbots.tick(); } catch (e) { log.error('[simbots] tick', e); }
     try { handle.seasons.tick(); } catch (e) { log.error('[seasons] tick', e); }

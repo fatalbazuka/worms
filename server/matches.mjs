@@ -7,8 +7,15 @@
  *     уходит в турнир; проверяется РАНЬШЕ правила casual;
  *   • комната на «Z» (lib/rooms.js isCasualRoom) — бой без рейтинга, что бы
  *     ни прислал клиент;
- *   • иначе — бой на рейтинг (таблица match, ключ room + seed): первый отчёт
- *     открывает запись, второй закрывает. Согласны — Эло обоим одной
+ *   • иначе — бой на рейтинг (таблица match, ключ room + seed + пара
+ *     игроков, миграция 35): первый отчёт открывает запись, второй — от
+ *     названного в ней соперника, назвавшего первого, — закрывает.
+ *     Пара в ключе — чтобы посторонний, узнавший код стола и зерно (стол
+ *     виден в лобби, зерно — в открытом канале комнаты), не занял запись
+ *     своим отчётом: раньше ключ был room + seed, и первый отчёт любого
+ *     игрока делал настоящей паре 403 «это не ваш бой». Его запись (он и
+ *     кто-то из пары) так и висит pending: закрыть её может только тот,
+ *     кого он назвал, — а тот шлёт отчёт о своей паре. Согласны — Эло обоим одной
  *     транзакцией (players.rate, lib/elo.js settle), не согласны — спор
  *     (disputed, без рейтинга). Повтор того же отчёта ничего не меняет.
  * Фарм рейтинга сговором двух игроков так не закрыть — это принятая модель
@@ -27,7 +34,9 @@ import { HttpError } from './http.mjs';
  */
 export function createMatches({ db, players, tournaments, duels, onRated = () => {}, now = () => Date.now() }) {
   const q = {
-    match: db.prepare('select * from match where room = ? and seed = ?'),
+    // Запись этого боя этой пары (в любом порядке p1/p2)
+    match: db.prepare(`select * from match where room = $room and seed = $seed
+                         and ((p1 = $a and p2 = $b) or (p1 = $b and p2 = $a))`),
     matchAdd: db.prepare('insert into match (room, seed, p1, p2, p1_claim, created_at) values (?, ?, ?, ?, ?, ?)'),
     matchClose: db.prepare('update match set p2_claim = ?, status = ?, delta = ?, loss = ?, settled_at = ? where id = ?'),
   };
@@ -58,7 +67,8 @@ export function createMatches({ db, players, tournaments, duels, onRated = () =>
     let rated = null;
     const out = tx(db, () => {
       const t = now();
-      let m = q.match.get(room, seed);
+      const key = { room, seed, a: me.id, b: opponent };
+      let m = q.match.get(key);
       if (!m) {
         q.matchAdd.run(room, seed, me.id, opponent, claim, t);
         return { status: 'pending', player: view() };
@@ -66,12 +76,8 @@ export function createMatches({ db, players, tournaments, duels, onRated = () =>
       // Проигравшему — сколько он потерял на самом деле (loss: у пола 1000 меньше)
       const mine = (s) => ({ status: s, delta: m.delta == null ? undefined
         : (claim === 'win' ? m.delta : -(m.loss ?? m.delta)), player: view() });
-      if (m.status !== 'pending') {
-        if (m.p1 !== me.id && m.p2 !== me.id) throw new HttpError(403, 'это не ваш бой');
-        return mine(m.status);
-      }
+      if (m.status !== 'pending') return mine(m.status);
       if (m.p1 === me.id) return { status: 'pending', player: view() };
-      if (m.p2 !== me.id || m.p1 !== opponent) throw new HttpError(403, 'это не ваш бой');
 
       if (m.p1_claim === claim) {
         q.matchClose.run(claim, 'disputed', null, null, t, m.id);
@@ -84,7 +90,7 @@ export function createMatches({ db, players, tournaments, duels, onRated = () =>
       const s = settle(w.rating, l.rating);
       players.rate(w.id, s.winner, l.id, s.loser);
       q.matchClose.run(claim, 'confirmed', s.delta, s.loss, t, m.id);
-      m = q.match.get(room, seed);
+      m = q.match.get(key);
       rated = { winnerId: w.id, loserId: l.id, before: w.rating, after: s.winner, delta: s.delta };
       return mine('confirmed');
     });

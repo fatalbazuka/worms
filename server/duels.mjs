@@ -17,6 +17,14 @@
  * Не совпало — пишем в журнал и в seen_hash, партия идёт дальше по
  * истории сервера: её снимки и есть то, что видят оба.
  *
+ * Конец партии объявляет ходивший (over, winner) — и его снимок должен это
+ * подтверждать (outcomeFits), иначе ход отклоняется. Последний ход «увидеть»
+ * через prevHash некому, поэтому соперник, открыв оконченную дуэль, сам
+ * сообщает, что у него вышло (confirm, POST /api/duels/:id/confirm):
+ * совпало — дуэль подтверждена, нет — спорная: только пометка и строка
+ * админу, рейтинг и победитель остаются. Это не пересчёт боя: подделку снимка вместе со
+ * свёрткой не видно (подробно — у confirm).
+ *
  * Очередь. Ход n делает p1 при нечётном n и p2 при чётном: команды в бою
  * чередуются строго (в бою двое, выбитая команда — конец партии). На ход —
  * срок дуэли (turn_ms, миграция 29): 10 минут, 1 час, 1 день или 3 дня —
@@ -61,7 +69,8 @@
  * Боты (server/simbots.mjs). Ход бота «наступает» через время по сроку
  * (scheduleBot, duelTime.js think: на 10 минут — 1–4 минуты, на сутки —
  * 10–20, на 3 дня — часы); разыгрывает его игра соперника-человека тем
- * же ИИ, что в бою с ботом, и шлёт POST /api/duels/:id/botturn. Пропал ход
+ * же ИИ, что в бою с ботом, и шлёт POST /api/duels/:id/relay (прежнее имя —
+ * /botturn, для старых клиентов). В view — поле relay {team, k}. Пропал ход
  * бота — значит, человек не открыл дуэль: пропуск боту не засчитывается.
  *
  * Вызов из группы (server/groups.mjs, миграция 30): ссылка «позвал и ушёл»
@@ -93,6 +102,8 @@ import { DAY_MS, TURN_TIMES, turnMsOf, turnTime } from './lib/duelTime.js';
  * первой гибели). Только увеличивать: у идущей дуэли правила те, с которыми
  * она создана (duel.rules).
  */
+/** Сила ИИ хода бота наружу (view.relay.k): уровень бота (simbots SIM_LEVELS) → число. */
+const RELAY_K = { weak: 1, mid: 2, strong: 3 };
 export const RULES = 7; // 7 — арсенал 8, новое оружие, ящики чаще (COMPAT 5, src/net/duel.js)
 export const MAX_ACTIVE = 5;
 /** Дуэлей с ботами у человека одновременно — сверх MAX_ACTIVE, отдельно от людей. */
@@ -112,8 +123,28 @@ const FINISHED_SHOWN = 7 * 86400_000;       // доигранные видны �
  * @param {(rated: object) => void} [o.onRated] бой на рейтинг засчитан: друзья, лента, лиги (createApp)
  * @param {(playerId: string, text: string, opts?: object) => Promise<any>} o.notify сообщение от бота
  */
+/**
+ * Итог, который объявил ходивший (over: true, winner), подтверждается его же
+ * снимком (captureState): state.over поднят; у проигравшей команды живых нет,
+ * у победителя есть; ничья (-1) — живых нет ни у кого. Других концов у
+ * партии дуэли нет: игра кончает её только по checkVictory (game/turn.js —
+ * «кого выбили»: снаряд, вода, падение — всё это alive = false), а сдача,
+ * три пропуска и отмена идут мимо хода (resign, tick). Бойцы в снимке — в
+ * порядке появления, команды чередуются (game/spawn.js, у дуэли 2 на 2):
+ * команда бойца i — i % 2.
+ * Это проверка правдоподобия, а не пересчёт: снимок пишет сам клиент, и
+ * подделавший и его (а не одно поле winner) её пройдёт; дальше — confirm().
+ */
+export function outcomeFits(state, winner) {
+  const worms = state?.worms;
+  if (state?.over !== true || !Array.isArray(worms) || worms.length < 2 || worms.length % 2) return false;
+  const alive = [0, 1].map((team) => worms.some((w, i) => i % 2 === team && w && w.alive === true));
+  if (winner === -1) return !alive[0] && !alive[1];
+  return alive[winner] && !alive[1 - winner];
+}
+
 export function createDuels({ db, players, analytics, notify, onRated = () => {}, now = () => Date.now(), log = console,
-  onJoined = () => {}, onEnd = () => {}, groupView = () => null }) {
+  onJoined = () => {}, onEnd = () => {}, groupView = () => null, onDisputed = () => {} }) {
   const q = {
     byId: db.prepare('select * from duel where id = ?'),
     byCode: db.prepare('select * from duel where code = ?'),
@@ -206,6 +237,10 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
     botPinged: db.prepare('update duel set bot_pinged = turn where id = ?'),
     ping: db.prepare("insert into friend_ping (kind, from_id, to_id, day, created_at) values ('duel_turn', ?, ?, ?, ?)"),
     simMode: db.prepare("select value from setting where key = 'simbots'"),
+    // Подтверждение итога соперником (confirm, миграция 32)
+    lastTurn: db.prepare('select * from duel_turn where duel_id = ? order by n desc limit 1'),
+    checked: db.prepare(`update duel set check_status = ?, check_by = ?, check_hash = ?, check_winner = ?, check_at = ?
+                         where id = ? and check_status is null`),
   };
 
   const moverOf = (d) => (d.turn % 2 === 1 ? d.p1 : d.p2);
@@ -268,10 +303,15 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
       me: team, p1: pub(d.p1, meId), p2: pub(d.p2, meId), opponent: pub(team === 0 ? d.p2 : d.p1, meId),
       myTurn: !invite && (d.status === 'active' || d.status === 'open') && (mover === meId || botReadyFor(d, meId)),
       // Ход бота наступил — игра соперника разыграет его сама (ai/Bot.js) и
-      // покажет повтором, как обычный ход соперника
-      ...(botReadyFor(d, meId) ? { botTurn: { level: simOf(mover), team: mover === d.p1 ? 0 : 1 } } : {}),
+      // покажет повтором, как обычный ход соперника. Поле и его значения —
+      // без слов «бот» и «уровень» (ответ виден в инструментах разработчика):
+      // relay.k — сила ИИ, 1..3 (RELAY_K; клиент — RELAY_AI в net/duel.js)
+      ...(botReadyFor(d, meId) ? { relay: { team: mover === d.p1 ? 0 : 1, k: RELAY_K[simOf(mover)] ?? 2 } } : {}),
       ...(invite ? { invite: true } : {}),
       ...(d.chat_id ? { group: safeGroupView(d, meId) } : {}),
+      // Итог подтверждён соперником (ok), спорный (disputed) или окончен до
+      // подтверждений (old); нет поля — не подтверждён (net/duel.js _confirmEnd)
+      ...(d.check_status ? { check: d.check_status } : {}),
       skips: [d.skips1, d.skips2],
       ...(d.code && d.p1 === meId ? { code: d.code } : {}),
       updatedAt: d.updated_at,
@@ -615,6 +655,11 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
     if (over ? ![0, 1, -1].includes(winner) : (state.turn !== n + 1 || state.team !== n % 2)) {
       return { status: 400, error: 'ход не сходится с очередью' };
     }
+    // Конец партии — только если его подтверждает сам снимок (см. outcomeFits)
+    if (over && !outcomeFits(state, winner)) {
+      log.warn?.(`[duels] дуэль ${d.id}, ход ${n}: итог ${winner} не сходится со снимком — отклонён (${me.id})`);
+      return { status: 400, error: 'плохой ход' };
+    }
     const hash = typeof body.hash === 'string' ? body.hash.slice(0, 32) : null;
     const t = now();
     let rated = null;
@@ -673,6 +718,55 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
     const fresh = q.byId.get(d.id);
     await resultNotice(fresh, { only: otherOf(d, me.id) });
     return { duel: view(fresh, me.id) };
+  }
+
+  /**
+   * Соперник открыл оконченную дуэль и восстановил последний ход (net/duel.js
+   * _confirmEnd): body {turn, hash, winner} — свёртка итога, которая вышла у
+   * него, и кто победил по его сцене (0, 1, -1 — ничья). Только тот, кто не
+   * ходил последним, только дуэль, кончившаяся ходом (kill, draw), только
+   * дуэль двух людей (ход бота разыгрывает сам человек — подтверждать
+   * некому) и только первый ответ: дальше — как есть.
+   *
+   * Совпало — check_status = ok. Не совпало — disputed: обе свёртки и обе
+   * версии итога в базе, админу — строка (onDisputed), в журнал — warn.
+   * Рейтинг и победитель НЕ меняются: жалоба — тоже лишь слово клиента
+   * (проигравший с подправленным клиентом иначе откатывал бы любую честную
+   * дуэль), а честный рассинхрон последнего хода не должен стоить победы.
+   * Решает админ; счётчик спорных — в сводке и карточке игрока.
+   *
+   * Чего это не ловит: свёртку зритель считает по сцене, собранной из
+   * присланного снимка (applyState), — снимок, подделанный вместе со
+   * свёрткой (или ход, подправленный в самой игре до снимка), сойдётся.
+   * Ловит правку тела запроса без пересчёта свёртки и рассинхрон.
+   * @returns {{check: string|null}}
+   */
+  function confirm(me, id, body) {
+    const d = own(me.id, id);
+    if (!d) return { status: 404, error: 'нет такой дуэли' };
+    const none = { check: d.check_status ?? null };
+    if (d.status !== 'finished' || !['kill', 'draw'].includes(d.reason) || d.check_status) return none;
+    if (simOf(d.p1) || simOf(d.p2)) return none;
+    const last = q.lastTurn.get(d.id);
+    if (!last || last.kind !== 'move' || last.player_id === me.id) return none;
+    const n = Number(body?.turn), winner = Number(body?.winner);
+    const hash = typeof body?.hash === 'string' ? body.hash.slice(0, 32) : null;
+    if (n !== last.n || !hash || ![0, 1, -1].includes(winner)) return { status: 400, error: 'плохой ход' };
+    const claimed = d.winner ? (d.winner === d.p1 ? 0 : 1) : -1;
+    const ok = (!last.hash || last.hash === hash) && winner === claimed;
+    const t = now();
+    tx(db, () => {
+      if (q.checked.run(ok ? 'ok' : 'disputed', me.id, hash, winner, t, d.id).changes) q.seenHash.run(hash, d.id, last.n);
+    });
+    const fresh = q.byId.get(d.id);
+    if (fresh.check_status === 'disputed' && fresh.check_at === t) {
+      const line = `дуэль ${d.id}: итог спорный — у ${nameOf(last.player_id)} (${last.player_id}) ход ${last.n} ${last.hash} победа ${claimed},`
+        + ` у ${nameOf(me.id)} (${me.id}) ${hash} победа ${winner}`
+        + (d.winner && d.delta ? `; рейтинг не тронут (+${d.delta}/−${d.loss ?? d.delta})` : '');
+      log.warn?.(`[duels] ${line}`);
+      try { onDisputed(fresh, line); } catch (e) { log.warn?.('[duels] спорная: оповещение', e.message); }
+    }
+    return { check: fresh.check_status ?? null };
   }
 
   // ------------------------------------------------------------- по часам
@@ -771,7 +865,7 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
   }
 
   return {
-    list, create, random, rivals, join, get, submit, submitBot, resign, tick, view, history,
+    list, create, random, rivals, join, get, submit, submitBot, resign, confirm, tick, view, history,
     byId: (id) => q.byId.get(Number(id)),
     byCode: (c) => q.byCode.get(String(c ?? '').toUpperCase()) ?? null,
   };

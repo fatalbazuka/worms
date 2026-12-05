@@ -411,8 +411,13 @@ check('«Сразу с ботом» — «Островки» против бот
 // События подаются прямо в обработчик: через CDP касание идёт сотни
 // миллисекунд, настоящий быстрый мазок так не изобразить
 await page.evaluate(() => window.__WORMS__.scene.getScene('Game').hud.setHelp(false));
+// Касание начинается с кнопки «к бойцу» (focusCamera): иначе боец мог
+// оказаться под стиком или кнопками (кадр начала хода держит бойца и
+// соперника, прошлый мазок двигал камеру) — касание съедал интерфейс, и
+// проверка зависела от того, куда успела доплыть камера
 const gesture = (steps) => page.evaluate((steps) => {
   const s = window.__WORMS__.scene.getScene('Game');
+  if (steps[0]?.[0] === 'down') s.focusCamera();
   const a = s.aim, w = s.turn.activeWorm;
   const sx = (w.x - s.rig.viewLeft) * s.rig.zoom, sy = (w.centerY - s.rig.viewTop) * s.rig.zoom;
   const p = (dx, dy, down) => ({ x: sx + dx, y: sy + dy, isDown: down, id: 1, downTime: 1 });
@@ -433,11 +438,22 @@ await page.waitForTimeout(350);
 await gesture([['move', -60, 20], ['move', -120, 40], ['move', -10, 2], ['up', -10, 2]]);
 await page.waitForTimeout(200);
 check('натянул и вернул к бойцу — выстрела нет', await turnState() === 'aim');
+const probe = () => page.evaluate(() => {
+  const s = window.__WORMS__.scene.getScene('Game');
+  const a = s.aim, w = s.turn.activeWorm;
+  const sx = (w.x - s.rig.viewLeft) * s.rig.zoom, sy = (w.centerY - s.rig.viewTop) * s.rig.zoom;
+  return JSON.stringify({ sx: Math.round(sx), sy: Math.round(sy), over: s.hud.isOverUI({ x: sx, y: sy }),
+    act: s.canPlayerAct(), st: s.turn.state, team: s.turn.currentTeam, tl: Math.round(s.turn.timeLeft), mode: a.mode,
+    armed: a.armed, fps: Math.round(s.game.loop.actualFps) });
+});
+const pr1 = await probe();
 await gesture([['down', 0, 0]]);
+const pr2 = await probe();
 await page.waitForTimeout(350);
 await gesture([['move', -60, 20], ['move', -140, 50], ['up', -140, 50]]);
 await page.waitForTimeout(200);
-check('спокойное натяжение — выстрел', await turnState() !== 'aim');
+const calm = await turnState();
+check('спокойное натяжение — выстрел', calm !== 'aim', `${calm} · до ${pr1} · после касания ${pr2} · ${await probe()}`);
 
 // --- рычаг рогатки: в бойца попадать не надо, быстрый оттяг тоже стреляет ---
 const padGesture = (steps) => page.evaluate(async (steps) => {
@@ -488,7 +504,12 @@ const toCancel = await page.evaluate(() => {
 });
 await padGesture([['down', 0, 0], ['move', 40, 50], ['move', toCancel[0] / 2, toCancel[1] / 2], ['move', toCancel[0], toCancel[1]], ['up', toCancel[0], toCancel[1]]]);
 await page.waitForTimeout(200);
-check('рычаг: дотянул до «✕» и отпустил — выстрела нет', await turnState() === 'aim');
+const xState = await turnState();
+check('рычаг: дотянул до «✕» и отпустил — выстрела нет', xState === 'aim', `${xState} · ${await page.evaluate(() => {
+  const s = window.__WORMS__.scene.getScene('Game');
+  return JSON.stringify({ weapon: s.turn.weapon?.id, turn: s.turn.turnNumber, team: s.turn.currentTeam, tl: Math.round(s.turn.timeLeft),
+    projectiles: s.projectiles.length });
+})} · до «✕» ${toCancel.join(',')}`);
 
 // --- испытания: все собираются, звёзды и монеты за победу ---
 const challengeIds = await page.evaluate(async () => (await import('/src/campaign/challenges.js')).CHALLENGES.map((c) => c.id));

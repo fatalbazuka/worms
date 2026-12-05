@@ -36,6 +36,9 @@ import { check, fakeTg, BOT, clock, setClock, mediaDir, callAt, calls } from './
   // Ход как его шлёт игра: приказы для показа и снимок итога — очередь у соперника
   const turn = (n, extra = {}) => ({ turn: n, cmds: [{ k: 'shot', at: 900, cmd: { type: 'shot', turn: n, worm: 0, vx: 300, vy: -200 } }],
     state: { turn: n + 1, team: n % 2, worms: [{ x: 1, y: 2, hp: 100, alive: true }] }, hash: `h${n}`, ...extra });
+  // Снимок конца партии: 2 на 2, команда бойца i — i % 2; живы только бойцы команд из alive
+  const endState = (n, alive) => ({ turn: n, team: (n + 1) % 2, over: true,
+    worms: [0, 1, 2, 3].map((i) => ({ x: 10 * i, y: 2, hp: alive.includes(i % 2) ? 40 : 0, alive: alive.includes(i % 2) })) });
 
   // Вызвать можно любого — и не друга (из рейтинга, по коду); одна идущая дуэль на пару
   let r = await call('POST', '/api/duels', { opponent: C.player.id }, A.token);
@@ -166,7 +169,25 @@ import { check, fakeTg, BOT, clock, setClock, mediaDir, callAt, calls } from './
   const before = msgsTo(7001).length;
   const rA0 = ddb.prepare('select rating, wins, losses from player where id = ?').get(A.player.id);
   const rC0 = ddb.prepare('select rating, wins, losses from player where id = ?').get(C.player.id);
-  r = await call('POST', `/api/duels/${link.id}/turn`, { ...turn(2), state: { turn: 2, team: 1, over: true, worms: [] }, over: true, winner: 1 }, C.token);
+  // Подделка итога: победа при живых бойцах соперника в своём же снимке, ничья при
+  // живых, снимок без over — сервер отклоняет «плохой ход», дуэль идёт, рейтинг на месте
+  const fakes = [
+    { ...turn(2), over: true, winner: 1 },
+    { ...turn(2), state: endState(2, [0, 1]), over: true, winner: 1 },
+    { ...turn(2), state: endState(2, [0]), over: true, winner: 1 },
+    { ...turn(2), state: endState(2, [1]), over: true, winner: -1 },
+    { ...turn(2), state: { ...endState(2, [1]), over: false }, over: true, winner: 1 },
+  ];
+  const fakeRes = [];
+  for (const body of fakes) fakeRes.push(await call('POST', `/api/duels/${link.id}/turn`, body, C.token));
+  const afterFake = (await call('GET', `/api/duels/${link.id}`, null, C.token)).data.duel;
+  const rC0f = ddb.prepare('select rating, wins, losses from player where id = ?').get(C.player.id);
+  check('итог, которого нет в снимке ходившего, отклоняется: дуэль идёт, рейтинг не тронут',
+    fakeRes.every((x) => x.status === 400 && x.data?.error === 'плохой ход')
+      && afterFake.status === 'active' && afterFake.turn === 2 && afterFake.myTurn === true
+      && rC0f.rating === rC0.rating && rC0f.wins === rC0.wins,
+    `${fakeRes.map((x) => `${x.status} ${x.data?.error}`).join(' | ')} ${afterFake.status} ${afterFake.turn}`);
+  r = await call('POST', `/api/duels/${link.id}/turn`, { ...turn(2), state: endState(2, [1]), over: true, winner: 1 }, C.token);
   check('последний ход с победой — дуэль окончена, проигравшему итог',
     r.data?.duel?.status === 'finished' && r.data.duel.winner === 1 && r.data.duel.reason === 'kill'
       && msgsTo(7001).slice(before).some((m) => /проиграна/.test(m.params.text)), JSON.stringify(r.data?.duel));
@@ -185,6 +206,43 @@ import { check, fakeTg, BOT, clock, setClock, mediaDir, callAt, calls } from './
     const chess = hist.find((x) => x.kind === 'chess');
     check('профиль: доигранная шахматная партия в «Последних боях» — с соперником и сдвигом рейтинга',
       chess && chess.won === true && chess.delta === d.delta && chess.opponent?.name === 'Хозяин', JSON.stringify(hist.slice(0, 3)));
+  }
+  // Соперник восстановил последний ход и сообщил, что у него вышло (duels.confirm).
+  // Не сошлось — дуэль спорная: рейтинг и победитель на месте (автоматического отката нет), админу строка
+  {
+    const rating = (id) => ({ ...ddb.prepare('select rating, wins, losses from player where id = ?').get(id) });
+    const self = await call('POST', `/api/duels/${link.id}/confirm`, { turn: 2, hash: 'h2', winner: 1 }, C.token);
+    const toAdmin = msgsTo(7001).length;          // в этом наборе админ — Хозяин (adminIds)
+    const rA1 = rating(A.player.id), rC1 = rating(C.player.id);
+    const delta0 = ddb.prepare('select delta from duel where id = ?').get(link.id).delta;
+    const bad = await call('POST', `/api/duels/${link.id}/confirm`, { turn: 2, hash: 'feedbeef', winner: 1 }, A.token);
+    const rA2 = rating(A.player.id), rC2 = rating(C.player.id);
+    const again = await call('POST', `/api/duels/${link.id}/confirm`, { turn: 2, hash: 'h2', winner: 1 }, A.token);
+    const rA3 = rating(A.player.id), rC3 = rating(C.player.id);
+    const viewA = (await call('GET', `/api/duels/${link.id}`, null, A.token)).data.duel;
+    await new Promise((res) => setTimeout(res, 100));   // админу бот пишет, не дожидаясь ответа
+    const row = { ...ddb.prepare('select check_status, check_by, check_hash, check_winner, winner, delta from duel where id = ?').get(link.id) };
+    const alert = msgsTo(7001).slice(toAdmin).map((m) => m.params.text).join(' | ');
+    check('итог не сошёлся у соперника — дуэль спорная, рейтинг и победитель на месте, админу строка',
+      self.status === 200 && self.data.check === null && bad.status === 200 && bad.data.check === 'disputed' && again.data?.check === 'disputed'
+        && JSON.stringify([rA2, rC2]) === JSON.stringify([rA1, rC1])
+        && JSON.stringify([rA3, rC3]) === JSON.stringify([rA2, rC2])
+        && viewA.check === 'disputed' && viewA.winner === 1 && viewA.status === 'finished' && delta0 > 0 && typeof viewA.delta === 'number' && row.delta === delta0
+        && row.check_by === A.player.id && row.check_hash === 'feedbeef' && row.check_winner === 1 && row.winner === C.player.id
+        && /Спорная дуэль/.test(alert) && /рейтинг не тронут/.test(alert) && warns.some((w) => /итог спорный/.test(w)),
+      `${JSON.stringify(self.data)} ${JSON.stringify(bad.data)} ${JSON.stringify([rA1, rA2, rC1, rC2])} ${JSON.stringify(row)} ${alert}`);
+
+    // Совпало — подтверждена, рейтинг на месте
+    const dd = (await call('POST', '/api/duels', { opponent: B.player.id }, A.token)).data.duel;
+    const end = await call('POST', `/api/duels/${dd.id}/turn`, { ...turn(1), state: endState(1, [0]), over: true, winner: 0 }, A.token);
+    const before = [rating(A.player.id), rating(B.player.id)];
+    const ok = await call('POST', `/api/duels/${dd.id}/confirm`, { turn: 1, hash: 'h1', winner: 0 }, B.token);
+    const after = [rating(A.player.id), rating(B.player.id)];
+    const viewB = (await call('GET', `/api/duels/${dd.id}`, null, B.token)).data.duel;
+    check('итог сошёлся у соперника — дуэль подтверждена, рейтинг не тронут',
+      end.data?.duel?.status === 'finished' && end.data.duel.delta > 0 && ok.data?.check === 'ok'
+        && JSON.stringify(before) === JSON.stringify(after) && viewB.check === 'ok' && typeof viewB.delta === 'number',
+      `${JSON.stringify(end.data?.duel)} ${JSON.stringify(ok.data)} ${JSON.stringify([before, after])}`);
   }
   r = await call('POST', '/api/duels', { opponent: C.player.id }, A.token);
   check('с соперником по прошлой дуэли можно реванш, хоть он и не друг', r.status === 200, r.data?.error);

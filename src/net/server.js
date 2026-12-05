@@ -455,7 +455,15 @@ export async function sendDuelTurn(id, payload) {
 
 /** Ход соперника-бота, разыгранный здесь (server/simbots.mjs). */
 export async function sendDuelBotTurn(id, payload) {
-  return call('POST', `/duels/${Number(id)}/botturn`, payload);
+  return call('POST', `/duels/${Number(id)}/relay`, payload);
+}
+
+/**
+ * Оконченная ходом соперника дуэль восстановлена здесь: свёртка итога и кто
+ * победил по этой сцене — серверу (server/duels.mjs confirm). Ответ не нужен.
+ */
+export async function confirmDuelEnd(id, body) {
+  return call('POST', `/duels/${Number(id)}/confirm`, body);
 }
 
 export async function resignDuel(id) {

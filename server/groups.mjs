@@ -20,7 +20,8 @@
  *     одну дуэль, — монеты и коробки (таблица bonus, reason 'chat-chest':
  *     игра заберёт сама, как подарок админа). Нужно CHEST_MIN_PLAYERS разных
  *     игроков — иначе сундук не открывается (двое с двумя аккаунтами не
- *     фармят). Подводится один раз (group_chest, ключ chat_id+week).
+ *     фармят). Подводится один раз (group_chest, ключ chat_id+week); после
+ *     простоя — все пропущенные недели по порядку (до CHEST_CATCHUP).
  *
  * Что слать в чат, лежит в базе (переживает перезапуск) и забирается
  * отправителем (out().pump — server/bot/groups.mjs) по кусочку, в пределах
@@ -51,6 +52,8 @@ export const WEEK_MS = 7 * 86400_000;
 export const PAIR_CAP = 3;
 /** Сундук открывается, если за неделю из чата играли хотя бы столько разных людей. */
 export const CHEST_MIN_PLAYERS = 3;
+/** Сервер лежал дольше недели: сколько последних пропущенных недель ещё подводить. */
+export const CHEST_CATCHUP = 8;
 /** Уровни сундука: сколько побед чата за неделю нужно и что получит каждый сыгравший. */
 export const CHEST = Object.freeze([
   { level: 1, wins: 3, coins: 40, boxes: 0 },
@@ -323,31 +326,44 @@ export function createGroups({ db, players, duels = () => null, api = null, out 
   }
 
   /**
-   * Подвести сундуки за прошлую неделю — у всех групп, где ещё не подведены.
-   * Награда — в той же транзакции, что и запись о сундуке: дважды не выдать.
+   * Подвести сундуки за прошедшие недели — у всех групп, где ещё не подведены.
+   * chest_week — начало первой неподведённой недели (после подведения — начало
+   * текущей). Сервер мог лежать дольше недели: тогда подводятся все пропущенные
+   * недели по порядку, но не больше CHEST_CATCHUP последних. Каждая неделя —
+   * своя транзакция: запись о сундуке (ключ chat_id+week, insert or ignore),
+   * награда и сдвиг chest_week вместе — дважды не выдать, а сбой на середине
+   * продолжится со следующего тика с той же недели.
    * @returns {number} сколько сундуков подведено
    */
   function settle() {
     const cur = weekStart();
-    const prev = weekStart(cur - 3600_000);
+    const floor = weekStart(cur - CHEST_CATCHUP * WEEK_MS + 12 * 3600_000);
     let n = 0;
     for (const { chat_id: chat } of q.chestDue.all(cur)) {
       const g = byId(chat);
       // Новая группа: её первая неделя — эта, прошлую подводить нечего
       if (!g || g.added_at >= cur) { q.chestWeek.run(cur, chat); continue; }
-      const wins = q.wins.all({ chat, from: prev, to: cur, anchor: prev, limit: 100000 }).reduce((s, r) => s + r.wins, 0);
-      const who = q.played.all(chat, prev, cur).map((r) => r.id);
-      const lv = chestLevel(wins);
-      const paid = who.length >= CHEST_MIN_PLAYERS && lv.level > 0;
+      // Нет отметки (старая запись) — как раньше, только прошлая неделя
+      let from = Math.max(g.chest_week ?? weekStart(cur - 3600_000), weekStart(g.added_at), floor);
       try {
-        const fresh = tx(db, () => {
-          const added = q.chestAdd.run(chat, prev, wins, lv.level, who.length, paid ? lv.coins : 0, paid ? lv.boxes : 0, now(),
-            who.length ? 0 : 1).changes;
-          if (added && paid) for (const id of who) q.gift.run(id, lv.boxes, lv.coins, `${chat}:${prev}`, now());
-          q.chestWeek.run(cur, chat);
-          return added;
-        });
-        if (fresh) n++;
+        while (from < cur) {
+          const to = weekEnd(from);
+          const wins = q.wins.all({ chat, from, to, anchor: from, limit: 100000 }).reduce((s, r) => s + r.wins, 0);
+          const who = q.played.all(chat, from, to).map((r) => r.id);
+          const lv = chestLevel(wins);
+          const paid = who.length >= CHEST_MIN_PLAYERS && lv.level > 0;
+          const week = from;
+          const fresh = tx(db, () => {
+            const added = q.chestAdd.run(chat, week, wins, lv.level, who.length, paid ? lv.coins : 0, paid ? lv.boxes : 0, now(),
+              who.length ? 0 : 1).changes;
+            if (added && paid) for (const id of who) q.gift.run(id, lv.boxes, lv.coins, `${chat}:${week}`, now());
+            q.chestWeek.run(Math.min(to, cur), chat);
+            return added;
+          });
+          if (fresh) n++;
+          from = to;
+        }
+        q.chestWeek.run(cur, chat);
       } catch (e) {
         log.error?.('[groups] сундук', e);
       }

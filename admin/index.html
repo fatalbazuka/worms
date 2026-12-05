@@ -315,6 +315,8 @@ async function showPlayer(box, id) {
         kv('Пришёл', fmtDate(p.created_at)), kv('Заходил', fmtDate(p.seen_at)),
         kv('Вход с сайта', p.name_key ? `логин ${p.name_key}` : 'не выдан'),
         kv('Пригласил', `${c.referrals} чел.${p.referred_by ? ` · сам пришёл от ${p.referred_by}` : ''}`),
+        kv('Спорные дуэли', c.disputes && (c.disputes.claimed || c.disputes.raised)
+          ? `его итог оспорен: ${c.disputes.claimed} · он оспорил: ${c.disputes.raised}` : 'нет'),
         kv('Монеты', g.coins), kv('Серия дней', g.streak), kv('Коробок', g.boxes),
         kv('Скины', g.skins ? `${g.skins.length}: ${g.skins.join(', ')}${g.equipped ? ` · надет ${g.equipped}` : ''}` : null),
         kv('«Подъём»', g.ascent != null ? `пройдено ${g.ascent} из 20` : null)),

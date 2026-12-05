@@ -27,7 +27,7 @@
  *   • name_key — логин для сайта (исторически «ник в нижнем регистре»).
  */
 import { randomBytes, randomInt } from 'node:crypto';
-import { START_RATING } from './lib/elo.js';
+import { MIN_RATING, START_RATING } from './lib/elo.js';
 import { displayName } from './lib/telegram.js';
 import { CODE_ABC } from './lib/rooms.js';
 import { SIMBOTS_HIDDEN_SQL } from './simbots.mjs';

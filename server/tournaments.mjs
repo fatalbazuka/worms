@@ -17,7 +17,11 @@
  * засчитывается, когда обе стороны сообщили согласный результат. Не
  * уложились в окно матча — решает тот, кто отчитался: «победил» без ответа
  * соперника — победа, «проиграл» — поражение, никто не отчитался — дальше
- * не проходит никто. Спор решает админ (/settle).
+ * не проходит никто. Спор решает админ (/settle): пока матч спорный, ему
+ * напоминание раз в DISPUTE_REMIND (12 ч); через DISPUTE_LIMIT (48 ч) от
+ * спора без решения — жребий, детерминированный от id матча (disputeCoin),
+ * игрокам — нейтральное «решён по регламенту», админу — кто прошёл. Дальше
+ * турнир идёт обычным путём (advance).
  *
  * Матчи турнира рейтинг Эло не меняют: иначе турнир стал бы фермой очков.
  * Чемпиону — титул в профиле, счётчик побед в турнирах и +CHAMPION_BONUS к
@@ -34,12 +38,19 @@
  * ожидания (tell): сетка не ждёт Telegram. У отменённого турнира матчи
  * остаются pending — tick их не трогает (mExpired — только running).
  */
-import { randomInt } from 'node:crypto';
+import { createHash, randomInt } from 'node:crypto';
 import { tx } from './db.mjs';
 
 export const SIZES = [4, 8, 16];
 export const MATCH_WINDOW = 20 * 60_000;
 export const CHAMPION_BONUS = 25;
+export const DISPUTE_REMIND = 12 * 3600_000;
+export const DISPUTE_LIMIT = 48 * 3600_000;
+
+/** Жребий спорного матча: 1 или 2, всегда один и тот же для одного id матча. */
+export function disputeCoin(matchId) {
+  return (createHash('sha256').update(`tournament-match:${matchId}`).digest()[0] & 1) + 1;
+}
 const ROOM_ABC = 'ABCDEFGHJKLMNPQRSTUVWXY23456789';   // без Z: Z — бои без рейтинга
 
 /**
@@ -86,6 +97,10 @@ export function createTournaments({ db, now = () => Date.now(), notify = async (
     mExpired: db.prepare(`select m.* from tournament_match m join tournament t on t.id = m.tid
                           where m.status = 'pending' and t.status = 'running'
                             and m.deadline is not null and m.deadline <= ?`),
+    // Спорные матчи идущего турнира (settled_at — время спора)
+    mDisputed: db.prepare(`select m.* from tournament_match m join tournament t on t.id = m.tid
+                           where m.status = 'disputed' and t.status = 'running'`),
+    mReminded: db.prepare('update tournament_match set reminded_at = ? where id = ?'),
     mMine: db.prepare(`select * from tournament_match where tid = ? and status in ('pending', 'disputed')
                          and (p1 = ? or p2 = ?) order by round desc limit 1`),
     mLost: db.prepare(`select round from tournament_match where tid = ? and status = 'done'
@@ -295,7 +310,8 @@ export function createTournaments({ db, now = () => Date.now(), notify = async (
       const t = q.t.get(m.tid);
       tellAdmins(`⚠️ Спор в турнире «${t.name}», матч ${m.id}: ${name(m.p1)} и ${name(m.p2)} `
         + `оба заявили «${cur.p1_claim === 'win' ? 'победил' : 'проиграл'}». `
-        + `Реши: /settle ${m.id} 1 — победил ${name(m.p1)}, /settle ${m.id} 2 — ${name(m.p2)}.`);
+        + `Реши: /settle ${m.id} 1 — победил ${name(m.p1)}, /settle ${m.id} 2 — ${name(m.p2)}. `
+        + `Через ${DISPUTE_LIMIT / 3600_000} ч без решения матч решит жребий.`);
       return { status: 'tournament', match: 'disputed' };
     }
     const winner = cur.p1_claim === 'win' ? m.p1 : m.p2;
@@ -315,7 +331,7 @@ export function createTournaments({ db, now = () => Date.now(), notify = async (
     return { ok: true, winner: name(winner) };
   }
 
-  /** Раз в полминуты: автостарт по времени и матчи, вышедшие за окно. */
+  /** Раз в полминуты: автостарт по времени, матчи, вышедшие за окно, и спорные (напоминание, жребий). */
   function tick() {
     const t0 = now();
     for (const t of q.tDue.all(t0)) {
@@ -335,6 +351,26 @@ export function createTournaments({ db, now = () => Date.now(), notify = async (
           + (winner ? `Дальше проходит ${name(winner)}.` : 'Никто не отчитался — дальше не проходит никто.'), { tour: t.id });
       }
       advance(q.m.get(m.id));
+    }
+    for (const m of q.mDisputed.all()) {
+      const since = m.settled_at ?? t0;
+      const t = q.t.get(m.tid);
+      if (t0 - since >= DISPUTE_LIMIT) {
+        const winner = disputeCoin(m.id) === 1 ? m.p1 : m.p2;
+        q.mDone.run(winner, t0, m.id);
+        for (const p of [m.p1, m.p2]) {
+          tell(p, `⚖️ Матч в турнире «${t.name}» решён по регламенту. Дальше проходит ${name(winner)}.`, { tour: t.id });
+        }
+        tellAdmins(`⚖️ Спор в турнире «${t.name}», матч ${m.id} (${name(m.p1)} — ${name(m.p2)}) не решён `
+          + `за ${DISPUTE_LIMIT / 3600_000} ч — решил жребий: дальше проходит ${name(winner)}.`);
+        advance(q.m.get(m.id));
+      } else if (t0 - (m.reminded_at ?? since) >= DISPUTE_REMIND) {
+        q.mReminded.run(t0, m.id);
+        const left = Math.max(1, Math.ceil((since + DISPUTE_LIMIT - t0) / 3600_000));
+        tellAdmins(`⏰ Спор в турнире «${t.name}», матч ${m.id} ждёт решения `
+          + `${Math.floor((t0 - since) / 3600_000)} ч. /settle ${m.id} 1 — победил ${name(m.p1)}, `
+          + `/settle ${m.id} 2 — ${name(m.p2)}. Через ${left} ч матч решит жребий.`);
+      }
     }
   }
 
@@ -395,6 +431,7 @@ export function createTournaments({ db, now = () => Date.now(), notify = async (
 
   return {
     create, join, addPaid, joinProblem, leave, start, cancel, report, settle, tick,
+    entered: (tid, playerId) => Boolean(q.entry.get(tid, playerId)),
     list, get, historyFor, byId: (id) => q.t.get(id),
   };
 }

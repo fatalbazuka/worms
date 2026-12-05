@@ -56,21 +56,22 @@ import { check, fakeTg, BOT, ADMIN, clock, setClock, mediaDir, callAt, calls } f
     state: { turn: n + 1, team: n % 2, worms: [{ x: 1, y: 2, hp: 100, alive: true }] }, hash: `h${n}` });
   const t1 = await call('POST', `/api/duels/${duel.id}/turn`, turn(1), H.token);
   const early = (await call('GET', `/api/duels/${duel.id}`, null, H.token)).data.duel;
-  const earlyBot = await call('POST', `/api/duels/${duel.id}/botturn`, turn(2), H.token);
+  const earlyBot = await call('POST', `/api/duels/${duel.id}/relay`, turn(2), H.token);
   setClock(clock + 3 * 3600_000);
   const before2 = calls('sendMessage').filter((m) => m.params.chat_id === 9101).length;
   await sapp.duels.tick();
   await sapp.duels.tick();
   const pinged = calls('sendMessage').filter((m) => m.params.chat_id === 9101).slice(before2);
   const ready = (await call('GET', `/api/duels/${duel.id}`, null, H.token)).data.duel;
-  const bt = await call('POST', `/api/duels/${duel.id}/botturn`, turn(2), H.token);
+  const bt = await call('POST', `/api/duels/${duel.id}/relay`, turn(2), H.token);
   const row = sdb.prepare('select player_id from duel_turn where duel_id = ? and n = 2').get(duel.id);
   check('дуэль с ботом: ход бота наступает не сразу; потом человеку «твой ход» один раз, и его игра разыгрывает ход бота',
-    t1.status === 200 && early.myTurn === false && !early.botTurn && earlyBot.status === 409
+    t1.status === 200 && early.myTurn === false && !early.relay && earlyBot.status === 409
       && pinged.length === 1 && /Твой ход против/.test(pinged[0].params.text)
-      && ready.myTurn === true && ready.botTurn?.team === 1 && ['weak', 'mid', 'strong'].includes(ready.botTurn.level)
+      && ready.myTurn === true && ready.relay?.team === 1 && [1, 2, 3].includes(ready.relay.k)
+      && !/bot|level|weak|mid|strong|sim/i.test(Object.keys(ready).join() + JSON.stringify(ready.relay))
       && bt.status === 200 && bt.data.duel.turn === 3 && bt.data.duel.myTurn === true && row?.player_id === duel.p2,
-    `${t1.status} ${early.myTurn} ${earlyBot.status} ${pinged.length} ${JSON.stringify(ready.botTurn)} ${bt.status}`);
+    `${t1.status} ${early.myTurn} ${earlyBot.status} ${pinged.length} ${JSON.stringify(ready.relay)} ${bt.status}`);
   // «⚔️ ДУЭЛЬ»: соперник по силе одним тапом — живых нет, значит бот; ходит нажавший
   const rnd = await call('POST', '/api/duels', { random: true, turnMs: 600_000 }, H.token);
   check('«⚔️ ДУЭЛЬ»: соперник по силе одним тапом (бот, если живых нет), ходит нажавший',

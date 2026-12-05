@@ -20,9 +20,21 @@ r = await call('POST', '/api/register', { name: 'Вася', password: '1234' });
 check('регистрации по одному нику нет: нужна почта', r.status === 400);
 
 // ----------------------------------------------------------------- дуэль
+// Посторонний (Вика) узнал код стола и зерно и отчитался первым — запись настоящей пары
+// он не занимает (ключ — room + seed + пара). Его отчёт — прямо в модуль: лимит записи
+const outsider = app.matches.result(app.players.byId(c.player.id), { room: 'ROOM01', seed: 7, opponent: a.player.id, won: true });
 await call('POST', '/api/result', { room: 'ROOM01', seed: 7, opponent: b.player.id, won: true }, a.token);
 r = await call('POST', '/api/result', { room: 'ROOM01', seed: 7, opponent: a.player.id, won: false }, b.token);
 check('дуэль на рейтинг засчитана обеими сторонами; проигравший не ниже 1000', r.data.status === 'confirmed' && r.data.player.rating === 1000);
+{
+  const rows = db.prepare("select p1, p2, status from match where room = 'ROOM01' and seed = 7 order by id").all().map((x) => ({ ...x }));
+  const again = app.matches.result(app.players.byId(c.player.id), { room: 'ROOM01', seed: 7, opponent: a.player.id, won: true });
+  check('чужой первый отчёт о рейтинговом бое не занимает запись пары; его запись так и висит без рейтинга',
+    outsider.status === 'pending' && again.status === 'pending' && again.player.rating === 1000 && rows.length === 2
+      && rows[0].p1 === c.player.id && rows[0].status === 'pending'
+      && rows[1].p1 === a.player.id && rows[1].p2 === b.player.id && rows[1].status === 'confirmed',
+    JSON.stringify([outsider.status, again.status, rows]));
+}
 r = await call('GET', '/api/me', null, a.token);
 check('у победителя рейтинг (+10 за равного), серия и место', r.data.player.rating === 1010 && r.data.player.streak === 1
   && r.data.player.bestStreak === 1 && r.data.player.rank === 1, JSON.stringify(r.data.player));
@@ -101,6 +113,43 @@ t = (await call('GET', `/api/tournaments/${tid2}`, null, a.token)).data.tourname
 check('трое в сетке на четверых: один проходит без игры', t.rounds[0].filter((m) => m.status === 'done' && !m.p2).length === 1
   && t.rounds[0].filter((m) => m.status === 'pending').length === 1);
 
+// Спорный матч не держит турнир вечно: админу напоминание раз в 12 ч, через 48 ч — жребий
+// от id матча, игрокам «решён по регламенту», дальше — финал с прошедшим без игры
+{
+  const pm = t.rounds[0].find((m) => m.status === 'pending');
+  // Отчёты — прямо в модуль: лимит записи (120 POST в минуту с адреса) набор и так выбирает почти весь
+  const pRoom = (await call('GET', `/api/tournaments/${tid2}`, null, tok[pm.p1.id])).data.tournament.my.room;
+  app.tournaments.report(realId(pm.p1.id), pRoom, true);
+  const disputed = app.tournaments.report(realId(pm.p2.id), pRoom, true)?.match === 'disputed';
+  const realNow = clock;
+  const toAdmin = () => calls('sendMessage').filter((x) => x.params.chat_id === ADMIN).map((x) => x.params.text);
+  const admin0 = toAdmin().length;
+  const status = () => db.prepare('select status, winner from tournament_match where id = ?').get(pm.id);
+  setClock(realNow + 11 * 3600_000); app.tournaments.tick();
+  setClock(realNow + 12 * 3600_000 + 1000); app.tournaments.tick(); app.tournaments.tick();
+  setClock(realNow + 24 * 3600_000 + 2000); app.tournaments.tick();
+  setClock(realNow + 47 * 3600_000); app.tournaments.tick();
+  const mid = { ...status() };
+  await new Promise((res) => setTimeout(res, 200));
+  const reminders = toAdmin().slice(admin0).filter((x) => /⏰ Спор в турнире/.test(x)).length;
+  const toPlayers = calls('sendMessage').length;
+  setClock(realNow + 48 * 3600_000 + 1000); app.tournaments.tick(); app.tournaments.tick();
+  await new Promise((res) => setTimeout(res, 200));
+  const fin = { ...status() };
+  const coin = (await import('../../server/tournaments.mjs')).disputeCoin(pm.id);
+  setClock(realNow);
+  const after = (await call('GET', `/api/tournaments/${tid2}`, null, a.token)).data.tournament;
+  const sent = calls('sendMessage').slice(toPlayers).map((x) => x.params.text);
+  check('спорный матч: напоминания админу раз в 12 ч, через 48 ч — жребий, обоим «по регламенту», турнир идёт дальше',
+    disputed && mid.status === 'disputed' && reminders === 3
+      && fin.status === 'done' && fin.winner === realId(coin === 1 ? pm.p1.id : pm.p2.id)
+      && sent.filter((x) => /решён по регламенту/.test(x)).length === 2
+      && sent.filter((x) => /решил жребий/.test(x)).length === 1
+      && !sent.some((x) => /жреби/.test(x) && /регламенту/.test(x))
+      && after.status === 'running' && after.rounds[1]?.[0]?.status === 'pending',
+    `${disputed} ${JSON.stringify([mid, fin, coin, reminders])} ${sent.join(' | ')}`);
+}
+
 // ------------------------------------------------------------------ звёзды
 r = await call('POST', '/api/stars/donate', { amount: 50 }, a.token);
 const inv = calls('createInvoiceLink').at(-1)?.params;
@@ -125,8 +174,46 @@ await hook({ message: { from: { id: 2 }, chat: { id: 2, type: 'private' },
   successful_payment: { currency: 'XTR', total_amount: 5, invoice_payload: inv3.payload, telegram_payment_charge_id: 'ch-2' } } });
 t = (await call('GET', `/api/tournaments/${tid3}`, null, b.token)).data.tournament;
 check('после оплаты игрок в турнире', t.joined === true && t.count === 1);
+
+// Оплата прошла, а запись в турнир сорвалась: платёж записан, звёзды не возвращаются,
+// админу — сбой; выдача повторяется на тике, пока не выйдет, админу — «выдано»
+{
+  const invC = { payload: `tour:${tid3}:${c.player.id}` };    // счёт — как от POST join (без лишнего POST: лимит записи)
+  const addPaid = app.tournaments.addPaid;
+  app.tournaments.addPaid = () => { throw new Error('database is locked'); };
+  const refunds0 = calls('refundStarPayment').length;
+  const toAdmin = () => calls('sendMessage').filter((x) => x.params.chat_id === ADMIN).map((x) => x.params.text);
+  const admin0 = toAdmin().length;
+  const paid = { message: { from: { id: 3 }, chat: { id: 3, type: 'private' },
+    successful_payment: { currency: 'XTR', total_amount: 5, invoice_payload: invC.payload, telegram_payment_charge_id: 'ch-3' } } };
+  await hook(paid);
+  await hook(paid);                                        // Telegram прислал повтор
+  const row1 = { ...db.prepare("select delivery, delivery_tries from payment where charge_id = 'ch-3'").get() };
+  const in1 = (await call('GET', `/api/tournaments/${tid3}`, null, c.token)).data.tournament.joined;
+  await app.bot.payTick();                                 // ещё рано (RETRY_MS) — и addPaid всё ещё падает
+  app.tournaments.addPaid = addPaid;
+  await app.bot.payTick();                                 // всё ещё рано
+  const row2 = { ...db.prepare("select delivery, delivery_tries from payment where charge_id = 'ch-3'").get() };
+  setClock(clock + 61_000);
+  const delivered = await app.bot.payTick();
+  const again = await app.bot.payTick();
+  await new Promise((res) => setTimeout(res, 200));
+  const row3 = { ...db.prepare("select delivery, delivery_tries from payment where charge_id = 'ch-3'").get() };
+  const tc = (await call('GET', `/api/tournaments/${tid3}`, null, c.token)).data.tournament;
+  const alerts = toAdmin().slice(admin0);
+  const toC = calls('sendMessage').filter((x) => x.params.chat_id === 3).map((x) => x.params.text);
+  check('оплата прошла, выдача сорвалась: платёж записан, звёзды не вернули, админу сбой; на тике выдано, админу «выдано»',
+    row1.delivery === 'pending' && row1.delivery_tries === 1 && in1 === false
+      && row2.delivery === 'pending' && row2.delivery_tries === 1
+      && delivered === 1 && again === 0 && row3.delivery === 'done' && tc.joined === true && tc.count === 2
+      && calls('refundStarPayment').length === refunds0
+      && alerts.filter((x) => /выдача сорвалась/.test(x) && /ch-3/.test(x)).length === 1
+      && alerts.filter((x) => /Выдано после сбоя/.test(x) && /ch-3/.test(x)).length === 1
+      && toC.filter((x) => /Взнос принят/.test(x)).length === 1,
+    `${JSON.stringify([row1, row2, row3, delivered, again, in1, tc.count])} ${alerts.join(' | ')}`);
+}
 await hook({ message: { from: { id: ADMIN }, chat: { id: ADMIN, type: 'private' }, text: `/canceltour ${tid3}` } });
-const ref = calls('refundStarPayment').at(-1)?.params;
+const ref = calls('refundStarPayment').find((x) => x.params.telegram_payment_charge_id === 'ch-2')?.params;
 check('отмена турнира возвращает взнос', ref?.telegram_payment_charge_id === 'ch-2' && ref.user_id === 2
   && db.prepare("select refunded_at from payment where charge_id = 'ch-2'").get()?.refunded_at > 0);
 
