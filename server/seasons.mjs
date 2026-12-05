@@ -6,8 +6,9 @@
  *
  *   — все, кто сыграл за сезон хотя бы MIN_GAMES партий на рейтинг (дуэли и
  *     бои по сети), выстраиваются по рейтингу; боты (server/simbots.mjs)
- *     места занимают, но наград и медалей не получают;
- *   — каждому человеку — медаль сезона (medalFor: топ-1, топ-3, дальше по рейтингу —
+ *     для игроков неотличимы: место, медаль, титул и «чемпион сезона» в
+ *     ленте — как у людей, только без монет, коробок и сообщения;
+ *   — каждому — медаль сезона (medalFor: топ-1, топ-3, дальше по рейтингу —
  *     бриллиант, золото, серебро, бронза), в season_result.medal (миграция 27);
  *     игра рисует её с номером сезона «S1» поверх картинки;
  *   — людям — награда: по лиге (монеты и коробки) и за место (коробки,
@@ -115,7 +116,7 @@ export function createSeasons({ db, notify = async () => null, post = () => {}, 
     last: db.prepare('select * from season where finished_at is not null order by id desc limit 1'),
     add: db.prepare('insert into season (starts_at, ends_at) values (?, ?)'),
     done: db.prepare('update season set finished_at = ? where id = ? and finished_at is null'),
-    // Боты (sim) места занимают, награды и медали — только людям (finish)
+    // Боты (sim) места занимают; монеты и коробки — только людям (finish)
     ranked: db.prepare(`select * from player where season_games >= ? and banned_at is null
                         order by rating desc, wins desc, created_at asc`),
     result: db.prepare(`insert or ignore into season_result (season_id, player_id, rank, rating, league, boxes, coins, title, medal)
@@ -172,18 +173,21 @@ export function createSeasons({ db, notify = async () => null, post = () => {}, 
       if (q.done.run(t, s.id).changes === 0) return false;
       q.ranked.all(MIN_GAMES).forEach((p, i) => {
         const rank = i + 1;
-        if (p.sim) return;                           // боты (server/simbots.mjs) места занимают, награды и медали — нет
+        // Боты (server/simbots.mjs) для игроков — люди: место, медаль, титул и
+        // строка «чемпион сезона» в ленте — как у всех; монет, коробок и
+        // сообщения — нет (им не нужно, и в профиле награду не видно)
         const r = rewardFor(rank, p.rating, s.id);
         const medal = medalFor(rank, p.rating);
-        q.result.run(s.id, p.id, rank, p.rating, r.league, r.boxes, r.coins, r.title, medal);
-        if (r.boxes || r.coins) q.gift.run(p.id, r.boxes, r.coins, String(s.id), t);
+        const sim = Boolean(p.sim);
+        q.result.run(s.id, p.id, rank, p.rating, r.league, sim ? 0 : r.boxes, sim ? 0 : r.coins, r.title, medal);
+        if (!sim && (r.boxes || r.coins)) q.gift.run(p.id, r.boxes, r.coins, String(s.id), t);
         if (r.title) {
           let titles = [];
           try { titles = JSON.parse(p.titles || '[]'); } catch { titles = []; }
           titles.unshift({ title: r.title, at: t });
           q.titles.run(JSON.stringify(titles.slice(0, 20)), p.id);
         }
-        if (p.tg_id) prizes.push({ id: p.id, rank, medal, muted: !p.remind || p.blocked_at != null, ...r });
+        if (p.tg_id && !sim) prizes.push({ id: p.id, rank, medal, muted: !p.remind || p.blocked_at != null, ...r });
         if (rank === 1) post('season', p.id, `🏆 ${p.name} — чемпион сезона ${s.id}`);
       });
       q.inviters.all(s.starts_at, t, INVITE_PRIZES.length).forEach((p, i) => {

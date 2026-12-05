@@ -455,7 +455,7 @@ export async function sendDuelTurn(id, payload) {
 
 /** Ход соперника-бота, разыгранный здесь (server/simbots.mjs). */
 export async function sendDuelBotTurn(id, payload) {
-  return call('POST', `/duels/${Number(id)}/botturn`, payload);
+  return call('POST', `/duels/${Number(id)}/relay`, payload);
 }
 
 /**

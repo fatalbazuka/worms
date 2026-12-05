@@ -69,7 +69,8 @@
  * Боты (server/simbots.mjs). Ход бота «наступает» через время по сроку
  * (scheduleBot, duelTime.js think: на 10 минут — 1–4 минуты, на сутки —
  * 10–20, на 3 дня — часы); разыгрывает его игра соперника-человека тем
- * же ИИ, что в бою с ботом, и шлёт POST /api/duels/:id/botturn. Пропал ход
+ * же ИИ, что в бою с ботом, и шлёт POST /api/duels/:id/relay (прежнее имя —
+ * /botturn, для старых клиентов). В view — поле relay {team, k}. Пропал ход
  * бота — значит, человек не открыл дуэль: пропуск боту не засчитывается.
  *
  * Вызов из группы (server/groups.mjs, миграция 30): ссылка «позвал и ушёл»
@@ -101,6 +102,8 @@ import { DAY_MS, TURN_TIMES, turnMsOf, turnTime } from './lib/duelTime.js';
  * первой гибели). Только увеличивать: у идущей дуэли правила те, с которыми
  * она создана (duel.rules).
  */
+/** Сила ИИ хода бота наружу (view.relay.k): уровень бота (simbots SIM_LEVELS) → число. */
+const RELAY_K = { weak: 1, mid: 2, strong: 3 };
 export const RULES = 7; // 7 — арсенал 8, новое оружие, ящики чаще (COMPAT 5, src/net/duel.js)
 export const MAX_ACTIVE = 5;
 /** Дуэлей с ботами у человека одновременно — сверх MAX_ACTIVE, отдельно от людей. */
@@ -300,8 +303,10 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
       me: team, p1: pub(d.p1, meId), p2: pub(d.p2, meId), opponent: pub(team === 0 ? d.p2 : d.p1, meId),
       myTurn: !invite && (d.status === 'active' || d.status === 'open') && (mover === meId || botReadyFor(d, meId)),
       // Ход бота наступил — игра соперника разыграет его сама (ai/Bot.js) и
-      // покажет повтором, как обычный ход соперника
-      ...(botReadyFor(d, meId) ? { botTurn: { level: simOf(mover), team: mover === d.p1 ? 0 : 1 } } : {}),
+      // покажет повтором, как обычный ход соперника. Поле и его значения —
+      // без слов «бот» и «уровень» (ответ виден в инструментах разработчика):
+      // relay.k — сила ИИ, 1..3 (RELAY_K; клиент — RELAY_AI в net/duel.js)
+      ...(botReadyFor(d, meId) ? { relay: { team: mover === d.p1 ? 0 : 1, k: RELAY_K[simOf(mover)] ?? 2 } } : {}),
       ...(invite ? { invite: true } : {}),
       ...(d.chat_id ? { group: safeGroupView(d, meId) } : {}),
       // Итог подтверждён соперником (ok), спорный (disputed) или окончен до

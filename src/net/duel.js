@@ -30,7 +30,7 @@ import { reportProblem } from '../platform/report.js';
  *      ход затих, на сервер уходят запись, приказы и снимок итога.
  * Соперник-бот (server/simbots.mjs): его ход разыгрывает здесь тот же ИИ,
  * что в бою с ботом, — для игрока это повтор, — пишется так же и уходит на
- * сервер раньше своего (/botturn).
+ * сервер раньше своего (/relay).
  *
  * Почему не одни приказы: физика идёт по кадровой дельте, и на другом
  * телефоне тот же выстрел ляжет чуть иначе (так же и в онлайне,
@@ -80,8 +80,8 @@ import { reportProblem } from '../platform/report.js';
  *     claimReward и send* — как у NetSession.
  */
 
-/** Уровень ИИ для хода соперника-бота (server/simbots.mjs SIM_LEVELS). */
-const SIM_AI = { weak: 'rookie', mid: 'fighter', strong: 'sniper' };
+/** Уровень ИИ для хода соперника-бота по duel.relay.k (server/duels.mjs RELAY_K). */
+const RELAY_AI = { 1: 'rookie', 2: 'fighter', 3: 'sniper' };
 
 /**
  * Дуэль — правила башни, но ход длиннее: никто не ждёт за экраном, а
@@ -262,7 +262,7 @@ export class DuelSession {
     const s = this.scene;
     this.botTeam = bt.team;
     s.bots = s.bots ?? [];
-    s.bots[bt.team] = new Bot(s, SIM_AI[bt.level] ?? 'fighter');
+    s.bots[bt.team] = new Bot(s, RELAY_AI[bt.k] ?? 'fighter');
     this.rec = newRec(this.duel.turn);
     this.ready = true;
     this.started = true;
@@ -277,7 +277,7 @@ export class DuelSession {
     const s = this.scene;
     const payload = this._turnPayload();
     if (s.bots) s.bots[this.botTeam] = null;
-    this.duel = { ...this.duel, turn: payload.turn + 1, botTurn: null,
+    this.duel = { ...this.duel, turn: payload.turn + 1, relay: null,
       turns: [...(this.duel.turns ?? []), historyEntry(payload, this.botTeam)] };
     // Ход бота лежит на устройстве, пока сервер его не принял: без него
     // сервер не примет и следующий свой ход (см. _upload, flushPendingTurns)
@@ -490,8 +490,8 @@ export class DuelSession {
     }
     // Ход соперника-бота наступил: разыгрываем его здесь и показываем как
     // повтор, потом — свой ход
-    if (d.botTurn && d.status === 'active' && s.turn.currentTeam === d.botTurn.team && s.turn.state !== STATE.OVER) {
-      this._botTurn(d.botTurn);
+    if (d.relay && d.status === 'active' && s.turn.currentTeam === d.relay.team && s.turn.state !== STATE.OVER) {
+      this._botTurn(d.relay);
       return;
     }
     if (d.myTurn) {
@@ -700,7 +700,7 @@ export class DuelSession {
       try { fresh = await fetchDuel(this.duel.id); } catch { continue; }
       if (this.dead || !fresh) break;
       // Сменился ход, итог — или наступил ход соперника-бота (его разыграем здесь)
-      if (fresh.turn !== this.duel.turn || fresh.status !== this.duel.status || (fresh.botTurn && !this.duel.botTurn)) {
+      if (fresh.turn !== this.duel.turn || fresh.status !== this.duel.status || (fresh.relay && !this.duel.relay)) {
         this.scene.onDuelUpdate?.(fresh);
         break;
       }
