@@ -20,9 +20,21 @@ r = await call('POST', '/api/register', { name: 'Вася', password: '1234' });
 check('регистрации по одному нику нет: нужна почта', r.status === 400);
 
 // ----------------------------------------------------------------- дуэль
+// Посторонний (Вика) узнал код стола и зерно и отчитался первым — запись настоящей пары
+// он не занимает (ключ — room + seed + пара). Его отчёт — прямо в модуль: лимит записи
+const outsider = app.matches.result(app.players.byId(c.player.id), { room: 'ROOM01', seed: 7, opponent: a.player.id, won: true });
 await call('POST', '/api/result', { room: 'ROOM01', seed: 7, opponent: b.player.id, won: true }, a.token);
 r = await call('POST', '/api/result', { room: 'ROOM01', seed: 7, opponent: a.player.id, won: false }, b.token);
 check('дуэль на рейтинг засчитана обеими сторонами; проигравший не ниже 1000', r.data.status === 'confirmed' && r.data.player.rating === 1000);
+{
+  const rows = db.prepare("select p1, p2, status from match where room = 'ROOM01' and seed = 7 order by id").all().map((x) => ({ ...x }));
+  const again = app.matches.result(app.players.byId(c.player.id), { room: 'ROOM01', seed: 7, opponent: a.player.id, won: true });
+  check('чужой первый отчёт о рейтинговом бое не занимает запись пары; его запись так и висит без рейтинга',
+    outsider.status === 'pending' && again.status === 'pending' && again.player.rating === 1000 && rows.length === 2
+      && rows[0].p1 === c.player.id && rows[0].status === 'pending'
+      && rows[1].p1 === a.player.id && rows[1].p2 === b.player.id && rows[1].status === 'confirmed',
+    JSON.stringify([outsider.status, again.status, rows]));
+}
 r = await call('GET', '/api/me', null, a.token);
 check('у победителя рейтинг (+10 за равного), серия и место', r.data.player.rating === 1010 && r.data.player.streak === 1
   && r.data.player.bestStreak === 1 && r.data.player.rank === 1, JSON.stringify(r.data.player));

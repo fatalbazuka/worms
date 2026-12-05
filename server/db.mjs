@@ -21,7 +21,7 @@
  *                pub_id (публичный id p<hex> — чужим наружу вместо id),
  *                blocked_at (Telegram ответил 403 — сам бот не пишет)
  *   session      token_hash* (SHA-256 токена), player_id, created_at, seen_at
- *   match        бой по сети на рейтинг: room+seed, p1/p2, p1_claim/p2_claim,
+ *   match        бой по сети на рейтинг: room+seed+пара (уникально, шаг 35), p1/p2, p1_claim/p2_claim,
  *                status pending|confirmed|disputed, delta
  *   tournament, tournament_player (tid*, player_id*, charge_id взноса),
  *   tournament_match (round, slot, room T…, claims, winner, status, deadline)
@@ -595,6 +595,34 @@ const MIGRATIONS = [
   alter table payment add column delivery_error text;
   alter table payment add column delivery_at integer;
   create index if not exists payment_delivery on payment (delivery);
+  `,
+  // 35: запись боя на рейтинг (server/matches.mjs) — ключ room + seed + пара
+  // игроков, а не room + seed: посторонний, узнавший код стола и зерно, своим
+  // первым отчётом больше не занимает запись настоящей пары. Уникальность
+  // в sqlite не снять без пересборки таблицы — пересобираем (столбцы и id
+  // те же, порядок столбцов тот же: loss — последний, как после шага 28)
+  `
+  create table match_v35 (
+    id         integer primary key,
+    room       text not null,
+    seed       integer not null,
+    p1         text not null references player (id),
+    p2         text not null references player (id),
+    p1_claim   text not null check (p1_claim in ('win', 'loss')),
+    p2_claim   text check (p2_claim in ('win', 'loss')),
+    status     text not null default 'pending' check (status in ('pending', 'confirmed', 'disputed')),
+    delta      integer,
+    created_at integer not null,
+    settled_at integer,
+    loss       integer
+  );
+  insert into match_v35 (id, room, seed, p1, p2, p1_claim, p2_claim, status, delta, created_at, settled_at, loss)
+    select id, room, seed, p1, p2, p1_claim, p2_claim, status, delta, created_at, settled_at, loss from match;
+  drop table match;
+  alter table match_v35 rename to match;
+  create unique index match_pair on match (room, seed, min(p1, p2), max(p1, p2));
+  create index if not exists match_p1 on match (p1, status);
+  create index if not exists match_p2 on match (p2, status);
   `,
 ];
 

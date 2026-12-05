@@ -272,6 +272,7 @@ export function createApp({
   handle.players = players;
   handle.admin = admin;
   handle.friends = friends;
+  handle.matches = matches;
   handle.duels = duels;
   handle.simbots = simbots;
   handle.seasons = seasons;
