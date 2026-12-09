@@ -5,7 +5,9 @@
  * Зовёт: entities/BattleAffix.js.
  */
 import { isles } from './isles.js';
+import { height } from './height.js';
 
 export const IMPLS = {
   isles,
+  height,
 };

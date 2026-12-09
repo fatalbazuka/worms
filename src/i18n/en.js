@@ -1831,4 +1831,7 @@ export const EN = {
  "Аффикс боя": "Battle twist",
  "Плывущие острова": "Drifting Isles",
  "Островки переезжают между ходами, бойцы едут на них. Стрелка — куда дальше.": "Islands drift between turns and carry everyone on them. The arrow shows where they go next.",
+ "Сила высоты": "High Ground",
+ "Бьёшь сверху — +25% урона тем, кто заметно ниже тебя.": "Hit from above: +25% damage to anyone well below you.",
+ "Сверху! +25%": "From above! +25%",
 };

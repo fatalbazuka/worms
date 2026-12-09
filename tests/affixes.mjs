@@ -139,6 +139,23 @@ const STANDS = {
     check('острова: точка отката возвращает островок', r.rollback);
     check('острова: снимок собирает ту же землю', r.replay);
   },
+
+  async height() {
+    const r = await page.evaluate(() => {
+      const s = window.__WORMS__.scene.getScene('Game');
+      const [a, , b] = s.worms;
+      const cfg = { radius: 0, damageRadius: 60, damage: 40, knockback: 0 };
+      const hit = (dy) => {
+        s.battleAffix.shot = null;
+        a.y = b.y - dy; a.x = b.x - 300;
+        b.health = 100;
+        s._blastWorms(b.x, b.centerY, cfg, a);
+        return 100 - b.health;
+      };
+      return { flat: hit(0), up: hit(200) };
+    });
+    check('высота: сверху урон +25%', r.up === Math.round(r.flat * 1.25), `${r.flat} → ${r.up}`);
+  },
 };
 
 for (const id of ROTATION) {
