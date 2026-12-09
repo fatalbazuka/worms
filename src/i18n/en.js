@@ -1835,4 +1835,6 @@ export const EN = {
  "тапни по экрану — ком застынет здесь": "tap the screen — the clod sets right here",
  "Вампир": "Vampire",
  "взрыв лечит тебя на половину урона по врагам": "the blast heals you for half the damage dealt to enemies",
+ "Кукла вуду": "Voodoo Doll",
+ "луч: у тебя и у задетого здоровье становится поровну": "beam: you and the fighter it hits split your health evenly",
 };

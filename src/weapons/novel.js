@@ -27,6 +27,7 @@
 import { CFG } from '../config.js';
 import { Projectile } from '../entities/Projectile.js';
 import { Weapon } from './base.js';
+import { InstantWeapon } from './instant.js';
 
 /** Тот, по кому можно бить: жив и не выбыл в показе. */
 const live = (w) => w && w.alive && !w.down;
@@ -152,5 +153,48 @@ export class VampireWeapon extends Weapon {
       scene.fx?.pickup?.(owner.x, owner.centerY - 24, `+${gain}`, '#ff6a8a');
     }
     return null;
+  }
+}
+
+/** Луч до первого бойца (своего тоже) или земли — общий для вуду и молнии. */
+function beamTrace(weapon, scene, x, y, dx, dy, owner) {
+  const h = weapon.beam(scene, x, y, dx, dy, owner);
+  return { segs: [[x, y, h.x, h.y]], hit: h.worm, end: { x: h.x, y: h.y }, wall: !h.worm, bounces: 0 };
+}
+
+/**
+ * Кукла вуду: луч на range px до первого бойца. Задел — у стрелка и у него
+ * здоровье становится поровну (сумма пополам, лишняя единица — стрелку).
+ * Раненому — спасение за счёт здорового врага; здоровому — себе во вред.
+ * Своего тоже можно: поделиться здоровьем. Земля цела, толчка нет.
+ */
+export class VoodooWeapon extends InstantWeapon {
+  trace(scene, x, y, dx, dy, owner) { return beamTrace(this, scene, x, y, dx, dy, owner); }
+
+  fire(scene, x, y, vx, vy, owner) {
+    const len = Math.hypot(vx, vy) || 1;
+    const h = this.beam(scene, x, y, vx / len, vy / len, owner);
+    scene.drawBeam(x, y, h.x, h.y, this.color, 520);
+    const w = h.worm;
+    if (!live(w) || !live(owner)) { scene.fx.dust(h.x, h.y, 4); scene.fx.sound('thunk'); return []; }
+    const sum = owner.health + w.health;
+    const mine = Math.ceil(sum / 2), theirs = sum - mine;
+    VoodooWeapon.setHealth(scene, owner, mine);
+    VoodooWeapon.setHealth(scene, w, theirs);
+    scene.tagHit?.(w, owner);
+    scene.fx.flare(owner.x, owner.centerY, 'voodoo', 1);
+    scene.fx.flare(w.x, w.centerY, 'voodoo', 1);
+    if (scene._turnShot && w.team !== owner.team && theirs < sum - theirs) scene._turnShot.hits++;
+    return [];
+  }
+
+  /** Здоровье бойца → hp: убыль — уроном (цифра, вспышка), прибавка — лечением. */
+  static setHealth(scene, w, hp) {
+    const d = hp - w.health;
+    if (d < 0) w.damage(-d, 'вуду');
+    else if (d > 0) {
+      w.heal(d);
+      scene.fx?.pickup?.(w.x, w.centerY - 24, `+${d}`, '#d08aff');
+    }
   }
 }

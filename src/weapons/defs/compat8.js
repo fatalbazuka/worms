@@ -13,8 +13,9 @@
  */
 import { Weapon } from '../base.js';
 import {
-  BeaconWeapon, IceWeapon, EarthWeapon, VampireWeapon,
+  BeaconWeapon, IceWeapon, EarthWeapon, VampireWeapon, VoodooWeapon,
 } from '../novel.js';
+import { NO_BLAST } from './subshots.js';
 
 /**
  * Взрыв удара по метке — общий объект у маяка и его снаряда: по нему
@@ -112,6 +113,24 @@ export const COMPAT8 = [
     projectile: { radius: 6, windScale: 0.8, trailStyle: 'goo' },
     explosion: { radius: 30, damageRadius: 62, damage: 32, knockback: 240, shake: 0.006, fx: 'goo' },
     hint: 'взрыв лечит тебя на половину урона по врагам',
+  }),
+
+  // 37. Кукла вуду: у стрелка и цели здоровье поровну (VoodooWeapon)
+  new VoodooWeapon({
+    id: 'voodoo',
+    rarity: 'epic',
+    name: 'Кукла вуду',
+    icon: '🪆',
+    emojiIcon: '🪆',
+    iconKey: 'emoji_doll',
+    color: 0xb05ae0,
+    category: 'стрелковое',
+    startAmmo: 0,
+    crateAmmo: 1,
+    sound: '',
+    range: 700,
+    explosion: NO_BLAST,
+    hint: 'луч: у тебя и у задетого здоровье становится поровну',
   }),
 
 ];

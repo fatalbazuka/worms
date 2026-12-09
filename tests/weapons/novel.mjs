@@ -353,6 +353,41 @@ await fresh(777);
   check('вампир: по своим не лечит; лечение не выше 100', r.own && r.own.mateDmg > 0 && r.own.healed === 0 && r.cap === 100, JSON.stringify(r));
 }
 
+await fresh(4242);
+
+// --- Кукла вуду: здоровье поровну; мимо — ничего; свой — тоже делится
+{
+  const r = await np.evaluate(async () => {
+    const nv = window.__nv;
+    const { s } = nv;
+    const out = {};
+    if (!nv.place(220)) return { stand: false, why: nv.why };
+    const { shooter, target } = nv;
+    shooter.health = 21; target.health = 100;
+    nv.fire('voodoo', ...nv.aimAt(600));
+    out.hit = [shooter.health, target.health];
+    // Мимо (в небо) — ничего не меняется
+    shooter.health = 30; target.health = 90;
+    nv.fire('voodoo', 0, -600);
+    out.miss = [shooter.health, target.health];
+    // Прицел видит цель (aimDraw: weapon.trace)
+    const [ax, ay] = nv.aimAt(1, target);
+    out.trace = nv.W.voodoo.trace(s, shooter.x + 8, shooter.centerY, ax, ay, shooter).hit === target;
+    // Свой: делится здоровьем
+    const mate = s.worms.find((w) => w.alive && w.team === shooter.team && w !== shooter);
+    if (mate) {
+      nv.put(mate, shooter.x + 120);
+      shooter.health = 90; mate.health = 10;
+      nv.fire('voodoo', ...nv.aimAt(600, mate));
+      out.mate = [shooter.health, mate.health];
+    }
+    return out;
+  });
+  check('кукла вуду: 21 и 100 → 61 и 60 (поровну, лишнее — стрелку)', r.hit?.[0] === 61 && r.hit[1] === 60, JSON.stringify(r));
+  check('кукла вуду: мимо — без перемен; со своим тоже делит; прицел видит цель',
+    r.miss?.[0] === 30 && r.miss[1] === 90 && (!r.mate || (r.mate[0] === 50 && r.mate[1] === 50)) && r.trace, JSON.stringify(r));
+}
+
 // --- Маяк: стрелок погиб до удара — удар всё равно будет (последним: убивает бойца)
 {
   const r = await np.evaluate(async () => {
