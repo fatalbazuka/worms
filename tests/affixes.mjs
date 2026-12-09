@@ -175,6 +175,27 @@ const STANDS = {
     check('источник: далеко — не лечит', r.far === 50, `${r.far}`);
     check('источник: бот его хочет', r.danger < 0);
   },
+
+  async gale() {
+    const r = await page.evaluate(() => {
+      const s = window.__WORMS__.scene.getScene('Game');
+      const out = [];
+      const keep = s.turn.turnNumber;
+      for (let n = 2; n <= 9; n++) {
+        s.turn.turnNumber = n;
+        s.beginTurnRandom(n);
+        s.rollWind();
+        out.push(Math.round(s.wind));
+      }
+      s.turn.turnNumber = keep;
+      return out;
+    });
+    const strong = r.every((v) => Math.abs(v) >= 210);
+    // Ходы одной команды — через один: у неё ветер каждый раз другой
+    const flips = [0, 1].every((k) => r.filter((_, i) => i % 2 === k).every((v, i, a) => i === 0 || Math.sign(v) !== Math.sign(a[i - 1])));
+    check('шторм: ветер сильный', strong, r.join(' '));
+    check('шторм: у каждого через ход — в другую сторону', flips, r.join(' '));
+  },
 };
 
 for (const id of ROTATION) {

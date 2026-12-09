@@ -7,9 +7,11 @@
 import { isles } from './isles.js';
 import { height } from './height.js';
 import { source } from './source.js';
+import { gale } from './gale.js';
 
 export const IMPLS = {
   isles,
   height,
   source,
+  gale,
 };

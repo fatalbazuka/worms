@@ -1836,4 +1836,5 @@ export const EN = {
  "Сверху! +25%": "From above! +25%",
  "Источник": "Spring",
  "Закончи ход у источника 🌿 — вылечишься на 12.": "End your turn at a spring 🌿 to heal 12.",
+ "Ветер сильный и в каждый твой ход дует в другую сторону.": "Strong wind that flips direction on each of your turns.",
 };

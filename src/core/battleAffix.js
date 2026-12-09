@@ -48,13 +48,17 @@ export const BATTLE_AFFIXES = {
     icon: 'herb', name: 'Источник',
     tip: 'Закончи ход у источника 🌿 — вылечишься на 12.',
   },
+  gale: {
+    icon: 'tornado', name: 'Шторм',
+    tip: 'Ветер сильный и в каждый твой ход дует в другую сторону.',
+  },
 };
 
 /**
  * Порядок выбора от зерна. Только дописывать в конец; недоделанный
  * аффикс сюда не попадает.
  */
-export const ROTATION = ['isles', 'height', 'source'];
+export const ROTATION = ['isles', 'height', 'source', 'gale'];
 
 /**
  * Аффикс боя по зерну. hasIsles — есть ли на карте парящие островки
