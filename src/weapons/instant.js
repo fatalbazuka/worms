@@ -332,10 +332,10 @@ export class UppercutWeapon extends BatWeapon {
  * Вантуз на верёвке: не луч, а бросок — летит дугой (обычный снаряд,
  * weapon.projectile: тяжесть ослаблена, ветра нет), так что достаёт через
  * бугор и из-за укрытия, куда прямой наводкой не попасть. Присосался к
- * бойцу (прямое попадание — projectile.hitWorm) — дёрнул его к стрелку,
- * через голову и с обрыва; в землю — чпок, и всё. Скорость рывка растёт с
- * расстоянием (не больше pull), вверх — lift: цель перелетает к стрелку, а
- * не ползёт по земле. Земля цела. Не InstantWeapon: ход ждёт полёта, бот
+ * бойцу (прямое попадание — projectile.hitWorm) — дёрнул его к стрелку
+ * дугой (вверх — lift, выше бугра, за которым цель пряталась) и с обрыва;
+ * в землю — чпок, и всё. Вбок — чтобы упасть сразу за стрелком (не
+ * быстрее pull): цель перелетает к стрелку, а не ползёт по земле. Земля цела. Не InstantWeapon: ход ждёт полёта, бот
  * его не берёт (ai/levels.js kindOf → null).
  */
 export class PlungerWeapon extends Weapon {
@@ -356,7 +356,10 @@ export class PlungerWeapon extends Weapon {
     }
     const ox = owner ? owner.x : x;
     const side = Math.sign(ox - w.x) || -1;
-    const pull = side * Math.min(this.pull, 140 + Math.abs(ox - w.x) * 1.3);
+    // Дугой высотой lift²/2g — через бугор, за которым цель пряталась; вбок —
+    // так, чтобы упасть сразу за стрелком (не быстрее pull)
+    const air = (2 * this.lift) / CFG.GRAVITY;
+    const pull = side * Math.min(this.pull, (Math.abs(ox - w.x) + 40) / air);
     if (owner) scene.drawBeam?.(owner.x, owner.centerY, w.x, w.centerY, this.color, 420);
     w.applyImpulse(pull, -this.lift);
     w.damage(this.explosion.damage, 'вантуз');

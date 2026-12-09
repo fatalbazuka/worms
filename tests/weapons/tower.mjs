@@ -281,7 +281,12 @@ import { URL, check, browser, errors } from './env.mjs';
     foe.guard = false;          // ходит вторым — начал окопавшимся (тактика)
     const hp0 = foe.health;
     s.addGas(foe.x, foe.centerY, WEAPONS_BY_ID.gas.gas, w);
+    // Газ тяжёлый: с края плиты стекает ниже — мишень ставим туда, где он осел
+    const gc = s.gas[0];
+    const fy0 = foe.y, fx0 = foe.x;
+    foe.x = gc.x; foe.y = gc.groundBelow(gc.x, gc.y) - 1;
     const t1 = s.tickHazards();
+    foe.x = fx0; foe.y = fy0;
     const lost = hp0 - foe.health;
     const snap = captureState(s);
     s.gas[0].destroy(); s.gas = [];

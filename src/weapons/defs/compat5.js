@@ -91,7 +91,7 @@ export const COMPAT5 = [
     crateAmmo: 2,
     sound: 'toss',
     pull: 640,
-    lift: 320,
+    lift: 420,
     projectile: { radius: 6, gravityScale: 0.6, windScale: 0, armless: true, trailStyle: 'ribbon' },
     explosion: { radius: 0, damageRadius: 0, damage: 22, knockback: 0, shake: 0.003 },
     hint: 'летит дугой через укрытие; присосался — дёргает бойца к тебе',

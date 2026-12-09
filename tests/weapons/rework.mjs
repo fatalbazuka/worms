@@ -30,22 +30,25 @@ const r = await np.evaluate(async () => {
   const { Projectile } = await import('/src/entities/Projectile.js');
   const { CFG } = await import('/src/config.js');
   const t = s.terrain;
+  const out = {};
   const shooter = s.worms.find((w) => w.alive && w.team === 0);
   const target = s.worms.find((w) => w.alive && w.team !== 0);
   const mate = s.worms.find((w) => w.alive && w.team === 0 && w !== shooter);
-  // Ровная площадка шириной span с открытым небом над ней, правее from
-  let cursor = 300;
+  // Ровная площадка шириной span с открытым небом: на карте их мало (холмы и
+  // воронки прошлых стендов), поэтому стенд — своя плита в небе (Terrain.stamp:
+  // маска и solid), 70 px толщиной, над ней пусто на 220 px
+  let cursor = 260;
   const flat = (span) => {
-    const width = t.width - 400;
-    for (let k = 0; k < width / 20; k++) {
-      const x = 200 + ((cursor - 200 + k * 20) % width);
-      const a = t.surfaceYAt(x, 0);
-      if (a === null || a > 560 || a > CFG.WATER_Y - 80) continue;
-      let ok = true;
-      for (let d = 10; d <= span && ok; d += 10) { const h = t.surfaceYAt(x + d, 0); if (h === null || Math.abs(h - a) > 6) ok = false; }
-      if (ok && t.solidInRect(x - 20, Math.max(0, a - 300), x + span + 20, a - 40)) ok = false;
-      if (ok) { cursor = x + span + 200; return { x, y: a }; }
+    for (let k = 0; k < 40; k++) {
+      const x = cursor;
+      cursor += span + 220;
+      if (cursor > t.width - 200) cursor = 260;
+      const top = 230;
+      if (t.solidInRect(x - 60, top - 220, x + span + 60, top + 70)) continue;
+      t.stamp([{ kind: 'rect', x: x - 40, y: top, w: span + 80, h: 70 }]);
+      return { x, y: top };
     }
+    (out.noSpot ??= []).push(span);
     return null;
   };
   // Остальных — подальше от стенда
@@ -68,7 +71,6 @@ const r = await np.evaluate(async () => {
     s.projectiles = s.projectiles.filter((p) => p.alive);
   };
   const settle = () => { for (let i = 0; i < 900; i++) { frame(); if (!s.projectiles.length && s.worms.every((w) => w.settled)) break; } };
-  const out = {};
 
   // Газ: брошен на край ямы — оседает и стекает в яму; стоящего в яме травит
   {
@@ -219,4 +221,5 @@ check('кассета: тап в полёте — раскрылась в воз
 check('бур: тап после первого пролома — рвётся тут же, а не на третьем перекрытии',
   r.drill && r.drill.pierced === 1 && r.drill.tapped && r.drill.gone && r.drill.boomY === r.drill.y, JSON.stringify(r.drill));
 
+if (r.noSpot) check('переработка: стенды нашли ровные площадки', false, `нет площадки шириной ${r.noSpot.join(', ')}`);
 await np.close();
