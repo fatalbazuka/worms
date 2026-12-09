@@ -21,6 +21,7 @@ import { DAY_MS } from '../../net/duelTime.js';
 import { syncMe } from '../../net/server.js';
 import { font, UI } from '../../ui/theme.js';
 import { leftText } from '../menu/format.js';
+import { TURN_TIPS } from './tactics.js';
 
 export const DuelUi = {
   /**
@@ -103,6 +104,8 @@ export const DuelUi = {
       }
       return;
     }
+    // «Твой ход!», не успевший показаться, после «Ход отправлен» только путает
+    this.tips?.cancel(TURN_TIPS);
     if (ok) this.tips?.show('duel_sent', '📨 Ход отправлен! Бот напишет в Telegram, когда друг сходит. Дуэлей может идти несколько сразу');
     this._duelPanel(ok ? 'Ход отправлен' : 'Ход не отправлен',
       ok ? `${this.net.opponent.name} получит сообщение в Telegram · на ход у него 24 часа`

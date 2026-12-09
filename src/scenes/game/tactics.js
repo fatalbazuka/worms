@@ -17,6 +17,9 @@ import { WEAPONS } from '../../weapons/index.js';
 import { trackStep } from '../../net/server.js';
 import { haptic } from '../../platform/telegram.js';
 
+/** Подсказки своего хода: отправил ход — не показанные из них снимаются (Tips.cancel). */
+export const TURN_TIPS = ['duel_play', 'wind', 'tac_move', 'tac_arm', 'tac_guard'];
+
 export const Tactics = {
   /**
    * Куда зацепится трос, если пустить его от бойца в сторону точки (px, py):
@@ -193,6 +196,8 @@ export const Tactics = {
   _tipsTick() {
     const t = this.tips;
     if (!t || this.fastForward || this.gameOverUi || this.match.tutorial) return;
+    // Дуэль: свой ход ушёл — подсказки этого хода, не успевшие показаться, снимаем
+    if (this.net?.isDuel && this.net.phase !== 'play' && t.busy) t.cancel(TURN_TIPS);
     // Плашка (вводная башни, «Ход: …») висит на том же месте под рядом
     // оружия — карточка подождёт, иначе закрыла бы её
     if (this._introPending > 0 || (this.fx?.bannerUntil ?? 0) > this.time.now) return;

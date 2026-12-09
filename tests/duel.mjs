@@ -298,6 +298,12 @@ const ticking = await pages[1].evaluate(() => {
 });
 check('дуэль: часы хода стоят до первого касания и идут после', idle === 60 && ticking.started && ticking.left < 60,
   `${idle} → ${JSON.stringify(ticking)}`);
+// «Твой ход!», не успевший показаться за ход (ждёт в очереди подсказок),
+// не должен всплыть после «Ход отправлен»
+await pages[1].evaluate(() => {
+  const t = window.__WORMS__.scene.getScene('Game').tips;
+  t.queue.push({ id: 'duel_play', text: '⚔️ Твой ход! На него сутки — можно выйти и вернуться. Часы пойдут, когда начнёшь' });
+});
 await playTurn(pages[1], 1);
 const pinged = tgCalls.filter((c) => c.method === 'sendMessage' && c.params.chat_id === 811 && /ход/.test(c.params.text));
 check('Ане бот пишет «твой ход против Боря» с кнопкой в дуэль', pinged.length === 1
@@ -308,6 +314,11 @@ check('ход ушёл — плашка «Ход отправлен», ходи�
   await pages[1].evaluate(() => {
     const s = window.__WORMS__.scene.getScene('Game');
     return s.net.phase === 'sent' && !s.canPlayerAct() && Boolean(s.duelUi?.length);
+  }));
+check('ход отправлен — не показанная за ход подсказка «Твой ход!» снята',
+  await pages[1].evaluate(() => {
+    const t = window.__WORMS__.scene.getScene('Game').tips;
+    return !t.queue.some((x) => x.id === 'duel_play') && t.cur?.id !== 'duel_play';
   }));
 await pages[1].close();
 pages[1] = null;
