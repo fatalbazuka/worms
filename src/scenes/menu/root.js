@@ -273,8 +273,19 @@ export class RootPart {
     return img;
   }
 
+  /**
+   * Новичок без первой победы (onboardStage 'rookie'): «ИГРАТЬ» простой
+   * главной ведёт в бой с ботом «Новичок», а не в дуэль на рейтинг. Лобби
+   * выбрано руками — его и уважаем; дуэль, где ждут его хода, — тоже.
+   */
+  _rookiePlay(mode) {
+    if (onboardStage() !== 'rookie' || mode === 'lobby') return false;
+    return !(mode === 'duel' && (this.duelsTurn ?? 0) > 0);
+  }
+
   /** Подпись под «ИГРАТЬ» простой главной: что запустится в этом режиме. */
   _simpleHint(mode) {
+    if (this._rookiePlay(mode)) return 'бой с ботом «Новичок»';
     if (mode === 'bot') {
       const { level } = this.playChoice;
       return level === null ? 'вдвоём на одном телефоне' : `с ботом: ${BOT_LEVELS[level]?.name ?? 'Боец'}`;
@@ -290,10 +301,11 @@ export class RootPart {
    * «ИГРАТЬ» простой главной. Дуэль: твой ход в одной — открыть её, в
    * нескольких — список дуэлей; иначе соперник по силе (без входа — экран
    * дуэлей, как карточка «Дуэль»). Бот — быстрый бой с последним ботом.
-   * Лобби — комната по коду.
+   * Лобби — комната по коду. Новичок без победы — бой с «Новичком» (_rookiePlay).
    */
   _simplePlay() {
     const { mode } = menuPrefs();
+    if (this._rookiePlay(mode)) { this.start(rookieMatch()); return; }
     if (mode === 'bot') { this._quickBot(); return; }
     if (mode === 'lobby') { this.showCompany(); return; }
     const dn = this.duelsTurn ?? 0;

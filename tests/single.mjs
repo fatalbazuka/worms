@@ -138,10 +138,28 @@ await page.evaluate(() => {
   window.__WORMS__.scene.getScene('Menu').showRoot();
 });
 let simpleKeys = await rootKeys();
-check('простая главная: ИГРАТЬ и режимы Дуэль · Бот · Лобби, без карточек',
-  ['play', 'mode-duel', 'mode-bot', 'mode-lobby', 'battle', 'skins', 'top', 'account'].every((k) => simpleKeys.includes(k))
+check('простая главная: ИГРАТЬ, режимы Дуэль · Бот · Лобби, плитки ежедневного и «Все режимы», без карточек',
+  ['play', 'mode-duel', 'mode-bot', 'mode-lobby', 'battle', 'skins', 'top', 'account',
+    'simple-tasks', 'simple-puzzles', 'simple-daily', 'all-modes'].every((k) => simpleKeys.includes(k))
     && !['company', 'ascent-card', 'tasks', 'duel', 'modes', 'level', 'sound', 'music'].some((k) => simpleKeys.includes(k)),
   simpleKeys.join(', '));
+// Новичок без первой победы (стрелял, но не побеждал): «ИГРАТЬ» — бой с
+// «Новичком», а не дуэль на рейтинг
+const rookiePlay = await page.evaluate(() => {
+  const saved = localStorage.getItem('worms.play.v1');
+  const slings = localStorage.getItem('worms.slingUses');
+  localStorage.removeItem('worms.play.v1');
+  localStorage.setItem('worms.slingUses', '2');
+  const m = window.__WORMS__.scene.getScene('Menu');
+  m.showRoot();
+  const out = { hint: m.buttonTexts.play?.sub?.text, rookie: m._rookiePlay('duel') };
+  localStorage.setItem('worms.play.v1', saved);
+  if (slings === null) localStorage.removeItem('worms.slingUses'); else localStorage.setItem('worms.slingUses', slings);
+  m.showRoot();
+  return out;
+});
+check('новичок без победы: ИГРАТЬ простой главной — бой с «Новичком»',
+  rookiePlay.rookie === true && /Новичок/.test(rookiePlay.hint ?? ''), JSON.stringify(rookiePlay));
 await menuTap('mode-bot');
 const simpleMode = await page.evaluate(() => ({
   saved: JSON.parse(localStorage.getItem('worms.menu.v1') ?? '{}').mode,
