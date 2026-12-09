@@ -78,6 +78,31 @@ import { check, fakeTg, BOT, ADMIN, clock, setClock, mediaDir, callAt, calls } f
   zdb.close();
 }
 
+// --- призы сезона за место — по месту среди людей; таблица, медаль и титул — по общему ---
+{
+  const { createSeasons } = await import('../../server/seasons.mjs');
+  const sdb = openDb(':memory:');
+  const seasons = createSeasons({ db: sdb, now: () => clock, log: { info() {} } });
+  seasons.current();                                   // первый сезон обнуляет партии — заводим до игроков
+  const add = sdb.prepare(`insert into player (id, name, rating, season_games, created_at, seen_at, sim, tg_id)
+                           values (?, ?, ?, 5, ?, ?, ?, ?)`);
+  add.run('ub1', 'Бот1', 1500, 1, 1, 'x', null);
+  add.run('ub2', 'Бот2', 1480, 2, 2, 'x', null);
+  add.run('tg1', 'Человек', 1300, 3, 3, null, 1);
+  add.run('ub3', 'Бот3', 1290, 4, 4, 'x', null);
+  add.run('tg2', 'Второй', 1000, 5, 5, null, 2);
+  seasons.finish();
+  const res = Object.fromEntries(sdb.prepare('select player_id, rank, boxes, coins, title, medal from season_result').all().map((r) => [r.player_id, r]));
+  // Человек: 3-й в таблице (медаль и титул 3-го), а монеты и коробки — за 1-е среди людей: лига Золото 150+2 и место 500+3
+  check('сезон: призы за место — среди людей, место, медаль и титул — общие; боты без наград',
+    res.tg1.rank === 3 && res.tg1.medal === 'top3' && /Призёр сезона/.test(res.tg1.title)
+      && res.tg1.coins === 150 + 500 && res.tg1.boxes === 2 + 3
+      && res.tg2.rank === 5 && res.tg2.coins === 100 + 300 && res.tg2.boxes === 0 + 2 && /Топ-10/.test(res.tg2.title)
+      && res.ub1.coins === 0 && res.ub1.boxes === 0 && /Чемпион/.test(res.ub1.title),
+    JSON.stringify(res));
+  sdb.close();
+}
+
 // --- лиги, лента и «тебя обогнали» (server/social.mjs) ---
 {
   const xdb = openDb(':memory:');

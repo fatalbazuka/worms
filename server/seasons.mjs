@@ -12,7 +12,10 @@
  *     бриллиант, золото, серебро, бронза), в season_result.medal (миграция 27);
  *     игра рисует её с номером сезона «S1» поверх картинки;
  *   — людям — награда: по лиге (монеты и коробки) и за место (коробки,
- *     монеты, титул «Чемпион сезона N» и т. п.). Награда ложится подарком
+ *     монеты, титул «Чемпион сезона N» и т. п.). Монеты и коробки за место
+ *     считаются по месту среди людей (боты призовых мест не съедают: человек
+ *     на 4-м месте за тремя ботами получает призы 1-го); место в таблице,
+ *     медаль, титул и лента — по общему месту, как видят игроки. Награда ложится подарком
  *     (таблица bonus — как подарки из админки): игра заберёт её сама, а
  *     бот напишет итог — кроме отписавшихся (/mute); сезон кончается в
  *     полночь, поэтому ночью (вне DAY_FROM–DAY_TO) итог приходит без звука;
@@ -171,14 +174,19 @@ export function createSeasons({ db, notify = async () => null, post = () => {}, 
     const prizes = [], invites = [];
     const ok = tx(db, () => {
       if (q.done.run(t, s.id).changes === 0) return false;
+      let humans = 0;
       q.ranked.all(MIN_GAMES).forEach((p, i) => {
         const rank = i + 1;
         // Боты (server/simbots.mjs) для игроков — люди: место, медаль, титул и
         // строка «чемпион сезона» в ленте — как у всех; монет, коробок и
-        // сообщения — нет (им не нужно, и в профиле награду не видно)
-        const r = rewardFor(rank, p.rating, s.id);
-        const medal = medalFor(rank, p.rating);
+        // сообщения — нет (им не нужно, и в профиле награду не видно).
+        // Монеты и коробки человеку — за место среди людей (prize)
         const sim = Boolean(p.sim);
+        if (!sim) humans++;
+        const shown = rewardFor(rank, p.rating, s.id);
+        const prize = rewardFor(sim ? rank : humans, p.rating, s.id);
+        const r = { ...shown, boxes: prize.boxes, coins: prize.coins };
+        const medal = medalFor(rank, p.rating);
         q.result.run(s.id, p.id, rank, p.rating, r.league, sim ? 0 : r.boxes, sim ? 0 : r.coins, r.title, medal);
         if (!sim && (r.boxes || r.coins)) q.gift.run(p.id, r.boxes, r.coins, String(s.id), t);
         if (r.title) {
