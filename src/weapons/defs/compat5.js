@@ -47,7 +47,9 @@ export const COMPAT5 = [
     sound: '',
     projectile: {
       radius: 16, gravityScale: 0, windScale: 0, trail: false, armless: true,
-      twister: { life: 2.6, speed: 200, radius: 30, height: 96, damage: 22, hold: 1.1, fling: 500 },
+      // Ослаблен по замеру (docs/reports/night-2026-12-05-balance.md): 86% попаданий
+      // без прицела. Урон 22 → 15, путь 520 → 400 px — дальних не достаёт сам
+      twister: { life: 2.0, speed: 200, radius: 30, height: 96, damage: 15, hold: 1.1, fling: 500 },
     },
     explosion: NO_BLAST,
     hint: 'идёт по земле, подхватывает всех на пути и швыряет',
@@ -127,7 +129,8 @@ export const COMPAT5 = [
     sound: '',
     projectile: {
       radius: 14, gravityScale: 0, windScale: 0, trail: false, armless: true, fuse: 1.9,
-      quake: { pulses: 5, every: 0.34, push: 300, hop: 240, damage: 14 },
+      // Урон 14 → 9 (замер: 48 по чужим без прицела): сила — в сбросе со склонов
+      quake: { pulses: 5, every: 0.34, push: 300, hop: 240, damage: 9 },
     },
     explosion: NO_BLAST,
     hint: 'трясёт всю карту: все, кроме тебя, подскакивают и съезжают',
