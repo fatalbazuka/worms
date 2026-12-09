@@ -42,13 +42,15 @@ import { WEAPONS, WEAPONS_BY_ID } from '../weapons/index.js';
  * Инварианты. Поля приказа {type,turn,worm,x,y,facing,hang,weapon,vx,vy},
  * живого хода {turn,worm,x,y,facing,hang,zip,aim,charge,weapon,timeLeft} и
  * снимка (turn, team, worm, cursors, over, weapon, wind, explosions, terrain,
- * worms[], ammo, crates (+extra), mines, springs, gas, fire, novel — метки и лёд
+ * worms[], ammo, crates (+extra), mines, springs, gas, fire, affix, novel — метки и лёд
  * game/novel.js; explosions[].f — насыпь, не воронка) лежат в истории дуэлей на
  * сервере и приходят от клиентов старых версий: новое — только добавочным
  * полем, а applyState обязан переживать его отсутствие (как gas). Строки
  * патронов у старых клиентов короче — их добивают нулями (WEAPONS только
  * дописываются в конец). Координаты всюду округляются до целых: воронки
- * должны совпасть у обоих. server/bot.mjs читает cmd.weapon.
+ * должны совпасть у обоих. server/bot.mjs читает cmd.weapon. Запись журнала
+ * взрывов бывает не воронкой, а сдвигом островка {isle, ox} (аффикс боя,
+ * Terrain.moveIsle): её применяют по порядку вместе с воронками.
  *
  * Перенос бойца (applyCommand, applyMove, applyState) обязан сбросить
  * fallStartY: иначе местная физика зрителя считает «падение» со старой
@@ -292,6 +294,9 @@ export function captureState(scene) {
       .map((f) => ({ x: f.x, y: f.y, r: f.r, turns: f.turns, dmg: f.dmg, owner: scene.worms.indexOf(f.owner) })),
     // Метки «Маяка» и лёд «Ледышки» (game/novel.js); поле только когда есть
     ...(scene.captureNovel?.() ? { novel: scene.captureNovel() } : {}),
+    // Аффикс боя (entities/BattleAffix.js): метки ударов, ход островков — поле
+    // только когда аффикс есть; в свёртку не идёт, сверяется по следствиям
+    ...(scene.battleAffix ? { affix: scene.battleAffix.capture() } : {}),
   };
 }
 
@@ -318,6 +323,8 @@ export function applyState(scene, state) {
   for (const e of state.explosions ?? []) {
     // f — насыпь «Кома земли» (Terrain.fillCircle), не воронка
     if (e.f) { scene.terrain.fillCircle(e.x, e.y, e.r); continue; }
+    // Сдвиг островка (аффикс «Плывущие острова»): куда встал — по порядку с воронками
+    if (e.isle != null) { scene.terrain.moveIsle?.(e.isle, e.ox); continue; }
     scene.terrain.destroyCircle(e.x, e.y, e.r);
     scene.props?.hit(e.x, e.y, e.r * 1.8, false);
   }
@@ -420,6 +427,8 @@ export function applyState(scene, state) {
 
   scene.replaying = false;
   scene.explosionLog = [];
+  // Аффикс боя: метки и островки — по снимку. Старый снимок без поля не трогает
+  if (state.affix) scene.battleAffix?.restore(state.affix);
 
   // Очередь принимаем как есть. Если ходивший объявил конец партии,
   // очередь навязывать нечему — победу клиент увидит сам по трупам.

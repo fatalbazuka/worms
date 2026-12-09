@@ -336,7 +336,12 @@ export class Bot {
       if (up) return { hookTo: up.anchor };
     }
     const here = this.bestShot(worm);
-    if (!allowMove || (here && here.score < 30)) return this.withError(here);
+    // Аффикс боя: метка удара под ногами — плохо, источник рядом — хорошо
+    // (entities/BattleAffix.danger); оценка места прибавляется к оценке выстрела
+    const risk = (x, y) => this.scene.battleAffix?.danger(x, y) ?? 0;
+    const hereRisk = risk(worm.x, worm.y);
+    const hs = here ? here.score + hereRisk : Infinity;
+    if (!allowMove || (here && hs < 30)) return this.withError(here);
 
     // С места плохо: прикидываем пару точек рядом, куда можно дойти ногами.
     // С чужой точки считаем только дешёвые стволы: дошли — прицелимся
@@ -347,7 +352,8 @@ export class Bot {
     for (const spot of this.noWalk ? [] : this.walkableSpots(worm)) {
       worm.x = spot.x; worm.y = spot.y;
       const shot = this.bestShot(worm, 1, quick);
-      if (shot && (!move || shot.score < move.shot.score)) move = { x: spot.x, shot };
+      const sc = shot ? shot.score + risk(spot.x, spot.y) : Infinity;
+      if (shot && (!move || sc < move.s)) move = { x: spot.x, shot, s: sc };
     }
     // И точки, куда подтянет трос. Известная проблема: боец всё ещё стоит
     // в последней точке ходьбы — оттуда и считаются цель и лучи (см. шапку)
@@ -359,7 +365,8 @@ export class Bot {
       for (const h of this.hookSpots(worm)) {
         worm.x = h.end.x; worm.y = h.end.y;
         const shot = this.bestShot(worm, 1, quick);
-        if (shot && (!hook || shot.score < hook.shot.score)) hook = { at: h.anchor, shot };
+        const sc = shot ? shot.score + risk(h.end.x, h.end.y) : Infinity;
+        if (shot && (!hook || sc < hook.s)) hook = { at: h.anchor, shot, s: sc };
         const d = far(h.end.x, h.end.y);
         if (!closer || d < closer.d) closer = { at: h.anchor, d };
       }
@@ -368,8 +375,8 @@ export class Bot {
     worm.x = x0; worm.y = y0;
     // Идти стоит, только если оттуда заметно лучше: суета ради пары
     // пикселей выглядит глупо и тратит время хода. Трос — тем более
-    const better = (c) => c && (!here || c.shot.score < here.score * 0.6 - 10);
-    if (better(hook) && (!better(move) || hook.shot.score < move.shot.score - 15)) {
+    const better = (c) => c && (!here || c.s < hs * 0.6 - 10);
+    if (better(hook) && (!better(move) || hook.s < move.s - 15)) {
       return { ...this.withError(hook.shot), hookTo: hook.at };
     }
     if (better(move)) return { ...this.withError(move.shot), moveTo: move.x };

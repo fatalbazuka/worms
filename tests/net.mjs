@@ -62,7 +62,9 @@ for (let i = 0; i < 2; i++) {
     });
   });
 
-  await page.goto(`${URL}/?biome=forest&seed=777&map=classic&room=${ROOM}`, { waitUntil: 'domcontentloaded' });
+  // AFFIX=id (или none) — зафиксировать аффикс боя (core/battleAffix.js) у обоих
+  const affix = process.env.AFFIX ? `&affix=${process.env.AFFIX}` : '';
+  await page.goto(`${URL}/?biome=forest&seed=777&map=classic&room=${ROOM}${affix}`, { waitUntil: 'domcontentloaded' });
   pages.push(page);
 }
 const [A, B] = pages;

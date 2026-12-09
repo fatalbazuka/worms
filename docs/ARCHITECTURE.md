@@ -59,6 +59,9 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | entities/Worm.js + WormView.js | боец: состояние, пиксельная коллизия, падение; картинка |
 | entities/Projectile.js + ProjectileMotion.js + ProjectileView.js | снаряд: подшаги, отскок, фитиль; вид |
 | entities/Mine, Spring, Crate, Gas, Fire, Props, Monster, Affixes | мины, батут, ящики (и двойные), газ, огонь перчика, укрытия, монстры, аффиксы мест |
+| core/battleAffix.js | аффикс обычного боя: список, выбор по зерну (`rules.affix` в core/match.js), без сцены |
+| entities/BattleAffix.js + entities/affixes/*.js | аффикс боя в сцене: карточка, значок, фаза конца хода, метки, снимок `affix` (net/protocol); у каждого аффикса свой файл |
+| core/terrainIsles.js | острова маски: поиск, сдвиг `moveIsle` по абсолютному смещению (откат — Terrain.checkpoint) |
 | weapons/index.js | реестр `WEAPONS` (индекс = номер в сети, только дописывать): раскладывает группы описаний подряд |
 | weapons/defs/*.js | описания оружия группами по номерам: classic 0–12, tower 13–17, extra 18–24, compat5 25–32 (новое — в конец последней); subshots — подснаряды и общие взрывы (общие объекты, сверяются по ссылке) |
 | weapons/base, instant, placed, special, targeted | классы оружия (Weapon.js реэкспортирует их); вихрь, пузырь, трясучка, истукан — ещё ProjectileMotion и Worm |
@@ -152,12 +155,13 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 * **tests/** — `run.mjs` поднимает сервер и гоняет наборы. Без браузера: `match`, `terrain`,
   `server`, `api`, `weapons`. В Chromium: `smoke` (игровой цикл), `desktop` (мышь и клавиатура),
   `single` (меню и бот), `net` и `lobby` (два браузера), `party` (три браузера, «Лобби»), `tower`, `supabase`, `telegram` и `tgapp`
-  (поддельный Telegram), `duel` (дуэли по переписке). Общие хелперы — tests/browser.mjs.
+  (поддельный Telegram), `duel` (дуэли по переписке), `affixes` (стенд на каждый аффикс боя;
+  `AFFIX=id` у `net`/`duel` гоняет их с нужным аффиксом). Общие хелперы — tests/browser.mjs.
   Большие наборы разложены по частям: `api.mjs` и `weapons.mjs` — входы, которые по очереди
   грузят tests/api/*.mjs и tests/weapons/*.mjs в одном процессе (части делят сервер, базу,
   браузер и порядок; общее окружение — `env.mjs` в каждой папке).
 * **tools/** — `passability.mjs` (проходимость башен и «Островков»), `puzzles.mjs` + `puzzleAgent.js`
-  (набор «Задач дня»: сборка и проверка решаемости настоящей сценой), `sim/` (бои ботов, кривая «Подъёма»,
+  (набор «Задач дня»: сборка и проверка решаемости настоящей сценой), `sim/` (бои ботов, `sim/affixes.mjs` — баланс аффиксов боя, кривая «Подъёма»,
   замеры, общий harness), `build.mjs` (dist/ без Docker), `build_*.py` (сборка ассетов),
   `ads/`, `record_promo.mjs`, `store_shots.mjs` (материалы для каталогов).
 * **deploy/** — nginx, Caddy, systemd-юнит, `40-worms-env.sh`, `agent-prompt.md` (бриф агенту

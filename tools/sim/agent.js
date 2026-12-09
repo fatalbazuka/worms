@@ -434,6 +434,8 @@ function buildMatch(cfg) {
   else if (cfg.kind === 'daily') m = M.dailyMatch(cfg.day);
   if (cfg.variant) m.variant = cfg.variant;
   if (cfg.seed != null && m.seed == null) m.seed = cfg.seed;
+  // Аффикс боя (core/battleAffix.js): 'id' — этот, 'none' — без (tools/sim/affixes.mjs)
+  if (cfg.affix) m.rules = { ...m.rules, affix: cfg.affix };
   return m;
 }
 
@@ -475,6 +477,7 @@ window.__sim = {
     return {
       ok: true, seed: s.seed, shape: s.shape.id, variant: s.variant?.id ?? null, biome: s.terrain.biome?.id,
       worms: s.worms.length, monsters: s.monsters.length, affixes: s.affixes?.ids ?? s.match.affixes ?? null,
+      affix: s.battleAffix?.id ?? null,
     };
   },
 

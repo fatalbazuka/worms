@@ -141,6 +141,7 @@ export default class GameScene extends Phaser.Scene {
    *   3. _buildTerrain — Terrain тратит this.rng;
    *   4. _spawnWorms — this.rng; _spawnMonsters — subRng(seed, 0xb055);
    *   5. _buildTowerExtras — Props/Ambience/Affixes от зерна и мест бойцов;
+   *      _buildBattleAffix — аффикс боя (свой поток; мины, островки);
    *   6. _applyAmmoRules → _applyLoadout (добавляет поверх правил);
    *   7. _startFirstTurn — turn.begin: ящик и ветер из turnRng, потоп;
    *   8. _setupNet — сессия (в дуэли — перемотка истории).
@@ -168,6 +169,7 @@ export default class GameScene extends Phaser.Scene {
     this._spawnWorms();
     this._spawnMonsters();
     this._buildTowerExtras();
+    this._buildBattleAffix();
     this._setupKeyboard();
     this._setupBots();
     this._applyAmmoRules();
@@ -355,6 +357,8 @@ export default class GameScene extends Phaser.Scene {
     this.props = null;
     this.ambience = null;
     this.affixes = null;
+    this.battleAffix?.destroy();
+    this.battleAffix = null;
     this.aim?.destroy();
     this.shotTrace?.destroy();
     this.shotTrace = null;
