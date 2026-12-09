@@ -1793,4 +1793,6 @@ export const EN = {
  "Напишу, когда будет твой ход": "I'll message you when it's your turn",
  "Пока ждёшь — задачи дня": "While you wait — daily puzzles",
  "Пока ждёшь — бой с ботом": "While you wait — fight a bot",
+ "нет патронов": "out of ammo",
+ "нет патронов · ещё {0} ›": "out of ammo · {0} more ›",
 };
