@@ -37,7 +37,8 @@ export const EXTRA = [
   }),
 
   // 19. Бур: падает и прошивает до трёх перекрытий насквозь, взрывается ниже.
-  // Достать того, кто засел под потолком этажом ниже.
+  // Тап в полёте — рвётся сразу (tapBoom): сам выбираешь этаж. Этим он и не
+  // гиря (та всегда рвётся этажом ниже первого пола).
   new Weapon({
     id: 'drill',
     rarity: 'epic',
@@ -50,9 +51,10 @@ export const EXTRA = [
     startAmmo: 0,
     crateAmmo: 1,
     sound: 'toss',
-    projectile: { radius: 6, windScale: 0.1, gravityScale: 1.3, pierce: 44, pierceTimes: 3, trail: false },
+    projectile: { radius: 6, windScale: 0.1, gravityScale: 1.3, pierce: 44, pierceTimes: 3, tapBoom: true, trail: false },
     explosion: { radius: 40, damageRadius: 68, damage: 44, knockback: 260, shake: 0.008, fx: 'stone' },
-    hint: 'прошивает до трёх перекрытий насквозь',
+    hint: 'прошивает до трёх перекрытий; тапни — рванёт на этом этаже',
+    tapHint: 'тапни по экрану — бур взорвётся',
   }),
 
   // 20. Магнит: где лёг — или где застал тап, хоть в воздухе, — там

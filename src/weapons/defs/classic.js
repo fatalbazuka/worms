@@ -69,12 +69,15 @@ export const CLASSIC = [
     iconKey: 'icon_cluster',
     startAmmo: 1,
     sound: 'toss',
-    projectile: { radius: 6, windScale: 0.8, trailStyle: 'dots' },
+    // Тап в полёте — раскрывается в воздухе (tapBoom: тот же сетевой тап, что у
+    // гранаты): бомблеты сыплются сверху на того, кто спрятался за бугром
+    projectile: { radius: 6, windScale: 0.8, tapBoom: true, trailStyle: 'dots' },
     explosion: { radius: 26, damageRadius: 46, damage: 22, knockback: 180, shake: 0.004 },
     clusterCount: 5,
     clusterSpeed: 250,
     bombletWeapon: BOMBLET,
-    hint: 'взрыв и пять бомблетов веером',
+    hint: 'взрыв и пять бомблетов; тапни — раскроется в воздухе',
+    tapHint: 'тапни по экрану — кассета раскроется',
   }),
 
   // 3

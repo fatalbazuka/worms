@@ -165,6 +165,40 @@ const r = await np.evaluate(async () => {
     }
   }
 
+  // Кассета: тап в полёте — раскрывается в воздухе, пять бомблетов высоко над землёй
+  {
+    const b = flat(200);
+    if (b) {
+      bench([shooter]);
+      stand(shooter, b.x);
+      const n0 = s.projectiles.length;
+      const c = WEAPONS_BY_ID.cluster.fire(s, shooter.x + 8, shooter.centerY - 10, 300, -500, shooter)[0];
+      s.projectiles.push(c);
+      for (let i = 0; i < 30 && c.alive; i++) frame();
+      const hy = c.y, ground = t.surfaceYAt(Math.round(c.x), 0);
+      const tapped = c.alive && c.split();
+      const kids = s.projectiles.slice(n0).filter((p) => p.alive && p.weapon.id === 'bomblet');
+      out.cluster = { tapped, kids: kids.length, high: Math.round(ground - hy), airborne: kids.every((k) => k.y < ground - 60) };
+      settle();
+    }
+  }
+  // Бур: сверху сквозь пол; тап после первого пролома — рвётся сразу, ниже не идёт
+  {
+    const b = flat(120);
+    if (b) {
+      bench([]);
+      const dr = new Projectile(s, b.x + 60, b.y - 200, 0, 0, WEAPONS_BY_ID.drill, null);
+      s.projectiles.push(dr);
+      for (let i = 0; i < 300 && dr.alive && !(dr.pierced >= 1 && dr.y > b.y + 16); i++) frame();
+      const at = { pierced: dr.pierced ?? 0, y: Math.round(dr.y) };
+      const log0 = s.explosionLog.length;
+      const tapped = dr.alive && dr.split();
+      const boom = s.explosionLog.slice(log0).find((e) => e.r >= 30);
+      out.drill = { ...at, tapped, gone: !dr.alive, boomY: boom ? Math.round(boom.y) : null };
+      settle();
+    }
+  }
+
   s.scene.resume();
   return out;
 });
@@ -180,5 +214,9 @@ check('вантуз: прямо в стену — ничего; дугой че�
 check('лазер: тонкую перегородку прожигает — щель в ней, мишень за ней задета; от толстой стены — рикошет, мишени нет',
   r.laser && r.laser.thin.dmg > 0 && r.laser.thin.hole && r.laser.thin.cuts > 0
     && r.laser.thick.cuts === 0 && r.laser.thick.bounces >= 1 && !r.laser.thick.hitFoe, JSON.stringify(r.laser));
+check('кассета: тап в полёте — раскрылась в воздухе, пять бомблетов высоко над землёй',
+  r.cluster && r.cluster.tapped && r.cluster.kids === 5 && r.cluster.airborne, JSON.stringify(r.cluster));
+check('бур: тап после первого пролома — рвётся тут же, а не на третьем перекрытии',
+  r.drill && r.drill.pierced === 1 && r.drill.tapped && r.drill.gone && r.drill.boomY === r.drill.y, JSON.stringify(r.drill));
 
 await np.close();
