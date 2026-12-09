@@ -6,7 +6,7 @@
  *
  * Кто зовёт: releaseCharge/digIn/бот/ui/net (fireActiveWorm — при показе
  * чужого хода через net/protocol.applyCommand); weapons/* и entities/* —
- * explode, addMine, addGas, addSpring, boomerangHit, drawBeam; Worm —
+ * explode, addMine, addGas, addSpring, boomerangHit, boomerangCaught, drawBeam; Worm —
  * onWormDied, onWormHurt (BattleStats) → _noteHit; TurnManager —
  * tickHazards; Hud — trySplit; net/session.js — remoteSplit; tools/* —
  * подменяют _impact на экземпляре.
@@ -26,7 +26,7 @@ import { STATE } from '../../core/TurnManager.js';
 import { koCause } from '../../core/knockouts.js';
 import { Mine } from '../../entities/Mine.js';
 import { Spring } from '../../entities/Spring.js';
-import { GasCloud } from '../../entities/Gas.js';
+import { GasCloud, FLOW_NEW } from '../../entities/Gas.js';
 import { FirePatch } from '../../entities/Fire.js';
 import { WEAPONS, WEAPONS_BY_ID } from '../../weapons/index.js';
 import { captureCommand } from '../../net/protocol.js';
@@ -382,6 +382,21 @@ export const Combat = {
     if (owner && w.team !== owner.team) this._impact(w.x, w.centerY, dmg, 1);
   },
 
+  /**
+   * Бумеранг вернулся в руки бросившему (ProjectileMotion._boomerangStep):
+   * патрон назад его команде. Только у ходившего: зрителю патроны приносит
+   * снимок хода (ammo), запись хода — выкрик «Поймал!».
+   */
+  boomerangCaught(p) {
+    const owner = p.owner;
+    if (!owner) return;
+    this.fx.sound('select');
+    if (this.replaying) return;
+    const i = WEAPONS.indexOf(p.weapon);
+    if (i >= 0) this.turn.addAmmo(i, 1, owner.team);
+    this.fx.callout(owner.x, owner.y - 60, 'Поймал!', '#ffd166', 26);
+  },
+
   /** Свой снаряд, который откликается на тап в полёте, или null. */
   _tapProjectile() {
     if (this.replaying || this.isBotTurn() || !this.isLocalTeam(this.turn.currentTeam)) return null;
@@ -412,9 +427,11 @@ export const Combat = {
     else p.splitAt = msg.t;
   },
 
-  /** Облако ядовитого газа: живёт в сцене несколько ходов. */
+  /** Облако ядовитого газа: оседает и стекает в низину, живёт в сцене несколько ходов. */
   addGas(x, y, cfg, owner = null) {
-    this.gas.push(new GasCloud(this, Math.round(x), Math.round(y), cfg, owner));
+    const g = new GasCloud(this, Math.round(x), Math.round(y), cfg, owner);
+    g.settle(FLOW_NEW);
+    this.gas.push(g);
     this.fx.sound('thunk');
   },
 

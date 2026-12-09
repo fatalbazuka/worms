@@ -41,7 +41,8 @@ export const TOWER = [
     crateAmmo: 2,
     sound: 'toss',
     projectile: { radius: 6, windScale: 0.5, sticky: true, stickFuse: 3, trailStyle: 'goo' },
-    explosion: { radius: 42, damageRadius: 76, damage: 46, knockback: 320, shake: 0.007, fx: 'goo' },
+    // Урон 46 → 50 по замеру баланса: фитиль даёт цели время, взрыв должен быть весомее базуки
+    explosion: { radius: 42, damageRadius: 76, damage: 50, knockback: 320, shake: 0.007, fx: 'goo' },
     hint: 'липнет к стене или потолку, взрыв через 3 с',
   }),
 
@@ -62,7 +63,9 @@ export const TOWER = [
   }),
 
   // 16. Бумеранг: летит по прицелу, тормозит и возвращается. Бьёт каждого на
-  // пути туда и обратно — достаёт того, кто спрятался за углом. Стена его ловит.
+  // пути туда и обратно — обратно вдвое сильнее (backMul): целься за спину
+  // врагу, чтобы он попался на возврате. Вернулся в руки — патрон назад
+  // (combat.boomerangCaught); стена его ловит — пропал.
   new Weapon({
     id: 'boomerang',
     name: 'Бумеранг',
@@ -73,9 +76,11 @@ export const TOWER = [
     startAmmo: 0,
     crateAmmo: 2,
     sound: 'swing',
-    projectile: { radius: 6, windScale: 0.15, gravityScale: 0, boomerang: 900, hitDamage: 28, trailStyle: 'ribbon' },
+    projectile: {
+      radius: 6, windScale: 0.15, gravityScale: 0, boomerang: 900, hitDamage: 22, backMul: 2, hitRadius: 28, trailStyle: 'ribbon',
+    },
     explosion: { radius: 0, damageRadius: 0, damage: 0, knockback: 0, shake: 0 },
-    hint: 'бьёт каждого по пути туда и обратно',
+    hint: 'на обратном пути бьёт вдвое; поймал — патрон цел',
   }),
 
   // 17. Самонаводка: первые полсекунды летит по прицелу, потом сама

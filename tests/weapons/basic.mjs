@@ -26,7 +26,7 @@ for (const id of ['bazooka', 'grenade', 'cluster', 'mole', 'banana', 'holy', 'mo
       `снарядов в воздухе: ${start.flying}`);
     const r = await settle(1500);
     check('дробовик: наносит урон', r.damage > 0, `${r.damage} hp, ${r.boom}`);
-    check('дробовик: вплотную ложится вся дробь (3 × 8)', r.damage >= 20, `${r.damage} hp`);
+    check('дробовик: вплотную ложится вся дробь (3 × 11)', r.damage >= 28, `${r.damage} hp`);
   }
 }
 

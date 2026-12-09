@@ -37,7 +37,8 @@ export const EXTRA = [
   }),
 
   // 19. Бур: падает и прошивает до трёх перекрытий насквозь, взрывается ниже.
-  // Достать того, кто засел под потолком этажом ниже.
+  // Тап в полёте — рвётся сразу (tapBoom): сам выбираешь этаж. Этим он и не
+  // гиря (та всегда рвётся этажом ниже первого пола).
   new Weapon({
     id: 'drill',
     rarity: 'epic',
@@ -50,14 +51,15 @@ export const EXTRA = [
     startAmmo: 0,
     crateAmmo: 1,
     sound: 'toss',
-    projectile: { radius: 6, windScale: 0.1, gravityScale: 1.3, pierce: 44, pierceTimes: 3, trail: false },
+    projectile: { radius: 6, windScale: 0.1, gravityScale: 1.3, pierce: 44, pierceTimes: 3, tapBoom: true, trail: false },
     explosion: { radius: 40, damageRadius: 68, damage: 44, knockback: 260, shake: 0.008, fx: 'stone' },
-    hint: 'прошивает до трёх перекрытий насквозь',
+    hint: 'прошивает до трёх перекрытий; тапни — рванёт на этом этаже',
+    tapHint: 'тапни по экрану — бур взорвётся',
   }),
 
   // 20. Магнит: где лёг — или где застал тап, хоть в воздухе, — там
-  // полторы секунды стоит поле: тянет к себе всех бойцов вокруг (и своих) и
-  // мины, отрывая от земли, потом разряд — и пойманные падают. Над водой у
+  // полторы секунды стоит поле: тянет к себе чужих бойцов вокруг (своих — нет)
+  // и мины, отрывая от земли, потом разряд — и пойманные падают. Над водой у
   // берега — топит, под потолком — роняет с высоты (MagnetWeapon)
   new MagnetWeapon({
     id: 'magnet',
@@ -74,7 +76,7 @@ export const EXTRA = [
     projectile: { radius: 6, windScale: 0.6, tapBoom: true, armless: true },
     explosion: MAGNET_ZAP,
     fieldWeapon: MAGNET_FIELD,
-    hint: 'поле тянет всех рядом и роняет; тапни — зависнет в воздухе',
+    hint: 'поле тянет чужих (своих — нет) и роняет; тапни — зависнет в воздухе',
     tapHint: 'тапни по экрану — магнит зависнет и потянет',
   }),
 
@@ -97,7 +99,9 @@ export const EXTRA = [
     tapHint: 'тапни по экрану — овца взорвётся',
   }),
 
-  // 22. Лазер: луч с рикошетами, каждый отскок больнее (LaserWeapon)
+  // 22. Лазер: тонкую стенку (до 24 px) прожигает насквозь — одну за выстрел,
+  // от толстой — рикошет, каждый отскок больнее (LaserWeapon). Прожиг — ответ
+  // на замер: лучу почти никогда не хватало прямой видимости (6.5% попаданий)
   new LaserWeapon({
     id: 'laser',
     rarity: 'rare',
@@ -113,11 +117,15 @@ export const EXTRA = [
     sound: 'zap',
     bounces: 3,
     bounceBonus: 10,
+    burnThrough: 1,
+    burnDepth: 24,
     explosion: { radius: 8, damageRadius: 22, damage: 28, knockback: 150, shake: 0.003 },
-    hint: 'луч с рикошетами: каждый отскок больнее',
+    hint: 'прожигает тонкую стенку, от толстой — рикошет: каждый больнее',
   }),
 
-  // 23. Ядовитый газ: облако травит несколько ходов (GasWeapon)
+  // 23. Ядовитый газ: тяжёлое облако оседает и стекает в низину (яму, долину,
+  // к подножию), травит там три хода и стекает дальше (GasWeapon, entities/Gas.js).
+  // Урон 10 → 14 по замеру: в свой ход газ почти не бил
   new GasWeapon({
     id: 'gas',
     rarity: 'rare',
@@ -132,8 +140,8 @@ export const EXTRA = [
     sound: 'toss',
     projectile: { radius: 6, windScale: 0.8, trailStyle: 'toxic' },
     explosion: { radius: 8, damageRadius: 24, damage: 4, knockback: 40, shake: 0.002, fx: 'toxic' },
-    gas: { radius: 72, turns: 3, damage: 10 },
-    hint: 'облако травит всех внутри три хода',
+    gas: { radius: 72, turns: 3, damage: 14 },
+    hint: 'тяжёлый газ стекает в низину и травит там три хода',
   }),
 
   // 24. Не оружие, а действие хода: в партиях с тактикой есть всегда

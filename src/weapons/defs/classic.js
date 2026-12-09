@@ -69,12 +69,15 @@ export const CLASSIC = [
     iconKey: 'icon_cluster',
     startAmmo: 1,
     sound: 'toss',
-    projectile: { radius: 6, windScale: 0.8, trailStyle: 'dots' },
+    // Тап в полёте — раскрывается в воздухе (tapBoom: тот же сетевой тап, что у
+    // гранаты): бомблеты сыплются сверху на того, кто спрятался за бугром
+    projectile: { radius: 6, windScale: 0.8, tapBoom: true, trailStyle: 'dots' },
     explosion: { radius: 26, damageRadius: 46, damage: 22, knockback: 180, shake: 0.004 },
     clusterCount: 5,
     clusterSpeed: 250,
     bombletWeapon: BOMBLET,
-    hint: 'взрыв и пять бомблетов веером',
+    hint: 'взрыв и пять бомблетов; тапни — раскроется в воздухе',
+    tapHint: 'тапни по экрану — кассета раскроется',
   }),
 
   // 3
@@ -197,8 +200,9 @@ export const CLASSIC = [
     range: 700,
     pellets: 3,
     spread: 0.07,
-    // Одна дробина; попавшие в одного бойца складываются (InstantWeapon.fire)
-    explosion: { radius: 7, damageRadius: 26, damage: 8, knockback: 80, shake: 0.003 },
+    // Одна дробина; попавшие в одного бойца складываются (InstantWeapon.fire).
+    // Урон 8 → 11 по замеру баланса: 3 × 2 дробины давали меньше одной базуки
+    explosion: { radius: 7, damageRadius: 26, damage: 11, knockback: 80, shake: 0.003 },
     hint: 'дробь веером, два выстрела: вплотную бьёт втрое сильнее',
   }),
 

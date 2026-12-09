@@ -131,14 +131,36 @@ import { URL, check, browser, errors } from './env.mjs';
     const homing = { vx: Math.round(hp.vx), toward: hp.vx > 100 };
     hp.destroy();
     // Бумеранг: пролетает сквозь врага, возвращается и бьёт его второй раз
-    const hits = [];
+    // На обратном пути — вдвое больнее; вернулся в руки — патрон назад
+    const hits = [], dmgs = [];
     const orig = s.boomerangHit.bind(s);
-    s.boomerangHit = (t, dmg) => hits.push(t === foe ? 'foe' : 'other');
+    s.boomerangHit = (t, dmg, vx, vy, o, back) => { hits.push(t === foe ? 'foe' : 'other'); dmgs.push(`${back ? 'back' : 'out'}:${dmg}`); };
     foe.x = w.x + 120; foe.y = w.y - 140;
+    const bi = WEAPONS.indexOf(WEAPONS_BY_ID.boomerang);
+    const keepAmmo = s.turn.ammo[w.team][bi];
+    s.turn.ammo[w.team][bi] = 0;
+    // Бросивший — на той же высоте (кадры бойцов здесь не идут): ловит он на 24 px от себя
+    const wy0 = w.y;
+    w.y = foe.y;
     const br = new Projectile(s, w.x, foe.centerY, 700, 0, WEAPONS_BY_ID.boomerang, w);
     br.insideGround = false;
     step(br, 300);
+    w.y = wy0;
     s.boomerangHit = orig;
+    const boomer = { dmgs, caught: Boolean(br.caughtBack), ammo: s.turn.ammo[w.team][bi] };
+    s.turn.ammo[w.team][bi] = keepAmmo;
+    // Брошен в стену — не вернулся, патрона нет
+    const wallX = s.terrain.standSpots().find((q) => s.terrain.solidAt(q.x + 60, q.y - 10));
+    let lost = null;
+    if (wallX) {
+      s.turn.ammo[w.team][bi] = 0;
+      const bw = new Projectile(s, wallX.x, wallX.y - 10, 700, 0, WEAPONS_BY_ID.boomerang, w);
+      bw.insideGround = false;
+      step(bw, 300);
+      lost = { caught: Boolean(bw.caughtBack), ammo: s.turn.ammo[w.team][bi] };
+      s.turn.ammo[w.team][bi] = keepAmmo;
+    }
+    boomer.lost = lost;
     for (const o of benched) o.alive = true;
     // Магнитная мина: взведена — ползёт к врагу
     s.addMine(w.x + 60, w.y - 2, WEAPONS_BY_ID.mine, w, { magnetic: true });
@@ -169,7 +191,7 @@ import { URL, check, browser, errors } from './env.mjs';
       if (WEAPONS[c.index].rarity !== c.rarity) match = false;
     }
     s.turnRng = keepRng;
-    return { dynamite, split, kids: kids.length, maxB, bounced: !bp.alive, homing, hits, crawled, tally, match,
+    return { dynamite, split, kids: kids.length, maxB, bounced: !bp.alive, homing, hits, boomer, crawled, tally, match,
       odds: Object.keys(WEAPON_RARITY).join(',') };
   });
   check('динамит: лёг под ноги и ждёт фитиля, а не рвётся сразу в стрелке',
@@ -178,6 +200,9 @@ import { URL, check, browser, errors } from './env.mjs';
   check('попрыгунчик: отскакивает и рвётся сам', m.bounced && m.maxB >= 1, `отскоков ${m.maxB}`);
   check('самонаводка: доворачивает к врагу', m.homing.toward, JSON.stringify(m.homing));
   check('бумеранг: бьёт врага по пути туда и обратно', m.hits.filter((h) => h === 'foe').length === 2, m.hits.join(','));
+  check('бумеранг: на обратном пути вдвое больнее; вернулся в руки — патрон назад; о стену — пропал',
+    m.boomer.dmgs.join() === 'out:22,back:44' && m.boomer.caught && m.boomer.ammo === 1
+      && (!m.boomer.lost || (!m.boomer.lost.caught && m.boomer.lost.ammo === 0)), JSON.stringify(m.boomer));
   check('магнитная мина: ползёт к врагу', m.crawled > 5, `${m.crawled} px`);
   check('ящики: редкость по шансам, оружие той же редкости',
     m.match && m.tally.common > m.tally.rare && m.tally.rare > m.tally.epic && m.tally.legendary > 0, JSON.stringify(m.tally));
@@ -223,7 +248,7 @@ import { URL, check, browser, errors } from './env.mjs';
   });
   check('бур: проходит больше одного перекрытия и рвётся', nw.drill.pierced >= 2 && nw.drill.exploded, JSON.stringify(nw.drill));
   check('магнит: поле ловит врага на этаже и тянет к себе, разряд кусается слабо',
-    nw.magnet.field === 'magnetfield' && nw.magnet.caught && nw.magnet.closer > 25 && nw.magnet.gone && nw.magnet.hit <= 30,
+    nw.magnet.field === 'magnetfield' && nw.magnet.caught && nw.magnet.closer > 25 && nw.magnet.gone && nw.magnet.hit <= 40,
     JSON.stringify(nw.magnet));
   check('пчёлы: рой из шести, пчёлы доворачивают к врагу', nw.bees === 6 && nw.closer >= 4, JSON.stringify(nw));
   // Овца, лазер, газ — оружие со своей механикой
@@ -249,14 +274,19 @@ import { URL, check, browser, errors } from './env.mjs';
     // Лазер: в пол под углом — отскакивает; рикошет бьёт сильнее прямого
     const L = WEAPONS_BY_ID.laser;
     const down = L.trace(s, w.x, w.centerY - 20, 0.6, 0.8, w);
-    const laser = { bounces: down.bounces, segs: down.segs.length, max: L.bounces };
+    const laser = { bounces: down.bounces, cuts: down.cuts.length, segs: down.segs.length, max: L.bounces };
     // Газ: травит стоящего в облаке в конце хода, живёт 3 хода, едет в снимке
     for (const g of s.gas) g.destroy();
     s.gas = [];
     foe.guard = false;          // ходит вторым — начал окопавшимся (тактика)
     const hp0 = foe.health;
     s.addGas(foe.x, foe.centerY, WEAPONS_BY_ID.gas.gas, w);
+    // Газ тяжёлый: с края плиты стекает ниже — мишень ставим туда, где он осел
+    const gc = s.gas[0];
+    const fy0 = foe.y, fx0 = foe.x;
+    foe.x = gc.x; foe.y = gc.groundBelow(gc.x, gc.y) - 1;
     const t1 = s.tickHazards();
+    foe.x = fx0; foe.y = fy0;
     const lost = hp0 - foe.health;
     const snap = captureState(s);
     s.gas[0].destroy(); s.gas = [];
@@ -265,13 +295,15 @@ import { URL, check, browser, errors } from './env.mjs';
     applyState(s, restore);
     const back = s.gas.length === 1 && s.gas[0].turns === 2;
     s.tickHazards(); s.tickHazards();
-    const gas = { t1, lost, inSnap: snap.gas.length, back, after: s.gas.length };
+    const gas = { t1, lost, dmg: WEAPONS_BY_ID.gas.gas.damage, inSnap: snap.gas.length, back, after: s.gas.length };
     return { sheep, laser, gas };
   });
   check('овца: приземлилась и бежит по полу, тап — взрыв',
     mx.sheep.walking && mx.sheep.walked > 30 && mx.sheep.tapped && mx.sheep.gone, JSON.stringify(mx.sheep));
-  check('лазер: отражается от пола', mx.laser.bounces >= 1 && mx.laser.segs === mx.laser.bounces + 1, JSON.stringify(mx.laser));
+  // Тонкий пол лазер прожигает (одну стенку за выстрел), от следующего — отражается
+  check('лазер: отражается от пола (тонкий — прожигает)', mx.laser.bounces + mx.laser.cuts >= 1 && mx.laser.cuts <= 1
+    && mx.laser.segs === mx.laser.bounces + 1, JSON.stringify(mx.laser));
   check('газ: травит в облаке, едет в снимке, через три хода рассеивается',
-    mx.gas.t1 && mx.gas.lost === 10 && mx.gas.inSnap === 1 && mx.gas.back && mx.gas.after === 0, JSON.stringify(mx.gas));
+    mx.gas.t1 && mx.gas.lost === mx.gas.dmg && mx.gas.inSnap === 1 && mx.gas.back && mx.gas.after === 0, JSON.stringify(mx.gas));
   await tp.close();
 }

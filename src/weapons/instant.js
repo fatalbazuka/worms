@@ -5,11 +5,12 @@
  *   LaserWeapon   — луч с рикошетами от стен;
  *   BatWeapon     — размах перед собой, толчок без воронки (бита);
  *   UppercutWeapon — тот же размах, но снизу вверх: сосед летит в небо;
- *   PlungerWeapon — вантуз на верёвке: присосался к бойцу — дёрнул к себе;
+ *   PlungerWeapon — вантуз на верёвке: летит дугой (снаряд, не луч — не
+ *                   наследник InstantWeapon); присосался к бойцу — дёрнул к себе;
  *   SwapWeapon    — рокировка: стрелок и задетый лучом боец меняются местами;
  *   GuardWeapon   — «Окопаться»: не выстрел, а щит до своего хода.
  *
- * Все четыре — наследники InstantWeapon, и это важно: ai/Bot.js делит
+ * Все, кроме вантуза, — наследники InstantWeapon, и это важно: ai/Bot.js делит
  * оружие по instanceof, а TurnManager по instant держит ход открытым для
  * второго выстрела дробовика. fire() у всех возвращает пустой список —
  * ждать в воздухе нечего, сцена сразу переходит к разбору хода.
@@ -105,30 +106,38 @@ export class InstantWeapon extends Weapon {
 }
 
 /**
- * Лазер: луч без полёта и гравитации, отражается от стен.
+ * Лазер: луч без полёта и гравитации; тонкую стенку прожигает, от толстой
+ * отражается.
  *
- * Земля не прожигается — луч отскакивает от неё по нормали, до bounces
- * раз. Каждый рикошет добавляет урона (bounceBonus hp): прямой выстрел —
- * слабый, хитрый через две стены — самый больной. Бойца можно достать за
- * углом, а можно и себя самого — после первого отскока свой стрелок уже
- * не защищён. Всё считается по маске земли без случайности, поэтому у
- * зрителя и в повторе луч идёт так же.
+ * Первую стенку не толще burnDepth px луч прожигает насквозь (burnThrough
+ * раз за выстрел) и режет в ней тонкую щель (cuts → fire: круги r = 3
+ * целыми, в журнал хода) — бойца за перегородкой или под тонким полом
+ * башни можно достать напрямую. От толстой земли луч отскакивает по
+ * нормали, до bounces раз. Каждый рикошет добавляет урона (bounceBonus hp):
+ * прямой выстрел — слабый, хитрый через две стены — самый больной. Бойца
+ * можно достать за углом, а можно и себя самого — после первого отскока
+ * свой стрелок уже не защищён. Всё считается по маске земли без
+ * случайности, поэтому у зрителя и в повторе луч идёт так же (прожиг —
+ * после расчёта всего пути).
  */
 export class LaserWeapon extends InstantWeapon {
   constructor(cfg) {
     super(cfg);
     this.bounces = cfg.bounces ?? 3;
     this.bounceBonus = cfg.bounceBonus ?? 10;
+    this.burnThrough = cfg.burnThrough ?? 0;
+    this.burnDepth = cfg.burnDepth ?? 24;
   }
 
   /**
    * Путь луча (его же рисует прицел, ui/AimController). (dx, dy) — единичный.
-   * @returns {{segs:number[][], hit:object|null, end:{x,y},
+   * @returns {{segs:number[][], cuts:number[][], hit:object|null, end:{x,y},
    * wall:boolean, bounces:number}}
    */
   trace(scene, x, y, dx, dy, owner) {
     const t = scene.terrain;
     const segs = [];
+    const cuts = [];
     let left = this.range;
     let cx = x, cy = y, bounces = 0, hit = null, wall = false;
     while (left > 0) {
@@ -139,7 +148,21 @@ export class LaserWeapon extends InstantWeapon {
         if (nx < 0 || nx > t.width || ny > t.height || ny < -1500) { out = true; break; }
         hit = scene.worms.find((w) => w.alive && (w !== owner || bounces > 0) && w.containsPoint(nx, ny)) ?? null;
         if (hit) { hx = nx; hy = ny; break; }
-        if (t.solidAt(nx, ny)) { wall = true; break; }
+        if (t.solidAt(nx, ny)) {
+          // Тонкая стенка — насквозь: ищем выход на воздух не дальше burnDepth
+          if (cuts.length < this.burnThrough) {
+            let k = 2;
+            while (k <= this.burnDepth && t.solidAt(nx + dx * k, ny + dy * k)) k += 2;
+            if (k <= this.burnDepth && d + k <= left) {
+              cuts.push([nx, ny, nx + dx * k, ny + dy * k]);
+              d += k;
+              hx = cx + dx * d; hy = cy + dy * d;
+              continue;
+            }
+          }
+          wall = true;
+          break;
+        }
         hx = nx; hy = ny;
       }
       segs.push([cx, cy, hx, hy]);
@@ -155,12 +178,30 @@ export class LaserWeapon extends InstantWeapon {
       cx = hx; cy = hy;
     }
     const last = segs[segs.length - 1];
-    return { segs, hit, end: { x: last[2], y: last[3] }, wall, bounces };
+    return { segs, cuts, hit, end: { x: last[2], y: last[3] }, wall, bounces };
+  }
+
+  /**
+   * Щель прожига: круги r = 3 через 3 px от входа до выхода, центры целые;
+   * в журнал хода и историю — только у ходившего (как Projectile._carve).
+   */
+  burn(scene, [x0, y0, x1, y1]) {
+    const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 3));
+    for (let i = 0; i <= n; i++) {
+      const x = Math.round(x0 + ((x1 - x0) * i) / n), y = Math.round(y0 + ((y1 - y0) * i) / n);
+      scene.terrain.destroyCircle(x, y, 3);
+      if (scene.replaying) continue;
+      scene.explosionLog?.push({ x, y, r: 3 });
+      scene.explosionHistory?.push({ x, y, r: 3 });
+    }
+    scene.fx?.dust(Math.round(x1), Math.round(y1), 5);
   }
 
   fire(scene, x, y, vx, vy, owner) {
     const len = Math.hypot(vx, vy) || 1;
     const path = this.trace(scene, x, y, vx / len, vy / len, owner);
+    // Прожиг — после расчёта пути: щель не должна менять уже посчитанный луч
+    for (const c of path.cuts) this.burn(scene, c);
     path.segs.forEach(([x0, y0, x1, y1], i) => {
       // Луч держится дольше выстрела дробовика: рикошет надо успеть разглядеть
       scene.drawBeam(x0, y0, x1, y1, this.color, 900);
@@ -288,38 +329,44 @@ export class UppercutWeapon extends BatWeapon {
 }
 
 /**
- * Вантуз на верёвке: луч до первого бойца (или земли) на range px; задел
- * бойца — присосался и дёрнул его к стрелку, через голову и с обрыва.
- * Скорость рывка растёт с расстоянием (не больше pull), вверх — lift:
- * цель перелетает к стрелку, а не ползёт по земле. Земля цела.
- * trace — для прицела (ui/aimDraw: пунктир до цели, как у лазера).
+ * Вантуз на верёвке: не луч, а бросок — летит дугой (обычный снаряд,
+ * weapon.projectile: тяжесть ослаблена, ветра нет), так что достаёт через
+ * бугор и из-за укрытия, куда прямой наводкой не попасть. Присосался к
+ * бойцу (прямое попадание — projectile.hitWorm) — дёрнул его к стрелку
+ * дугой (вверх — lift, выше бугра, за которым цель пряталась) и с обрыва;
+ * в землю — чпок, и всё. Вбок — чтобы упасть сразу за стрелком (не
+ * быстрее pull): цель перелетает к стрелку, а не ползёт по земле. Земля цела. Не InstantWeapon: ход ждёт полёта, бот
+ * его не берёт (ai/levels.js kindOf → null).
  */
-export class PlungerWeapon extends InstantWeapon {
+export class PlungerWeapon extends Weapon {
   constructor(cfg) {
     super(cfg);
     this.pull = cfg.pull ?? 560;
     this.lift = cfg.lift ?? 300;
   }
 
-  trace(scene, x, y, dx, dy, owner) {
-    const h = this.beam(scene, x, y, dx, dy, owner);
-    return { segs: [[x, y, h.x, h.y]], hit: h.worm, end: { x: h.x, y: h.y }, wall: !h.worm, bounces: 0 };
-  }
-
-  fire(scene, x, y, vx, vy, owner) {
-    const len = Math.hypot(vx, vy) || 1;
-    const h = this.beam(scene, x, y, vx / len, vy / len, owner);
-    scene.drawBeam(x, y, h.x, h.y, this.color, 520);
-    scene.fx.sound('plop');
-    if (!h.worm) { scene.fx.dust(h.x, h.y, 4); return []; }
-    const w = h.worm;
+  onDetonate(scene, projectile, x, y) {
+    scene.fx?.sound('plop');
+    const w = projectile.hitWorm;
+    const owner = projectile.owner;
+    // Мимо, в стрелка или в монстра кампании (его не дёрнуть) — только чпок
+    if (!w || w === owner || !w.alive || w.down || typeof w.applyImpulse !== 'function') {
+      scene.fx?.dust(x, y, 4);
+      return null;
+    }
     const ox = owner ? owner.x : x;
     const side = Math.sign(ox - w.x) || -1;
-    const pull = side * Math.min(this.pull, 140 + Math.abs(ox - w.x) * 1.3);
+    // Дугой высотой lift²/2g — через бугор, за которым цель пряталась; вбок —
+    // так, чтобы упасть сразу за стрелком (не быстрее pull)
+    const air = (2 * this.lift) / CFG.GRAVITY;
+    const pull = side * Math.min(this.pull, (Math.abs(ox - w.x) + 40) / air);
+    if (owner) scene.drawBeam?.(owner.x, owner.centerY, w.x, w.centerY, this.color, 420);
     w.applyImpulse(pull, -this.lift);
     w.damage(this.explosion.damage, 'вантуз');
-    scene.fx.flare(w.x, w.centerY, 'plunger', 1);
-    return [];
+    // Сдёрнут вантузом и утонул — выбывание за стрелком
+    if (owner) scene.tagHit?.(w, owner);
+    scene.fx?.flare(w.x, w.centerY, 'plunger', 1);
+    return null;
   }
 }
 
