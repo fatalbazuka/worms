@@ -21,7 +21,8 @@ import {
  *     рокировка, трясучка) ботам не достаются. Из оружия COMPAT 5 бот
  *     знает перчик (полёт как у ракеты, огонь — в оценке), истукана
  *     (решатель авиаудара, первым касанием) и апперкот (решатель биты).
- *     Из COMPAT 8 — вампир: обычный полёт снаряда.
+ *     Из COMPAT 8 — вампир и снежный ком: обычный полёт снаряда; урон кома
+ *     в оценке берётся по полному взрыву (бот слегка переоценивает навес).
  */
 
 /**
@@ -54,7 +55,7 @@ export const BOT_LEVELS = {
     angleErr: 0.045, powerErr: 0.06, coarse: 11, refine: 1,
     weapons: ['bazooka', 'grenade', 'cluster', 'shotgun', 'bat', 'banana', 'sticky', 'mortar',
       'mine', 'dynamite', 'homing', 'boomerang', 'airstrike', 'weight', 'teleport',
-      'pepper', 'statue', 'uppercut', 'vampire'],
+      'pepper', 'statue', 'uppercut', 'vampire', 'snowroll'],
     selfRisk: 70, moves: true, sense: 0.75, pickNoise: 9,
   },
   sniper: {
@@ -62,7 +63,7 @@ export const BOT_LEVELS = {
     angleErr: 0.015, powerErr: 0.02, coarse: 15, refine: 2,
     weapons: ['bazooka', 'grenade', 'cluster', 'mole', 'shotgun', 'bat', 'banana', 'holy', 'sticky',
       'mortar', 'mine', 'dynamite', 'homing', 'boomerang', 'airstrike', 'weight', 'teleport',
-      'pepper', 'statue', 'uppercut', 'vampire'],
+      'pepper', 'statue', 'uppercut', 'vampire', 'snowroll'],
     selfRisk: 55, moves: true, sense: 1, pickNoise: 0,
   },
 };

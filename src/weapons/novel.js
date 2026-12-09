@@ -255,3 +255,52 @@ export class ChainWeapon extends InstantWeapon {
     return [];
   }
 }
+
+/**
+ * Снежный ком: летит как граната без отскока, а растёт в полёте: взрыв —
+ * от min (сразу у ствола) до explosion (после grow секунд полёта) по
+ * линейке. Навесом издалека — больно, в упор — щелчок. Рост виден:
+ * снаряд в полёте раздувается (SnowballProjectile).
+ */
+export class SnowballWeapon extends Weapon {
+  constructor(cfg) {
+    super(cfg);
+    this.grow = cfg.grow ?? 2.4;
+    this.min = Object.assign({ radius: 12, damageRadius: 34, damage: 10, knockback: 140 }, cfg.min);
+  }
+
+  /** Доля роста 0…1 по возрасту снаряда, с. */
+  growth(age) { return Math.max(0, Math.min(1, age / this.grow)); }
+
+  /** Взрыв кома возраста age: от min до explosion. Радиусы — целые. */
+  blastAt(age) {
+    const k = this.growth(age), a = this.min, b = this.explosion;
+    const mix = (u, v) => u + (v - u) * k;
+    return {
+      ...b,
+      radius: Math.round(mix(a.radius, b.radius)),
+      damageRadius: Math.round(mix(a.damageRadius, b.damageRadius)),
+      damage: Math.round(mix(a.damage, b.damage)),
+      knockback: Math.round(mix(a.knockback, b.knockback)),
+    };
+  }
+
+  fire(scene, x, y, vx, vy, owner) {
+    return [new SnowballProjectile(scene, x, y, vx, vy, this, owner)];
+  }
+
+  onDetonate(scene, projectile, x, y) {
+    scene.explode(x, y, this.blastAt(projectile.age), projectile.owner);
+    return null;
+  }
+}
+
+/** Снаряд кома: тот же полёт, картинка растёт с возрастом (только вид). */
+class SnowballProjectile extends Projectile {
+  update(dt) {
+    super.update(dt);
+    if (this.alive && this.view && this.baseScale) {
+      this.view.setScale(this.baseScale * (0.6 + 1.2 * this.weapon.growth(this.age)));
+    }
+  }
+}

@@ -13,7 +13,7 @@
  */
 import { Weapon } from '../base.js';
 import {
-  BeaconWeapon, IceWeapon, EarthWeapon, VampireWeapon, VoodooWeapon, ChainWeapon,
+  BeaconWeapon, IceWeapon, EarthWeapon, VampireWeapon, VoodooWeapon, ChainWeapon, SnowballWeapon,
 } from '../novel.js';
 import { NO_BLAST } from './subshots.js';
 
@@ -152,6 +152,26 @@ export const COMPAT8 = [
     decay: 0.7,
     explosion: { radius: 0, damageRadius: 0, damage: 22, knockback: 120, shake: 0.003 },
     hint: 'луч до бойца, дальше прыгает на ближайших — и на своих',
+  }),
+
+  // 39. Снежный ком: чем дольше летит, тем больше взрыв (SnowballWeapon)
+  new SnowballWeapon({
+    id: 'snowroll',
+    rarity: 'rare',
+    name: 'Снежный ком',
+    icon: '☃',
+    emojiIcon: '☃️',
+    iconKey: 'emoji_snowman',
+    shotKey: 'shot_snowball',
+    color: 0xeaf6ff,
+    startAmmo: 0,
+    crateAmmo: 2,
+    sound: 'toss',
+    grow: 2.4,
+    projectile: { radius: 7, windScale: 0.7, trailStyle: 'sparkle' },
+    min: { radius: 12, damageRadius: 34, damage: 10, knockback: 140 },
+    explosion: { radius: 42, damageRadius: 84, damage: 48, knockback: 360, shake: 0.008, fx: 'stone' },
+    hint: 'растёт в полёте: чем дольше летит, тем сильнее взрыв',
   }),
 
 ];

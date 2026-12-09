@@ -422,6 +422,41 @@ await fresh(4242);
   check('цепная молния: дальше прыжка не достаёт', !r.far || (r.far[0] > 0 && r.far[1] === 0), JSON.stringify(r.far));
 }
 
+// --- Снежный ком: растёт в полёте; издалека навесом больнее, чем в упор
+{
+  const r = await np.evaluate(async () => {
+    const nv = window.__nv;
+    const { W, CFG } = nv;
+    const out = {};
+    const w = W.snowroll;
+    out.scale = [w.blastAt(0).damage, w.blastAt(w.grow / 2).damage, w.blastAt(w.grow * 2).damage];
+    if (nv.place(90)) {
+      nv.fire('snowroll', ...nv.aimAt(900));
+      nv.settle();
+      out.close = 100 - nv.target.health;
+    }
+    if (nv.place(260)) {
+      const { shooter, target } = nv;
+      // Навес 70°: долго летит
+      const g = CFG.GRAVITY * (w.projectile.gravityScale ?? 1);
+      const dx = target.x - shooter.x - 8, a = 70 * Math.PI / 180;
+      const v = Math.sqrt(g * dx / Math.sin(2 * a));
+      const [p] = nv.fire('snowroll', Math.cos(a) * v, -Math.sin(a) * v);
+      nv.run(1);
+      let grew = 0;
+      const sc0 = p.view?.scaleX ?? 0;
+      nv.run(400, () => { if (p.alive && p.view) grew = Math.max(grew, p.view.scaleX / (sc0 || 1)); });
+      nv.settle();
+      out.lob = { dmg: 100 - target.health, age: Math.round(p.age * 10) / 10, grew: Math.round(grew * 100) / 100 };
+    }
+    return out;
+  });
+  check('снежный ком: взрыв растёт с временем полёта (10 → 48)',
+    r.scale?.[0] === 10 && r.scale[1] > r.scale[0] && r.scale[2] === 48, JSON.stringify(r.scale));
+  check('снежный ком: в упор — щелчок, навесом издалека — больно; ком в полёте раздувается',
+    r.close >= 0 && r.close <= 22 && r.lob?.dmg >= 20 && r.lob.dmg > r.close && r.lob.grew > 1.5, JSON.stringify(r));
+}
+
 // --- Маяк: стрелок погиб до удара — удар всё равно будет (последним: убивает бойца)
 {
   const r = await np.evaluate(async () => {

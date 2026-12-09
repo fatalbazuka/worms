@@ -1839,4 +1839,6 @@ export const EN = {
  "луч: у тебя и у задетого здоровье становится поровну": "beam: you and the fighter it hits split your health evenly",
  "Цепная молния": "Chain Lightning",
  "луч до бойца, дальше прыгает на ближайших — и на своих": "beam to a fighter, then it jumps to the nearest ones — teammates too",
+ "Снежный ком": "Snowball",
+ "растёт в полёте: чем дольше летит, тем сильнее взрыв": "grows in flight: the longer it flies, the bigger the blast",
 };
