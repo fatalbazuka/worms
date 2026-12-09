@@ -132,19 +132,27 @@ export const scoringMethods = {
    * бумеранг чаще всего проходит мимо.
    */
   scoreBoomerang(res, target, self, weapon) {
-    const dmg = weapon.projectile.hitDamage || 25;
+    const wp = weapon.projectile;
+    const dmg = wp.hitDamage || 25;
     const got = new Map();
     const struck = new Set();
     let selfPen = 0;
     for (const h of res.hits) {
       if (h.worm.team === self.team) { selfPen += this.level.selfRisk * 4; continue; }
-      const d = struck.has(h.worm) ? dmg / 3 : dmg;
+      // Обратный путь бьёт сильнее (backMul); второй удар по тому же — в треть цены:
+      // первый его отбросил, и обратно бумеранг может пройти мимо
+      const d0 = h.back ? dmg * (wp.backMul ?? 1) : dmg;
+      const d = struck.has(h.worm) ? d0 / 3 : d0;
       struck.add(h.worm);
       got.set(h.worm, (got.get(h.worm) ?? 0) + d);
     }
     let gain = 0;
     for (const [w, d] of got) gain += Math.min(d, w.health) + (d >= w.health ? SCORE.KILL : 0);
-    return SCORE.BASE - gain + selfPen + (gain ? 0 : 60);
+    // Никого не задел — бросок впустую: раньше оценка «промах» (110) делала
+    // бумеранг запасным выбором бота, и 99% его бросков были пустыми
+    if (!gain) return SCORE.OUT;
+    // Вернулся в руки — патрон цел: бросок почти даром
+    return SCORE.BASE - gain + selfPen - (res.caught ? this.ammoCost(weapon) : 0);
   },
 
   /**

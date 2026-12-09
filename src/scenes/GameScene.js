@@ -46,7 +46,7 @@
  *     showEmote, onDuelSent/onDuelUpdate/onDuelDiverge, setWind, aimAngle,
  *     charging/charge, remoteAim/remoteCharge, followTarget, battleStats;
  *   • сущности и оружие — explode, addMine, addGas, addFire, addSpring, addMonster, tagHit, _combo,
- *     boomerangHit, drawBeam, _countHit, onWormHurt, onWormDied, onWormDown,
+ *     boomerangHit, boomerangCaught, drawBeam, _countHit, onWormHurt, onWormDied, onWormDown,
  *     onMonsterDied, walkBudget, spendWalk, heldDirection, aimDirection,
  *     skinFor, cosmeticsFor, setGravityMul, myTeamIndex, turnRng; blastMul
  *     ставит Projectile.detonate, barrelsPending — Props;

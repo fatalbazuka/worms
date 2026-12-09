@@ -131,14 +131,36 @@ import { URL, check, browser, errors } from './env.mjs';
     const homing = { vx: Math.round(hp.vx), toward: hp.vx > 100 };
     hp.destroy();
     // Бумеранг: пролетает сквозь врага, возвращается и бьёт его второй раз
-    const hits = [];
+    // На обратном пути — вдвое больнее; вернулся в руки — патрон назад
+    const hits = [], dmgs = [];
     const orig = s.boomerangHit.bind(s);
-    s.boomerangHit = (t, dmg) => hits.push(t === foe ? 'foe' : 'other');
+    s.boomerangHit = (t, dmg, vx, vy, o, back) => { hits.push(t === foe ? 'foe' : 'other'); dmgs.push(`${back ? 'back' : 'out'}:${dmg}`); };
     foe.x = w.x + 120; foe.y = w.y - 140;
+    const bi = WEAPONS.indexOf(WEAPONS_BY_ID.boomerang);
+    const keepAmmo = s.turn.ammo[w.team][bi];
+    s.turn.ammo[w.team][bi] = 0;
+    // Бросивший — на той же высоте (кадры бойцов здесь не идут): ловит он на 24 px от себя
+    const wy0 = w.y;
+    w.y = foe.y;
     const br = new Projectile(s, w.x, foe.centerY, 700, 0, WEAPONS_BY_ID.boomerang, w);
     br.insideGround = false;
     step(br, 300);
+    w.y = wy0;
     s.boomerangHit = orig;
+    const boomer = { dmgs, caught: Boolean(br.caughtBack), ammo: s.turn.ammo[w.team][bi] };
+    s.turn.ammo[w.team][bi] = keepAmmo;
+    // Брошен в стену — не вернулся, патрона нет
+    const wallX = s.terrain.standSpots().find((q) => s.terrain.solidAt(q.x + 60, q.y - 10));
+    let lost = null;
+    if (wallX) {
+      s.turn.ammo[w.team][bi] = 0;
+      const bw = new Projectile(s, wallX.x, wallX.y - 10, 700, 0, WEAPONS_BY_ID.boomerang, w);
+      bw.insideGround = false;
+      step(bw, 300);
+      lost = { caught: Boolean(bw.caughtBack), ammo: s.turn.ammo[w.team][bi] };
+      s.turn.ammo[w.team][bi] = keepAmmo;
+    }
+    boomer.lost = lost;
     for (const o of benched) o.alive = true;
     // Магнитная мина: взведена — ползёт к врагу
     s.addMine(w.x + 60, w.y - 2, WEAPONS_BY_ID.mine, w, { magnetic: true });
@@ -169,7 +191,7 @@ import { URL, check, browser, errors } from './env.mjs';
       if (WEAPONS[c.index].rarity !== c.rarity) match = false;
     }
     s.turnRng = keepRng;
-    return { dynamite, split, kids: kids.length, maxB, bounced: !bp.alive, homing, hits, crawled, tally, match,
+    return { dynamite, split, kids: kids.length, maxB, bounced: !bp.alive, homing, hits, boomer, crawled, tally, match,
       odds: Object.keys(WEAPON_RARITY).join(',') };
   });
   check('динамит: лёг под ноги и ждёт фитиля, а не рвётся сразу в стрелке',
@@ -178,6 +200,9 @@ import { URL, check, browser, errors } from './env.mjs';
   check('попрыгунчик: отскакивает и рвётся сам', m.bounced && m.maxB >= 1, `отскоков ${m.maxB}`);
   check('самонаводка: доворачивает к врагу', m.homing.toward, JSON.stringify(m.homing));
   check('бумеранг: бьёт врага по пути туда и обратно', m.hits.filter((h) => h === 'foe').length === 2, m.hits.join(','));
+  check('бумеранг: на обратном пути вдвое больнее; вернулся в руки — патрон назад; о стену — пропал',
+    m.boomer.dmgs.join() === 'out:22,back:44' && m.boomer.caught && m.boomer.ammo === 1
+      && (!m.boomer.lost || (!m.boomer.lost.caught && m.boomer.lost.ammo === 0)), JSON.stringify(m.boomer));
   check('магнитная мина: ползёт к врагу', m.crawled > 5, `${m.crawled} px`);
   check('ящики: редкость по шансам, оружие той же редкости',
     m.match && m.tally.common > m.tally.rare && m.tally.rare > m.tally.epic && m.tally.legendary > 0, JSON.stringify(m.tally));
