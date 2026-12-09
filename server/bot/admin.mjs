@@ -130,6 +130,9 @@ export function createAdminCommands({ db, players, tournaments, analytics, admin
     async '/metrics'({ chat }) {
       return send(chat, analytics ? analytics.report() : 'Статистика не подключена.');
     },
+    async '/growth'({ chat }) {
+      return send(chat, analytics ? analytics.growthReport() : 'Статистика не подключена.');
+    },
     async '/season'({ chat, args }) {
       // Сезон рейтинга: сводка; end — закрыть (то же, что /finish season)
       const ss = seasons();

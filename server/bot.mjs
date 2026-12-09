@@ -405,6 +405,7 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
           { command: 'settle', description: 'Решить спорный матч' },
           { command: 'stars', description: 'Звёзды' },
           { command: 'metrics', description: 'Статистика игры' },
+          { command: 'growth', description: 'Рост: источники, когорты, дуэли' },
           { command: 'boot', description: 'Запуски: где застревают' },
           { command: 'errors', description: 'Ошибки и жалобы' },
           { command: 'season', description: 'Сезон: сводка' }],

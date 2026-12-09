@@ -164,7 +164,8 @@ export function createShop({ db, now = () => Date.now() }) {
     // ссылка в комнату башни или «Лобби» — тому, кто звал (auth.mjs, bot/rooms.mjs)
     // ref_<Telegram ID> — так ссылку строит выкаченный клиент; ref_<публичный
     // id> (players.publicId) — без Telegram ID в ссылке
-    const m = /^ref_(\d{1,15}|p[0-9a-f]{16})$/.exec(String(startParam ?? ''));
+    // st_ — та же ссылка друга, но со сторис (platform/story.js): для учёта источника
+    const m = /^(?:ref|st)_(\d{1,15}|p[0-9a-f]{16})$/.exec(String(startParam ?? ''));
     if (!m && !duelHost) return null;
     const host = m ? (/^\d/.test(m[1]) ? players.byId(`tg${m[1]}`) : players.resolve(m[1])) : players.byId(duelHost);
     if (!host || host.id === newcomer.id) return null;

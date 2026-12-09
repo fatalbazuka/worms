@@ -89,6 +89,7 @@ export function createAdmin({ db, players, analytics, tournaments, shop, saves, 
       ...analytics.stats(14),
       totals: { players: t.players, banned: t.banned ?? 0, fresh7: t.fresh7 ?? 0 },
       stars: q.stars.get(week),
+      growth: analytics.growth(),
     };
   }
 

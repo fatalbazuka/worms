@@ -175,4 +175,22 @@ import { check, BOT, ADMIN, clock, setClock, db, app, call, hook, calls, login }
   check('новичок по ссылке в «Лобби»: коробка ему и создателю; неизвестное лобби — без подарка',
     boxesOf(app.players.resolve(party).id) === 1 && boxesOf('tg51') === hostNow + 1 && boxesOf(app.players.resolve(stray).id) === 0);
   check('обычный вход без ссылки подарка не даёт', (await call('GET', '/api/shop', null, guest.token)).data.owned.boxes === 0);
+
+  // Источник прихода: первый start_param при первом открытии игры, категорией
+  const src = (id) => app.players.byId(id)?.source;
+  const cat = await viaLink(60, 'src_TgCatalog');
+  const story = await viaLink(61, 'st_51');
+  await viaLink(60, 'ref_51');                             // второй вход по другой ссылке источник не меняет
+  check('источник прихода: метка, ссылка друга, сторис, комната, лобби, без метки; второй вход не переписывает',
+    src(app.players.resolve(cat).id) === 'src_tgcatalog' && src('tg53') === 'ref' && src(app.players.resolve(story).id) === 'story'
+      && src(app.players.resolve(tower).id) === 'room' && src(app.players.resolve(party).id) === 'party' && src('tg52') === 'organic'
+      && boxesOf(app.players.resolve(story).id) === 1,
+    JSON.stringify([src(app.players.resolve(cat).id), src('tg53'), src(app.players.resolve(story).id), src('tg52')]));
+  await hook({ message: { from: { id: ADMIN }, chat: { id: ADMIN, type: 'private' }, text: '/growth' } });
+  const growth = calls('sendMessage').at(-1)?.params.text ?? '';
+  const g = app.analytics.growth({ fresh: true });
+  check('/growth и сводка админки: новички по источникам за 7 и 30 дней',
+    /Новички за 7 дней/.test(growth) && /метка tgcatalog: 1/.test(growth) && /сторис: 1/.test(growth)
+      && g.sources.d30.some((r) => r.source === 'src_tgcatalog' && r.n === 1 && r.d1.all === 0),
+    growth.split('\n').slice(0, 8).join(' | '));
 }

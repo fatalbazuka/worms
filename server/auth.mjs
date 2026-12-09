@@ -24,6 +24,7 @@
 import { newToken, tokenHash, verifyPassword, hashPassword, checkEmail, checkPassword, cleanName } from './lib/accounts.js';
 import { verifyInitData, verifyLoginWidget } from './lib/telegram.js';
 import { HttpError } from './http.mjs';
+import { sourceOf } from './analytics.mjs';
 
 const SEEN_EVERY = 3600_000;
 
@@ -115,6 +116,8 @@ export function createAuth({ db, players, shop, duels, botToken = '', notify = a
       const rh = dc ? null : roomHost(v.startParam);
       const linkHost = dh && !dh.p2 ? dh.p1 : rh ? `tg${Number(rh)}` : null;
       const host = shop.referral(p, v.startParam, players, linkHost);
+      // Откуда пришёл — для админки (новички по источникам): первый вход в игру
+      players.setSource(p.id, sourceOf(v.startParam, { groupDuel: Boolean(dh?.chat_id), chatType: v.chatType }));
       if (host) {
         notify(host, (en) => (en
           ? `🎁 ${p.name} joined the game with your invite — you both get a skin box! Open the game, the box is there.`
@@ -133,6 +136,7 @@ export function createAuth({ db, players, shop, duels, botToken = '', notify = a
     if (name.length < 2) throw new HttpError(400, 'имя — хотя бы 2 буквы');
     if (players.byEmail(body.email)) throw new HttpError(409, 'эта почта уже зарегистрирована — войди');
     const p = players.createEmail(body.email, name, hashPassword(String(body.password)));
+    players.setSource(p.id, 'site');
     return signIn(p);
   }
 

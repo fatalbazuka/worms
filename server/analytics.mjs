@@ -16,6 +16,17 @@
  * полночь. Не чаще раза в день, только с серией и только тем, кто не
  * отписался (/mute) и не заблокировал бота (blocked_at). Что ещё бот пишет сам — перечень в шапке server/bot.mjs.
  *
+ * Рост (growth, команда /growth и вкладка «Сводка» админки) — только люди
+ * (player.sim is null), «новичок» — по app_at (впервые открыл игру):
+ *   источники — player.source (sourceOf: первый start_param, миграция 40;
+ *     пришедшие раньше — «не записан»), новичков за 7/30 дней и сколько из
+ *     них зашли на 1-й и 7-й день после дня прихода.
+ * «Зашёл в день X» — есть любое событие (event) игрока в этот день; event
+ * не чистится, поэтому возврат честен на всю глубину таблицы. День в
+ * знаменателе — только прошедший целиком (сегодняшние не считаются).
+ * Ответ кэшируется на CACHE_MS: админка и бот не пересчитывают его на
+ * каждое обновление страницы.
+ *
  * День — строка YYYY-MM-DD в поясе бота: «сегодня» у сервера и в отчёте
  * одно и то же для всех игроков. Отсюда же hourOf() и isDaytime() — «день»
  * для сообщений бота (DAY_FROM–DAY_TO); расчёт пояса — server/lib/tz.js.
@@ -30,7 +41,43 @@ export const REMIND_HOUR = 19;
  */
 export const DAY_FROM = 9;
 export const DAY_TO = 23;
-const EVENTS_PER_DAY = 300;           // больше от одного игрока за сутки не пишем
+const EVENTS_PER_DAY = 300;
+/** Сколько живёт посчитанный рост (growth) — минута. */
+export const CACHE_MS = 60_000;
+
+/**
+ * Категория источника прихода по start_param первого входа в игру:
+ *   ref_… — ссылка друга · st_… — она же из сторис · duel_КОД — вызов на
+ *   дуэль (group, если вызов из группы) · dl_…, gr_… — карточки в группе ·
+ *   party_… — «Лобби» · код комнаты (4–10 букв и цифр) — комната башни ·
+ *   src_<метка> — каталоги и посты (метка латиницей, цифрами, _ и -; игра её
+ *   не разбирает — ссылка просто открывает игру) · без параметра — organic
+ *   (или group, если Telegram сказал, что открыли из группы) · иначе other.
+ */
+export function sourceOf(startParam, { groupDuel = false, chatType = null } = {}) {
+  const s = String(startParam ?? '');
+  const src = /^src_([A-Za-z0-9_-]{1,40})$/.exec(s);
+  if (src) return `src_${src[1].toLowerCase()}`;
+  if (/^ref_/.test(s)) return 'ref';
+  if (/^st_/.test(s)) return 'story';
+  if (/^duel_/i.test(s)) return groupDuel ? 'group' : 'duel';
+  if (/^(dl|gr)_/.test(s)) return 'group';
+  if (/^party_/i.test(s)) return 'party';
+  if (/^[A-Z0-9]{4,10}$/i.test(s)) return 'room';
+  if (s) return 'other';
+  return chatType === 'group' || chatType === 'supergroup' ? 'group' : 'organic';
+}
+
+/** Подпись источника для отчёта. */
+export function sourceLabel(source) {
+  const names = {
+    ref: 'ссылка друга', story: 'сторис', duel: 'вызов на дуэль', group: 'группа', party: 'лобби',
+    room: 'комната башни', organic: 'без метки', site: 'сайт', other: 'другое',
+  };
+  if (!source) return 'не записан';
+  if (source.startsWith('src_')) return `метка ${source.slice(4)}`;
+  return names[source] ?? source;
+}           // больше от одного игрока за сутки не пишем
 const MODES = new Set(['quick', 'campaign', 'ascent', 'daily', 'challenge', 'online', 'duel', 'fallback', 'hotseat']);
 
 /** Шаги воронки и их подписи в отчёте — по порядку, как их проходит новичок. */
@@ -70,6 +117,9 @@ export function createAnalytics({ db, now = () => Date.now(), tz = 'Europe/Mosco
     // События у них не раньше дня прихода — граница по day ($fromDay) не
     // меняет ответ, но пускает запрос по индексу, а не по всей таблице event
     // (раньше — 15 обходов, по запросу на шаг: секунда на каждом /metrics)
+    // Люди, впервые открывшие игру в [from, to) — по индексу player_app_at (миграция 40)
+    humansIn: db.prepare('select id, app_at, source from player where app_at >= ? and app_at < ? and sim is null'),
+    sourceSince: db.prepare('select min(app_at) as t from player where source is not null and sim is null'),
     stepsOf: db.prepare(`select json_extract(props, '$.step') as step, count(distinct player_id) as n from event
                          where day >= $fromDay and name = 'step'
                            and player_id in (select id from player where created_at >= $from and created_at < $to)
@@ -94,6 +144,76 @@ export function createAnalytics({ db, now = () => Date.now(), tz = 'Europe/Mosco
   /** Сколько новичков (пришли в [from, to), не раньше дня fromDay) дошли до каждого шага: { шаг: n }. */
   function stepsOf(fromDay, from, to) {
     return Object.fromEntries(q.stepsOf.all({ fromDay, from, to }).map((r) => [r.step, r.n]));
+  }
+
+  /** Кэш на CACHE_MS: key → {at, value}. */
+  const cache = new Map();
+  function cached(key, fn, fresh = false) {
+    const c = cache.get(key);
+    if (!fresh && c && now() - c.at < CACHE_MS && now() >= c.at) return c.value;
+    const value = fn();
+    cache.set(key, { at: now(), value });
+    return value;
+  }
+
+  /**
+   * Вернулся ли новичок на n-й день после дня прихода: {back, all} по тем,
+   * у кого этот день уже прошёл целиком (до сегодня).
+   */
+  function backAfter(rows, n, today) {
+    let all = 0, back = 0;
+    for (const r of rows) {
+      const d = shiftDay(dayOf(r.app_at), n);
+      if (d >= today) continue;
+      all++;
+      if (q.seenOn.get(r.id, d)) back++;
+    }
+    return { back, all };
+  }
+
+  /** Новички за days дней по источникам: [{source, label, n, d1, d7}], крупные сверху. */
+  function sourcesFor(days, today) {
+    const rows = q.humansIn.all(dayStart(shiftDay(today, -(days - 1))), dayStart(shiftDay(today, 1)));
+    const by = new Map();
+    for (const r of rows) {
+      const k = r.source ?? null;
+      if (!by.has(k)) by.set(k, []);
+      by.get(k).push(r);
+    }
+    return [...by.entries()]
+      .map(([source, list]) => ({ source, label: sourceLabel(source), n: list.length,
+        d1: backAfter(list, 1, today), d7: backAfter(list, 7, today) }))
+      .sort((a, b) => b.n - a.n);
+  }
+
+  /** Рост для админки (см. шапку): источники новичков. Кэш на CACHE_MS; fresh — посчитать заново. */
+  function growth({ fresh = false } = {}) {
+    return cached('growth', () => {
+      const today = dayOf();
+      const t = q.sourceSince.get().t;
+      return {
+        today,
+        sourcesSince: t ? dayOf(t) : null,
+        sources: { d7: sourcesFor(7, today), d30: sourcesFor(30, today) },
+      };
+    }, fresh);
+  }
+
+  /** Рост текстом — команда /growth. */
+  function growthReport(opts) {
+    const g = growth(opts);
+    const pct = (x) => (x.all ? `${Math.round((x.back / x.all) * 100)}%` : '—');
+    const lines = ['📈 Рост (только люди)', ''];
+    for (const [key, title] of [['d7', 'Новички за 7 дней'], ['d30', 'Новички за 30 дней']]) {
+      const list = g.sources[key];
+      const total = list.reduce((a, s) => a + s.n, 0);
+      lines.push(`${title}: ${total}`);
+      for (const s of list) lines.push(`  ${s.label}: ${s.n} · D1 ${pct(s.d1)} · D7 ${pct(s.d7)}`);
+      if (!list.length) lines.push('  пока никого');
+    }
+    lines.push(g.sourcesSince ? `Источник пишется с ${g.sourcesSince}; раньше — «не записан».`
+      : 'Источник ещё ни у кого не записан.');
+    return lines.join('\n');
   }
 
   /** Почистить то, что прислал клиент: только известные поля и типы. */
@@ -231,5 +351,5 @@ export function createAnalytics({ db, now = () => Date.now(), tz = 'Europe/Mosco
     };
   }
 
-  return { record, report, stats, remindDue, markReminded, setRemind, dayOf, hourOf, isDaytime };
+  return { record, report, stats, growth, growthReport, remindDue, markReminded, setRemind, dayOf, hourOf, isDaytime };
 }
