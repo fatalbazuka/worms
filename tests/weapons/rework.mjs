@@ -93,11 +93,34 @@ const r = await np.evaluate(async () => {
       s.gas = [];
     }
   }
+  // Магнит: поле между своим и чужим — чужого тянет и роняет, своего не трогает и не ранит
+  {
+    const b = flat(240);
+    if (b && mate) {
+      bench([shooter, target, mate]);
+      stand(shooter, b.x);
+      stand(mate, b.x + 80);
+      stand(target, b.x + 200);
+      const m0 = { x: mate.x, y: mate.y }, t0 = { x: target.x, y: target.y };
+      const field = WEAPONS_BY_ID.magnet.onDetonate(s, { owner: shooter }, b.x + 140, b.y - 50)[0];
+      s.projectiles.push(field);
+      let lifted = 0;
+      for (let i = 0; i < 300 && (field.alive || !target.settled); i++) { frame(); lifted = Math.max(lifted, t0.y - target.y); }
+      settle();
+      out.magnet = { foeCaught: field.caught?.has(target) ?? false, mateCaught: field.caught?.has(mate) ?? false,
+        lifted: Math.round(lifted), foeHit: 100 - target.health, mateHit: 100 - mate.health,
+        mateMoved: Math.round(Math.hypot(mate.x - m0.x, mate.y - m0.y)) };
+    }
+  }
+
   s.scene.resume();
   return out;
 });
 
 check('газ: тяжёлое облако стекает со склона в яму и травит стоящего в ней; из ямы не уходит',
   r.gas && Math.abs(r.gas.x - r.gas.pit) <= 24 && r.gas.inside && r.gas.lost === r.gas.dmg && r.gas.stays, JSON.stringify(r.gas));
+check('магнит: поле ловит и роняет чужого, своего рядом не тянет и не ранит',
+  r.magnet && r.magnet.foeCaught && !r.magnet.mateCaught && r.magnet.lifted > 20 && r.magnet.foeHit > 0
+    && r.magnet.mateHit === 0 && r.magnet.mateMoved < 4, JSON.stringify(r.magnet));
 
 await np.close();

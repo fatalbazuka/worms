@@ -248,7 +248,7 @@ import { URL, check, browser, errors } from './env.mjs';
   });
   check('бур: проходит больше одного перекрытия и рвётся', nw.drill.pierced >= 2 && nw.drill.exploded, JSON.stringify(nw.drill));
   check('магнит: поле ловит врага на этаже и тянет к себе, разряд кусается слабо',
-    nw.magnet.field === 'magnetfield' && nw.magnet.caught && nw.magnet.closer > 25 && nw.magnet.gone && nw.magnet.hit <= 30,
+    nw.magnet.field === 'magnetfield' && nw.magnet.caught && nw.magnet.closer > 25 && nw.magnet.gone && nw.magnet.hit <= 40,
     JSON.stringify(nw.magnet));
   check('пчёлы: рой из шести, пчёлы доворачивают к врагу', nw.bees === 6 && nw.closer >= 4, JSON.stringify(nw));
   // Овца, лазер, газ — оружие со своей механикой

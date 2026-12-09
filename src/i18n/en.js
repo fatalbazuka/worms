@@ -1730,7 +1730,7 @@ export const EN = {
  "трясёт всю карту: все, кроме тебя, подскакивают и съезжают": "shakes the whole map: everyone but you hops and slides",
  "каменный идол с неба: проваливается и бьёт трижды": "a stone idol from the sky: crashes through and hits three times",
  "удар снизу: сосед в упор взлетает в небо": "a hit from below: the fighter next to you flies sky-high",
- "поле тянет всех рядом и роняет; тапни — зависнет в воздухе": "its field pulls everyone near and drops them; tap — it hangs in the air",
+ "поле тянет чужих (своих — нет) и роняет; тапни — зависнет в воздухе": "its field pulls enemies (not your team) and drops them; tap — it hangs in the air",
  "тапни по экрану — магнит зависнет и потянет": "tap the screen — the magnet hangs and pulls",
  "бежит сама; тапни — взорвётся": "runs on its own; tap — it blows up",
  "луч с рикошетами: каждый отскок больнее": "a ricocheting beam: every bounce hurts more",

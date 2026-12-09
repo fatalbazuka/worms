@@ -57,8 +57,9 @@ export const ProjectileMotion = {
 
   /**
    * Поле магнита (снаряд MAGNET_FIELD — его ставит MagnetWeapon.onDetonate):
-   * стоит на месте и тянет к себе. Каждый боец в радиусе — свой и чужой —
-   * отрывается от земли, стены и троса и плывёт к точке чуть выше магнита
+   * стоит на месте и тянет к себе. Каждый чужой боец в радиусе (команду
+   * стрелка поле не трогает, разряд её не ранит — spareOwn) отрывается от
+   * земли, стены и троса и плывёт к точке чуть выше магнита
    * (lift) со скоростью не больше speed, ближе — медленнее (stiff); тяжесть
    * поле гасит, скорость доводится к нужной с «хваткой» grip, 1/с. Окопался
    * — тянет втрое слабее. Мины в радиусе ползут к магниту сквозь воздух
@@ -79,8 +80,11 @@ export const ProjectileMotion = {
     const R = f.radius;
     const cy = this.y - f.lift;
     const a = 1 - Math.exp(-f.grip * dt);
+    const team = this.owner?.team;
     for (const w of s.worms) {
       if (!w.alive || w.down) continue;
+      // Своих не тянет: «магнит на свалку» не должен ронять своих же
+      if (team != null && w.team === team) continue;
       if (!this.caught.has(w)) {
         // Ловит в радиусе вокруг самого магнита; пойманного уже не отпускает
         if (Math.hypot(this.x - w.x, this.y - w.centerY) > R) continue;

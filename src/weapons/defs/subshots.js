@@ -64,8 +64,10 @@ export const BEE = new Weapon({
 /**
  * Разряд магнита: взрыв без воронки, когда поле гаснет. Общий объект у
  * магнита и его поля — по нему _noteHit и tools/sim узнают, чей удар.
+ * Своих не ранит (spareOwn): поле их и не тянет. Урон 28 → 34 по замеру
+ * баланса (в среднем 8 урона за бросок).
  */
-export const MAGNET_ZAP = { radius: 0, damageRadius: 85, damage: 28, knockback: 0, pull: true, shake: 0.007 };
+export const MAGNET_ZAP = { radius: 0, damageRadius: 85, damage: 34, knockback: 0, pull: true, spareOwn: true, shake: 0.007 };
 
 /**
  * Поле магнита: ставит MagnetWeapon.onDetonate там, где магнит лёг (или
