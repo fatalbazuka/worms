@@ -13,7 +13,7 @@
  */
 import { Weapon } from '../base.js';
 import {
-  BeaconWeapon, IceWeapon, EarthWeapon,
+  BeaconWeapon, IceWeapon, EarthWeapon, VampireWeapon,
 } from '../novel.js';
 
 /**
@@ -94,6 +94,24 @@ export const COMPAT8 = [
     explosion: NO_BLAST,
     hint: 'насыпает круг земли; тапни в полёте — застынет в воздухе',
     tapHint: 'тапни по экрану — ком застынет здесь',
+  }),
+
+  // 36. Вампир: взрыв лечит стрелка на половину урона по врагам (VampireWeapon)
+  new VampireWeapon({
+    id: 'vampire',
+    rarity: 'rare',
+    name: 'Вампир',
+    icon: '🧛',
+    emojiIcon: '🧛',
+    iconKey: 'emoji_vampire',
+    shotKey: 'emoji_vampire',
+    color: 0xc0103a,
+    startAmmo: 0,
+    crateAmmo: 2,
+    drain: 0.5,
+    projectile: { radius: 6, windScale: 0.8, trailStyle: 'goo' },
+    explosion: { radius: 30, damageRadius: 62, damage: 32, knockback: 240, shake: 0.006, fx: 'goo' },
+    hint: 'взрыв лечит тебя на половину урона по врагам',
   }),
 
 ];

@@ -127,3 +127,30 @@ export class EarthWeapon extends Weapon {
     return null;
   }
 }
+
+/**
+ * Вампир: обычный взрыв, но стрелок пьёт: лечится на drain (доля) от
+ * здоровья, снятого этим взрывом у чужих команд (свои не в счёт). Погибший
+ * стрелок не пьёт. Лечение не выше CFG.MAX_HEALTH (Worm.heal).
+ */
+export class VampireWeapon extends Weapon {
+  constructor(cfg) {
+    super(cfg);
+    this.drain = cfg.drain ?? 0.5;
+  }
+
+  onDetonate(scene, projectile, x, y) {
+    const owner = projectile.owner;
+    const foes = scene.worms.filter((w) => live(w) && owner && w.team !== owner.team);
+    const before = foes.map((w) => w.health);
+    scene.explode(x, y, this.explosion, owner);
+    const lost = foes.reduce((a, w, i) => a + Math.max(0, before[i] - (w.alive ? w.health : 0)), 0);
+    const gain = Math.round(lost * this.drain);
+    if (gain > 0 && live(owner)) {
+      owner.heal(gain);
+      scene.fx?.flare(owner.x, owner.centerY, 'leech', 1);
+      scene.fx?.pickup?.(owner.x, owner.centerY - 24, `+${gain}`, '#ff6a8a');
+    }
+    return null;
+  }
+}

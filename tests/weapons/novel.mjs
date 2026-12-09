@@ -142,6 +142,30 @@ await fresh(777);
       && r.kinds.every((k) => !k.startsWith('ERR')), JSON.stringify(r));
 }
 
+// --- Бот-снайпер с одними новыми стволами в запасе: решает без ошибок,
+// выбирает вампира или снежный ком (остальные новые ему не выданы уровнем)
+{
+  const r = await np.evaluate(async () => {
+    const { s } = window.__nv;
+    const { WEAPONS } = await import('/src/weapons/index.js');
+    const { Bot } = await import('/src/ai/Bot.js');
+    const ids = ['beacon', 'icicle', 'dirtball', 'vampire', 'voodoo', 'chain', 'snowroll', 'ghost'];
+    const orig = s.turn.ammoOf;
+    s.turn.ammoOf = (i) => (ids.includes(WEAPONS[i]?.id) ? 1 : 0);
+    try {
+      const bot = new Bot(s, 'sniper');
+      const d = bot.decide(s.turn.activeWorm);
+      return { ok: true, w: d && 'weapon' in d ? WEAPONS[d.weapon]?.id : null };
+    } catch (e) {
+      return { ok: false, err: String(e?.stack ?? e) };
+    } finally {
+      s.turn.ammoOf = orig;
+    }
+  });
+  check('бот с новыми стволами решает без ошибок (вампир или снежный ком)',
+    r.ok && (r.w === null || ['vampire', 'snowroll'].includes(r.w)), JSON.stringify(r));
+}
+
 // --- Маяк: метка на земле, удар — в конце СЛЕДУЮЩЕГО хода; ушёл — цел; метка в снимке
 {
   const r = await np.evaluate(async () => {
@@ -296,6 +320,37 @@ await fresh(777);
   check('ком земли: тап в полёте — земля в воздухе', r.tap?.air && r.tap.solidNow && !r.tap.alive, JSON.stringify(r.tap));
   check('ком земли: насыпь из снимка и из записи хода; край карты — без ошибок',
     r.snap?.gone && r.snap.back && r.track && r.edge, JSON.stringify(r));
+}
+
+// --- Вампир: лечит на половину урона по врагам; по своим — не лечит
+{
+  const r = await np.evaluate(async () => {
+    const nv = window.__nv;
+    const { s, W } = nv;
+    const out = {};
+    if (!nv.place(160)) return { stand: false, why: nv.why };
+    const { shooter, target } = nv;
+    shooter.health = 40;
+    nv.fire('vampire', ...nv.aimAt(700));
+    nv.settle();
+    out.hit = { dmg: 100 - target.health, healed: shooter.health - 40 };
+    // Взрыв у своего — никого чужого не задел, лечения нет
+    const mate = s.worms.find((w) => w.alive && w.team === shooter.team && w !== shooter);
+    if (mate) {
+      const h0 = shooter.health, m0 = mate.health;
+      W.vampire.onDetonate(s, { owner: shooter }, mate.x, mate.centerY);
+      out.own = { mateDmg: m0 - mate.health, healed: shooter.health - h0 };
+    }
+    // Лечение не выше 100
+    nv.put(target, shooter.x + 160);
+    shooter.health = 98;
+    W.vampire.onDetonate(s, { owner: shooter }, target.x, target.centerY);
+    out.cap = shooter.health;
+    return out;
+  });
+  check('вампир: урон по врагу и лечение стрелка на половину урона',
+    r.hit && r.hit.dmg >= 15 && Math.abs(r.hit.healed - Math.round(r.hit.dmg / 2)) <= 1, JSON.stringify(r.hit));
+  check('вампир: по своим не лечит; лечение не выше 100', r.own && r.own.mateDmg > 0 && r.own.healed === 0 && r.cap === 100, JSON.stringify(r));
 }
 
 // --- Маяк: стрелок погиб до удара — удар всё равно будет (последним: убивает бойца)
