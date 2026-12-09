@@ -32,10 +32,19 @@
  * в три попытки. Код выхода 1, если что-то не так (после правки физики,
  * config.js, карт «Островков» или правил puzzleMatch — гонять обязательно).
  *
+ * --per — сколько задач будет в КАЖДОЙ сложности всего (с оставленными
+ * --keep), а не сколько добавить. --keep берёт готовый набор (без --drop),
+ * номера новых id продолжают наибольший номер сложности из набора (любого
+ * тега): a-e21 → b-e22. Цель кандидата — по весам GOALS, поделённым на
+ * 1 + число задач этого вида в сложности: редкие виды добираются.
+ * Сервер получает id по сложностям и ключи их целей (PUZZLE_GOALS, по ним
+ * core/puzzles.js puzzleSlotsOfDay выбирает задачи дня с разными целями).
+ *
  * Подводные камни: id задач — `${tag}-${буква сложности}${номер}`, уходят
  * на сервер и в сохранения игроков; новый набор — новый --tag, старые id не
- * переиспользовать. Выбор задачи дня зависит от размеров пулов: поменял
- * набор — на проде у всех сменятся задачи со следующей загрузки игры.
+ * переиспользовать (номер — две цифры: больше 99 в сложности не бывает).
+ * Выбор задачи дня зависит от состава пулов: поменял набор — на проде у
+ * всех сменятся задачи со следующей загрузки игры, и сегодняшние тоже.
  */
 import { writeFileSync } from 'node:fs';
 import { chromium } from 'playwright';
@@ -93,6 +102,23 @@ function weighted(list) {
   for (const [v, w] of list) { r -= w; if (r <= 0) return v; }
   return list[0][0];
 }
+
+/** Вид задачи набора, как его выбирает генерация: «двое» — kill с двумя целями. */
+const kindOf = (p) => (p.goal === 'kill' && p.worms.filter((w) => w[0] !== 0).length > 1 ? 'double' : p.goal);
+
+/**
+ * Цель кандидата с поправкой на уже набранное: вес вида делится на 1 + число
+ * задач этого вида в сложности — редкие виды (у лёгкой «в воду» проходит
+ * реже) добираются, и выбор задачи дня с разными целями (core/puzzles.js)
+ * не упирается в один вид.
+ */
+const balancedGoal = (diff, have) => weighted(GOALS[diff].map(([k, w]) => [k, w / (1 + have.filter((p) => kindOf(p) === k).length)]));
+
+/**
+ * Ключ цели задачи для выбора задач дня — как core/puzzles.js goalKey:
+ * kill | kill2 | drown | drown2 | spare (2 — целей двое, другая формулировка).
+ */
+const goalKeyOf = (p) => `${p.goal}${p.goal !== 'spare' && p.worms.filter((w) => w[0] !== 0).length > 1 ? '2' : ''}`;
 
 /** Основа кандидата: зерно карты, вода, ветер, оружие (без бойцов). */
 function baseCandidate(diff, kind) {
@@ -257,13 +283,19 @@ ${body}
 ];
 `);
   const ids = { easy: [], medium: [], hard: [] };
-  for (const p of list) ids[p.diff].push(p.id);
+  const goals = { easy: [], medium: [], hard: [] };
+  for (const p of list) { ids[p.diff].push(p.id); goals[p.diff].push(goalKeyOf(p)); }
   writeFileSync('server/lib/puzzleIds.js', `/**
- * id задач набора «Задач дня» по сложности — пишет tools/puzzles.mjs вместе
- * с src/campaign/puzzleSet.js. Руками не править.
+ * id задач набора «Задач дня» по сложности и ключи их целей (в том же
+ * порядке; core/puzzles.js goalKey — выбор задач дня с разными целями) —
+ * пишет tools/puzzles.mjs вместе с src/campaign/puzzleSet.js. Руками не править.
  */
 export const PUZZLE_IDS = {
 ${Object.entries(ids).map(([d, l]) => `  ${d}: ${fmt(l)},`).join('\n')}
+};
+
+export const PUZZLE_GOALS = {
+${Object.entries(goals).map(([d, l]) => `  ${d}: ${fmt(l)},`).join('\n')}
 };
 `);
 }
@@ -309,7 +341,7 @@ async function generate() {
     const w = await openWorker(browser, base);
     while (need().length && !(STATS && tried >= PER)) {
       const diff = pick(need());
-      const kind = weighted(GOALS[diff]);
+      const kind = balancedGoal(diff, got[diff]);
       const c = baseCandidate(diff, kind);
       tried++;
       const tc = Date.now();
