@@ -521,3 +521,12 @@ export async function startTournament(id) {
 export async function donateInvoice(amount) {
   return (await call('POST', '/stars/donate', { amount })).invoice;
 }
+
+/**
+ * Счёт на скин за звёзды (только прямая покупка: товар skin-<id>). Скин уже
+ * куплен — ApiError 409; бот не настроен — 503. Выдаёт скин сервер после
+ * оплаты (shop.owned), игра забирает его через fetchShop + applyServerOwned.
+ */
+export async function skinInvoice(skinId) {
+  return (await call('POST', '/shop/buy', { item: `skin-${skinId}` })).invoice;
+}
