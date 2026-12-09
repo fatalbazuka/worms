@@ -3,7 +3,8 @@
  * плашка сезона и лента «кто кого победил» на главном, праздник новой лиги
  * и итог прошедшего сезона.
  *
- * Экспорт: SeasonPart — методы для MenuScene.prototype (через src/core/mixin.js).
+ * Экспорт: SeasonPart — методы для MenuScene.prototype (через src/core/mixin.js);
+ * seasonLeft (сколько до конца сезона), feedText (строка ленты на языке игры).
  * Зовут: showTop (строка сезона), showRoot (плашка, лента, _seasonResult —
  * не чаще раза в 20 с).
  *
@@ -24,6 +25,32 @@ import { sfx } from '../../audio/Sfx.js';
 import { applyServerOwned } from '../../platform/skins.js';
 import { fitScale } from '../../core/assets.js';
 import { SUB_Y } from './widgets.js';
+import { tr } from '../../i18n/index.js';
+
+/** «победа», «победы» или «побед» после числа n. */
+const winsWord = (n) => (n % 10 === 1 && n % 100 !== 11 ? 'победа'
+  : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'победы' : 'побед');
+
+/**
+ * Строка ленты из структуры сервера (server/social.mjs, data: who, foe,
+ * delta, n, league, season): шаблон переводится целиком (ключ en.js с {0}…),
+ * а имена подставляются как есть — их не склоняем и не переводим (имя
+ * «Бронза» осталось бы «Bronze»). Старая строка без data — её text.
+ */
+export function feedText(f) {
+  const d = f?.data;
+  if (!d?.who) return f?.text ?? '';
+  const fill = (tpl, ...v) => tr(tpl).replace(/\{(\d)\}/g, (_, i) => String(v[i] ?? ''));
+  if (f.kind === 'win' && d.foe) {
+    return d.delta > 0 ? fill('⚔️ {0}: победа над игроком {1} (+{2})', d.who, d.foe, d.delta)
+      : fill('⚔️ {0}: победа над игроком {1}', d.who, d.foe);
+  }
+  if (f.kind === 'streak' && d.n) return fill(`🔥 {0} — {1} ${winsWord(d.n)} подряд`, d.who, d.n);
+  const league = f.kind === 'league' && LEAGUES.find((l) => l.id === d.league);
+  if (league) return fill('⬆️ {0}: новая лига — {1}', d.who, tr(league.name));
+  if (f.kind === 'season' && d.season) return fill('🏆 {0} — чемпион сезона {1}', d.who, d.season);
+  return f.text ?? '';
+}
 
 /**
  * Сколько осталось до конца сезона: «5 д 3 ч», «3 ч 20 мин», «меньше минуты»;
@@ -178,7 +205,7 @@ export class SeasonPart {
     const section = this.section;
     const show = (items, i) => {
       if (!pill.active || this.section !== section || !items.length) return;
-      const text = items[i % items.length].text;
+      const text = feedText(items[i % items.length]);
       // Не влезла — обрезаем с «…», а не мельчим
       let cut = text;
       pill.setText(cut);

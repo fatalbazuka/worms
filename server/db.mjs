@@ -649,6 +649,11 @@ export const MIGRATIONS = [
   `
   alter table player add column lang text;
   `,
+  // 39: лента на главном — структура события (JSON: имена, числа) рядом с
+  // готовым русским текстом: новый клиент собирает строку сам, на своём языке
+  `
+  alter table feed add column data text;
+  `,
 ];
 
 export function openDb(path) {

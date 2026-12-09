@@ -234,7 +234,7 @@ export function createSeasons({ db, notify = async () => null, post = () => {}, 
           q.titles.run(JSON.stringify(titles.slice(0, 20)), p.id);
         }
         if (p.tg_id && !sim) prizes.push({ id: p.id, rank, medal, muted: !p.remind || p.blocked_at != null, ...r });
-        if (rank === 1) post('season', p.id, `🏆 ${p.name} — чемпион сезона ${s.id}`);
+        if (rank === 1) post('season', p.id, `🏆 ${p.name} — чемпион сезона ${s.id}`, { who: p.name, season: s.id });
       });
       q.inviters.all(s.starts_at, t, INVITE_PRIZES.length).forEach((p, i) => {
         const r = INVITE_PRIZES[i];

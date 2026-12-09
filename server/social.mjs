@@ -9,7 +9,11 @@
  *     праздник (league_reward, GET /api/season → promos). Боты лиги тоже
  *     «берут» — для ленты, без подарков;
  *   — лента (feed): победы, серии 3/5/7/10 побед подряд, лиги, чемпионы
- *     сезона — короткими строками; игра крутит их на главном;
+ *     сезона — короткими строками; игра крутит их на главном. Строка — готовый
+ *     русский текст (text, для выкаченных клиентов) и структура (data, миграция
+ *     39): who, foe, delta, n, league (id), season — новый клиент собирает
+ *     строку сам, на своём языке (src/scenes/menu/season.js feedText). Текст
+ *     без склонения имён: «Тёма: победа над игроком Дима», а не «победил Дима»;
  *   — соперники: людям, которых победитель обогнал в общем рейтинге, бот
  *     пишет «X обогнал тебя — верни место» с кнопкой вызова на дуэль
  *     (?rival=<публичный id>, Telegram ID в ссылке не светим). Днём,
@@ -29,14 +33,18 @@ export const LEAGUE_GIFTS = {
   legend: { coins: 200, boxes: 3 },
 };
 const STREAKS = new Set([3, 5, 7, 10, 15, 20]);
+
+/** «победа», «победы» или «побед» после числа n. */
+const winsWord = (n) => (n % 10 === 1 && n % 100 !== 11 ? 'победа'
+  : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'победы' : 'побед');
 const FEED_KEEP = 7 * 86400_000;
 const RIVALS_PER_WIN = 3;
 
 export function createSocial({ db, players, analytics, seasons, friends = null, notify = async () => null, now = () => Date.now(), log = console }) {
   const q = {
-    feedAdd: db.prepare('insert into feed (kind, player_id, text, created_at) values (?, ?, ?, ?)'),
+    feedAdd: db.prepare('insert into feed (kind, player_id, text, created_at, data) values (?, ?, ?, ?, ?)'),
     feedPrune: db.prepare('delete from feed where created_at < ?'),
-    feed: db.prepare(`select f.kind, f.text, f.created_at from feed f left join player p on p.id = f.player_id
+    feed: db.prepare(`select f.kind, f.text, f.created_at, f.data from feed f left join player p on p.id = f.player_id
                       where p.id is null or p.sim is null or not ${SIMBOTS_HIDDEN_SQL}
                       order by f.id desc limit ?`),
     reached: db.prepare('select league from league_reward where season_id = ? and player_id = ?'),
@@ -52,9 +60,10 @@ export function createSocial({ db, players, analytics, seasons, friends = null, 
     ping: db.prepare("insert into friend_ping (kind, from_id, to_id, day, created_at) values ('rival', ?, ?, ?, ?)"),
   };
 
-  function post(kind, playerId, text) {
+  /** Строка ленты: готовый русский текст и структура data (см. шапку). */
+  function post(kind, playerId, text, data = null) {
     const t = now();
-    q.feedAdd.run(kind, playerId, text, t);
+    q.feedAdd.run(kind, playerId, text, t, data ? JSON.stringify(data) : null);
     if (Math.random() < 0.05) q.feedPrune.run(t - FEED_KEEP);
   }
 
@@ -75,7 +84,7 @@ export function createSocial({ db, players, analytics, seasons, friends = null, 
       if (!p.sim && g && (g.boxes || g.coins)) q.gift.run(p.id, g.boxes, g.coins, `${season}:${l.id}`, now());
       got.push(l);
     }
-    if (got.length) post('league', p.id, `⬆️ ${p.name} поднялся в ${got.at(-1).name}`);
+    if (got.length) post('league', p.id, `⬆️ ${p.name}: новая лига — ${got.at(-1).name}`, { who: p.name, league: got.at(-1).id });
     return got;
   }
 
@@ -88,8 +97,8 @@ export function createSocial({ db, players, analytics, seasons, friends = null, 
       const w = players.byId(winnerId), l = loserId ? players.byId(loserId) : null;
       if (!w) return;
       const d = delta ?? (after - before);
-      if (l) post('win', w.id, `⚔️ ${w.name} победил ${l.name}${d > 0 ? ` (+${d})` : ''}`);
-      if (STREAKS.has(w.streak)) post('streak', w.id, `🔥 ${w.name} — ${w.streak} побед подряд`);
+      if (l) post('win', w.id, `⚔️ ${w.name}: победа над игроком ${l.name}${d > 0 ? ` (+${d})` : ''}`, { who: w.name, foe: l.name, delta: d > 0 ? d : 0 });
+      if (STREAKS.has(w.streak)) post('streak', w.id, `🔥 ${w.name} — ${w.streak} ${winsWord(w.streak)} подряд`, { who: w.name, n: w.streak });
       promote(w, before, after);
       rivals(w, loserId, before, after).catch((e) => log.warn?.('[social]', e.message));
     } catch (e) { log.warn?.('[social]', e.message); }
@@ -120,9 +129,13 @@ export function createSocial({ db, players, analytics, seasons, friends = null, 
     return sent;
   }
 
-  /** Лента для главного: свежие события, новые сверху. */
+  /** Лента для главного: свежие события, новые сверху; data — у строк после миграции 39. */
   function feed(limit = 12) {
-    return q.feed.all(Math.max(1, Math.min(30, limit))).map((r) => ({ kind: r.kind, text: r.text, at: r.created_at }));
+    return q.feed.all(Math.max(1, Math.min(30, limit))).map((r) => {
+      let data = null;
+      try { data = r.data ? JSON.parse(r.data) : null; } catch { data = null; }
+      return { kind: r.kind, text: r.text, at: r.created_at, ...(data ? { data } : {}) };
+    });
   }
 
   /** Лиги игрока в этом сезоне с подарками — игра празднует те, что не видела. */

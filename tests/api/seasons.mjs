@@ -177,7 +177,11 @@ import { check, fakeTg, BOT, ADMIN, clock, setClock, mediaDir, callAt, calls } f
   xapp.simbots.ensure();
   xapp.simbots.tick();
   const feed = (await call('GET', '/api/feed?limit=5')).data.items;
-  check('лента: партии ботов дают строки «победил»', feed.length === 5 && feed.every((f) => /победил|поднялся|подряд/.test(f.text)),
+  // Текст — без склонения имён (старому клиенту); рядом структура — новый клиент строит строку на своём языке
+  const wins = feed.filter((f) => f.kind === 'win');
+  check('лента: партии ботов дают строки «победа над игроком» и структуру с именами',
+    feed.length === 5 && feed.every((f) => /победа над игроком|новая лига|подряд/.test(f.text) && f.data?.who)
+      && wins.length > 0 && wins.every((f) => f.text.startsWith(`⚔️ ${f.data.who}: победа над игроком ${f.data.foe}`) && Number.isInteger(f.data.delta)),
     JSON.stringify(feed.slice(0, 2)));
   const set = xdb.prepare('update player set rating = ?, wins = wins + 1 where id = ?');
   set.run(1090, U.player.id);
@@ -198,7 +202,7 @@ import { check, fakeTg, BOT, ADMIN, clock, setClock, mediaDir, callAt, calls } f
   const feed2 = (await call('GET', '/api/feed?limit=3')).data.items;
   check('лига: Серебро впервые за сезон — подарок один раз, в игре праздник, в ленте строка',
     promos.length === 1 && promos[0].league === 'silver' && gift.length === 1 && gift[0].boxes === 1 && gift2 === 1
-      && feed2.some((f) => /Растущий поднялся в Серебро/.test(f.text)), JSON.stringify({ promos, gift, gift2 }));
+      && feed2.some((f) => /Растущий: новая лига — Серебро/.test(f.text) && f.data?.league === 'silver'), JSON.stringify({ promos, gift, gift2 }));
   check('«тебя обогнали»: обогнанному бот пишет с кнопкой вызова, не чаще раза в день',
     toV.length === 1 && /Растущий обогнал тебя/.test(toV[0].params.text)
       && JSON.stringify(toV[0].params.reply_markup).includes(`rival=${U.player.publicId}`)
