@@ -27,6 +27,11 @@
  *   возвратов — платящих всего и за 7/30 дней, их доля среди активных людей
  *   (было событие за те же дни), через сколько дней от прихода первая
  *   покупка, звёзды по товарам (донат, скин, коробки — прежние, взнос).
+ * Дуэли и группы (duelHealth, /growth и сводка админки) за 7 дней: дуэлей
+ *   на активного человека (участий людей в начатых дуэлях / активных),
+ *   чем кончились закрытые (доиграны, сдался, проиграл по пропускам,
+ *   неявка, не приняли), доля пропущенных ходов в них; группы с ботом,
+ *   активные чаты (кто-то играл из чата) и сколько дуэлей вызвано из групп.
  * «Зашёл в день X» — есть любое событие (event) игрока в этот день; event
  * не чистится, поэтому возврат честен на всю глубину таблицы. День в
  * знаменателе — только прошедший целиком (сегодняшние не считаются).
@@ -134,13 +139,26 @@ export function createAnalytics({ db, now = () => Date.now(), tz = 'Europe/Mosco
                           count(distinct case when created_at >= $m then player_id end) as n30
                         from payment where refunded_at is null`),
     // Активные люди за окно: было событие — или платил (оплата из игры — тоже заход)
+    // (indexed by: на пустой или свежей базе планировщик иначе берёт event_player и
+    // перебирает всю таблицу event)
     activeHumans: db.prepare(`select count(*) as n from (
-                                select e.player_id from event e join player p on p.id = e.player_id
-                                where e.day >= $day and p.sim is null
-                                union select player_id from payment where created_at >= $t and refunded_at is null)`),
+                                select player_id from event indexed by event_day_player where day >= $day
+                                union select player_id from payment where created_at >= $t and refunded_at is null) u
+                              join player p on p.id = u.player_id where p.sim is null`),
     firstPay: db.prepare(`select min(pay.created_at) as first, coalesce(p.app_at, p.created_at) as came
                           from payment pay join player p on p.id = pay.player_id
                           where pay.refunded_at is null group by pay.player_id`),
+    // Дуэли за окно — по индексам duel_created / duel_finished (миграция 41)
+    duelsStarted: db.prepare(`select count(*) as n, coalesce(sum(chat_id is not null), 0) as from_groups
+                              from duel where created_at >= ?`),
+    duelSeats: db.prepare(`select count(*) as n from duel d join player p on p.id = d.p1 or p.id = d.p2
+                           where d.created_at >= ? and p.sim is null`),
+    duelsClosed: db.prepare(`select status, coalesce(reason, '') as reason, count(*) as n from duel indexed by duel_finished
+                             where finished_at >= ? group by status, reason`),
+    duelTurns: db.prepare(`select kind, count(*) as n from duel_turn
+                           where duel_id in (select id from duel where finished_at >= ?) group by kind`),
+    groups: db.prepare('select count(*) as n from tg_group where left_at is null'),
+    groupsActive: db.prepare('select count(distinct chat_id) as n from tg_group_member where last_at >= ?'),
     byProduct: db.prepare(`select case when purpose = 'shop' and ref like 'skin-%' then 'skin'
                                        when purpose = 'shop' then 'boxes' else purpose end as kind,
                                   coalesce(sum(amount), 0) as stars, count(*) as n,
@@ -286,6 +304,35 @@ export function createAnalytics({ db, now = () => Date.now(), tz = 'Europe/Mosco
     ].join('\n');
   }
 
+  /** Здоровье дуэлей и групп за 7 дней (см. шапку). Кэш на CACHE_MS; fresh — посчитать заново. */
+  function duelHealth({ fresh = false } = {}) {
+    return cached('duels', () => {
+      const today = dayOf();
+      const w = dayStart(shiftDay(today, -6));
+      const started = q.duelsStarted.get(w);
+      const active = q.activeHumans.get({ day: shiftDay(today, -6), t: w }).n;
+      const seats = q.duelSeats.get(w).n;
+      const closed = { played: 0, resign: 0, timeout: 0, noshow: 0, declined: 0 };
+      for (const r of q.duelsClosed.all(w)) {
+        if (r.status === 'finished') {
+          if (r.reason === 'resign') closed.resign += r.n;
+          else if (r.reason === 'timeout') closed.timeout += r.n;
+          else closed.played += r.n;                       // kill, draw
+        } else if (r.status === 'cancelled') {
+          if (r.reason === 'noshow') closed.noshow += r.n; else closed.declined += r.n;
+        }
+      }
+      const turns = Object.fromEntries(q.duelTurns.all(w).map((r) => [r.kind, r.n]));
+      return {
+        started: started.n, fromGroups: started.from_groups, seats, active,
+        perActive: active ? Math.round((seats / active) * 100) / 100 : null,
+        closed, closedTotal: Object.values(closed).reduce((a, n) => a + n, 0),
+        turns: { moves: turns.move ?? 0, skips: turns.skip ?? 0 },
+        groups: { withBot: q.groups.get().n, active: q.groupsActive.get(w).n },
+      };
+    }, fresh);
+  }
+
   /** Рост текстом — команда /growth. */
   function growthReport(opts) {
     const g = growth(opts);
@@ -305,6 +352,14 @@ export function createAnalytics({ db, now = () => Date.now(), tz = 'Europe/Mosco
       lines.push(`  с ${c.week.slice(5)}: ${c.n} · ${pct(c.d1)} · ${pct(c.d7)} · ${pct(c.d30)}`);
     }
     if (g.eventsSince) lines.push(`Заходы пишутся с ${g.eventsSince}: возврат честный для пришедших после.`);
+    const d = duelHealth(opts);
+    const share = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : '—');
+    const c = d.closed, all = d.closedTotal;
+    lines.push('', `Дуэли за 7 дней: начато ${d.started} (из групп ${d.fromGroups}) · на активного ${d.perActive ?? '—'}`,
+      `Закрыто ${all}: доиграны ${share(c.played, all)} · сдались ${share(c.resign, all)} · по пропускам ${share(c.timeout, all)}`
+        + ` · неявка ${share(c.noshow, all)} · не приняли ${share(c.declined, all)}`,
+      `Пропущенных ходов: ${share(d.turns.skips, d.turns.skips + d.turns.moves)} (${d.turns.skips} из ${d.turns.skips + d.turns.moves})`,
+      `Группы: с ботом ${d.groups.withBot} · играли за 7 дней ${d.groups.active}`);
     return lines.join('\n');
   }
 
@@ -443,5 +498,5 @@ export function createAnalytics({ db, now = () => Date.now(), tz = 'Europe/Mosco
     };
   }
 
-  return { record, report, stats, growth, growthReport, money, moneyReport, remindDue, markReminded, setRemind, dayOf, hourOf, isDaytime };
+  return { record, report, stats, growth, growthReport, money, moneyReport, duelHealth, remindDue, markReminded, setRemind, dayOf, hourOf, isDaytime };
 }

@@ -664,6 +664,12 @@ export const MIGRATIONS = [
   alter table player add column source text;
   create index if not exists player_app_at on player (app_at);
   `,
+  // 41: здоровье дуэлей в админке (analytics.duelHealth): дуэли, начатые и
+  // закрытые за неделю, — по индексам, а не перебором всей таблицы duel
+  `
+  create index if not exists duel_created on duel (created_at);
+  create index if not exists duel_finished on duel (finished_at);
+  `,
 ];
 
 export function openDb(path) {

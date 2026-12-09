@@ -228,5 +228,24 @@ import { check, BOT, ADMIN, clock, setClock, db, app, call, hook, calls, login }
     JSON.stringify(c));
   await hook({ message: { from: { id: ADMIN }, chat: { id: ADMIN, type: 'private' }, text: '/growth' } });
   check('/growth: таблица когорт', /с 02-08: 2 · 50% · 50% · 50%/.test(calls('sendMessage').at(-1)?.params.text ?? ''));
+
+  // Здоровье дуэлей за неделю: человек против бота — доиграна (из группы), по пропускам, неявка
+  const t = Date.UTC(2027, 2, 19, 9, 0);
+  addE.run('ucoh1', '2027-03-19', t);
+  const addD = db.prepare(`insert into duel (p1, p2, seed, status, reason, created_at, updated_at, finished_at, chat_id)
+                           values ('ucoh3', 'ucoh1', 1, ?, ?, ?, ?, ?, ?)`);
+  const d1 = Number(addD.run('finished', 'kill', t, t, t, -100500).lastInsertRowid);
+  addD.run('finished', 'timeout', t, t, t, null);
+  addD.run('cancelled', 'noshow', t, t, t, null);
+  const addT = db.prepare("insert into duel_turn (duel_id, n, player_id, kind, created_at) values (?, ?, 'ucoh1', ?, ?)");
+  addT.run(d1, 1, 'move', t); addT.run(d1, 2, 'skip', t);
+  const dh = app.analytics.duelHealth({ fresh: true });
+  await hook({ message: { from: { id: ADMIN }, chat: { id: ADMIN, type: 'private' }, text: '/growth' } });
+  const gtxt = calls('sendMessage').at(-1)?.params.text ?? '';
+  check('здоровье дуэлей: на активного, исходы, пропуски, дуэли из групп',
+    dh.started === 3 && dh.fromGroups === 1 && dh.seats === 3 && dh.active === 1 && dh.perActive === 3
+      && dh.closed.played === 1 && dh.closed.timeout === 1 && dh.closed.noshow === 1 && dh.turns.skips === 1
+      && /Дуэли за 7 дней: начато 3 \(из групп 1\)/.test(gtxt) && /доиграны 33%/.test(gtxt),
+    `${JSON.stringify(dh)} | ${gtxt.split('\n').slice(-4).join(' | ')}`);
   setClock(Date.now());
 }

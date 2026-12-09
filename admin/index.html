@@ -225,11 +225,31 @@ async function overview() {
         h('td', {}, h('div', { class: 'bar' }, h('b', { style: `width:${s.funnel.fresh ? Math.min(100, (st.n / s.funnel.fresh) * 100) : 0}%` }))),
         h('td', { style: 'width:90px;text-align:right' }, `${st.n} · ${pct(st.n, s.funnel.fresh)}`))))),
     ...growthCards(s.growth, s.money),
+    ...duelCards(s.duels),
   );
 }
 
 /** Доля back из all — или «—», пока знаменатель пуст; рядом сами числа. */
 const backCell = (x) => h('td', { style: 'text-align:right;white-space:nowrap' }, x.all ? `${pct(x.back, x.all)} (${x.back}/${x.all})` : '—');
+
+/** Здоровье дуэлей и групп за 7 дней (server/analytics.mjs duelHealth). */
+function duelCards(d) {
+  if (!d) return [];
+  const c = d.closed, all = d.closedTotal;
+  const row = (label, n) => h('tr', {}, h('td', { style: 'width:200px' }, label),
+    h('td', {}, h('div', { class: 'bar' }, h('b', { style: `width:${all ? Math.min(100, (n / all) * 100) : 0}%` }))),
+    h('td', { style: 'width:110px;text-align:right' }, `${n} · ${pct(n, all)}`));
+  const skips = d.turns.skips + d.turns.moves;
+  return [
+    h('section', { class: 'card' }, h('h3', {}, 'Дуэли и группы за 7 дней'),
+      h('div', { class: 'sub', style: 'margin-bottom:8px' },
+        `Начато ${d.started} (из групп ${d.fromGroups} · ${pct(d.fromGroups, d.started)}) · на активного человека ${d.perActive ?? '—'}`
+        + ` · пропущенных ходов ${pct(d.turns.skips, skips)} · групп с ботом ${d.groups.withBot}, играли за неделю ${d.groups.active}`),
+      h('table', {}, row('доиграны', c.played), row('сдались', c.resign), row('проиграл по пропускам', c.timeout),
+        row('неявка (не начал короткую)', c.noshow), row('не приняли / отменены', c.declined)),
+      h('div', { class: 'sub', style: 'margin-top:6px' }, `Закрыто за 7 дней: ${all}.`)),
+  ];
+}
 
 /** Деньги (server/analytics.mjs money): платящие, их доля, первая покупка, звёзды по товарам. */
 function moneyCards(m) {

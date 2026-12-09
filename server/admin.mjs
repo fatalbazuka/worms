@@ -7,7 +7,9 @@
  *   • или логин и пароль, выданные командой /web, — тот же вход, что с сайта.
  * Дальше все /api/admin/* проверяют токен и что это админ.
  *
- * Что умеет: сводка с графиками по дням, поиск и карточка игрока, бан,
+ * Что умеет: сводка с графиками по дням и рост (analytics.growth/money/
+ * duelHealth: источники новичков, когорты, деньги, дуэли — только люди, кэш
+ * на минуту), поиск и карточка игрока, бан,
  * подарок (монеты, коробки, скин — игра заберёт при следующем входе),
  * турниры, рассылка от бота (с превью и подтверждением) и копия базы.
  * Маршруты — server/routes/admin.mjs; команды /admin, /newweb — бот.
@@ -91,6 +93,7 @@ export function createAdmin({ db, players, analytics, tournaments, shop, saves, 
       stars: q.stars.get(week),
       growth: analytics.growth(),
       money: analytics.money(),
+      duels: analytics.duelHealth(),
     };
   }
 
