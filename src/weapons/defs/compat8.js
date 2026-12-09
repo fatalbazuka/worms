@@ -13,7 +13,7 @@
  */
 import { Weapon } from '../base.js';
 import {
-  BeaconWeapon,
+  BeaconWeapon, IceWeapon,
 } from '../novel.js';
 
 /**
@@ -54,6 +54,25 @@ export const COMPAT8 = [
     shellWeapon: BEACON_SHELL,
     projectile: { radius: 6, windScale: 0.6, trailStyle: 'dots' },
     hint: 'ставит метку: в конце хода соперника по ней ударят с неба',
+  }),
+
+  // 34. Ледышка: задетый замерзает и пропускает свой ход (IceWeapon)
+  new IceWeapon({
+    id: 'icicle',
+    rarity: 'epic',
+    name: 'Ледышка',
+    icon: '🧊',
+    emojiIcon: '🧊',
+    iconKey: 'emoji_icecube',
+    shotKey: 'emoji_icecube',
+    color: 0x9fd8ff,
+    startAmmo: 0,
+    crateAmmo: 1,
+    sound: 'toss',
+    freeze: 40,
+    projectile: { radius: 6, windScale: 0.5, trailStyle: 'sparkle' },
+    explosion: { radius: 8, damageRadius: 40, damage: 12, knockback: 60, shake: 0.003 },
+    hint: 'замораживает: задетый пропустит свой следующий ход',
   }),
 
 ];

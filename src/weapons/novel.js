@@ -80,3 +80,28 @@ export class BeaconWeapon extends Weapon {
     return [p];
   }
 }
+
+/**
+ * Ледышка: колючий осколок, взрыв маленький. Кто в радиусе freeze (центр
+ * бойца) — тот замёрз (worm.iced) и пропустит свой следующий ход: его ход
+ * начнётся и сразу кончится (game/novel.js _iceStep). Задеть можно и своих.
+ * Под водой — не морозит.
+ */
+export class IceWeapon extends Weapon {
+  constructor(cfg) {
+    super(cfg);
+    this.freeze = cfg.freeze ?? 40;
+  }
+
+  onDetonate(scene, projectile, x, y) {
+    scene.explode(x, y, this.explosion, projectile.owner);
+    if (y > CFG.WATER_Y) return null;
+    for (const w of scene.worms) {
+      if (!live(w) || w.y >= CFG.DROWN_Y) continue;
+      if (Math.hypot(w.x - x, w.centerY - y) > this.freeze) continue;
+      w.iced = true;
+      scene.fx?.flare(w.x, w.centerY, 'ice', 1);
+    }
+    return null;
+  }
+}

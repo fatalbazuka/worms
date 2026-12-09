@@ -204,6 +204,44 @@ await fresh(777);
   check('маяк: в воде метки нет; метка у края карты бьёт без ошибок', r.water === 0 && r.edge?.marks === 0 && r.edge.flying === 0, JSON.stringify([r.water, r.edge]));
 }
 
+// --- Ледышка: задетый замёрз (и свой тоже), лёд в снимке; в воде не морозит
+{
+  const r = await np.evaluate(async () => {
+    const nv = window.__nv;
+    const { s, CFG } = nv;
+    const out = {};
+    if (!nv.place(150)) return { stand: false, why: nv.why };
+    const { shooter, target } = nv;
+    nv.fire('icicle', ...nv.aimAt(700));
+    nv.settle();
+    out.hit = { iced: Boolean(target.iced), dmg: 100 - target.health, shooterIced: Boolean(shooter.iced) };
+    const snap = await nv.roundTrip();
+    out.snap = { inSnap: snap.novel?.iced?.includes(s.worms.indexOf(target)) ?? false, back: Boolean(target.iced) };
+    // Под ноги себе — замёрз и сам
+    nv.W.icicle.onDetonate(s, { owner: shooter }, shooter.x, shooter.centerY);
+    out.self = Boolean(shooter.iced);
+    // В воде — нет
+    target.iced = false;
+    nv.W.icicle.onDetonate(s, { owner: shooter }, target.x, CFG.WATER_Y + 30);
+    out.water = Boolean(target.iced);
+    // Запись хода: зритель видит лёд (бит WF.FROZEN)
+    const { TrackRecorder } = await import('/src/net/trackRec.js');
+    const { TrackReader, WF } = await import('/src/net/track.js');
+    target.iced = true;
+    const rec = new TrackRecorder(s, { turn: s.turn.turnNumber });
+    rec._sample(60, true);
+    const { track } = rec.finish();
+    const ti = s.worms.indexOf(target);
+    out.track = new TrackReader().push(track?.d).some((fr) => fr.w[ti] && (fr.w[ti][3] & WF.FROZEN));
+    for (const w of s.worms) w.iced = false;
+    return out;
+  });
+  check('ледышка: мишень замёрзла, урон маленький, стрелок цел',
+    r.hit?.iced && r.hit.dmg > 0 && r.hit.dmg <= 15 && !r.hit.shooterIced, JSON.stringify(r));
+  check('ледышка: лёд едет в снимке и в записи хода; себе под ноги — замёрз сам; в воде — нет',
+    r.snap?.inSnap && r.snap.back && r.self && !r.water && r.track, JSON.stringify(r));
+}
+
 // --- Маяк: стрелок погиб до удара — удар всё равно будет (последним: убивает бойца)
 {
   const r = await np.evaluate(async () => {
@@ -227,6 +265,82 @@ await fresh(777);
     return out;
   });
   check('маяк: стрелок погиб до удара — удар всё равно бьёт', r.deadOwner && r.deadOwner.dmg >= 25 && !r.deadOwner.ownerAlive, JSON.stringify(r));
+}
+
+// --- Настоящая очередь ходов (сцена идёт): маяк бьёт в конце хода соперника,
+// замёрзший пропускает ход — и когда ход принят снаружи (forceTurn, как по сети)
+await fresh(31337);
+{
+  const r1 = await np.evaluate(async () => {
+    const s = window.__WORMS__.scene.getScene('Game');
+    const { WEAPONS } = await import('/src/weapons/index.js');
+    s.scene.resume();
+    const w = s.turn.activeWorm;
+    const i = WEAPONS.findIndex((x) => x.id === 'beacon');
+    s.turn.ammo[w.team][i] = 1;
+    s.turn.setWeaponIndex(i);
+    window.__flow = { team: w.team, turn: s.turn.turnNumber };
+    s.fireActiveWorm(w.facing * 260, -380);
+    return { team: w.team, weapon: s.turn.weapon.id };
+  });
+  // Ход стрелка кончился: метка есть, ход у соперника
+  await np.waitForFunction(() => {
+    const s = window.__WORMS__.scene.getScene('Game');
+    return s.turn.state === 'aim' && s.turn.currentTeam !== window.__flow.team && s.canAct();
+  }, null, { timeout: 30000 });
+  const r2 = await np.evaluate(() => {
+    const s = window.__WORMS__.scene.getScene('Game');
+    const m = s.marks[0];
+    const foe = s.turn.activeWorm;
+    // Соперник встаёт прямо на метку и кончает ход
+    if (m) {
+      foe.x = m.x; foe.y = m.y; foe.vx = 0; foe.vy = 0;
+      for (let k = 0; k < 60 && !foe.bodyClear(foe.x, foe.y); k++) foe.y -= 1;
+      foe.grounded = foe.supported(foe.x, foe.y); foe.fallStartY = foe.y;
+    }
+    window.__flow.foe = s.worms.indexOf(foe);
+    window.__flow.hp = foe.health;
+    window.__flow.turn2 = s.turn.turnNumber;
+    const out = { marks: s.marks.length, turns: m?.turns, foeTeam: foe.team };
+    s.turn.endTurn();
+    return out;
+  });
+  await np.waitForFunction(() => {
+    const s = window.__WORMS__.scene.getScene('Game');
+    return s.turn.turnNumber > window.__flow.turn2 && s.turn.state === 'aim';
+  }, null, { timeout: 30000 });
+  const r3 = await np.evaluate(() => {
+    const s = window.__WORMS__.scene.getScene('Game');
+    const foe = s.worms[window.__flow.foe];
+    return { marks: s.marks.length, dmg: window.__flow.hp - (foe.alive ? foe.health : 0) };
+  });
+  check('маяк в настоящей очереди: метка живёт ход соперника и бьёт в его конце по стоящему на ней',
+    r1.weapon === 'beacon' && r2.marks === 1 && r2.turns === 1 && r3.marks === 0 && r3.dmg >= 25, JSON.stringify([r1, r2, r3]));
+
+  // Лёд: ход принят снаружи (forceTurn — так очередь передаётся по сети), боец
+  // замёрз — его ход начинается, действовать нельзя, и ход уходит дальше сам
+  const r4 = await np.evaluate(() => {
+    const s = window.__WORMS__.scene.getScene('Game');
+    const cur = s.turn.activeWorm;
+    const frozen = s.worms.find((w) => w.alive && w.team !== cur.team);
+    frozen.iced = true;
+    window.__flow.ice = { worm: s.worms.indexOf(frozen), turn: s.turn.turnNumber + 1 };
+    s.turn.forceTurn({ worm: s.worms.indexOf(frozen), team: frozen.team, turn: s.turn.turnNumber + 1 });
+    return { team: frozen.team };
+  });
+  await np.waitForTimeout(300);
+  const r5 = await np.evaluate(() => {
+    const s = window.__WORMS__.scene.getScene('Game');
+    return { canAct: s.canAct(), iced: Boolean(s.worms[window.__flow.ice.worm].iced), active: s.worms.indexOf(s.turn.activeWorm) };
+  });
+  await np.waitForFunction(() => window.__WORMS__.scene.getScene('Game').turn.turnNumber > window.__flow.ice.turn, null, { timeout: 30000 });
+  const r6 = await np.evaluate(() => {
+    const s = window.__WORMS__.scene.getScene('Game');
+    return { team: s.turn.currentTeam, iced: Boolean(s.worms[window.__flow.ice.worm].iced) };
+  });
+  check('ледышка в настоящей очереди: замёрзший не может действовать, ход уходит сам, лёд снят',
+    r5.active === (await np.evaluate(() => window.__flow.ice.worm)) && !r5.canAct && !r5.iced && r6.team !== r4.team && !r6.iced,
+    JSON.stringify([r4, r5, r6]));
 }
 
 await np.close();

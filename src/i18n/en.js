@@ -1828,4 +1828,6 @@ export const EN = {
  "ставит метку: в конце хода соперника по ней ударят с неба": "places a mark: at the end of the enemy's turn a strike falls on it from the sky",
  "Удар по метке": "Mark strike",
  "Удар по метке!": "Strike on the mark!",
+ "замораживает: задетый пропустит свой следующий ход": "freezes: whoever it hits skips their next turn",
+ "Лёд — ход пропущен": "Iced — turn skipped",
 };
