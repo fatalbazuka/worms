@@ -129,7 +129,9 @@ export const EMOJI = ['pine', 'tree', 'palm', 'mushroom', 'rock', 'barrel', 'cac
   'shield',
   // оружие COMPAT 5: перчик, вихрь, пузырь, вантуз, рокировка, трясучка,
   // истукан, апперкот (огонь перчика — 'fire' выше)
-  'pepper', 'tornado', 'bubbles', 'plunger', 'swap', 'shaking', 'moai', 'glove'];
+  'pepper', 'tornado', 'bubbles', 'plunger', 'swap', 'shaking', 'moai', 'glove',
+  // оружие COMPAT 8 (weapons/novel.js) — временные значки, пока нет рисованных
+  'antenna', 'siren', 'icecube', 'vampire', 'doll', 'chains', 'ghost'];
 
 /** Текстуры ландшафта: по четыре файла на каждую тему из biomes.js. */
 for (const b of BIOMES) {

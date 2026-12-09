@@ -13,7 +13,7 @@ import { TRACK_V, TRACK_STEP, TrackWriter, WF, HANG_SHIFT, HANGS, ST, POSES, sam
  * кадра секунды напролёт.
  *
  * События — подслушанные вызовы (TAPS): эффекты fx, тряска камеры, воронки
- * (terrain.destroyCircle), осколки предметов (props.hit), магнит и луч
+ * и насыпи (terrain.destroyCircle, fillCircle), осколки предметов (props.hit), магнит и луч
  * сцены, голос; плюс явные: гибель (died — GameScene.onWormDied), выстрел
  * (fire — fireActiveWorm), вспышка урона, испуг, сплющивание (их ловит
  * tick по полям бойца). Вложенные вызовы (fx.explosion сам зовёт
@@ -39,14 +39,14 @@ import { TRACK_V, TRACK_STEP, TrackWriter, WF, HANG_SHIFT, HANGS, ST, POSES, sam
 export const TAPS = {
   fx: ['explosion', 'debris', 'shockwave', 'dust', 'sound', 'warp', 'splash', 'damageNumber', 'pickup', 'callout', 'banner', 'flare'],
   rig: ['shake', 'punch'],
-  terrain: ['destroyCircle'],
+  terrain: ['destroyCircle', 'fillCircle'],
   props: ['hit'],
   scene: ['_pullFx', 'drawBeam'],
 };
 /** Звуки только для своего экрана: у зрителя они свои или ни к чему. */
 const QUIET = new Set(['tick', 'select', 'stretch', 'achievement']);
 /** Плашки, которые и зрителю — про ход (остальные: объявление хода, подсказки — свои). */
-const BANNERS = /^(Уходи!|Поздно|Время вышло|ещё выстрел|Рикошет|Авиаудар)/;
+const BANNERS = /^(Уходи!|Поздно|Время вышло|ещё выстрел|Рикошет|Авиаудар|Лёд|Удар по метке)/;
 /** Голоса хода (эмоции идут своим сообщением, итог боя у каждого свой). */
 export const VOICES = new Set(['shot', 'hurt', 'laugh']);
 
@@ -233,7 +233,7 @@ export class TrackRecorder {
     }
     const hang = Math.max(0, HANGS.indexOf(o.hang ?? null));
     const flags = (o.facing > 0 ? WF.RIGHT : 0) | (o.grounded ? WF.GROUND : 0) | WF.ALIVE
-      | (o.parachuting ? WF.CHUTE : 0) | (o.guard ? WF.GUARD : 0) | (o.frozen ? WF.FROZEN : 0)
+      | (o.parachuting ? WF.CHUTE : 0) | (o.guard ? WF.GUARD : 0) | (o.frozen || o.iced ? WF.FROZEN : 0)
       | (o.marker?.visible ? WF.MARKER : 0) | (o.held?.visible ? WF.HELD : 0) | (o.zip ? WF.ZIP : 0)
       | (hang << HANG_SHIFT) | (o.bubble ? WF.BUBBLE : 0);
     // Поза — анимация вида, без листа скина (у зрителя он может быть другим)

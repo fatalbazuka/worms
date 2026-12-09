@@ -360,6 +360,44 @@ export class Fx {
         this.burst(x, y, { count: 7, colors: [0xffd23f, 0xff7a2a], speed: [60, 160], angle: [240, 300],
           gravity: -100, life: [250, 500], scale: [0.8, 0.1] });
         break;
+      // Оружие COMPAT 8 (weapons/novel.js)
+      case 'ice':      // Ледышка: боец замёрз / лёд снят пропуском хода
+        sfx.play('pop');
+        ring(8, 38, 0xcff3ff, 360, 4);
+        this.burst(x, y, { count: 10, colors: [0xffffff, 0xcff3ff, 0x9fd8ff], speed: [70, 190], angle: [0, 360],
+          gravity: 220, life: [300, 600], scale: [0.7, 0.1] });
+        break;
+      case 'zap':      // Цепная молния: искра на задетом
+        sfx.play('zap');
+        ring(4, 28, 0x9fe8ff, 220, 3);
+        this.burst(x, y, { count: 6, colors: [0xffffff, 0x9fe8ff, 0xfff27a], speed: [120, 260], angle: [0, 360],
+          gravity: 0, life: [150, 300], scale: [0.6, 0.1] });
+        break;
+      case 'leech':    // Пиявка: здоровье течёт к стрелку
+        sfx.play('blub');
+        ring(30, 6, 0xff3a5a, 380, 3);
+        this.burst(x, y, { count: 8, colors: [0xff3a5a, 0xb0102a], speed: [40, 120], angle: [240, 300],
+          gravity: -80, life: [300, 600], scale: [0.7, 0.2] });
+        break;
+      case 'voodoo':   // Кукла вуду: здоровье поровну
+        sfx.play('pickup');
+        ring(6, 40, 0x7a2ad0, 420, 3);
+        ring(40, 6, 0xff9ad8, 420, 2);
+        break;
+      case 'beacon':   // Маяк: метка поставлена / удар пошёл
+        sfx.play('whistle');
+        ring(6, 46, 0xff4a3a, 520, 3);
+        break;
+      case 'earth':    // Ком земли: насыпь
+        sfx.play('thunk');
+        this.burst(x, y, { count: 10, colors: [0xa0784a, 0x7a5a35, 0xc8b89a], speed: [60, 200], angle: [200, 340],
+          gravity: 500, life: [300, 600], scale: [0.9, 0.3] });
+        break;
+      case 'ghost':    // Призрак: вышел из земли / растаял
+        ring(6, 30, 0xe8e8ff, 300, 2);
+        this.burst(x, y, { count: 6, colors: [0xffffff, 0xd8d8ff], speed: [30, 90], angle: [0, 360],
+          gravity: -60, life: [300, 600], scale: [0.8, 0.1] });
+        break;
       default:
         break;
     }
