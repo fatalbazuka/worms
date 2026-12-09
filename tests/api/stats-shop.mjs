@@ -194,3 +194,27 @@ import { check, BOT, ADMIN, clock, setClock, db, app, call, hook, calls, login }
       && g.sources.d30.some((r) => r.source === 'src_tgcatalog' && r.n === 1 && r.d1.all === 0),
     growth.split('\n').slice(0, 8).join(' | '));
 }
+
+// --------------------------------------------- когорты удержания (админка, /growth)
+{
+  // Неделя прихода с понедельника 8 февраля 2027: двое людей и бот (бот не в счёт).
+  // Аня зашла на 1-й и 30-й день, Боря — только на 7-й
+  setClock(Date.UTC(2027, 2, 20, 9, 0));                  // 20 марта 2027, 12:00 МСК
+  const joined = Date.UTC(2027, 1, 10, 9, 0);             // 10 февраля, среда
+  const addP = db.prepare('insert into player (id, name, created_at, seen_at, app_at, sim) values (?, ?, ?, ?, ?, ?)');
+  const addE = db.prepare("insert into event (player_id, day, name, props, created_at) values (?, ?, 'open', '{}', ?)");
+  addP.run('ucoh1', 'Когорта1', joined, joined, joined, null);
+  addP.run('ucoh2', 'Когорта2', joined, joined, joined, null);
+  addP.run('ucoh3', 'Бот', joined, joined, joined, 'mid');
+  for (const [id, day] of [['ucoh1', '2027-02-11'], ['ucoh1', '2027-03-12'], ['ucoh2', '2027-02-17'],
+    ['ucoh3', '2027-02-11'], ['ucoh3', '2027-02-17'], ['ucoh3', '2027-03-12']]) addE.run(id, day, joined);
+  const g = app.analytics.growth({ fresh: true });
+  const c = g.cohorts.find((x) => x.week === '2027-02-08');
+  check('когорты: неделя прихода, только люди, D1/D7/D30 по дням после прихода',
+    g.cohorts.length === 8 && c?.n === 2 && c.d1.back === 1 && c.d1.all === 2 && c.d7.back === 1 && c.d30.back === 1
+      && c.d30.all === 2 && g.cohorts.at(-1).week === '2027-03-15',
+    JSON.stringify(c));
+  await hook({ message: { from: { id: ADMIN }, chat: { id: ADMIN, type: 'private' }, text: '/growth' } });
+  check('/growth: таблица когорт', /с 02-08: 2 · 50% · 50% · 50%/.test(calls('sendMessage').at(-1)?.params.text ?? ''));
+  setClock(Date.now());
+}

@@ -21,6 +21,8 @@
  *   источники — player.source (sourceOf: первый start_param, миграция 40;
  *     пришедшие раньше — «не записан»), новичков за 7/30 дней и сколько из
  *     них зашли на 1-й и 7-й день после дня прихода.
+ *   когорты — новички по неделям прихода (последние COHORT_WEEKS недель, с
+ *     понедельника): размер и доля зашедших на 1-й, 7-й и 30-й день.
  * «Зашёл в день X» — есть любое событие (event) игрока в этот день; event
  * не чистится, поэтому возврат честен на всю глубину таблицы. День в
  * знаменателе — только прошедший целиком (сегодняшние не считаются).
@@ -42,6 +44,8 @@ export const REMIND_HOUR = 19;
 export const DAY_FROM = 9;
 export const DAY_TO = 23;
 const EVENTS_PER_DAY = 300;
+/** Сколько недель прихода в таблице когорт. */
+export const COHORT_WEEKS = 8;
 /** Сколько живёт посчитанный рост (growth) — минута. */
 export const CACHE_MS = 60_000;
 
@@ -119,6 +123,7 @@ export function createAnalytics({ db, now = () => Date.now(), tz = 'Europe/Mosco
     // (раньше — 15 обходов, по запросу на шаг: секунда на каждом /metrics)
     // Люди, впервые открывшие игру в [from, to) — по индексу player_app_at (миграция 40)
     humansIn: db.prepare('select id, app_at, source from player where app_at >= ? and app_at < ? and sim is null'),
+    firstEvent: db.prepare('select min(day) as d from event'),
     sourceSince: db.prepare('select min(app_at) as t from player where source is not null and sim is null'),
     stepsOf: db.prepare(`select json_extract(props, '$.step') as step, count(distinct player_id) as n from event
                          where day >= $fromDay and name = 'step'
@@ -186,6 +191,23 @@ export function createAnalytics({ db, now = () => Date.now(), tz = 'Europe/Mosco
       .sort((a, b) => b.n - a.n);
   }
 
+  /** Понедельник недели дня day. */
+  function weekOf(day) {
+    const [y, m, d] = day.split('-').map(Number);
+    return shiftDay(day, -((new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7));
+  }
+
+  /** Когорты по неделям прихода: [{week, n, d1, d7, d30}], от старой к новой. */
+  function cohortsFor(today) {
+    const first = shiftDay(weekOf(today), -7 * (COHORT_WEEKS - 1));
+    const by = new Map();
+    for (let i = 0; i < COHORT_WEEKS; i++) by.set(shiftDay(first, i * 7), []);
+    for (const r of q.humansIn.all(dayStart(first), dayStart(shiftDay(today, 1)))) by.get(weekOf(dayOf(r.app_at)))?.push(r);
+    return [...by.entries()].map(([week, list]) => ({
+      week, n: list.length, d1: backAfter(list, 1, today), d7: backAfter(list, 7, today), d30: backAfter(list, 30, today),
+    }));
+  }
+
   /** Рост для админки (см. шапку): источники новичков. Кэш на CACHE_MS; fresh — посчитать заново. */
   function growth({ fresh = false } = {}) {
     return cached('growth', () => {
@@ -195,6 +217,9 @@ export function createAnalytics({ db, now = () => Date.now(), tz = 'Europe/Mosco
         today,
         sourcesSince: t ? dayOf(t) : null,
         sources: { d7: sourcesFor(7, today), d30: sourcesFor(30, today) },
+        cohorts: cohortsFor(today),
+        // С какого дня пишутся заходы (event): раньше этого дня возврат не посчитать
+        eventsSince: q.firstEvent.get().d ?? null,
       };
     }, fresh);
   }
@@ -213,6 +238,11 @@ export function createAnalytics({ db, now = () => Date.now(), tz = 'Europe/Mosco
     }
     lines.push(g.sourcesSince ? `Источник пишется с ${g.sourcesSince}; раньше — «не записан».`
       : 'Источник ещё ни у кого не записан.');
+    lines.push('', 'Когорты по неделям прихода: новых · D1 · D7 · D30');
+    for (const c of g.cohorts) {
+      lines.push(`  с ${c.week.slice(5)}: ${c.n} · ${pct(c.d1)} · ${pct(c.d7)} · ${pct(c.d30)}`);
+    }
+    if (g.eventsSince) lines.push(`Заходы пишутся с ${g.eventsSince}: возврат честный для пришедших после.`);
     return lines.join('\n');
   }
 

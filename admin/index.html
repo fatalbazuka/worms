@@ -250,6 +250,16 @@ function growthCards(g) {
         : 'Источник ещё ни у кого не записан. ')
         + 'D1/D7 — зашли в игру на 1-й/7-й день после дня прихода; в знаменателе только те, чей день уже прошёл. '
         + 'Метка для каталогов и постов: ссылка ?startapp=src_метка.')),
+    h('section', { class: 'card' }, h('h3', {}, 'Удержание по неделям прихода (только люди)'),
+      h('table', {},
+        h('tr', {}, h('th', {}, 'неделя с'), h('th', { style: 'text-align:right' }, 'новых'),
+          h('th', { style: 'text-align:right' }, 'D1'), h('th', { style: 'text-align:right' }, 'D7'),
+          h('th', { style: 'text-align:right' }, 'D30')),
+        [...g.cohorts].reverse().map((c) => h('tr', {}, h('td', {}, c.week),
+          h('td', { style: 'text-align:right' }, String(c.n)), backCell(c.d1), backCell(c.d7), backCell(c.d30)))),
+      h('div', { class: 'sub', style: 'margin-top:6px' },
+        'Новичок — кто впервые открыл игру на этой неделе; Dn — зашёл в игру ровно на n-й день после дня прихода. '
+        + (g.eventsSince ? `Заходы пишутся с ${g.eventsSince}.` : ''))),
   ];
 }
 
