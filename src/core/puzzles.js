@@ -15,15 +15,18 @@ import { PUZZLES } from '../campaign/puzzleSet.js';
  * server/puzzles.mjs.
  *
  * ЭКСПОРТЫ: PUZZLE_DIFFS, PUZZLE_TRIES, PUZZLE_COINS, ALL_SOLVED_COINS,
- * puzzleStreakBonus, dayNumber, puzzleIndexOfDay, puzzlesOfDay,
+ * puzzleStreakBonus, dayNumber, goalKey, puzzleSlotsOfDay, puzzlesOfDay,
  * judgePuzzle, goalText, hintText, normalizePZ, dayRecord, recordAttempt,
  * recordSolve, puzzleStreakNow, mergePZ.
  *
  * ИНВАРИАНТЫ.
- *   • Выбор задачи дня (dayNumber, puzzleIndexOfDay) повторён на сервере в
- *     server/lib/puzzles.js вместе со списками id набора — сервер собирается
- *     без src/. Сверяет tests/api.mjs: поменял правило или набор — поменяй и
- *     там (набор tools/puzzles.mjs пишет в оба файла сам).
+ *   • Выбор задач дня (dayNumber, puzzleSlotsOfDay) повторён на сервере в
+ *     server/lib/puzzles.js (тексты функций — один в один) вместе со
+ *     списками id и ключей целей набора — сервер собирается без src/.
+ *     Сверяет tests/api/daily.mjs: поменял правило — поменяй и там (набор
+ *     tools/puzzles.mjs пишет в оба файла сам). Правило и размер пулов
+ *     решают задачи всех дней: поменял — у всех сменятся задачи дня, и
+ *     сегодняшние тоже (решённое хранится по месту 0..2, не по id).
  *   • Задача — данные набора, её id хранятся (worms.puzzles.v1 — только по
  *     номеру дня и месту 0..2) и уходят на сервер: id задач не переиспользовать.
  *   • Русские строки (goalText, hintText) — ключи перевода src/i18n/en.js.
@@ -55,30 +58,79 @@ export function dayNumber(d) {
 }
 
 /**
- * Какая задача пула размера n выпадает на день: шаг, взаимно простой с n,
- * обходит весь пул, прежде чем повториться; у каждой сложности свой сдвиг.
- * То же — server/lib/puzzles.js.
+ * Ключ цели задачи: kill | kill2 | drown | drown2 | spare (2 — целей двое:
+ * другая формулировка, goalText). Сервер получает те же ключи готовыми —
+ * server/lib/puzzleIds.js PUZZLE_GOALS (пишет tools/puzzles.mjs).
  */
-export function puzzleIndexOfDay(d, slot, n) {
-  if (!(n > 0)) return -1;
-  const steps = [7, 5, 3];
-  let step = steps[slot] % n || 1;
-  while (gcd(step, n) !== 1) step++;
-  const k = ((dayNumber(d) * step + slot * 11) % n + n) % n;
-  return k;
+export function goalKey(p) {
+  return `${p.goal}${p.goal !== 'spare' && p.worms.filter((w) => w[0] !== 0).length > 1 ? '2' : ''}`;
 }
 
-function gcd(a, b) { return b ? gcd(b, a % b) : a; }
+/**
+ * Места задач дня в пулах. lists — ключи целей пулов [лёгкая, средняя,
+ * трудная] (goalKey). День за днём от 2026-12-01 (запуск задач дня; дни
+ * раньше — как он) выбирается тройка ключей:
+ *   1) как можно больше разных целей в дне;
+ *   2) из таких — с самой «отставшей» очередью: у каждого пула и ключа свой
+ *      счётчик показов, (показано + 1) / задач с этим ключом — меньше лучше
+ *      (сначала по наибольшему из трёх, потом по сумме);
+ *   3) при равенстве — первая по алфавиту ключей.
+ * Задача — следующая по кругу в своей очереди (пул и ключ): внутри ключа
+ * повтор — только когда показаны все его задачи, а частый ключ одного пула
+ * не забивает остальные. Ключи «kill» и «kill2» разные (другая
+ * формулировка): требовать разных kill/drown/spare нельзя — у лёгкой и
+ * средней spare нет, трудная была бы spare каждый день.
+ * Считает все дни от запуска (сотня шагов на квартал) и помнит последний ответ.
+ * Пустой пул — -1. Текст функции одинаков с server/lib/puzzles.js (сверяет
+ * tests/api/daily.mjs) — менять только вместе.
+ */
+export function puzzleSlotsOfDay(d, lists) {
+  const memo = puzzleSlotsOfDay.memo;
+  if (memo && memo.d === d && memo.lists === lists) return memo.at.slice();
+  const subs = lists.map((keys) => {
+    const m = new Map();
+    keys.forEach((g, i) => { if (!m.has(g)) m.set(g, []); m.get(g).push(i); });
+    return m;
+  });
+  const names = subs.map((m) => [...m.keys()].sort());
+  const shown = subs.map(() => new Map());
+  const lag = (s, g) => ((shown[s].get(g) ?? 0) + 1) / subs[s].get(g).length;
+  const worse = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+  let at = lists.map(() => -1);
+  const from = 334; // dayNumber('2026-12-01')
+  for (let t = from, last = Math.max(from, dayNumber(d)); t <= last; t++) {
+    let best = null;
+    const walk = (s, pick) => {
+      if (s === lists.length) {
+        const real = pick.map((g, i) => [i, g]).filter(([, g]) => g !== null);
+        const lags = real.map(([i, g]) => lag(i, g));
+        const score = [-new Set(real.map(([, g]) => g)).size, Math.max(0, ...lags), lags.reduce((a, x) => a + x, 0)];
+        if (!best || worse(score, best.score) < 0) best = { score, pick };
+        return;
+      }
+      if (!names[s].length) walk(s + 1, [...pick, null]);
+      for (const g of names[s]) walk(s + 1, [...pick, g]);
+    };
+    walk(0, []);
+    at = best.pick.map((g, s) => {
+      if (g === null) return -1;
+      const n = shown[s].get(g) ?? 0;
+      shown[s].set(g, n + 1);
+      return subs[s].get(g)[n % subs[s].get(g).length];
+    });
+  }
+  puzzleSlotsOfDay.memo = { d, lists, at };
+  return at.slice();
+}
 
 /** Пулы набора по сложности (порядок — как в файле набора). */
 export const PUZZLE_POOLS = Object.fromEntries(PUZZLE_DIFFS.map((d) => [d, PUZZLES.filter((p) => p.diff === d)]));
+const POOL_GOALS = PUZZLE_DIFFS.map((d) => PUZZLE_POOLS[d].map(goalKey));
 
-/** Три задачи дня: лёгкая, средняя, трудная. */
+/** Три задачи дня: лёгкая, средняя, трудная (по возможности — с разными целями). */
 export function puzzlesOfDay(d) {
-  return PUZZLE_DIFFS.map((diff, slot) => {
-    const pool = PUZZLE_POOLS[diff];
-    return pool[puzzleIndexOfDay(d, slot, pool.length)] ?? null;
-  });
+  const at = puzzleSlotsOfDay(d, POOL_GOALS);
+  return PUZZLE_DIFFS.map((diff, slot) => PUZZLE_POOLS[diff][at[slot]] ?? null);
 }
 
 /**

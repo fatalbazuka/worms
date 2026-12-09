@@ -53,11 +53,16 @@ import { check, fakeTg, BOT, clock, mediaDir, call, callAt, signed, login } from
     const r = await call('POST', '/api/telegram', { initData: await signed({ id, first_name }) });
     return { token: r.data?.token, player: r.data?.player };
   };
-  const { puzzleIdsOfDay } = await import('../../server/lib/puzzles.js');
-  const { puzzlesOfDay, PUZZLE_POOLS } = await import('../../src/core/puzzles.js');
-  const { PUZZLE_IDS } = await import('../../server/lib/puzzleIds.js');
-  // Набор сервера — тот же, что у игры (tools/puzzles.mjs пишет оба файла)
-  const same = ['easy', 'medium', 'hard'].every((d) => PUZZLE_IDS[d].join() === PUZZLE_POOLS[d].map((p) => p.id).join());
+  const SP = await import('../../server/lib/puzzles.js');
+  const { puzzleIdsOfDay } = SP;
+  const CP = await import('../../src/core/puzzles.js');
+  const { puzzlesOfDay, PUZZLE_POOLS, goalKey } = CP;
+  const { PUZZLE_IDS, PUZZLE_GOALS } = await import('../../server/lib/puzzleIds.js');
+  // Набор сервера — тот же, что у игры (tools/puzzles.mjs пишет оба файла),
+  // ключи целей — те же, правило выбора — тем же текстом
+  const same = ['easy', 'medium', 'hard'].every((d) => PUZZLE_IDS[d].join() === PUZZLE_POOLS[d].map((p) => p.id).join()
+    && PUZZLE_GOALS[d].join() === PUZZLE_POOLS[d].map(goalKey).join())
+    && SP.puzzleSlotsOfDay.toString() === CP.puzzleSlotsOfDay.toString() && SP.dayNumber.toString() === CP.dayNumber.toString();
   let diff = null;
   for (let i = -30; i < 400 && !diff; i++) {
     const d = new Date(Date.UTC(2026, 11, 1 + i)).toISOString().slice(0, 10);

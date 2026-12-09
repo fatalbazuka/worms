@@ -54,7 +54,7 @@ export class PuzzlesPart {
     const list = puzzlesOfDay(day);
     const rec = puzzleDay(day);
     const w = Math.min(this.W - 48, 620);
-    const h = this.portrait ? 108 : 84, step = h + 14;
+    const h = this.portrait ? 132 : 100, step = h + 14;
     let y = 172 + h / 2;
     if (!list.some(Boolean)) {
       this.items.push(this.add.text(cx, y, 'задач пока нет', font(this.fz(this.fs(16)), 800, UI.textDim)).setOrigin(0.5));
@@ -66,11 +66,21 @@ export class PuzzlesPart {
       const state = e.s ? `✓ решена с ${e.t}-й попытки`
         : e.t >= PUZZLE_TRIES ? '✗ не решена — посмотри решение'
           : e.t ? `попыток: ${e.t} из ${PUZZLE_TRIES}` : `+${PUZZLE_COINS[p.diff]} монет`;
-      this._button(`pz-${slot}`, cx, y, `${DIFF_NAME[slot]} · ${goalText(p)}`, state,
+      // Три строки: сложность, цель, состояние. Каждая переводится целиком
+      // (своим ключом en.js): склейка «Лёгкая · цель» ловилась чужим
+      // образцом en.js и цель оставалась по-русски
+      this._button(`pz-${slot}`, cx, y, DIFF_NAME[slot], state,
         () => this.showPuzzleBrief(slot), {
-          w, h, titleSize: this.portrait ? 26 : 22, hintSize: this.portrait ? 24 : 20,
+          w, h, titleSize: this.portrait ? 22 : 19, hintSize: this.portrait ? 21 : 17,
           variant: e.s ? 'green' : e.t >= PUZZLE_TRIES ? 'normal' : 'primary',
         });
+      const { title, sub } = this.buttonTexts[`pz-${slot}`];
+      title.setY(y - h * 0.3);
+      sub?.setY(y + h * 0.3);
+      const goal = this.add.text(cx, y - h * 0.02, goalText(p), font(this.fz(this.portrait ? 27 : 22), 900, title.style.color))
+        .setOrigin(0.5);
+      this._fit(goal, w - 36);
+      this.items.push(goal);
       y += step;
     });
     y += -h / 2 + 8;
