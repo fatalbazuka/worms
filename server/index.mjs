@@ -195,7 +195,7 @@ export function createApp({
   groups = createGroups({ db, players, duels: () => duels, api, out: () => bot.groupChat, limits, tz, now, log });
   // Игроки-боты: играют между собой и вызывают людей на дуэли (server/simbots.mjs)
   const simbots = createSimBots({ db, players, duels, analytics, social, now, log, random: simRandom });
-  const auth = createAuth({ db, players, shop, duels, botToken, notify, now });
+  const auth = createAuth({ db, players, shop, duels, botToken, notify, now, roomHost: (param) => bot?.roomHostOf(param) ?? null });
   const matches = createMatches({ db, players, tournaments, duels, onRated, now });
   const hookSecret = botToken ? webhookSecret(botToken, secret) : '';
 
@@ -278,6 +278,8 @@ export function createApp({
   handle.seasons = seasons;
   handle.social = social;
   handle.groups = groups;
+  handle.auth = auth;
+  handle.shop = shop;
   handle.webhookSecret = hookSecret;
   /** Настроить бота (вебхук, меню) — вызывается при запуске сервера. */
   handle.setupBot = () => bot.setup({ secret: hookSecret });

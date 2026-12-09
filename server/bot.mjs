@@ -399,6 +399,7 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
     handleUpdate, setup, notify, notifyAdmins, remind, inviteDuel, payTick: payments.tick,
     refund: payments.refund, donateInvoice: payments.donateInvoice, tourInvoice: payments.tourInvoice,
     shopInvoice: payments.shopInvoice, prepareChallenge: inline.prepareChallenge, knockRoom: rooms.knockRoom,
+    claimParty: rooms.claimParty, roomHostOf: rooms.hostOf,
     groupChat: groupBot,
     get username() { return username; },
   };

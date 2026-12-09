@@ -25,3 +25,8 @@ export function isCasualRoom(room) {
 export function isTowerCode(code) {
   return /^ZW[A-Z0-9]{2,10}$/.test(String(code ?? ''));
 }
+
+/** Код «Лобби» (живой бой на 3–4): «ZP» и ровно пять знаков, как src/net/rooms.js isPartyRoom. */
+export function isPartyCode(code) {
+  return /^ZP[A-Z0-9]{5}$/.test(String(code ?? ''));
+}

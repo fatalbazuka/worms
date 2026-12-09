@@ -140,5 +140,23 @@ import { check, BOT, ADMIN, clock, setClock, app, call, hook, calls, login } fro
   const badLink = await call('POST', '/api/challenge', { room: 'ZWAB12', link: 'https://evil.test/?startapp=ZWAB12' }, buyer.token);
   const badRoom = await call('POST', '/api/challenge', { room: 'A1B2C3', link: 'https://t.me/worms_test_bot/game?startapp=A1B2C3' }, buyer.token);
   check('вызов на бой: чужая ссылка и не башня — отказ', badLink.status === 400 && badRoom.status === 400);
+  // Новичок по ссылке в комнату башни или «Лобби» — приведённый друг того, кто звал.
+  // Вход и подарки — прямо в модули: лимит записи и входа набор и так выбирает почти весь
+  const viaLink = async (id, param) => (await app.auth.telegramLogin({ initData: await signInitData({
+    query_id: 'q', user: { id, first_name: 'Гость' }, start_param: param, auth_date: String(Math.floor(clock / 1000)),
+  }, BOT) })).player.id;
+  const boxesOf = (id) => app.shop.owned(id).boxes;
+  let hostNow = boxesOf('tg51');
+  const tower = await viaLink(57, 'ZWAB12');
+  check('новичок по ссылке в комнату башни: коробка ему и позвавшему',
+    boxesOf(app.players.resolve(tower).id) === 1 && boxesOf('tg51') === hostNow + 1, `${boxesOf('tg51')} ${hostNow}`);
+  const own = await call('POST', '/api/room/own', { room: 'zpab234' }, buyer.token);
+  check('«Лобби»: хозяин — первый поделившийся, чужой не перехватывает',
+    own.data?.own === true && app.bot.claimParty('ZPAB234', 52, 'Новичок') === false, JSON.stringify(own.data));
+  hostNow = boxesOf('tg51');
+  const party = await viaLink(58, 'party_ZPAB234');
+  const stray = await viaLink(59, 'party_ZPZZZZZ');
+  check('новичок по ссылке в «Лобби»: коробка ему и создателю; неизвестное лобби — без подарка',
+    boxesOf(app.players.resolve(party).id) === 1 && boxesOf('tg51') === hostNow + 1 && boxesOf(app.players.resolve(stray).id) === 0);
   check('обычный вход без ссылки подарка не даёт', (await call('GET', '/api/shop', null, guest.token)).data.owned.boxes === 0);
 }

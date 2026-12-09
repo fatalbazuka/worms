@@ -31,8 +31,10 @@ const SEEN_EVERY = 3600_000;
  * @param {object} o
  * @param {string} o.botToken токен бота: ключ подписей Telegram; пусто — вход через Telegram выключен
  * @param {(playerId: string, text: string) => Promise<any>} o.notify сообщение от бота (пригласившему — о подарке)
+ * @param {(startParam: string) => number|null} o.roomHost Telegram ID того, кто звал в комнату башни или «Лобби» (bot/rooms.mjs hostOf)
  */
-export function createAuth({ db, players, shop, duels, botToken = '', notify = async () => null, now = () => Date.now() }) {
+export function createAuth({ db, players, shop, duels, botToken = '', notify = async () => null, now = () => Date.now(),
+  roomHost = () => null }) {
   const q = {
     sessionAdd: db.prepare('insert into session (token_hash, player_id, created_at, seen_at) values (?, ?, ?, ?)'),
     session: db.prepare('select player_id, seen_at from session where token_hash = ?'),
@@ -93,8 +95,9 @@ export function createAuth({ db, players, shop, duels, botToken = '', notify = a
   /**
    * Пользователь Telegram с проверенной подписью: завести или освежить
    * игрока. Новичок (игру ещё не открывал; /start в чате не в счёт) по
-   * ссылке друга ref_<tg id> или по ссылке на дуэль duel_<КОД> — обоим по
-   * коробке (shop.referral), пригласившему — сообщение от бота.
+   * ссылке друга ref_<tg id>, по ссылке на дуэль duel_<КОД>, в комнату
+   * башни (ZW…) или в «Лобби» (party_ZP…) — обоим по коробке
+   * (shop.referral), пригласившему — сообщение от бота.
    */
   function loginTgUser(v) {
     const photo = typeof v.user.photo_url === 'string' && /^https:\/\//.test(v.user.photo_url)
@@ -108,7 +111,10 @@ export function createAuth({ db, players, shop, duels, botToken = '', notify = a
       // Ссылка на шахматную партию (duel_КОД) — приглашение от её создателя
       const dc = /^duel_([A-Z0-9]{4,10})$/i.exec(String(v.startParam ?? ''))?.[1];
       const dh = dc ? duels.byCode(dc) : null;
-      const host = shop.referral(p, v.startParam, players, dh && !dh.p2 ? dh.p1 : null);
+      // Комната башни или «Лобби» — тому, кто в неё звал (bot/rooms.mjs)
+      const rh = dc ? null : roomHost(v.startParam);
+      const linkHost = dh && !dh.p2 ? dh.p1 : rh ? `tg${Number(rh)}` : null;
+      const host = shop.referral(p, v.startParam, players, linkHost);
       if (host) {
         notify(host, `🎁 ${p.name} пришёл в игру по твоему приглашению — вам обоим по коробке со скином! `
           + 'Открой игру, коробка уже там.').catch(() => {});
