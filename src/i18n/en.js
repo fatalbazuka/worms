@@ -1789,4 +1789,5 @@ export const EN = {
  "вполсилы или слабее": "half power or less",
  "Все режимы ›": "All modes ›",
  "бой с ботом «Новичок»": "fight the Rookie bot",
+ "Ветер сносит снаряд — смотри стрелку вверху": "Wind pushes your shot — watch the arrow at the top",
 };
