@@ -25,13 +25,26 @@ import { applyServerOwned } from '../../platform/skins.js';
 import { fitScale } from '../../core/assets.js';
 import { SUB_Y } from './widgets.js';
 
+/**
+ * Сколько осталось до конца сезона: «5 д 3 ч», «3 ч 20 мин», «меньше минуты»;
+ * сезона без срока (старый сервер: endsAt null) — null. Отсчёт — по часам
+ * сервера (s.now в ответе), а не устройства. Строки — ключи en.js.
+ */
+export function seasonLeft(s, at = Date.now(), fetchedAt = at) {
+  if (!s?.endsAt) return null;
+  const left = s.endsAt - (s.now ?? fetchedAt) - (at - fetchedAt);
+  if (left <= 60_000) return 'меньше минуты';
+  const d = Math.floor(left / 86400_000), h = Math.floor((left % 86400_000) / 3600_000), m = Math.floor((left % 3600_000) / 60_000);
+  return d > 0 ? `${d} д ${h} ч` : `${h} ч ${m} мин`;
+}
+
 /** Имена медалей сезона (server/seasons.mjs MEDALS). */
 const MEDAL_NAMES = { top1: 'Чемпион', top3: 'Призёр', diamond: 'Бриллиант', gold: 'Золото', silver: 'Серебро', bronze: 'Бронза' };
 
 export class SeasonPart {
   /**
-   * Сезон над топом: «🏁 Сезон 2 · до конца 5 д 3 ч · награды ›» на месте
-   * подзаголовка. Тап — окно с наградами и тем, где игрок сейчас.
+   * Сезон над топом: «🏁 Сезон 2 · до конца 5 д 3 ч · награды ›» (seasonLeft)
+   * на месте подзаголовка. Тап — окно с наградами и тем, где игрок сейчас.
    */
   _seasonLine(still) {
     fetchSeason().then((s) => {
@@ -39,8 +52,10 @@ export class SeasonPart {
       // Подзаголовок «рейтинг по боям…» уступает место сезону (_title
       // запомнил его в titleSub); теперь подзаголовок — строка сезона
       this.titleSub?.destroy();
-      // Сезон без срока: его закрывает админ (server/seasons.mjs)
-      const t = this.add.text(this.W / 2, SUB_Y, `🏁 Сезон ${s.n} · награды и медали ›`,
+      // Сезон со сроком (server/seasons.mjs SEASON_DAYS): «до конца 5 д 3 ч»;
+      // старый сервер без срока — как раньше
+      const left = seasonLeft(s);
+      const t = this.add.text(this.W / 2, SUB_Y, left ? `🏁 Сезон ${s.n} · до конца ${left} · награды ›` : `🏁 Сезон ${s.n} · награды и медали ›`,
         font(this.fz(this.fs(16)), 800, '#ffd166')).setOrigin(0.5, 0);
       this.titleSub = t;
       this.items.push(t);
@@ -61,13 +76,17 @@ export class SeasonPart {
     g.fillStyle(0x161c2e, 0.98).fillRoundedRect(cx - pw / 2, top, pw, ph, 22);
     g.lineStyle(3, 0xffd166, 0.8).strokeRoundedRect(cx - pw / 2, top, pw, ph, 22);
     add(this.add.text(cx, top + 22, `🏁 Сезон ${s.n}`, font(this.fz(34), 900, UI.accent)).setOrigin(0.5, 0));
+    // Срок сезона — строкой под заголовком; старый сервер без срока — без неё
+    const left = seasonLeft(s);
+    const dy = left ? 24 : 0;
+    if (left) add(this.add.text(cx, top + 66, `⏳ до конца сезона ${left}`, font(this.fz(17), 800, '#ffd166')).setOrigin(0.5, 0));
     const me = s.me;
     const mine = !me ? 'войди в игру через Telegram — и сезон засчитает твои бои'
       : me.eligible ? `ты сейчас ${me.rank}-й · медаль сейчас: ${MEDAL_NAMES[me.medal] ?? '—'}`
         : `сыграй ещё ${s.minGames - me.games} ${s.minGames - me.games === 1 ? 'бой' : 'боя'} на рейтинг — и ты в зачёте`;
-    add(this.add.text(cx, top + 72, mine, font(this.fz(18), 800, me?.eligible ? '#8ef0a0' : '#ffe9c2'))
+    add(this.add.text(cx, top + 72 + dy, mine, font(this.fz(18), 800, me?.eligible ? '#8ef0a0' : '#ffe9c2'))
       .setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(pw - 40));
-    let y = top + 118;
+    let y = top + 118 + dy;
     // Кто привёл больше друзей за сезон (сыгравших первый бой) — трём лучшим подарок
     if (s.invite) {
       const lead = s.invite.top?.[0];

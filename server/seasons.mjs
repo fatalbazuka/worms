@@ -1,7 +1,15 @@
 /**
- * Сезоны рейтинга: сезон закрывает админ (бот: /finish season или
- * /season end), следующий начинается сразу. Сам по времени сезон не
- * кончается (ends_at в базе — заглушка, игре уходит endsAt: null).
+ * Сезоны рейтинга: сезон идёт SEASON_DAYS дней от начала (ends_at, игре —
+ * endsAt) и закрывается сам в tick (раз в 30 с из ticker.mjs) — тем же
+ * finish, что и команда админа (бот: /finish season или /season end), она
+ * осталась: закрыть раньше срока. Следующий сезон начинается сразу, с
+ * минуты закрытия. Повторное закрытие — ничего (finished_at is null в
+ * запросе done). Сезон, шедший до появления срока, получил его миграцией
+ * 37: 28 дней от начала, но не меньше 7 дней от выкладки.
+ *
+ * За сутки до конца (WARN_MS) — одно сообщение бота тем, кто в зачёте и кому
+ * до следующей лиги не больше NEAR_LEAGUE очков (не отписавшимся /mute, не
+ * ботам); отметка season.warned_at — один раз за сезон.
  * При закрытии:
  *
  *   — все, кто сыграл за сезон хотя бы MIN_GAMES партий на рейтинг (дуэли и
@@ -42,8 +50,12 @@ import { DAY_FROM, DAY_TO } from './analytics.mjs';
 export const MIN_GAMES = 3;
 /** Рейтинг всех после закрытия сезона. */
 export const RESET_RATING = 1000;
-/** Сезон не кончается сам — ends_at в базе ставится так далеко. */
-const FAR = 3650 * 86400_000;
+/** Длина сезона: от начала до автозакрытия. */
+export const SEASON_DAYS = 28;
+const SEASON_MS = SEASON_DAYS * 86400_000;
+/** За сколько до конца бот пишет «сезон кончается» — и кому: до лиги выше не больше NEAR_LEAGUE очков. */
+const WARN_MS = 86400_000;
+export const NEAR_LEAGUE = 30;            // победа над равным +10, над сильным до +20: 2–3 победы
 
 /**
  * Медали сезона: топ-1 и топ-3 — за место (боты места занимают), остальные — по
@@ -95,6 +107,12 @@ export const PLACES = [
   { from: 4, to: 10, boxes: 1, coins: 100, title: '⭐ Топ-10 сезона' },
 ];
 
+/** «очко», «очка» или «очков» после числа n. */
+function pointsWord(n) {
+  return n % 10 === 1 && n % 100 !== 11 ? 'очко'
+    : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'очка' : 'очков';
+}
+
 export function leagueOf(rating) {
   let found = LEAGUES[0];
   for (const l of LEAGUES) if (rating >= l.min) found = l;
@@ -118,6 +136,10 @@ export function createSeasons({ db, notify = async () => null, post = () => {}, 
     current: db.prepare('select * from season where finished_at is null order by id desc limit 1'),
     last: db.prepare('select * from season where finished_at is not null order by id desc limit 1'),
     add: db.prepare('insert into season (starts_at, ends_at) values (?, ?)'),
+    warned: db.prepare('update season set warned_at = ? where id = ? and warned_at is null'),
+    // Кому писать «сезон кончается»: люди в зачёте, не отписались и не заблокировали бота
+    warnable: db.prepare(`select id, rating from player where sim is null and tg_id is not null and banned_at is null
+                            and remind = 1 and blocked_at is null and season_games >= ?`),
     done: db.prepare('update season set finished_at = ? where id = ? and finished_at is null'),
     // Боты (sim) места занимают; монеты и коробки — только людям (finish)
     ranked: db.prepare(`select * from player where season_games >= ? and banned_at is null
@@ -158,7 +180,7 @@ export function createSeasons({ db, notify = async () => null, post = () => {}, 
     const t = now();
     const prev = q.last.get();
     const start = prev ? prev.finished_at : t;
-    const end = start + FAR;                          // сам не кончается: закрывает админ
+    const end = start + SEASON_MS;
     const id = q.add.run(start, end).lastInsertRowid;
     if (!prev) q.resetGames.run();
     return { id: Number(id), starts_at: start, ends_at: end, finished_at: null };
@@ -232,10 +254,37 @@ export function createSeasons({ db, notify = async () => null, post = () => {}, 
     return { season: s.id, rewarded: prizes.length };
   }
 
-  /** Раз в полминуты: идущий сезон есть (сам сезон не кончается — его закрывает админ). */
+  /**
+   * Раз в полминуты: идущий сезон есть; за сутки до конца — «скоро конец»
+   * тем, кому до лиги рукой подать; срок вышел — закрыть и начать следующий.
+   * @returns {{season:number, rewarded:number}|null} итог, если сезон закрылся
+   */
   function tick() {
-    current();
+    const s = current();
+    const t = now();
+    if (t >= s.ends_at) return finishNow();
+    if (!s.warned_at && s.ends_at - t <= WARN_MS && q.warned.run(t, s.id).changes) warnNear(s, t);
     return null;
+  }
+
+  /** «Сезон кончается через сутки»: кому до следующей лиги не больше NEAR_LEAGUE очков. */
+  function warnNear(s, t) {
+    const hour = tzParts(t, tz).h;
+    const silent = hour < DAY_FROM || hour >= DAY_TO;
+    const near = [];
+    for (const p of q.warnable.all(MIN_GAMES)) {
+      const next = LEAGUES.find((l) => l.min > p.rating);
+      if (next && next.min - p.rating <= NEAR_LEAGUE) near.push({ id: p.id, gap: next.min - p.rating, next });
+    }
+    (async () => {
+      for (const p of near) {
+        const gift = [p.next.boxes ? `🎁 ×${p.next.boxes}` : '', `+${p.next.coins} монет`].filter(Boolean).join(', ');
+        const text = `⏳ Сезон ${s.id} кончается через сутки!\nДо лиги ${p.next.name} тебе ${p.gap} ${pointsWord(p.gap)} рейтинга — `
+          + `успей её взять. Награда лиги: ${gift}.\n\n/mute — не писать`;
+        await notify(p.id, text, { button: '⚔️ В бой', silent }).catch(() => null);
+      }
+    })();
+    return near.length;
   }
 
   /** Закрыть идущий сезон (админ: /finish season) и сразу начать следующий. */
@@ -249,8 +298,8 @@ export function createSeasons({ db, notify = async () => null, post = () => {}, 
   function info(meId = null) {
     const s = current();
     const out = {
-      // endsAt: null — сезон кончается, когда его закроет админ
-      n: s.id, startsAt: s.starts_at, endsAt: null, minGames: MIN_GAMES,
+      // endsAt — когда сезон закроется сам (админ может раньше: /finish season)
+      n: s.id, startsAt: s.starts_at, endsAt: s.ends_at, now: now(), minGames: MIN_GAMES,
       medals: MEDALS,
       leagues: LEAGUES.map(({ id, name, min, coins, boxes }) => ({ id, name, min, coins, boxes })),
       places: PLACES,
@@ -282,8 +331,10 @@ export function createSeasons({ db, notify = async () => null, post = () => {}, 
     const s = current();
     const days = Math.floor(Math.max(0, now() - s.starts_at) / 86400_000);
     const n = q.ranked.all(MIN_GAMES).length;
-    return `Сезон ${s.id}: идёт ${days} д, в зачёте (≥${MIN_GAMES} партий): ${n}.`
-      + '\n/finish season — закрыть: награды, медали, рейтинг всем 1000, сразу новый сезон';
+    const left = Math.max(0, s.ends_at - now());
+    return `Сезон ${s.id}: идёт ${days} д, до конца ${Math.floor(left / 86400_000)} д ${Math.floor((left % 86400_000) / 3600_000)} ч, `
+      + `в зачёте (≥${MIN_GAMES} партий): ${n}.`
+      + '\n/finish season — закрыть сейчас: награды, медали, рейтинг всем 1000, сразу новый сезон';
   }
 
   /** Медали игрока за прошлые сезоны: [{season, medal, rank, rating}], свежие первыми. */

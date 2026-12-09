@@ -38,13 +38,13 @@ import { check, fakeTg, BOT, ADMIN, clock, setClock, mediaDir, callAt, calls } f
   set.run(1150, 3, 1, 4, P[4].player.id);
   const mid = (await call('GET', '/api/season', null, P[1].token)).data.season;
   const { medalFor } = await import('../../server/seasons.mjs');
-  check('сезон без срока; моё место, зачёт и медаль «если закроют сейчас»; медали по рейтингу',
-    s0.n === 1 && s0.endsAt === null && mid.me?.eligible === true && mid.me.rank === 2 && mid.me.medal === 'top3'
+  check('сезон на 28 дней (endsAt); моё место, зачёт и медаль «если закроют сейчас»; медали по рейтингу',
+    s0.n === 1 && s0.endsAt === s0.startsAt + 28 * 86400_000 && mid.me?.eligible === true && mid.me.rank === 2 && mid.me.medal === 'top3'
       && s0.places.length === 4 && s0.leagues.length === 7 && s0.medals.length === 6
       && medalFor(5, 1450) === 'diamond' && medalFor(5, 1300) === 'gold' && medalFor(5, 1100) === 'silver' && medalFor(5, 1000) === 'bronze',
     JSON.stringify({ n: s0.n, ends: s0.endsAt, me: mid.me }));
-  // Сам по времени сезон не кончается — только по команде админа
-  setClock(clock + 60 * 86400_000);
+  // До срока сезон сам не кончается; админ может закрыть раньше
+  setClock(clock + 10 * 86400_000);
   zapp.seasons.tick();
   const early = zdb.prepare('select count(*) as n from season_result').get().n;
   const before = calls('sendMessage').length;
@@ -68,14 +68,62 @@ import { check, fakeTg, BOT, ADMIN, clock, setClock, mediaDir, callAt, calls } f
   const shop = (await call('GET', '/api/shop', null, P[0].token)).data;
   const me = (await call('GET', '/api/me', null, P[0].token)).data.player;
   check('новый сезон идёт сразу; игра видит итог прошлого, медаль в профиле и награду подарком',
-    s1.n === 2 && s1.endsAt === null && s1.last?.n === 1 && s1.last.rank === 1 && s1.last.medal === 'top1'
+    s1.n === 2 && s1.endsAt === clock + 28 * 86400_000 && s1.last?.n === 1 && s1.last.rank === 1 && s1.last.medal === 'top1'
       && JSON.stringify(me.medals) === JSON.stringify([{ season: 1, medal: 'top1' }])
       && shop.owned?.boxes >= 6 && shop.owned.coins >= 700, JSON.stringify({ n: s1.n, last: s1.last, medals: me.medals }));
   await zhook({ message: { from: { id: ADMIN }, chat: { id: ADMIN, type: 'private' }, text: '/season' } });
-  check('/season у админа — сводка', /Сезон 2: идёт/.test(calls('sendMessage').at(-1)?.params.text ?? ''));
+  check('/season у админа — сводка', /Сезон 2: идёт 0 д, до конца 28 д 0 ч/.test(calls('sendMessage').at(-1)?.params.text ?? ''),
+    calls('sendMessage').at(-1)?.params.text);
+
+  // За сутки до конца — одно сообщение тем, кому до лиги рукой подать; срок вышел — сезон закрывается сам, один раз
+  const games = zdb.prepare('update player set rating = ?, season_games = ? where id = ?');
+  games.run(1235, 4, P[0].player.id);                 // до Золота 15 — напишем
+  games.run(1180, 4, P[1].player.id);                 // до Золота 70 — далеко
+  games.run(1245, 4, P[2].player.id);                 // до Золота 5, но отписался
+  await zhook({ message: { from: { id: 9303, first_name: 'Третий' }, chat: { id: 9303, type: 'private' }, text: '/mute' } });
+  setClock(s1.endsAt - 23 * 3600_000);
+  const w0 = calls('sendMessage').length;
+  zapp.seasons.tick();
+  zapp.seasons.tick();
+  await new Promise((r) => setTimeout(r, 200));
+  const warns = calls('sendMessage').slice(w0).filter((m) => /кончается через сутки/.test(m.params.text));
+  check('за сутки до конца сезона — одно сообщение, только тем, кому до лиги близко и кто не отписался',
+    warns.length === 1 && warns[0].params.chat_id === 9301 && /До лиги Золото тебе 15 очков/.test(warns[0].params.text),
+    JSON.stringify(warns.map((m) => [m.params.chat_id, m.params.text])));
+  setClock(s1.endsAt + 1000);
+  const auto = zapp.seasons.tick();
+  const again = zapp.seasons.tick();
+  const s2 = (await call('GET', '/api/season', null, P[0].token)).data.season;
+  check('срок вышел — сезон закрывается сам (тем же путём, что /finish season), один раз; следующий идёт сразу',
+    auto?.season === 2 && again === null && s2.n === 3 && s2.last?.n === 2 && s2.endsAt === clock + 28 * 86400_000
+      && zdb.prepare('select count(*) as n from season where finished_at is null').get().n === 1,
+    JSON.stringify({ auto, again, n: s2.n, last: s2.last }));
+  await new Promise((r) => setTimeout(r, 200));
   setClock(realNow);
   zsrv.close();
   zdb.close();
+}
+
+// --- миграция 37: идущий сезон без срока получает срок, но не короче недели от выкладки ---
+{
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'worms-mig-'));
+  const file = join(dir, 'old.db');
+  const day = 86400_000, real = Date.now();
+  let mdb = openDb(file);
+  // Как на базе до шага 37: срока нет (заглушка «через 10 лет»), колонки warned_at нет
+  mdb.exec('alter table season drop column warned_at; pragma user_version = 36');
+  mdb.prepare('insert into season (starts_at, ends_at, finished_at) values (?, ?, ?)').run(real - 90 * day, real - 80 * day, real - 50 * day);
+  mdb.prepare('insert into season (starts_at, ends_at) values (?, ?)').run(real - 40 * day, real + 3650 * day);
+  mdb.close();
+  mdb = openDb(file);
+  const [old, cur] = mdb.prepare('select ends_at, finished_at from season order by id').all();
+  mdb.close();
+  rmSync(dir, { recursive: true, force: true });
+  check('миграция 37: идущему 40 дней сезону — срок через 7 дней от выкладки, закрытые не тронуты',
+    old.ends_at === real - 80 * day && Math.abs(cur.ends_at - (Date.now() + 7 * day)) < 60_000, JSON.stringify({ old, cur, real }));
 }
 
 // --- призы сезона за место — по месту среди людей; таблица, медаль и титул — по общему ---

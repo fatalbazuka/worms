@@ -632,6 +632,16 @@ const MIGRATIONS = [
   alter table player add column turn_msgs integer not null default 1;
   update player set turn_msgs = 0 where remind = 0;
   `,
+  // 37: сезон со сроком (server/seasons.mjs SEASON_DAYS = 28). До этого
+  // ends_at был заглушкой «через 10 лет». Идущему сезону — 28 дней от начала,
+  // но не меньше 7 дней от этой минуты (выкладки): сезон, идущий дольше 21 дня,
+  // не закроется внезапно. warned_at — когда бот разослал «сезон кончается
+  // через сутки» (один раз за сезон)
+  `
+  alter table season add column warned_at integer;
+  update season set ends_at = max(starts_at + 28 * 86400000, cast(strftime('%s', 'now') as integer) * 1000 + 7 * 86400000)
+    where finished_at is null;
+  `,
 ];
 
 export function openDb(path) {
