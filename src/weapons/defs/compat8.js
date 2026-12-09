@@ -14,6 +14,7 @@
 import { Weapon } from '../base.js';
 import {
   BeaconWeapon, IceWeapon, EarthWeapon, VampireWeapon, VoodooWeapon, ChainWeapon, SnowballWeapon,
+  GhostWeapon,
 } from '../novel.js';
 import { NO_BLAST } from './subshots.js';
 
@@ -174,4 +175,21 @@ export const COMPAT8 = [
     hint: 'растёт в полёте: чем дольше летит, тем сильнее взрыв',
   }),
 
+  // 40. Призрак: летит сквозь землю, рвётся о бойца или по тапу (GhostWeapon)
+  new GhostWeapon({
+    id: 'ghost',
+    rarity: 'epic',
+    name: 'Призрак',
+    icon: '👻',
+    emojiIcon: '👻',
+    iconKey: 'emoji_ghost',
+    shotKey: 'emoji_ghost',
+    color: 0xe8e8ff,
+    startAmmo: 0,
+    crateAmmo: 1,
+    projectile: { radius: 7, windScale: 0, gravityScale: 0.5, fuse: 4, tapBoom: true, trailStyle: 'ribbon' },
+    explosion: { radius: 30, damageRadius: 62, damage: 32, knockback: 260, shake: 0.007 },
+    hint: 'летит сквозь землю; тапни — взорвётся, бойца рвёт сам',
+    tapHint: 'тапни по экрану — призрак взорвётся',
+  }),
 ];

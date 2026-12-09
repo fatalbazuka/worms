@@ -457,6 +457,56 @@ await fresh(4242);
     r.close >= 0 && r.close <= 22 && r.lob?.dmg >= 20 && r.lob.dmg > r.close && r.lob.grew > 1.5, JSON.stringify(r));
 }
 
+// --- Призрак: сквозь землю, рвётся о бойца, по тапу, по фитилю; за краем — пропал
+{
+  const r = await np.evaluate(async () => {
+    const nv = window.__nv;
+    const { s, W } = nv;
+    const out = {};
+    if (!nv.place(260)) return { stand: false, why: nv.why };
+    const { shooter, target } = nv;
+    // Сквозь холм: старт в толще земли, летит вбок — жив и уже далеко
+    const x0 = shooter.x - 120, y0 = Math.round(shooter.y + 40);
+    const [p] = W.ghost.fire(s, x0, y0, -360, 0, shooter);
+    s.projectiles.push(p);
+    const inGround = s.terrain.solidAt(x0, y0);
+    let deep = 0;
+    nv.run(30, () => { if (p.alive && s.terrain.solidAt(p.x, p.y)) deep++; });
+    out.through = { inGround, alive: p.alive, moved: Math.round(x0 - p.x), deep };
+    p.destroy();
+    s.projectiles = s.projectiles.filter((q) => q.alive);
+    // В бойца — рвётся сам (вплотную и быстро: тяжесть не уведёт под него)
+    nv.put(target, shooter.x + 140);
+    nv.fire('ghost', ...nv.aimAt(900));
+    nv.settle();
+    out.worm = 100 - target.health;
+    // Тап — взрыв на месте, в толще: воронка там, где был
+    const [q] = W.ghost.fire(s, shooter.x - 80, Math.round(shooter.y + 50), 0, 0, shooter);
+    s.projectiles.push(q);
+    nv.run(2);
+    const log0 = s.explosionLog.length;
+    q.split();
+    out.tap = { alive: q.alive, boom: s.explosionLog.length > log0 };
+    // Фитиль 4 с
+    const [f] = W.ghost.fire(s, shooter.x, shooter.y - 300, 0, -60, shooter);
+    s.projectiles.push(f);
+    nv.run(60 * 4 + 10);
+    out.fuse = !f.alive;
+    // За край мира — пропал без взрыва
+    const [e] = W.ghost.fire(s, s.terrain.width - 20, 200, 900, 0, shooter);
+    s.projectiles.push(e);
+    const l1 = s.explosionLog.length;
+    nv.run(30);
+    out.edge = { alive: e.alive, boom: s.explosionLog.length > l1 };
+    nv.settle();
+    return out;
+  });
+  check('призрак: летит сквозь толщу земли, не рвётся о неё',
+    r.through?.inGround && r.through.alive && r.through.moved > 100 && r.through.deep > 10, JSON.stringify(r.through));
+  check('призрак: рвётся о бойца, по тапу и по фитилю; за краем мира — пропал без взрыва',
+    r.worm > 10 && r.tap && !r.tap.alive && r.tap.boom && r.fuse && r.edge && !r.edge.alive && !r.edge.boom, JSON.stringify(r));
+}
+
 // --- Маяк: стрелок погиб до удара — удар всё равно будет (последним: убивает бойца)
 {
   const r = await np.evaluate(async () => {
@@ -556,6 +606,71 @@ await fresh(31337);
   check('ледышка в настоящей очереди: замёрзший не может действовать, ход уходит сам, лёд снят',
     r5.active === (await np.evaluate(() => window.__flow.ice.worm)) && !r5.canAct && !r5.iced && r6.team !== r4.team && !r6.iced,
     JSON.stringify([r4, r5, r6]));
+}
+
+// --- Башня: удар маяка проходит этаж над меткой, призрак — сквозь перекрытие,
+// ком земли закрывает проём
+{
+  const tp = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await advancedMenu(tp);
+  tp.on('pageerror', (e) => errors.push(`pageerror(башня, COMPAT 8): ${e.message}`));
+  await tp.addInitScript(() => localStorage.setItem('worms.play.v1', JSON.stringify({ level: 'rookie' })));
+  await tp.goto(`${URL}/?seed=4242`, { waitUntil: 'domcontentloaded' });
+  await tp.waitForFunction(() => window.__WORMS__?.scene.isActive('Menu'), null, { timeout: 40000 });
+  await tp.evaluate(async () => {
+    const { towerMatch } = await import('/src/core/match.js');
+    const m = towerMatch('dummy');
+    window.__WORMS__.scene.getScene('Menu').start({ ...m, rules: { ...m.rules, climb: false } });
+  });
+  await tp.waitForFunction(() => window.__WORMS__.scene.getScene('Game')?.canPlayerAct?.(), null, { timeout: 40000 });
+  const r = await tp.evaluate(async () => {
+    const s = window.__WORMS__.scene.getScene('Game');
+    s.scene.pause();
+    s.hud.setHelp(false);
+    const { WEAPONS_BY_ID: W } = await import('/src/weapons/index.js');
+    const t = s.terrain;
+    const out = {};
+    const step = (n) => {
+      for (let i = 0; i < n; i++) {
+        for (const w of s.worms) w.update(1 / 60);
+        for (const p of [...s.projectiles]) p.update(1 / 60);
+        s.projectiles = s.projectiles.filter((p) => p.alive);
+      }
+    };
+    // Мишень, над которой есть перекрытие: ищем бойца с землёй над головой
+    const roofed = (w) => t.solidInRect(w.x - 4, Math.max(0, w.y - 260), w.x + 4, w.y - 50);
+    const target = s.worms.find((w) => w.alive && roofed(w)) ?? s.worms.find((w) => w.alive);
+    out.roofed = roofed(target);
+    const owner = s.worms.find((w) => w.alive && w.team !== target.team) ?? null;
+    // Маяк: метка у мишени, удар сверху сквозь этаж
+    const hp0 = target.health;
+    s.addMark(Math.round(target.x), Math.round(target.y), owner, 'beacon', 1);
+    s.tickHazards();
+    step(400);
+    out.beacon = { dmg: hp0 - target.health, marks: s.marks.length };
+    // Призрак: сверху вниз сквозь перекрытие над мишенью — жив и ниже перекрытия
+    const roofY = (() => { for (let y = Math.round(target.y) - 60; y > 0; y--) if (t.solidAt(target.x, y)) return y; return null; })();
+    if (roofY !== null) {
+      const [g] = W.ghost.fire(s, target.x + 30, roofY - 60, 0, 200, owner);
+      s.projectiles.push(g);
+      let crossed = false;
+      for (let i = 0; i < 120 && g.alive; i++) { step(1); if (g.y > roofY + 20) crossed = true; }
+      out.ghost = { crossed, roofY, alive: g.alive || crossed };
+      g.destroy();
+      s.projectiles = s.projectiles.filter((p) => p.alive);
+    }
+    // Ком земли в воздухе над мишенью: под ним теперь твердь
+    const cx = Math.round(target.x), cy = Math.round(target.y - 90);
+    const was = t.solidAt(cx, cy);
+    W.dirtball.onDetonate(s, { owner }, cx, cy);
+    out.earth = { was, now: t.solidAt(cx, cy), tall: t.height > t.width };
+    s.scene.resume();
+    return out;
+  });
+  check('башня: удар маяка проходит этаж над меткой и бьёт стоящего на ней', r.beacon && r.beacon.dmg >= 20 && r.beacon.marks === 0, JSON.stringify(r));
+  check('башня: призрак проходит перекрытие; ком земли ставит землю в воздухе',
+    (!r.ghost || r.ghost.crossed) && r.earth && !r.earth.was && r.earth.now && r.earth.tall, JSON.stringify(r));
+  await tp.close();
 }
 
 await np.close();

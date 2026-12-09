@@ -304,3 +304,26 @@ class SnowballProjectile extends Projectile {
     }
   }
 }
+
+/**
+ * Призрак: летит сквозь землю (GhostProjectile — коллизии с землёй нет),
+ * без ветра и с половинной тяжестью. Рвётся о бойца, по тапу в полёте
+ * (projectile.tapBoom — тот же сетевой тап, что у гранаты) или по фитилю.
+ * Бьёт того, кто спрятался за горой или под этажом: тапни, когда призрак
+ * над ним. Ушёл за край мира — пропал.
+ */
+export class GhostWeapon extends Weapon {
+  fire(scene, x, y, vx, vy, owner) {
+    const p = new GhostProjectile(scene, x, y, vx, vy, this, owner);
+    p.view?.setAlpha(0.7);
+    return [p];
+  }
+}
+
+/** Снаряд призрака: в каждом подшаге «внутри земли» — касания земли не бывает. */
+class GhostProjectile extends Projectile {
+  _substep(dt) {
+    this.insideGround = true;
+    super._substep(dt);
+  }
+}

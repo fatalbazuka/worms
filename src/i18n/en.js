@@ -1841,4 +1841,6 @@ export const EN = {
  "луч до бойца, дальше прыгает на ближайших — и на своих": "beam to a fighter, then it jumps to the nearest ones — teammates too",
  "Снежный ком": "Snowball",
  "растёт в полёте: чем дольше летит, тем сильнее взрыв": "grows in flight: the longer it flies, the bigger the blast",
+ "летит сквозь землю; тапни — взорвётся, бойца рвёт сам": "flies through the ground; tap to blow it up, it bursts on fighters by itself",
+ "тапни по экрану — призрак взорвётся": "tap the screen — the ghost explodes",
 };
