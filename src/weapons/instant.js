@@ -5,11 +5,12 @@
  *   LaserWeapon   — луч с рикошетами от стен;
  *   BatWeapon     — размах перед собой, толчок без воронки (бита);
  *   UppercutWeapon — тот же размах, но снизу вверх: сосед летит в небо;
- *   PlungerWeapon — вантуз на верёвке: присосался к бойцу — дёрнул к себе;
+ *   PlungerWeapon — вантуз на верёвке: летит дугой (снаряд, не луч — не
+ *                   наследник InstantWeapon); присосался к бойцу — дёрнул к себе;
  *   SwapWeapon    — рокировка: стрелок и задетый лучом боец меняются местами;
  *   GuardWeapon   — «Окопаться»: не выстрел, а щит до своего хода.
  *
- * Все четыре — наследники InstantWeapon, и это важно: ai/Bot.js делит
+ * Все, кроме вантуза, — наследники InstantWeapon, и это важно: ai/Bot.js делит
  * оружие по instanceof, а TurnManager по instant держит ход открытым для
  * второго выстрела дробовика. fire() у всех возвращает пустой список —
  * ждать в воздухе нечего, сцена сразу переходит к разбору хода.
@@ -288,38 +289,41 @@ export class UppercutWeapon extends BatWeapon {
 }
 
 /**
- * Вантуз на верёвке: луч до первого бойца (или земли) на range px; задел
- * бойца — присосался и дёрнул его к стрелку, через голову и с обрыва.
- * Скорость рывка растёт с расстоянием (не больше pull), вверх — lift:
- * цель перелетает к стрелку, а не ползёт по земле. Земля цела.
- * trace — для прицела (ui/aimDraw: пунктир до цели, как у лазера).
+ * Вантуз на верёвке: не луч, а бросок — летит дугой (обычный снаряд,
+ * weapon.projectile: тяжесть ослаблена, ветра нет), так что достаёт через
+ * бугор и из-за укрытия, куда прямой наводкой не попасть. Присосался к
+ * бойцу (прямое попадание — projectile.hitWorm) — дёрнул его к стрелку,
+ * через голову и с обрыва; в землю — чпок, и всё. Скорость рывка растёт с
+ * расстоянием (не больше pull), вверх — lift: цель перелетает к стрелку, а
+ * не ползёт по земле. Земля цела. Не InstantWeapon: ход ждёт полёта, бот
+ * его не берёт (ai/levels.js kindOf → null).
  */
-export class PlungerWeapon extends InstantWeapon {
+export class PlungerWeapon extends Weapon {
   constructor(cfg) {
     super(cfg);
     this.pull = cfg.pull ?? 560;
     this.lift = cfg.lift ?? 300;
   }
 
-  trace(scene, x, y, dx, dy, owner) {
-    const h = this.beam(scene, x, y, dx, dy, owner);
-    return { segs: [[x, y, h.x, h.y]], hit: h.worm, end: { x: h.x, y: h.y }, wall: !h.worm, bounces: 0 };
-  }
-
-  fire(scene, x, y, vx, vy, owner) {
-    const len = Math.hypot(vx, vy) || 1;
-    const h = this.beam(scene, x, y, vx / len, vy / len, owner);
-    scene.drawBeam(x, y, h.x, h.y, this.color, 520);
-    scene.fx.sound('plop');
-    if (!h.worm) { scene.fx.dust(h.x, h.y, 4); return []; }
-    const w = h.worm;
+  onDetonate(scene, projectile, x, y) {
+    scene.fx?.sound('plop');
+    const w = projectile.hitWorm;
+    const owner = projectile.owner;
+    // Мимо, в стрелка или в монстра кампании (его не дёрнуть) — только чпок
+    if (!w || w === owner || !w.alive || w.down || typeof w.applyImpulse !== 'function') {
+      scene.fx?.dust(x, y, 4);
+      return null;
+    }
     const ox = owner ? owner.x : x;
     const side = Math.sign(ox - w.x) || -1;
     const pull = side * Math.min(this.pull, 140 + Math.abs(ox - w.x) * 1.3);
+    if (owner) scene.drawBeam?.(owner.x, owner.centerY, w.x, w.centerY, this.color, 420);
     w.applyImpulse(pull, -this.lift);
     w.damage(this.explosion.damage, 'вантуз');
-    scene.fx.flare(w.x, w.centerY, 'plunger', 1);
-    return [];
+    // Сдёрнут вантузом и утонул — выбывание за стрелком
+    if (owner) scene.tagHit?.(w, owner);
+    scene.fx?.flare(w.x, w.centerY, 'plunger', 1);
+    return null;
   }
 }
 

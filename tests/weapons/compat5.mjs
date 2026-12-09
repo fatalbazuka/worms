@@ -148,6 +148,14 @@ await np.waitForFunction(() => window.__WORMS__.scene.getScene('Game')?.canPlaye
       const dx = target.x - shooter.x, dy = target.centerY - shooter.centerY, L = Math.hypot(dx, dy) || 1;
       return [dx / L * speed, dy / L * speed];
     };
+    // Навесом в мишень: угол из баллистики (тяжесть ствола, ветра нет), sel — низкая/высокая дуга
+    const lob = (id, speed, sel = -1) => {
+      const g = CFG.GRAVITY * (WEAPONS_BY_ID[id].projectile.gravityScale ?? 1);
+      const dx = target.x - (shooter.x + 8), up = shooter.centerY - target.centerY;
+      const v2 = speed * speed, disc = v2 * v2 - g * (g * dx * dx + 2 * up * v2);
+      const a = Math.atan((v2 + sel * Math.sqrt(Math.max(0, disc))) / (g * dx));
+      return [Math.cos(a) * speed, -Math.sin(a) * speed];
+    };
     const out = {};
     // Перчик: взрыв и пять горящих пятен; ожог — раз за ход, подскок; два хода — и погас
     if (place(150)) {
@@ -197,10 +205,10 @@ await np.waitForFunction(() => window.__WORMS__.scene.getScene('Game')?.canPlaye
       settle();
       out.bubble = { trapped, rose: Math.round(y0 - top), dmg: 100 - target.health, landed: target.grounded && !target.bubble, waited };
     }
-    // Вантуз: дёргает мишень к стрелку
+    // Вантуз: брошен дугой, присосался — дёргает мишень к стрелку
     if (place(240)) {
       const d0 = Math.abs(target.x - shooter.x);
-      fire('plunger', ...aimAt(500));
+      fire('plunger', ...lob('plunger', 650));
       settle();
       out.plunger = { before: Math.round(d0), after: Math.round(Math.abs(target.x - shooter.x)), dmg: 100 - target.health };
     }

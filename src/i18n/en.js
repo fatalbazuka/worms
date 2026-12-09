@@ -1725,7 +1725,7 @@ export const EN = {
  "огненный взрыв: земля вокруг горит и жжёт два хода": "a fiery blast: the ground around burns for two turns",
  "идёт по земле, подхватывает всех на пути и швыряет": "rolls along the ground, picks up everyone in its way and flings them",
  "запирает бойца в пузырь: всплывёт, лопнет — и вниз": "traps a fighter in a bubble: it floats up, pops — and down they go",
- "присасывается к бойцу и дёргает его к тебе": "sticks to a fighter and yanks them over to you",
+ "летит дугой через укрытие; присосался — дёргает бойца к тебе": "flies in an arc over cover; once stuck — yanks the fighter over to you",
  "меняет тебя местами с бойцом в прицеле": "swaps places with the fighter in your sights",
  "трясёт всю карту: все, кроме тебя, подскакивают и съезжают": "shakes the whole map: everyone but you hops and slides",
  "каменный идол с неба: проваливается и бьёт трижды": "a stone idol from the sky: crashes through and hits three times",

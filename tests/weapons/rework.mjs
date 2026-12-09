@@ -113,6 +113,37 @@ const r = await np.evaluate(async () => {
     }
   }
 
+  // Вантуз: между стрелком и мишенью стена — прямо не достать, дугой через неё — дёргает к себе
+  {
+    const b = flat(260);
+    if (b) {
+      bench([shooter, target]);
+      stand(shooter, b.x);
+      stand(target, b.x + 240);
+      t.stamp([{ kind: 'rect', x: b.x + 110, y: b.y - 70, w: 26, h: 72 }]);
+      const W = WEAPONS_BY_ID.plunger;
+      const sx = shooter.x + 8, sy = shooter.centerY;
+      const g = CFG.GRAVITY * W.projectile.gravityScale;
+      const lob = (speed, sel) => {
+        const dx = target.x - sx, up = sy - target.centerY;
+        const v2 = speed * speed, disc = v2 * v2 - g * (g * dx * dx + 2 * up * v2);
+        const a = Math.atan((v2 + sel * Math.sqrt(Math.max(0, disc))) / (g * dx));
+        return [Math.cos(a) * speed, -Math.sin(a) * speed];
+      };
+      // Прямо в мишень — в стену: ничего
+      const d0 = Math.abs(target.x - shooter.x);
+      s.projectiles.push(...W.fire(s, sx, sy, 900, (target.centerY - sy) / (target.x - sx) * 900, shooter));
+      settle();
+      const flat0 = { moved: Math.round(Math.abs(target.x - shooter.x) - d0), dmg: 100 - target.health };
+      // Высокой дугой через стену — присосался и дёрнул
+      stand(target, b.x + 240);
+      s.projectiles.push(...W.fire(s, sx, sy, ...lob(700, 1), shooter));
+      settle();
+      out.plunger = { blocked: flat0, flew: Math.abs(target.x - shooter.x) < d0 - 80, before: d0,
+        after: Math.round(Math.abs(target.x - shooter.x)), dmg: 100 - target.health };
+    }
+  }
+
   s.scene.resume();
   return out;
 });
@@ -122,5 +153,8 @@ check('газ: тяжёлое облако стекает со склона в �
 check('магнит: поле ловит и роняет чужого, своего рядом не тянет и не ранит',
   r.magnet && r.magnet.foeCaught && !r.magnet.mateCaught && r.magnet.lifted > 20 && r.magnet.foeHit > 0
     && r.magnet.mateHit === 0 && r.magnet.mateMoved < 4, JSON.stringify(r.magnet));
+check('вантуз: прямо в стену — ничего; дугой через стену — присосался и дёрнул мишень к стрелку',
+  r.plunger && r.plunger.blocked.dmg === 0 && Math.abs(r.plunger.blocked.moved) < 4 && r.plunger.flew && r.plunger.dmg > 0,
+  JSON.stringify(r.plunger));
 
 await np.close();

@@ -75,7 +75,9 @@ export const COMPAT5 = [
     hint: 'запирает бойца в пузырь: всплывёт, лопнет — и вниз',
   }),
 
-  // 28. Вантуз: присосался к бойцу — дёрнул к себе (PlungerWeapon)
+  // 28. Вантуз: летит дугой через бугор, присосался к бойцу — дёрнул к себе
+  // (PlungerWeapon). Был лучом прямой наводки — с типичной позиции почти не
+  // попадал (замер: 3.7% попаданий)
   new PlungerWeapon({
     id: 'plunger',
     rarity: 'rare',
@@ -87,12 +89,12 @@ export const COMPAT5 = [
     category: 'стрелковое',
     startAmmo: 0,
     crateAmmo: 2,
-    sound: '',
-    range: 540,
+    sound: 'toss',
     pull: 640,
     lift: 320,
+    projectile: { radius: 6, gravityScale: 0.6, windScale: 0, armless: true, trailStyle: 'ribbon' },
     explosion: { radius: 0, damageRadius: 0, damage: 22, knockback: 0, shake: 0.003 },
-    hint: 'присасывается к бойцу и дёргает его к тебе',
+    hint: 'летит дугой через укрытие; присосался — дёргает бойца к тебе',
   }),
 
   // 29. Рокировка: стрелок и боец в прицеле меняются местами (SwapWeapon)
