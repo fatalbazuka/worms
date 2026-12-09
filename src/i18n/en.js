@@ -1797,4 +1797,9 @@ export const EN = {
  "нет патронов · ещё {0} ›": "out of ammo · {0} more ›",
  "👥 Играть в своём чате": "👥 Play in your chat",
  "добавь бота в группу — там таблица чата": "add the bot to a group — it keeps a chat leaderboard",
+ "Против «{0}»": "Vs {0}",
+ "Полегче": "Easier",
+ "совет: смотри на ветер вверху — он сносит снаряд": "tip: watch the wind at the top — it pushes your shot",
+ "совет: заберись тросом повыше — сверху бить легче": "tip: climb higher with the rope — it's easier to hit from above",
+ "совет: не достаёшь врага — окопайся 🛡, урон вдвое меньше": "tip: can't reach the enemy? Dig in 🛡 — you take half damage",
 };
