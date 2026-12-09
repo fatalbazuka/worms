@@ -117,7 +117,9 @@ export const EXTRA = [
     hint: 'луч с рикошетами: каждый отскок больнее',
   }),
 
-  // 23. Ядовитый газ: облако травит несколько ходов (GasWeapon)
+  // 23. Ядовитый газ: тяжёлое облако оседает и стекает в низину (яму, долину,
+  // к подножию), травит там три хода и стекает дальше (GasWeapon, entities/Gas.js).
+  // Урон 10 → 14 по замеру: в свой ход газ почти не бил
   new GasWeapon({
     id: 'gas',
     rarity: 'rare',
@@ -132,8 +134,8 @@ export const EXTRA = [
     sound: 'toss',
     projectile: { radius: 6, windScale: 0.8, trailStyle: 'toxic' },
     explosion: { radius: 8, damageRadius: 24, damage: 4, knockback: 40, shake: 0.002, fx: 'toxic' },
-    gas: { radius: 72, turns: 3, damage: 10 },
-    hint: 'облако травит всех внутри три хода',
+    gas: { radius: 72, turns: 3, damage: 14 },
+    hint: 'тяжёлый газ стекает в низину и травит там три хода',
   }),
 
   // 24. Не оружие, а действие хода: в партиях с тактикой есть всегда

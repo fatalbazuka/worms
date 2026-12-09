@@ -70,8 +70,10 @@ export class SheepWeapon extends Weapon {}
 /**
  * Ядовитый газ: колба лопается почти без взрыва, а на месте остаётся
  * облако (entities/Gas.js, cfg.gas: radius px, turns ходов, damage hp).
- * Облако живёт несколько ходов и в конце каждого хода травит всех, кто в
- * нём стоит (GameScene.tickHazards). Облако — часть снимка партии, как мины.
+ * Газ тяжёлый: облако оседает и стекает в низину (GasCloud.settle — в
+ * combat.addGas и в конце каждого хода). Живёт несколько ходов и в конце
+ * каждого хода травит всех, кто в нём стоит (GameScene.tickHazards).
+ * Облако — часть снимка партии, как мины.
  */
 export class GasWeapon extends Weapon {
   constructor(cfg) {

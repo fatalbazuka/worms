@@ -26,7 +26,7 @@ import { STATE } from '../../core/TurnManager.js';
 import { koCause } from '../../core/knockouts.js';
 import { Mine } from '../../entities/Mine.js';
 import { Spring } from '../../entities/Spring.js';
-import { GasCloud } from '../../entities/Gas.js';
+import { GasCloud, FLOW_NEW } from '../../entities/Gas.js';
 import { FirePatch } from '../../entities/Fire.js';
 import { WEAPONS, WEAPONS_BY_ID } from '../../weapons/index.js';
 import { captureCommand } from '../../net/protocol.js';
@@ -427,9 +427,11 @@ export const Combat = {
     else p.splitAt = msg.t;
   },
 
-  /** Облако ядовитого газа: живёт в сцене несколько ходов. */
+  /** Облако ядовитого газа: оседает и стекает в низину, живёт в сцене несколько ходов. */
   addGas(x, y, cfg, owner = null) {
-    this.gas.push(new GasCloud(this, Math.round(x), Math.round(y), cfg, owner));
+    const g = new GasCloud(this, Math.round(x), Math.round(y), cfg, owner);
+    g.settle(FLOW_NEW);
+    this.gas.push(g);
     this.fx.sound('thunk');
   },
 

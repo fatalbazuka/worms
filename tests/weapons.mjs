@@ -21,7 +21,7 @@
  */
 import { finish } from './weapons/env.mjs';
 
-const PARTS = ['basic', 'targeted', 'mechanics', 'compat5', 'tower'];
+const PARTS = ['basic', 'targeted', 'mechanics', 'compat5', 'tower', 'rework'];
 for (const part of PARTS) await import(`./weapons/${part}.mjs`);
 
 await finish();

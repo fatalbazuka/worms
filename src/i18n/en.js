@@ -1734,7 +1734,7 @@ export const EN = {
  "тапни по экрану — магнит зависнет и потянет": "tap the screen — the magnet hangs and pulls",
  "бежит сама; тапни — взорвётся": "runs on its own; tap — it blows up",
  "луч с рикошетами: каждый отскок больнее": "a ricocheting beam: every bounce hurts more",
- "облако травит всех внутри три хода": "the cloud poisons everyone inside for three turns",
+ "тяжёлый газ стекает в низину и травит там три хода": "heavy gas flows down into hollows and poisons there for three turns",
  "урон вдвое меньше до твоего хода": "half damage until your turn",
  "Поймал!": "Caught it!",
  "Задачи дня": "Daily Puzzles",

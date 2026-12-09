@@ -290,13 +290,13 @@ import { URL, check, browser, errors } from './env.mjs';
     applyState(s, restore);
     const back = s.gas.length === 1 && s.gas[0].turns === 2;
     s.tickHazards(); s.tickHazards();
-    const gas = { t1, lost, inSnap: snap.gas.length, back, after: s.gas.length };
+    const gas = { t1, lost, dmg: WEAPONS_BY_ID.gas.gas.damage, inSnap: snap.gas.length, back, after: s.gas.length };
     return { sheep, laser, gas };
   });
   check('овца: приземлилась и бежит по полу, тап — взрыв',
     mx.sheep.walking && mx.sheep.walked > 30 && mx.sheep.tapped && mx.sheep.gone, JSON.stringify(mx.sheep));
   check('лазер: отражается от пола', mx.laser.bounces >= 1 && mx.laser.segs === mx.laser.bounces + 1, JSON.stringify(mx.laser));
   check('газ: травит в облаке, едет в снимке, через три хода рассеивается',
-    mx.gas.t1 && mx.gas.lost === 10 && mx.gas.inSnap === 1 && mx.gas.back && mx.gas.after === 0, JSON.stringify(mx.gas));
+    mx.gas.t1 && mx.gas.lost === mx.gas.dmg && mx.gas.inSnap === 1 && mx.gas.back && mx.gas.after === 0, JSON.stringify(mx.gas));
   await tp.close();
 }

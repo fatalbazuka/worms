@@ -1,14 +1,27 @@
-import { DEPTH } from '../config.js';
+import { CFG, DEPTH } from '../config.js';
 import { has } from '../core/assets.js';
+
+/** Тяжёлый газ: шаг стекания, px; на сколько шагов растекается при рождении и за ход. */
+const FLOW_STEP = 12;
+const FLOW_NEW = 6;
+const FLOW_TURN = 4;
+/** Через какую ступеньку вверх газ не перетекает, px (стена его держит). */
+const FLOW_LIP = 4;
 
 /**
  * Облако ядовитого газа.
  *
- * Висит там, где лопнула колба, turns ходов. В конце каждого хода (своего
- * и чужого) травит всех, кто внутри, на damage — GameScene.tickHazards — и
- * чуть сносится ветром. Как мины и батуты, живёт в списке сцены и едет в
- * снимке партии: урон считает только тот, кто ходил, зритель получает итог.
+ * Газ тяжёлый: где лопнула колба, облако оседает к земле и стекает в
+ * низину (settle) — в яму, в долину между холмами, к подножию склона;
+ * стена и уступ его держат. В конце каждого хода (своего и чужого) травит
+ * всех, кто внутри, на damage — GameScene.tickHazards, — чуть сносится
+ * ветром и стекает дальше; живёт turns ходов. Как мины и батуты, живёт в
+ * списке сцены и едет в снимке партии (x, y): урон и стекание считает
+ * только тот, кто ходил, зритель получает итог.
+ * ДЕТЕРМИНИЗМ: стекание — по маске земли, целыми координатами, без случайности.
  */
+export { FLOW_NEW };
+
 export class GasCloud {
   constructor(scene, x, y, cfg, owner = null) {
     this.scene = scene;
@@ -41,6 +54,40 @@ export class GasCloud {
       .setOrigin(0.5).setDepth((DEPTH.FX ?? 50) + 1).setAlpha(0.85));
   }
 
+  /** Первая твердь под точкой (x, y), не ниже воды и низа мира. */
+  groundBelow(x, y) {
+    const t = this.scene.terrain;
+    const lim = Math.min(t.height - 1, CFG.WATER_Y);
+    for (let yy = Math.max(0, Math.round(y)); yy < lim; yy++) if (t.solidAt(x, yy)) return yy;
+    return lim;
+  }
+
+  /**
+   * Осесть и стечь: steps шагов по FLOW_STEP px туда, где земля ниже (из
+   * двух сторон — более глубокую; ровно — стоит), центр — на высоте
+   * полурадиуса над землёй. Ступенька вверх выше FLOW_LIP — стена: туда
+   * газ не идёт. Только у ходившего (создание по выстрелу, tick).
+   */
+  settle(steps) {
+    const W = this.scene.terrain.width;
+    const hover = Math.round(this.r * 0.45);
+    let x = Math.max(8, Math.min(W - 8, Math.round(this.x)));
+    let g = this.groundBelow(x, this.y);
+    for (let k = 0; k < steps; k++) {
+      let best = g + FLOW_LIP, bx = null;
+      for (const nx of [x - FLOW_STEP, x + FLOW_STEP]) {
+        if (nx < 8 || nx > W - 8) continue;
+        const ng = this.groundBelow(nx, g - FLOW_LIP);
+        // Ниже хотя бы на ступеньку — туда; из двух — глубже, при равенстве — влево
+        if (ng > best) { best = ng; bx = nx; }
+      }
+      if (bx === null) break;
+      x = bx; g = best;
+    }
+    this.x = x;
+    this.y = g - hover;
+  }
+
   contains(w) {
     return Math.hypot(w.x - this.x, w.centerY - this.y) <= this.r;
   }
@@ -69,6 +116,7 @@ export class GasCloud {
       hit++;
     }
     this.x = Math.round(this.x + Math.max(-30, Math.min(30, (s.wind ?? 0) * 0.12)));
+    this.settle(FLOW_TURN);
     this.turns--;
     if (this.turns <= 0) this.destroy();
     else for (const p of this.puffs) p.v.setAlpha(0.2 + 0.12 * this.turns);
