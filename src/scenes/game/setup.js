@@ -227,6 +227,7 @@ export const Setup = {
     this.springs = [];
     this.gas = [];
     this.fire = [];
+    this.marks = [];             // метки «Маяка» (game/novel.js)
     this.monsters = [];
     this.followTarget = null;
     this.moveInput = {

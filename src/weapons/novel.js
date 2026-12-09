@@ -1,0 +1,329 @@
+/**
+ * Оружие COMPAT 8 — своя механика у каждого (описания — defs/compat8.js):
+ *
+ *   BeaconWeapon  — Маяк: метка на земле, через ход по ней бьёт снаряд с неба
+ *                   (метка видна всем — успей уйти); game/novel.js _tickMarks;
+ *   IceWeapon     — Ледышка: задетый замерзает и пропускает свой ход (worm.iced,
+ *                   game/novel.js _iceStep);
+ *   EarthWeapon   — Ком земли: не воронка, а насыпь; тап в полёте — насыпь в
+ *                   воздухе (мост, стена, крышка шахты; scene.buildEarth);
+ *   VampireWeapon — Вампир: взрыв лечит стрелка на долю урона по чужим;
+ *   VoodooWeapon  — Кукла вуду: луч; у стрелка и задетого здоровье поровну;
+ *   ChainWeapon   — Цепная молния: луч до бойца, дальше прыгает на ближайшего
+ *                   (и своего!), каждый прыжок слабее;
+ *   SnowballWeapon — Снежный ком: чем дольше летит, тем больше взрыв;
+ *   GhostWeapon   — Призрак: летит сквозь землю; рвётся о бойца, по тапу
+ *                   или по фитилю.
+ *
+ * Правила показа чужого хода — как в base.js: при scene.replaying урон и
+ * перемещения идут, но итог приносит снимок; метки, лёд и насыпь — тоже
+ * (снимок пересоберёт). Случайности нет ни у одного: всё от вектора выстрела
+ * и положения бойцов, координаты насыпи и меток — целые.
+ *
+ * Бот (ai/levels.js) берёт Вампира и Снежный ком (полёт как у ракеты);
+ * лучевые и отложенные он не просчитывает — kindOf даёт им 'beam' или
+ * 'ballistic', но в level.weapons их нет.
+ */
+import { CFG } from '../config.js';
+import { Projectile } from '../entities/Projectile.js';
+import { Weapon } from './base.js';
+import { InstantWeapon } from './instant.js';
+
+/** Тот, по кому можно бить: жив и не выбыл в показе. */
+const live = (w) => w && w.alive && !w.down;
+
+/**
+ * Маяк: бросается как граната без фитиля; где лёг — метка (scene.addMark).
+ * В конце хода метка стареет (game/novel.js); после delay концов хода — то
+ * есть в конце хода соперника — сверху падает снаряд shellWeapon и рвётся
+ * в метке. Над точкой этажи пролетает (armY, как ракета авиаудара на
+ * башне). Соперник видит метку весь свой ход и может уйти — или заманить
+ * под неё. Утонул маяк — метки нет. Стрелок погиб — удар всё равно будет.
+ */
+export class BeaconWeapon extends Weapon {
+  constructor(cfg) {
+    super(cfg);
+    this.delay = cfg.delay ?? 2;
+    this.drop = cfg.drop ?? 560;
+    this.shellWeapon = cfg.shellWeapon;
+    // Взрыв — тот же объект, что у снаряда удара: по нему combat._noteHit
+    // узнаёт маяк, хотя рвётся в чужой ход (Weapon копирует cfg.explosion)
+    if (this.shellWeapon) this.explosion = this.shellWeapon.explosion;
+  }
+
+  fire(scene, x, y, vx, vy, owner) {
+    // Ход маяка не «промах»: удар будет потом — без дразнилки (combat._turnShot)
+    if (!scene.replaying) scene._turnShot = null;
+    return super.fire(scene, x, y, vx, vy, owner);
+  }
+
+  onDetonate(scene, projectile, x, y) {
+    if (y > CFG.WATER_Y - 2) {
+      scene.fx?.splash(x, CFG.WATER_Y);
+      return null;
+    }
+    // Попал в бойца — метка у него под ногами (уйти он ещё успеет)
+    const w = projectile.hitWorm;
+    const mx = live(w) ? w.x : x, my = live(w) ? w.y : y;
+    scene.addMark(mx, my, projectile.owner, this.id, this.delay);
+    scene.fx?.flare(Math.round(mx), Math.round(my) - 8, 'beacon', 1);
+    return null;
+  }
+
+  /** Удар по метке m: снаряд с высоты drop, взводится в 70 px над меткой. */
+  strike(scene, m) {
+    const p = new Projectile(scene, m.x, m.y - this.drop, 0, 520, this.shellWeapon, m.owner);
+    p.armY = m.y - 70;
+    p.insideGround = false;
+    p.ownerGrace = 0;
+    scene.fx?.banner?.('Удар по метке!', '#ff8a6a', 900);
+    scene.fx?.sound('whistle');
+    return [p];
+  }
+}
+
+/**
+ * Ледышка: колючий осколок, взрыв маленький. Кто в радиусе freeze (центр
+ * бойца) — тот замёрз (worm.iced) и пропустит свой следующий ход: его ход
+ * начнётся и сразу кончится (game/novel.js _iceStep). Задеть можно и своих.
+ * Под водой — не морозит.
+ */
+export class IceWeapon extends Weapon {
+  constructor(cfg) {
+    super(cfg);
+    this.freeze = cfg.freeze ?? 40;
+  }
+
+  onDetonate(scene, projectile, x, y) {
+    scene.explode(x, y, this.explosion, projectile.owner);
+    if (y > CFG.WATER_Y) return null;
+    for (const w of scene.worms) {
+      if (!live(w) || w.y >= CFG.DROWN_Y) continue;
+      if (Math.hypot(w.x - x, w.centerY - y) > this.freeze) continue;
+      w.iced = true;
+      scene.fx?.flare(w.x, w.centerY, 'ice', 1);
+    }
+    return null;
+  }
+}
+
+/**
+ * Ком земли: вместо воронки — насыпь радиуса build (scene.buildEarth): об
+ * землю — холмик, в бойца — подбрасывает его на насыпь, тап в полёте
+ * (projectile.tapBoom) — круг земли висит в воздухе: мост, ступенька,
+ * стена от выстрела, крышка над шахтой башни. Урона нет.
+ */
+export class EarthWeapon extends Weapon {
+  constructor(cfg) {
+    super(cfg);
+    this.build = cfg.build ?? 30;
+  }
+
+  onDetonate(scene, projectile, x, y) {
+    const t = scene.terrain;
+    const cx = Math.max(0, Math.min(t.width - 1, x));
+    const cy = Math.max(this.build, Math.min(t.height - 1, y));
+    scene.buildEarth(cx, cy, this.build);
+    scene.fx?.flare(Math.round(cx), Math.round(cy) - this.build, 'earth', 1);
+    return null;
+  }
+}
+
+/**
+ * Вампир: обычный взрыв, но стрелок пьёт: лечится на drain (доля) от
+ * здоровья, снятого этим взрывом у чужих команд (свои не в счёт). Погибший
+ * стрелок не пьёт. Лечение не выше CFG.MAX_HEALTH (Worm.heal).
+ */
+export class VampireWeapon extends Weapon {
+  constructor(cfg) {
+    super(cfg);
+    this.drain = cfg.drain ?? 0.5;
+  }
+
+  onDetonate(scene, projectile, x, y) {
+    const owner = projectile.owner;
+    const foes = scene.worms.filter((w) => live(w) && owner && w.team !== owner.team);
+    const before = foes.map((w) => w.health);
+    scene.explode(x, y, this.explosion, owner);
+    const lost = foes.reduce((a, w, i) => a + Math.max(0, before[i] - (w.alive ? w.health : 0)), 0);
+    const gain = Math.round(lost * this.drain);
+    if (gain > 0 && live(owner)) {
+      owner.heal(gain);
+      scene.fx?.flare(owner.x, owner.centerY, 'leech', 1);
+      scene.fx?.pickup?.(owner.x, owner.centerY - 24, `+${gain}`, '#ff6a8a');
+    }
+    return null;
+  }
+}
+
+/** Луч до первого бойца (своего тоже) или земли — общий для вуду и молнии. */
+function beamTrace(weapon, scene, x, y, dx, dy, owner) {
+  const h = weapon.beam(scene, x, y, dx, dy, owner);
+  return { segs: [[x, y, h.x, h.y]], hit: h.worm, end: { x: h.x, y: h.y }, wall: !h.worm, bounces: 0 };
+}
+
+/**
+ * Кукла вуду: луч на range px до первого бойца. Задел — у стрелка и у него
+ * здоровье становится поровну (сумма пополам, лишняя единица — стрелку).
+ * Раненому — спасение за счёт здорового врага; здоровому — себе во вред.
+ * Своего тоже можно: поделиться здоровьем. Земля цела, толчка нет.
+ */
+export class VoodooWeapon extends InstantWeapon {
+  trace(scene, x, y, dx, dy, owner) { return beamTrace(this, scene, x, y, dx, dy, owner); }
+
+  fire(scene, x, y, vx, vy, owner) {
+    const len = Math.hypot(vx, vy) || 1;
+    const h = this.beam(scene, x, y, vx / len, vy / len, owner);
+    scene.drawBeam(x, y, h.x, h.y, this.color, 520);
+    const w = h.worm;
+    if (!live(w) || !live(owner)) { scene.fx.dust(h.x, h.y, 4); scene.fx.sound('thunk'); return []; }
+    const sum = owner.health + w.health;
+    const mine = Math.ceil(sum / 2), theirs = sum - mine;
+    VoodooWeapon.setHealth(scene, owner, mine);
+    VoodooWeapon.setHealth(scene, w, theirs);
+    scene.tagHit?.(w, owner);
+    scene.fx.flare(owner.x, owner.centerY, 'voodoo', 1);
+    scene.fx.flare(w.x, w.centerY, 'voodoo', 1);
+    if (scene._turnShot && w.team !== owner.team && theirs < sum - theirs) scene._turnShot.hits++;
+    return [];
+  }
+
+  /** Здоровье бойца → hp: убыль — уроном (цифра, вспышка), прибавка — лечением. */
+  static setHealth(scene, w, hp) {
+    const d = hp - w.health;
+    if (d < 0) w.damage(-d, 'вуду');
+    else if (d > 0) {
+      w.heal(d);
+      scene.fx?.pickup?.(w.x, w.centerY - 24, `+${d}`, '#d08aff');
+    }
+  }
+}
+
+/**
+ * Цепная молния: луч на range px до первого бойца (земля — искра, мимо).
+ * Задетый получает damage, и молния прыгает на ближайшего живого бойца в
+ * jump px от него (любой команды, кроме стрелка; кого уже била — нет), с
+ * уроном × decay — до jumps прыжков. Толпа врагов — подарок, свой рядом с
+ * врагом — беда. Земля цела, толчок маленький (от прошлого звена).
+ */
+export class ChainWeapon extends InstantWeapon {
+  constructor(cfg) {
+    super(cfg);
+    this.jumps = cfg.jumps ?? 3;
+    this.jump = cfg.jump ?? 170;
+    this.decay = cfg.decay ?? 0.7;
+  }
+
+  trace(scene, x, y, dx, dy, owner) { return beamTrace(this, scene, x, y, dx, dy, owner); }
+
+  /** Звенья цепи от первого задетого: [{worm, dmg}] — его же читают тесты. */
+  chain(scene, first, owner) {
+    const out = [];
+    let cur = first, dmg = this.explosion.damage;
+    while (cur && out.length <= this.jumps) {
+      out.push({ worm: cur, dmg: Math.max(1, Math.round(dmg)) });
+      dmg *= this.decay;
+      let best = null, bd = Infinity;
+      for (const w of scene.worms) {
+        if (!live(w) || w === owner || out.some((e) => e.worm === w)) continue;
+        const d = Math.hypot(w.x - cur.x, w.centerY - cur.centerY);
+        if (d <= this.jump && d < bd) { best = w; bd = d; }
+      }
+      cur = best;
+    }
+    return out;
+  }
+
+  fire(scene, x, y, vx, vy, owner) {
+    const len = Math.hypot(vx, vy) || 1;
+    const h = this.beam(scene, x, y, vx / len, vy / len, owner);
+    scene.drawBeam(x, y, h.x, h.y, this.color, 420);
+    if (!live(h.worm)) { scene.fx.dust(h.x, h.y, 4); scene.fx.flare(h.x, h.y, 'zap', 0.5); return []; }
+    // Цепь — сначала целиком, потом урон: гибель звена не должна менять путь
+    const links = this.chain(scene, h.worm, owner);
+    let px = x, py = y;
+    for (const { worm: w, dmg } of links) {
+      scene.drawBeam(px, py, w.x, w.centerY, this.color, 420);
+      const side = Math.sign(w.x - px) || 1;
+      px = w.x; py = w.centerY;
+      scene.fx.flare(w.x, w.centerY, 'zap', 1);
+      w.applyImpulse(side * this.explosion.knockback, -this.explosion.knockback * 0.6);
+      w.damage(dmg, 'молния');
+      if (scene._turnShot && owner && w.team !== owner.team) scene._turnShot.hits++;
+    }
+    scene.rig?.shake(140, 0.003);
+    return [];
+  }
+}
+
+/**
+ * Снежный ком: летит как граната без отскока, а растёт в полёте: взрыв —
+ * от min (сразу у ствола) до explosion (после grow секунд полёта) по
+ * линейке. Навесом издалека — больно, в упор — щелчок. Рост виден:
+ * снаряд в полёте раздувается (SnowballProjectile).
+ */
+export class SnowballWeapon extends Weapon {
+  constructor(cfg) {
+    super(cfg);
+    this.grow = cfg.grow ?? 2.4;
+    this.min = Object.assign({ radius: 12, damageRadius: 34, damage: 10, knockback: 140 }, cfg.min);
+  }
+
+  /** Доля роста 0…1 по возрасту снаряда, с. */
+  growth(age) { return Math.max(0, Math.min(1, age / this.grow)); }
+
+  /** Взрыв кома возраста age: от min до explosion. Радиусы — целые. */
+  blastAt(age) {
+    const k = this.growth(age), a = this.min, b = this.explosion;
+    const mix = (u, v) => u + (v - u) * k;
+    return {
+      ...b,
+      radius: Math.round(mix(a.radius, b.radius)),
+      damageRadius: Math.round(mix(a.damageRadius, b.damageRadius)),
+      damage: Math.round(mix(a.damage, b.damage)),
+      knockback: Math.round(mix(a.knockback, b.knockback)),
+    };
+  }
+
+  fire(scene, x, y, vx, vy, owner) {
+    return [new SnowballProjectile(scene, x, y, vx, vy, this, owner)];
+  }
+
+  onDetonate(scene, projectile, x, y) {
+    scene.explode(x, y, this.blastAt(projectile.age), projectile.owner);
+    return null;
+  }
+}
+
+/** Снаряд кома: тот же полёт, картинка растёт с возрастом (только вид). */
+class SnowballProjectile extends Projectile {
+  update(dt) {
+    super.update(dt);
+    if (this.alive && this.view && this.baseScale) {
+      this.view.setScale(this.baseScale * (0.6 + 1.2 * this.weapon.growth(this.age)));
+    }
+  }
+}
+
+/**
+ * Призрак: летит сквозь землю (GhostProjectile — коллизии с землёй нет),
+ * без ветра и с половинной тяжестью. Рвётся о бойца, по тапу в полёте
+ * (projectile.tapBoom — тот же сетевой тап, что у гранаты) или по фитилю.
+ * Бьёт того, кто спрятался за горой или под этажом: тапни, когда призрак
+ * над ним. Ушёл за край мира — пропал.
+ */
+export class GhostWeapon extends Weapon {
+  fire(scene, x, y, vx, vy, owner) {
+    const p = new GhostProjectile(scene, x, y, vx, vy, this, owner);
+    p.view?.setAlpha(0.7);
+    return [p];
+  }
+}
+
+/** Снаряд призрака: в каждом подшаге «внутри земли» — касания земли не бывает. */
+class GhostProjectile extends Projectile {
+  _substep(dt) {
+    this.insideGround = true;
+    super._substep(dt);
+  }
+}

@@ -115,6 +115,7 @@ import { BattleStats } from './game/battleStats.js';
 import { Result } from './game/result.js';
 import { Rewards } from './game/rewards.js';
 import { Puzzle } from './game/puzzle.js';
+import { Novel } from './game/novel.js';
 
 export default class GameScene extends Phaser.Scene {
   /** Через сколько секунд ожидания соперника предложить выход. */
@@ -269,6 +270,8 @@ export default class GameScene extends Phaser.Scene {
     // чужого хода: там их приносит запись и снимок)
     for (const f of this.fire) f.update(dt);
     if (!show && !this.replaying) this._burnStep();
+    // Метки «Маяка» и лёд «Ледышки» (game/novel.js)
+    this._novelStep();
     if (!show) for (const sp of this.springs) sp.update(dt);
     if (this.springs.some((sp) => !sp.alive)) {
       this.springs = this.springs.filter((sp) => sp.alive);
@@ -365,4 +368,4 @@ export default class GameScene extends Phaser.Scene {
 }
 
 mixin(GameScene, Setup, World, Spawn, Teams, Turn, Crates, Input, Camera, Combat, Tactics,
-  Net, Track, DuelUi, Emotes, Share, BattleStats, Result, Rewards, Puzzle);
+  Net, Track, DuelUi, Emotes, Share, BattleStats, Result, Rewards, Puzzle, Novel);

@@ -292,6 +292,33 @@ export class Terrain {
     this._clearSolidCircle(cx, cy, radius);
   }
 
+  /**
+   * Насыпать круг земли — обратное destroyCircle (оружие «Ком земли»,
+   * weapons/novel.js): картинка (_paintFill), маска (source-over) и solid
+   * той же целой арифметикой. В журнале хода такая запись — {x, y, r, f: 1}
+   * (net/protocol.applyState различает по f), центр — целый. Под точкой
+   * отката показа — как воронка (_keep).
+   */
+  fillCircle(cx, cy, radius) {
+    if (this._undo) this._keep(cx - radius - 8, cx + radius + 8);
+    this._paintFill(cx, cy, radius);
+    this.maskCtx.globalCompositeOperation = 'source-over';
+    this.maskCtx.fillStyle = '#fff';
+    this.maskCtx.beginPath();
+    this.maskCtx.arc(cx, cy, radius, 0, Math.PI * 2);
+    this.maskCtx.fill();
+    const r2 = radius * radius;
+    const x0 = Math.max(0, Math.floor(cx - radius)), x1 = Math.min(this.width - 1, Math.ceil(cx + radius));
+    const y0 = Math.max(0, Math.floor(cy - radius)), y1 = Math.min(this.height - 1, Math.ceil(cy + radius));
+    for (let y = y0; y <= y1; y++) {
+      const dy = y - cy, row = y * this.width;
+      for (let x = x0; x <= x1; x++) {
+        const dx = x - cx;
+        if (dx * dx + dy * dy <= r2) this.solid[row + x] = 1;
+      }
+    }
+  }
+
   // ------------------------------------------------------- откат показа
 
   /**

@@ -42,7 +42,8 @@ import { WEAPONS, WEAPONS_BY_ID } from '../weapons/index.js';
  * Инварианты. Поля приказа {type,turn,worm,x,y,facing,hang,weapon,vx,vy},
  * живого хода {turn,worm,x,y,facing,hang,zip,aim,charge,weapon,timeLeft} и
  * снимка (turn, team, worm, cursors, over, weapon, wind, explosions, terrain,
- * worms[], ammo, crates (+extra), mines, springs, gas, fire) лежат в истории дуэлей на
+ * worms[], ammo, crates (+extra), mines, springs, gas, fire, novel — метки и лёд
+ * game/novel.js; explosions[].f — насыпь, не воронка) лежат в истории дуэлей на
  * сервере и приходят от клиентов старых версий: новое — только добавочным
  * полем, а applyState обязан переживать его отсутствие (как gas). Строки
  * патронов у старых клиентов короче — их добивают нулями (WEAPONS только
@@ -289,6 +290,8 @@ export function captureState(scene) {
     fire: (scene.fire ?? [])
       .filter((f) => f.alive)
       .map((f) => ({ x: f.x, y: f.y, r: f.r, turns: f.turns, dmg: f.dmg, owner: scene.worms.indexOf(f.owner) })),
+    // Метки «Маяка» и лёд «Ледышки» (game/novel.js); поле только когда есть
+    ...(scene.captureNovel?.() ? { novel: scene.captureNovel() } : {}),
   };
 }
 
@@ -313,6 +316,8 @@ export function applyState(scene, state) {
   // Земля — как до показа: дальше её режут только воронки снимка
   scene.terrain.rollback?.();
   for (const e of state.explosions ?? []) {
+    // f — насыпь «Кома земли» (Terrain.fillCircle), не воронка
+    if (e.f) { scene.terrain.fillCircle(e.x, e.y, e.r); continue; }
     scene.terrain.destroyCircle(e.x, e.y, e.r);
     scene.props?.hit(e.x, e.y, e.r * 1.8, false);
   }
@@ -409,6 +414,9 @@ export function applyState(scene, state) {
     scene.fire = (state.fire ?? []).map((f) => new FirePatch(scene, f.x, f.y,
       { r: f.r, turns: f.turns, damage: f.dmg }, scene.worms[f.owner] ?? null));
   }
+
+  // Метки и лёд — так же (старый снимок без поля: меток и льда нет)
+  scene.applyNovel?.(state.novel);
 
   scene.replaying = false;
   scene.explosionLog = [];

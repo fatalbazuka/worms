@@ -473,7 +473,8 @@ export const Combat = {
    */
   tickHazards() {
     if (this.replaying) return false;
-    let hit = 0;
+    // Метки «Маяка» (game/novel.js): дошла до нуля — удар с неба, ход ждёт
+    let hit = this._tickMarks?.() ?? 0;
     if (this.fire.length) {
       for (const f of this.fire) hit += f.tick();
       this.fire = this.fire.filter((f) => f.alive);

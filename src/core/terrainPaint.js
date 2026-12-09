@@ -205,4 +205,37 @@ export const TerrainPaint = {
       this.dirtyChunks.add(i);
     }
   },
+
+  /**
+   * Насыпанная земля в видимой текстуре (Terrain.fillCircle): тело темы
+   * (тайл или запасной цвет), светлая шапка сверху и тёмная обводка.
+   */
+  _paintFill(cx, cy, radius) {
+    const b = this.biome;
+    for (const i of this._chunksIn(cx - radius - 4, cx + radius + 4)) {
+      const chunk = this.chunks[i];
+      const ctx = chunk.ctx;
+      ctx.setTransform(1, 0, 0, 1, -chunk.x0, 0);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = chunk.pattern ?? b.fallback?.fill ?? '#8a5a35';
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+      ctx.fill();
+      // Шапка: верхняя треть светлее — видно, что насыпано свежее
+      ctx.globalAlpha = 0.35;
+      ctx.fillStyle = b.fallback?.rim ?? '#c9a26b';
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, Math.PI * 1.15, Math.PI * 1.85);
+      ctx.fill();
+      ctx.globalAlpha = 0.9;
+      ctx.strokeStyle = b.outline ?? '#1a1410';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius - 1, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      this.dirtyChunks.add(i);
+    }
+  },
 };
