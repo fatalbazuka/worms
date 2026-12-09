@@ -112,6 +112,18 @@ import { check, BOT, ADMIN, clock, setClock, db, app, call, hook, calls, login }
         && skinInv.prices[0].amount === 60,
       `${rows} ${owned} ${again.status} ${JSON.stringify(third)}`);
   }
+  {
+    // Деньги в админке и /stars: платящие, звёзды по товарам (скин отдельно от доната)
+    const m = app.analytics.money({ fresh: true });
+    const skin = m.products.find((x) => x.kind === 'skin');
+    await hook({ message: { from: { id: ADMIN }, chat: { id: ADMIN, type: 'private' }, text: '/stars' } });
+    const txt = calls('sendMessage').at(-1)?.params.text ?? '';
+    check('деньги: платящие, доля, первая покупка, звёзды по товарам',
+      m.payers.all >= 2 && m.payers.d7 >= 2 && skin?.stars === 60 && skin.n === 1 && m.products.some((x) => x.kind === 'donate')
+        && m.active.d7 >= m.payers.d7 && m.firstBuy.n === m.payers.all && m.firstBuy.buckets[0].n >= 1
+        && /Платящих: всего/.test(txt) && /скины 60 ⭐/.test(txt) && /Первая покупка/.test(txt),
+      `${txt.replace(/\n/g, ' | ')} | ${JSON.stringify(m)}`);
+  }
   await hook({ message: { from: { id: ADMIN }, chat: { id: ADMIN, type: 'private' }, text: '/refund shop-1' } });
   shop = await call('GET', '/api/shop', null, buyer.token);
   check('после возврата звёзд коробки из покупок уходят', shop.data.owned.boxes === 0);

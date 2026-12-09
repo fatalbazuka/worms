@@ -224,15 +224,35 @@ async function overview() {
         h('td', { style: 'width:200px' }, st.label),
         h('td', {}, h('div', { class: 'bar' }, h('b', { style: `width:${s.funnel.fresh ? Math.min(100, (st.n / s.funnel.fresh) * 100) : 0}%` }))),
         h('td', { style: 'width:90px;text-align:right' }, `${st.n} · ${pct(st.n, s.funnel.fresh)}`))))),
-    ...growthCards(s.growth),
+    ...growthCards(s.growth, s.money),
   );
 }
 
 /** Доля back из all — или «—», пока знаменатель пуст; рядом сами числа. */
 const backCell = (x) => h('td', { style: 'text-align:right;white-space:nowrap' }, x.all ? `${pct(x.back, x.all)} (${x.back}/${x.all})` : '—');
 
+/** Деньги (server/analytics.mjs money): платящие, их доля, первая покупка, звёзды по товарам. */
+function moneyCards(m) {
+  if (!m) return [];
+  const stat = (title, big, sub) => h('div', { class: 'card' }, h('h3', {}, title), h('div', { class: 'big' }, big), h('div', { class: 'sub' }, sub));
+  return [
+    h('div', { class: 'grid', style: 'margin-bottom:16px' },
+      stat('Платящих', m.payers.all, `за 7 дней ${m.payers.d7} · за 30 дней ${m.payers.d30}`),
+      stat('Доля платящих', pct(m.payers.d30, m.active.d30), `за 30 дней: ${m.payers.d30} из ${m.active.d30} активных · за 7: ${pct(m.payers.d7, m.active.d7)}`),
+      stat('Первая покупка', m.firstBuy.median == null ? '—' : `${m.firstBuy.median} дн.`,
+        `медиана от прихода · ${m.firstBuy.buckets.map((b) => `${b.label} ${b.n}`).join(' · ')}`)),
+    h('section', { class: 'card' }, h('h3', {}, 'Звёзды по товарам (без возвратов)'),
+      h('table', {},
+        h('tr', {}, h('th', {}, 'товар'), h('th', { style: 'text-align:right' }, 'покупок'),
+          h('th', { style: 'text-align:right' }, 'всего ⭐'), h('th', { style: 'text-align:right' }, 'за 30 дней ⭐')),
+        m.products.length ? m.products.map((x) => h('tr', {}, h('td', {}, x.label), h('td', { style: 'text-align:right' }, String(x.n)),
+          h('td', { style: 'text-align:right' }, String(x.stars)), h('td', { style: 'text-align:right' }, String(x.stars30))))
+          : h('tr', {}, h('td', { class: 'muted' }, 'покупок пока нет')))),
+  ];
+}
+
 /** Карточки роста (server/analytics.mjs growth): только люди, без игроков-ботов. */
-function growthCards(g) {
+function growthCards(g, m) {
   if (!g) return [];
   const srcTable = (list) => h('table', {},
     h('tr', {}, h('th', {}, 'источник'), h('th', { style: 'text-align:right' }, 'новых'),
@@ -260,6 +280,7 @@ function growthCards(g) {
       h('div', { class: 'sub', style: 'margin-top:6px' },
         'Новичок — кто впервые открыл игру на этой неделе; Dn — зашёл в игру ровно на n-й день после дня прихода. '
         + (g.eventsSince ? `Заходы пишутся с ${g.eventsSince}.` : ''))),
+    ...moneyCards(m),
   ];
 }
 
