@@ -68,13 +68,17 @@ export const BATTLE_AFFIXES = {
     icon: 'zap', name: 'Гроза',
     tip: 'Молния бьёт туда, где стоит самый высокий боец. Метка — за круг до удара.',
   },
+  gravity: {
+    icon: 'cyclone', name: 'Скачок гравитации',
+    tip: 'Каждый четвёртый ход тяжесть вдвое слабее — всё летит выше.',
+  },
 };
 
 /**
  * Порядок выбора от зерна. Только дописывать в конец; недоделанный
  * аффикс сюда не попадает.
  */
-export const ROTATION = ['isles', 'height', 'source', 'gale', 'fragile', 'mines', 'meteors', 'storm'];
+export const ROTATION = ['isles', 'height', 'source', 'gale', 'fragile', 'mines', 'meteors', 'storm', 'gravity'];
 
 /**
  * Аффикс боя по зерну. hasIsles — есть ли на карте парящие островки

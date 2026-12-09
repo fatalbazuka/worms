@@ -12,6 +12,7 @@ import { fragile } from './fragile.js';
 import { mines } from './mines.js';
 import { meteors } from './meteors.js';
 import { storm } from './storm.js';
+import { gravity } from './gravity.js';
 
 export const IMPLS = {
   isles,
@@ -22,4 +23,5 @@ export const IMPLS = {
   mines,
   meteors,
   storm,
+  gravity,
 };

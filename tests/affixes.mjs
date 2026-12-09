@@ -260,6 +260,20 @@ const STANDS = {
     check('гроза: метка у самого высокого', r.p && Math.abs(r.p.x - r.x) <= 2, JSON.stringify(r.p));
     check('гроза: молния ударила того, кто остался', r.hp < 100, `${r.hp}`);
   },
+
+  async gravity() {
+    const r = await page.evaluate(async () => {
+      const { CFG } = await import('/src/config.js');
+      const s = window.__WORMS__.scene.getScene('Game');
+      const base = s._baseGravity();
+      s.beginTurnRandom(7);
+      const low = CFG.GRAVITY / base;
+      s.beginTurnRandom(8);
+      return { low, back: CFG.GRAVITY / base };
+    });
+    check('скачок гравитации: на 7-м ходу тяжесть вдвое слабее', Math.abs(r.low - 0.5) < 1e-9, `${r.low}`);
+    check('скачок гравитации: потом возвращается', Math.abs(r.back - 1) < 1e-9, `${r.back}`);
+  },
 };
 
 for (const id of ROTATION) {

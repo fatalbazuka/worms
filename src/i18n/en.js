@@ -1845,4 +1845,6 @@ export const EN = {
  "Метеориты! Метки ⚠️ — куда упадут": "Meteors! ⚠️ marks show where they'll land",
  "Молния бьёт туда, где стоит самый высокий боец. Метка — за круг до удара.": "Lightning strikes where the highest fighter stands. Marked a round ahead.",
  "Гроза над самым высоким — уходи!": "A storm gathers over the highest fighter — move!",
+ "Каждый четвёртый ход тяжесть вдвое слабее — всё летит выше.": "Every fourth turn gravity is halved: everything flies higher.",
+ "Следующий ход — слабая тяжесть": "Next turn: low gravity",
 };
