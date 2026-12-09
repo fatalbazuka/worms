@@ -47,6 +47,8 @@ export function createPlayers({ db, now = () => Date.now(), adminIds = new Set()
     byId: db.prepare('select * from player where id = ?'),
     byTg: db.prepare('select * from player where tg_id = ?'),
     markApp: db.prepare('update player set app_at = ? where id = ? and app_at is null'),
+    setTitles: db.prepare('update player set titles = ? where id = ?'),
+    setSource: db.prepare('update player set source = ? where id = ? and source is null'),
     byLogin: db.prepare('select * from player where name_key = ?'),
     setLogin: db.prepare('update player set name_key = ?, pass_hash = ? where id = ?'),
     byEmail: db.prepare('select * from player where email = ?'),
@@ -165,10 +167,28 @@ export function createPlayers({ db, now = () => Date.now(), adminIds = new Set()
   /** Игрок впервые открыл игру. */
   function markApp(id) { q.markApp.run(now(), id); }
 
+  /** Откуда пришёл (analytics.sourceOf) — только первый раз, дальше не меняется. */
+  function setSource(id, source) { if (source) q.setSource.run(String(source).slice(0, 48), id); }
+
   const isAdmin = (p) => Boolean(p?.tg_id && adminIds.has(Number(p.tg_id)));
 
   function titles(p) {
     try { return JSON.parse(p.titles || '[]'); } catch { return []; }
+  }
+
+  /**
+   * Дать титул, если его ещё нет (по тексту): «Меценат» за донат — один на
+   * игрока, сколько бы раз ни поддержал. Новый — в начало, как у турниров.
+   * @returns {boolean} выдан сейчас (false — уже был или нет игрока)
+   */
+  function addTitle(id, title) {
+    const p = q.byId.get(id);
+    if (!p) return false;
+    const list = titles(p);
+    if (list.some((t) => t?.title === title)) return false;
+    list.unshift({ title, at: now() });
+    q.setTitles.run(JSON.stringify(list.slice(0, 20)), id);
+    return true;
   }
 
   /**
@@ -248,7 +268,7 @@ export function createPlayers({ db, now = () => Date.now(), adminIds = new Set()
     byId: (id) => q.byId.get(id),
     byTg: (tgId) => q.byTg.get(Number(tgId)),
     upsertTg, markApp, byLogin, setLogin, byEmail, setEmail, view, isAdmin, duelHistory, codeOf, byCode, rate,
-    publicId, idFor, resolve, setBlocked, isBlocked,
+    publicId, idFor, resolve, setBlocked, isBlocked, addTitle, setSource,
     /** Регистрация с сайта по почте: id u<hex>, без Telegram. */
     createEmail: (email, name, passHash) => {
       const id = `u${randomBytes(6).toString('hex')}`;

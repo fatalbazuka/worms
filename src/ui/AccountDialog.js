@@ -333,7 +333,7 @@ function siteLoginSection(p) {
   return wrap;
 }
 
-/** Поддержка звёздами: 10, 50 или 100 — счёт открывает сам Telegram. */
+/** Поддержка звёздами: 10, 50 или 100 — счёт открывает сам Telegram; за любую — титул «Меценат» (bot/payments.mjs). */
 function donateView(box, err) {
   const pick = el('div', { class: 'acc-row' }, ...[10, 50, 100].map((n) => el('button', {
     class: 'acc-btn', type: 'button',
@@ -343,13 +343,20 @@ function donateView(box, err) {
       try {
         const link = await donateInvoice(n);
         const status = await openInvoice(link);
-        if (status === 'paid') { haptic('win'); err.style.color = '#8ef0a0'; err.textContent = `Спасибо за ${n} ⭐!`; }
+        if (status === 'paid') {
+          haptic('win');
+          err.style.color = '#8ef0a0';
+          err.textContent = `Спасибо за ${n} ⭐! Тебе — титул «Меценат».`;
+          // Титул выдаёт бот, когда придёт оплата, — чуть позже окна «оплачено»
+          setTimeout(() => { syncMe(); }, 3000);
+        }
         else if (status === 'unsupported') err.textContent = 'Оплата звёздами работает в Telegram.';
       } catch (e) {
         err.textContent = e instanceof ApiError ? e.message : 'оплата недоступна';
       }
     },
   }, `${n} ⭐`)));
-  box.append(el('div', { class: 'ov-sec' }, 'Поддержать игру звёздами'), pick);
+  box.append(el('div', { class: 'ov-sec' }, 'Поддержать игру звёздами'),
+    el('p', { class: 'acc-note', style: 'margin:0 0 8px' }, 'За любую сумму — титул «Меценат» в кабинете.'), pick);
   pick.scrollIntoView?.({ block: 'nearest' });
 }

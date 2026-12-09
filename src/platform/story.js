@@ -158,7 +158,7 @@ export async function shareStory(canvas, { text = '', button = 'Играть' } 
 export function postStory(url, { text = '', button = 'Играть' } = {}) {
   const tg = tgApi();
   if (!canStory()) return 'unsupported';
-  const link = refLink();
+  const link = refLink('st');
   const opts = { text: tr(text).slice(0, 200) };
   // Ссылка-виджет на сторис есть только у Premium; без Premium Telegram её молча опустит
   if (link) opts.widget_link = { url: link, name: tr(button).slice(0, 48) };

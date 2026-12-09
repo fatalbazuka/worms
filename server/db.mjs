@@ -21,7 +21,8 @@
  *                code (код игрока, 5 знаков), sim/sim_day/sim_games (боты),
  *                pub_id (публичный id p<hex> — чужим наружу вместо id),
  *                blocked_at (Telegram ответил 403 — сам бот не пишет),
- *                lang (language_code Telegram, шаг 38 — язык сообщений бота)
+ *                lang (language_code Telegram, шаг 38 — язык сообщений бота),
+ *                source (откуда пришёл: категория первого start_param, шаг 40)
  *   session      token_hash* (SHA-256 токена), player_id, created_at, seen_at
  *   match        бой по сети на рейтинг: room+seed+пара (уникально, шаг 35), p1/p2, p1_claim/p2_claim,
  *                status pending|confirmed|disputed, delta
@@ -653,6 +654,21 @@ export const MIGRATIONS = [
   // готовым русским текстом: новый клиент собирает строку сам, на своём языке
   `
   alter table feed add column data text;
+  `,
+  // 40: откуда пришёл игрок — первый start_param при первом открытии игры,
+  // категорией (server/analytics.mjs sourceOf): ref | duel | group | party |
+  // room | story | src_<метка> | organic | site | other. null — пришёл до
+  // этого шага. Индекс по app_at — «новички за 7/30 дней» и когорты
+  // админки без перебора всех игроков
+  `
+  alter table player add column source text;
+  create index if not exists player_app_at on player (app_at);
+  `,
+  // 41: здоровье дуэлей в админке (analytics.duelHealth): дуэли, начатые и
+  // закрытые за неделю, — по индексам, а не перебором всей таблицы duel
+  `
+  create index if not exists duel_created on duel (created_at);
+  create index if not exists duel_finished on duel (finished_at);
   `,
 ];
 

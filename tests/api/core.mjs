@@ -161,6 +161,19 @@ await hook({ message: { from: { id: 1 }, chat: { id: 1, type: 'private' },
   successful_payment: { currency: 'XTR', total_amount: 50, invoice_payload: inv.payload, telegram_payment_charge_id: 'ch-1' } } });
 check('оплата записана, игроку — спасибо', db.prepare("select amount from payment where charge_id = 'ch-1'").get()?.amount === 50
   && /Спасибо/.test(calls('sendMessage').at(-1)?.params.text));
+{
+  // Донат даёт титул «Меценат» — один раз: второй донат титул не дублирует
+  const titlesOf = () => JSON.parse(app.players.byId('tg1').titles || '[]').filter((x) => x.title === 'Меценат').length;
+  const first = calls('sendMessage').at(-1)?.params.text ?? '';
+  await hook({ message: { from: { id: 1 }, chat: { id: 1, type: 'private' },
+    successful_payment: { currency: 'XTR', total_amount: 10, invoice_payload: 'donate:10:tg1', telegram_payment_charge_id: 'ch-1b' } } });
+  const second = calls('sendMessage').at(-1)?.params.text ?? '';
+  const me = (await call('GET', '/api/me', null, a.token)).data;
+  check('донат: титул «Меценат» один раз, спасибо с упоминанием титула',
+    titlesOf() === 1 && /титул «Меценат»/.test(first) && /уже твой/.test(second)
+      && (me?.player?.titles ?? []).some((x) => x.title === 'Меценат'),
+    `${titlesOf()} | ${first} | ${second}`);
+}
 
 // Платный турнир: взнос, затем отмена — звёзды возвращаются
 await hook({ message: { from: { id: ADMIN }, chat: { id: ADMIN, type: 'private' }, text: '/newtour 4 взнос=5 Платный' } });

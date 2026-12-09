@@ -43,7 +43,7 @@ function checkString(params) {
 }
 
 /**
- * @returns {Promise<{ok:true,user:object,startParam:string|null}|{ok:false,reason:string}>}
+ * @returns {Promise<{ok:true,user:object,startParam:string|null,chatType:string|null}|{ok:false,reason:string}>}
  */
 export async function verifyInitData(initData, botToken, { maxAgeSec = 86400, now = Date.now() } = {}) {
   if (!botToken) return { ok: false, reason: 'сервер не настроен: нет токена бота' };
@@ -65,7 +65,8 @@ export async function verifyInitData(initData, botToken, { maxAgeSec = 86400, no
   try { user = JSON.parse(params.get('user') ?? 'null'); } catch { user = null; }
   if (!user || !Number.isFinite(Number(user.id))) return { ok: false, reason: 'нет пользователя' };
 
-  return { ok: true, user, startParam: params.get('start_param') };
+  // chat_type — откуда открыли (group/supergroup — из группы): источник прихода (analytics.sourceOf)
+  return { ok: true, user, startParam: params.get('start_param'), chatType: params.get('chat_type') };
 }
 
 /**

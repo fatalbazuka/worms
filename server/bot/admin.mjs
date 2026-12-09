@@ -125,10 +125,14 @@ export function createAdminCommands({ db, players, tournaments, analytics, admin
     },
     async '/stars'({ chat }) {
       const s = payments.totals();
-      return send(chat, `Платежей: ${s.n}, звёзд: ${s.s} ⭐ (без возвратов).`);
+      const more = analytics ? `\n${analytics.moneyReport()}` : '';
+      return send(chat, `Платежей: ${s.n}, звёзд: ${s.s} ⭐ (без возвратов).${more}`);
     },
     async '/metrics'({ chat }) {
       return send(chat, analytics ? analytics.report() : 'Статистика не подключена.');
+    },
+    async '/growth'({ chat }) {
+      return send(chat, analytics ? analytics.growthReport() : 'Статистика не подключена.');
     },
     async '/season'({ chat, args }) {
       // Сезон рейтинга: сводка; end — закрыть (то же, что /finish season)

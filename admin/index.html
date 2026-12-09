@@ -224,7 +224,84 @@ async function overview() {
         h('td', { style: 'width:200px' }, st.label),
         h('td', {}, h('div', { class: 'bar' }, h('b', { style: `width:${s.funnel.fresh ? Math.min(100, (st.n / s.funnel.fresh) * 100) : 0}%` }))),
         h('td', { style: 'width:90px;text-align:right' }, `${st.n} · ${pct(st.n, s.funnel.fresh)}`))))),
+    ...growthCards(s.growth, s.money),
+    ...duelCards(s.duels),
   );
+}
+
+/** Доля back из all — или «—», пока знаменатель пуст; рядом сами числа. */
+const backCell = (x) => h('td', { style: 'text-align:right;white-space:nowrap' }, x.all ? `${pct(x.back, x.all)} (${x.back}/${x.all})` : '—');
+
+/** Здоровье дуэлей и групп за 7 дней (server/analytics.mjs duelHealth). */
+function duelCards(d) {
+  if (!d) return [];
+  const c = d.closed, all = d.closedTotal;
+  const row = (label, n) => h('tr', {}, h('td', { style: 'width:200px' }, label),
+    h('td', {}, h('div', { class: 'bar' }, h('b', { style: `width:${all ? Math.min(100, (n / all) * 100) : 0}%` }))),
+    h('td', { style: 'width:110px;text-align:right' }, `${n} · ${pct(n, all)}`));
+  const skips = d.turns.skips + d.turns.moves;
+  return [
+    h('section', { class: 'card' }, h('h3', {}, 'Дуэли и группы за 7 дней'),
+      h('div', { class: 'sub', style: 'margin-bottom:8px' },
+        `Начато ${d.started} (из групп ${d.fromGroups} · ${pct(d.fromGroups, d.started)}) · на активного человека ${d.perActive ?? '—'}`
+        + ` · пропущенных ходов ${pct(d.turns.skips, skips)} · групп с ботом ${d.groups.withBot}, играли за неделю ${d.groups.active}`),
+      h('table', {}, row('доиграны', c.played), row('сдались', c.resign), row('проиграл по пропускам', c.timeout),
+        row('неявка (не начал короткую)', c.noshow), row('не приняли / отменены', c.declined)),
+      h('div', { class: 'sub', style: 'margin-top:6px' }, `Закрыто за 7 дней: ${all}.`)),
+  ];
+}
+
+/** Деньги (server/analytics.mjs money): платящие, их доля, первая покупка, звёзды по товарам. */
+function moneyCards(m) {
+  if (!m) return [];
+  const stat = (title, big, sub) => h('div', { class: 'card' }, h('h3', {}, title), h('div', { class: 'big' }, big), h('div', { class: 'sub' }, sub));
+  return [
+    h('div', { class: 'grid', style: 'margin-bottom:16px' },
+      stat('Платящих', m.payers.all, `за 7 дней ${m.payers.d7} · за 30 дней ${m.payers.d30}`),
+      stat('Доля платящих', pct(m.payers.d30, m.active.d30), `за 30 дней: ${m.payers.d30} из ${m.active.d30} активных · за 7: ${pct(m.payers.d7, m.active.d7)}`),
+      stat('Первая покупка', m.firstBuy.median == null ? '—' : `${m.firstBuy.median} дн.`,
+        `медиана от прихода · ${m.firstBuy.buckets.map((b) => `${b.label} ${b.n}`).join(' · ')}`)),
+    h('section', { class: 'card' }, h('h3', {}, 'Звёзды по товарам (без возвратов)'),
+      h('table', {},
+        h('tr', {}, h('th', {}, 'товар'), h('th', { style: 'text-align:right' }, 'покупок'),
+          h('th', { style: 'text-align:right' }, 'всего ⭐'), h('th', { style: 'text-align:right' }, 'за 30 дней ⭐')),
+        m.products.length ? m.products.map((x) => h('tr', {}, h('td', {}, x.label), h('td', { style: 'text-align:right' }, String(x.n)),
+          h('td', { style: 'text-align:right' }, String(x.stars)), h('td', { style: 'text-align:right' }, String(x.stars30))))
+          : h('tr', {}, h('td', { class: 'muted' }, 'покупок пока нет')))),
+  ];
+}
+
+/** Карточки роста (server/analytics.mjs growth): только люди, без игроков-ботов. */
+function growthCards(g, m) {
+  if (!g) return [];
+  const srcTable = (list) => h('table', {},
+    h('tr', {}, h('th', {}, 'источник'), h('th', { style: 'text-align:right' }, 'новых'),
+      h('th', { style: 'text-align:right' }, 'D1'), h('th', { style: 'text-align:right' }, 'D7')),
+    list.length ? list.map((r) => h('tr', {}, h('td', {}, r.label), h('td', { style: 'text-align:right' }, String(r.n)),
+      backCell(r.d1), backCell(r.d7)))
+      : h('tr', {}, h('td', { class: 'muted' }, 'пока никого')));
+  return [
+    h('section', { class: 'card' }, h('h3', {}, 'Новички по источникам (только люди)'),
+      h('div', { class: 'grid', style: 'grid-template-columns:repeat(auto-fit,minmax(320px,1fr))' },
+        h('div', {}, h('div', { class: 'sub' }, 'за 7 дней'), srcTable(g.sources.d7)),
+        h('div', {}, h('div', { class: 'sub' }, 'за 30 дней'), srcTable(g.sources.d30))),
+      h('div', { class: 'sub', style: 'margin-top:6px' }, (g.sourcesSince
+        ? `Источник пишется с ${g.sourcesSince}; раньше — «не записан». `
+        : 'Источник ещё ни у кого не записан. ')
+        + 'D1/D7 — зашли в игру на 1-й/7-й день после дня прихода; в знаменателе только те, чей день уже прошёл. '
+        + 'Метка для каталогов и постов: ссылка ?startapp=src_метка.')),
+    h('section', { class: 'card' }, h('h3', {}, 'Удержание по неделям прихода (только люди)'),
+      h('table', {},
+        h('tr', {}, h('th', {}, 'неделя с'), h('th', { style: 'text-align:right' }, 'новых'),
+          h('th', { style: 'text-align:right' }, 'D1'), h('th', { style: 'text-align:right' }, 'D7'),
+          h('th', { style: 'text-align:right' }, 'D30')),
+        [...g.cohorts].reverse().map((c) => h('tr', {}, h('td', {}, c.week),
+          h('td', { style: 'text-align:right' }, String(c.n)), backCell(c.d1), backCell(c.d7), backCell(c.d30)))),
+      h('div', { class: 'sub', style: 'margin-top:6px' },
+        'Новичок — кто впервые открыл игру на этой неделе; Dn — зашёл в игру ровно на n-й день после дня прихода. '
+        + (g.eventsSince ? `Заходы пишутся с ${g.eventsSince}.` : ''))),
+    ...moneyCards(m),
+  ];
 }
 
 // -------------------------------------------------------------- игроки
