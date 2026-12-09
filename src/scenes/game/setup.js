@@ -31,6 +31,9 @@ import { TurnManager } from '../../core/TurnManager.js';
 import { HOTSEAT } from '../../core/match.js';
 import { Props } from '../../entities/Props.js';
 import { Affixes, DEFAULT_AFFIXES } from '../../entities/Affixes.js';
+import { BattleAffix } from '../../entities/BattleAffix.js';
+import { battleAffixOf } from '../../core/battleAffix.js';
+import { onboardStage } from '../../platform/onboard.js';
 import { Ambience } from '../../ui/Ambience.js';
 import { Hud } from '../../ui/Hud.js';
 import { Fx } from '../../ui/Fx.js';
@@ -208,6 +211,7 @@ export const Setup = {
     this._hpAtStart = null;
 
     this.explosionLog = [];
+    this.battleAffix = null;
     // Все воронки с начала партии — для соперника, вернувшегося после
     // обрыва: у него земля чистая, журнал одного хода ему не поможет
     this.explosionHistory = [];
@@ -280,6 +284,32 @@ export const Setup = {
     const ids = this.match.affixes ?? DEFAULT_AFFIXES[this.variant?.id] ?? [];
     this.affixes = new Affixes(this, ids, this.seed);
     this.affixes.announce();
+  },
+
+  /**
+   * Аффикс боя (core/battleAffix.js, entities/BattleAffix.js): одно особое
+   * правило обычного боя, от зерна — у обоих клиентов одно. Где он включён,
+   * решают правила партии (rules.affix, core/match.js); ?affix=id в адресе
+   * фиксирует его (тесты). Новичку в бою без сети — нет: первые бои должны
+   * решаться выстрелами (platform/onboard.js), а в сетевом бою оба клиента
+   * обязаны прийти к одному, поэтому там стадия новичка не смотрится.
+   * ДЕТЕРМИНИЗМ: свой поток (AFFIX_SALT); мины «Минного поля» и островки —
+   * от зерна, после расстановки и укрытий, до первого хода.
+   */
+  _buildBattleAffix() {
+    this.battleAffix = null;
+    const want = this.match.rules?.affix;
+    if (!want) return;
+    const forced = new URLSearchParams(globalThis.location?.search ?? '').get('affix');
+    const net = this.match.mode === 'online' || this.match.mode === 'duel';
+    if (want === true && !forced && !net && onboardStage() === 'rookie') return;
+    const id = battleAffixOf(this.match.rules, this.seed, { hasIsles: Boolean(this.terrain.islands?.length), forced });
+    if (!id) return;
+    this.battleAffix = new BattleAffix(this, id);
+    this.battleAffix.setup();
+    // Карточка — после плашки места и «Арсенала боя»; дуэль — только в начале
+    if (this.match.mode === 'duel' && (this.registry.get('duel')?.turns?.length ?? 0) >= 2) return;
+    this.battleAffix.announce(this.variant?.intro || this.isleLayout ? 6200 : 3600);
   },
 
   /**

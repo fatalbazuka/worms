@@ -13,7 +13,7 @@ import { TRACK_V, TRACK_STEP, TrackWriter, WF, HANG_SHIFT, HANGS, ST, POSES, sam
  * кадра секунды напролёт.
  *
  * События — подслушанные вызовы (TAPS): эффекты fx, тряска камеры, воронки
- * (terrain.destroyCircle), осколки предметов (props.hit), магнит и луч
+ * (terrain.destroyCircle), сдвиг островка аффикса (terrain.moveIsle), осколки предметов (props.hit), магнит и луч
  * сцены, голос; плюс явные: гибель (died — GameScene.onWormDied), выстрел
  * (fire — fireActiveWorm), вспышка урона, испуг, сплющивание (их ловит
  * tick по полям бойца). Вложенные вызовы (fx.explosion сам зовёт
@@ -39,7 +39,7 @@ import { TRACK_V, TRACK_STEP, TrackWriter, WF, HANG_SHIFT, HANGS, ST, POSES, sam
 export const TAPS = {
   fx: ['explosion', 'debris', 'shockwave', 'dust', 'sound', 'warp', 'splash', 'damageNumber', 'pickup', 'callout', 'banner', 'flare'],
   rig: ['shake', 'punch'],
-  terrain: ['destroyCircle'],
+  terrain: ['destroyCircle', 'moveIsle'],
   props: ['hit'],
   scene: ['_pullFx', 'drawBeam'],
 };

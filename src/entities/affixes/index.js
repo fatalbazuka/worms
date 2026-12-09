@@ -1,0 +1,8 @@
+/**
+ * Реестр аффиксов боя: id (core/battleAffix.js BATTLE_AFFIXES) → объект с
+ * хуками (entities/BattleAffix.js — какие и когда зовутся). Новый аффикс —
+ * свой файл здесь, строка импорта и id в конец ROTATION.
+ * Зовёт: entities/BattleAffix.js.
+ */
+
+export const IMPLS = {};

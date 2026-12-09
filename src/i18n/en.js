@@ -1826,4 +1826,7 @@ export const EN = {
  "совет: смотри на ветер вверху — он сносит снаряд": "tip: watch the wind at the top — it pushes your shot",
  "совет: заберись тросом повыше — сверху бить легче": "tip: climb higher with the rope — it's easier to hit from above",
  "совет: не достаёшь врага — окопайся 🛡, урон вдвое меньше": "tip: can't reach the enemy? Dig in 🛡 — you take half damage",
+
+ // Аффиксы боя (core/battleAffix.js, entities/affixes/*)
+ "Аффикс боя": "Battle twist",
 };

@@ -20,6 +20,10 @@
  * ПОКАЗ ЧУЖОГО ХОДА (replaying, от applyCommand до applyState): взрывы идут
  * настоящей физикой (_replayExplode), но итог — снимок; гибели у зрителя
  * нет (Worm._downInShow, onWormDown), земля — под точкой отката (Terrain.checkpoint).
+ *
+ * АФФИКС БОЯ (this.battleAffix, entities/BattleAffix.js): onFire запоминает
+ * точку выстрела, crater меняет радиус воронки (explode и _replayExplode —
+ * одинаково), blastDamage — урон бойцу в _blastWorms. Без аффикса — прежний счёт.
  */
 import { CFG, DEPTH, TEAM_NAMES } from '../../config.js';
 import { STATE } from '../../core/TurnManager.js';
@@ -72,6 +76,7 @@ export const Combat = {
     const sy = ray.hit ? ray.freeY : ray.y;
 
     w.facing = nx >= 0 ? 1 : -1;
+    this.battleAffix?.onFire(w);
     // Приказ уходит наружу до симуляции: сеть должна получить ровно то,
     // что игрок задал, а не то, что из этого вышло локально.
     if (!this.replaying) {
@@ -126,12 +131,14 @@ export const Combat = {
     // журнала, а он целочисленный — на дробных координатах края круга
     // разъезжались бы на пиксель, и земля переставала совпадать.
     const ix = Math.round(x), iy = Math.round(y);
+    // Аффикс «Хрупкая земля» — воронка шире (целым радиусом: он в журнале)
+    const rad = this.battleAffix ? this.battleAffix.crater(cfg.radius) : cfg.radius;
     // Магнит (pull) землю не трогает: воронки нет — только тяга к точке
     if (cfg.radius > 0) {
-      this.explosionLog.push({ x: ix, y: iy, r: cfg.radius });
-      this.explosionHistory.push({ x: ix, y: iy, r: cfg.radius });
-      this.terrain.destroyCircle(ix, iy, cfg.radius);
-      this.fx.explosion(x, y, cfg.radius, cfg.fx);
+      this.explosionLog.push({ x: ix, y: iy, r: rad });
+      this.explosionHistory.push({ x: ix, y: iy, r: rad });
+      this.terrain.destroyCircle(ix, iy, rad);
+      this.fx.explosion(x, y, rad, cfg.fx);
     } else this._pullFx(x, y, cfg.damageRadius);
     this.rig.shake(220, cfg.shake ?? 0.006);
 
@@ -164,9 +171,10 @@ export const Combat = {
    */
   _replayExplode(x, y, cfg, owner) {
     const ix = Math.round(x), iy = Math.round(y);
+    const rad = this.battleAffix ? this.battleAffix.crater(cfg.radius) : cfg.radius;
     if (cfg.radius > 0) {
-      this.terrain.destroyCircle(ix, iy, cfg.radius);
-      this.fx.explosion(x, y, cfg.radius, cfg.fx);
+      this.terrain.destroyCircle(ix, iy, rad);
+      this.fx.explosion(x, y, rad, cfg.fx);
     } else this._pullFx(x, y, cfg.damageRadius);
     this.rig.shake(220, cfg.shake ?? 0.006);
     this._blastObjects(x, y, cfg);
@@ -271,7 +279,9 @@ export const Combat = {
       if (d > cfg.damageRadius) continue;
 
       const f = 1 - d / cfg.damageRadius;      // линейный спад от центра
-      const dmg = Math.round(cfg.damage * f * mul);
+      let dmg = Math.round(cfg.damage * f * mul);
+      // Аффикс боя («Сила высоты»): поправка к урону — целым числом
+      if (this.battleAffix) dmg = this.battleAffix.blastDamage(dmg, w, owner);
 
       let nx, ny;
       if (d < 1) { nx = 0; ny = -1; } else { nx = (wx - x) / d; ny = (wy - y) / d; }

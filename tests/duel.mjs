@@ -22,6 +22,9 @@
  *   • правила 7: арсенал из восьми; ходы новым оружием (перчик — огонь в
  *     снимке, пузырь, вихрь) сходятся по свёртке и в повторе.
  *
+ *   • правила 8: аффикс боя от зерна; AFFIX=id node tests/run.mjs duel —
+ *     с этим аффиксом у обоих (острова, метеориты…), AFFIX=none — без.
+ *
  * Сервер и поддельный Telegram — в этом же процессе, на одном порту
  * (DUEL_PORT, по умолчанию любой свободный).
  */
@@ -85,7 +88,10 @@ async function open(i, query = '') {
       CloudStorage: { getItem(k, cb) { cb(null, ''); }, setItem(k, v, cb) { cb?.(null, true); } },
     } };
   }, { initData, user });
-  await page.goto(`${base}/${query}`, { waitUntil: 'domcontentloaded' });
+  // AFFIX=id (или none) — зафиксировать аффикс боя (core/battleAffix.js) у обоих
+  const affix = process.env.AFFIX ? `affix=${process.env.AFFIX}` : '';
+  const q = affix ? (query ? `${query}&${affix}` : `?${affix}`) : query;
+  await page.goto(`${base}/${q}`, { waitUntil: 'domcontentloaded' });
   return page;
 }
 

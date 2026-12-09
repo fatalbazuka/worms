@@ -9,6 +9,10 @@
  * — ui/*, бот, тесты; GameScene.create() — _applyAmmoRules, _applyLoadout;
  * Monster — onMonsterDied.
  *
+ * Аффикс боя (entities/BattleAffix.js): turnStart — из beginTurnRandom (у
+ * обоих клиентов), ветер «Шторма» — в rollWind, фаза конца хода — в
+ * runMonsters (у ходившего, и в сети), его ожидание — в monstersBusy.
+ *
  * ДЕТЕРМИНИЗМ: beginTurnRandom (turnRng = subRng(seed, номер хода)),
  * rollWind (turnRng.range и, при windRange, ещё один turnRng()),
  * _applyAmmoRules и _applyLoadout (патроны — по индексу в WEAPONS, оружие
@@ -75,6 +79,8 @@ export const Turn = {
    */
   beginTurnRandom(turnNumber) {
     this.turnRng = subRng(this.seed, turnNumber);
+    // Аффикс боя: начало хода у обоих клиентов (поток хода не трогает)
+    this.battleAffix?.turnStart(turnNumber);
   },
 
   /**
@@ -84,6 +90,9 @@ export const Turn = {
    */
   rollWind() {
     if (Number.isFinite(this.rules.wind)) return this.setWind(this.rules.wind);
+    // Аффикс «Шторм»: свой ветер, но из того же числа потока хода
+    const gale = this.battleAffix?.wind(this.turnRng, this.turn.turnNumber);
+    if (Number.isFinite(gale)) return this.setWind(gale);
     const [lo, hi] = this.rules.windRange ?? [CFG.WIND_MIN, CFG.WIND_MAX];
     // Диапазон вида [190, 300] означает «сильно, в любую сторону»
     const v = this.turnRng.range(lo, hi);
@@ -302,8 +311,9 @@ export const Turn = {
    * ползут, Великан кидает камень. @returns {boolean} есть ли чего ждать
    */
   runMonsters() {
-    if (this.net) return false;
-    let any = false;
+    // Аффикс боя — и в сети: фазу считает ходивший, итог уходит снимком
+    let any = Boolean(this.battleAffix?.endTurn(this.turn.turnNumber));
+    if (this.net) return any;
     for (const m of [...this.monsters]) if (m.alive && m.act()) any = true;
     // Событие места: метель, извержение, метеориты (ui/Ambience.js)
     if (this.affixes?.run(this.turn.turnNumber)) any = true;
@@ -312,7 +322,7 @@ export const Turn = {
 
   /** Ещё идёт ход монстров или событие места — TurnManager ждёт. */
   monstersBusy() {
-    if (this.affixes?.busy) return true;
+    if (this.affixes?.busy || this.battleAffix?.busy) return true;
     return this.monsters.some((m) => m.alive && m.busy);
   },
 

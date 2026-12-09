@@ -22,6 +22,9 @@
  * Показ чужого хода режет землю под точкой отката (checkpoint/rollback):
  * итог земли всё равно приносит снимок.
  *
+ * Плывущие островки (аффикс боя) — terrainIsles.js: перенос куска земли
+ * целиком, с откатом и записью в журнал хода.
+ *
  * Висящие в воздухе куски после взрыва НЕ падают — как в оригинале.
  * Единицы — пиксели мира, y растёт вниз; за краем мира — пусто.
  *
@@ -37,6 +40,7 @@ import { CFG } from '../config.js';
 import { makeNoise1D } from './rng.js';
 import { mixin } from './mixin.js';
 import { TerrainPaint } from './terrainPaint.js';
+import { TerrainIsles } from './terrainIsles.js';
 
 /** Ширина одного чанка видимой текстуры, px (см. this.chunks). */
 const CHUNK_W = 640;
@@ -318,7 +322,11 @@ export class Terrain {
   /** Сохранить чанки в [x0, x1] (картинку и маску), если ещё не сохранены. */
   _keep(x0, x1) {
     const u = this._undo;
-    if (!u.solid) u.solid = this.solid.slice();
+    if (!u.solid) {
+      u.solid = this.solid.slice();
+      // Сдвиги плывущих островков (terrainIsles.js) — тоже к точке отката
+      u.isles = this.isles?.map((s) => s.ox) ?? null;
+    }
     for (const i of this._chunksIn(x0, x1)) {
       if (u.chunks.has(i)) continue;
       const ch = this.chunks[i];
@@ -352,6 +360,10 @@ export class Terrain {
       ctx.drawImage(pic, 0, 0);
       this.maskCtx.putImageData(mask, ch.x0, 0);
       this.dirtyChunks.add(i);
+    }
+    if (u.isles) {
+      u.isles.forEach((ox, i) => { this.isles[i].ox = ox; });
+      this.isles.forEach((_, i) => this.onIsleMove?.(i));
     }
     return Boolean(u.solid);
   }
@@ -513,7 +525,7 @@ export class Terrain {
   }
 }
 
-mixin(Terrain, TerrainPaint);
+mixin(Terrain, TerrainPaint, TerrainIsles);
 
 /**
  * Толщина каменной стены башни на высоте y (side: 0 — левая, 1 — правая).
