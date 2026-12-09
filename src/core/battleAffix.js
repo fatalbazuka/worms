@@ -44,13 +44,17 @@ export const BATTLE_AFFIXES = {
     icon: 'mountain', name: 'Сила высоты',
     tip: 'Бьёшь сверху — +25% урона тем, кто заметно ниже тебя.',
   },
+  source: {
+    icon: 'herb', name: 'Источник',
+    tip: 'Закончи ход у источника 🌿 — вылечишься на 12.',
+  },
 };
 
 /**
  * Порядок выбора от зерна. Только дописывать в конец; недоделанный
  * аффикс сюда не попадает.
  */
-export const ROTATION = ['isles', 'height'];
+export const ROTATION = ['isles', 'height', 'source'];
 
 /**
  * Аффикс боя по зерну. hasIsles — есть ли на карте парящие островки

@@ -1834,4 +1834,6 @@ export const EN = {
  "Сила высоты": "High Ground",
  "Бьёшь сверху — +25% урона тем, кто заметно ниже тебя.": "Hit from above: +25% damage to anyone well below you.",
  "Сверху! +25%": "From above! +25%",
+ "Источник": "Spring",
+ "Закончи ход у источника 🌿 — вылечишься на 12.": "End your turn at a spring 🌿 to heal 12.",
 };

@@ -156,6 +156,25 @@ const STANDS = {
     });
     check('высота: сверху урон +25%', r.up === Math.round(r.flat * 1.25), `${r.flat} → ${r.up}`);
   },
+
+  async source() {
+    const r = await page.evaluate(() => {
+      const s = window.__WORMS__.scene.getScene('Game');
+      const ba = s.battleAffix;
+      const p = ba.data.src[0];
+      const w = s.turn.activeWorm;
+      w.x = p.x; w.y = p.y - 1; w.health = 50;
+      ba.endTurn(4);
+      const near = w.health;
+      w.x = p.x + 300; w.health = 50;
+      ba.endTurn(5);
+      return { n: ba.data.src.length, near, far: w.health, danger: ba.danger(p.x, p.y) };
+    });
+    check('источник: на карте есть', r.n >= 1, `${r.n}`);
+    check('источник: закончил ход рядом — +12', r.near === 62, `${r.near}`);
+    check('источник: далеко — не лечит', r.far === 50, `${r.far}`);
+    check('источник: бот его хочет', r.danger < 0);
+  },
 };
 
 for (const id of ROTATION) {
