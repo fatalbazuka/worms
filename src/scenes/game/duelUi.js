@@ -1,7 +1,8 @@
 /**
  * Дуэль по переписке на стороне сцены: сессия DuelSession (net/duel.js),
  * кнопки «Пересмотреть ход» и «Пропустить повтор», плашка «Ход
- * отправлен», строка статуса «⚔️ Имя · чей ход», строка рейтинга итога.
+ * отправлен» с «что дальше» (другая дуэль, где твой ход, задачи дня или
+ * бой с ботом — _duelNextStep), строка статуса «⚔️ Имя · чей ход», строка рейтинга итога.
  * Не путать с net/duel.js — там сама дуэль: история ходов, перемотка,
  * отправка хода, свёртки turnHash.
  *
@@ -16,9 +17,12 @@
  * registry 'duel'.
  */
 import { CFG, DEPTH } from '../../config.js';
-import { DuelSession } from '../../net/duel.js';
 import { DAY_MS } from '../../net/duelTime.js';
-import { syncMe } from '../../net/server.js';
+import { syncMe, fetchDuels, fetchDuel } from '../../net/server.js';
+import { DuelSession, duelMatch } from '../../net/duel.js';
+import { PUZZLES } from '../../campaign/puzzleSet.js';
+import { puzzleDay } from '../../platform/puzzles.js';
+import { dayKey } from '../../core/daily.js';
 import { font, UI } from '../../ui/theme.js';
 import { leftText } from '../menu/format.js';
 import { TURN_TIPS } from './tactics.js';
@@ -109,7 +113,52 @@ export const DuelUi = {
     if (ok) this.tips?.show('duel_sent', '📨 Ход отправлен! Бот напишет в Telegram, когда друг сходит. Дуэлей может идти несколько сразу');
     this._duelPanel(ok ? 'Ход отправлен' : 'Ход не отправлен',
       ok ? `${this.net.opponent.name} получит сообщение в Telegram · на ход у него 24 часа`
-        : (error || 'попробуй позже'), ok ? '#8ef0a0' : '#ff9a9a');
+        : (error || 'попробуй позже'), ok ? '#8ef0a0' : '#ff9a9a', ok);
+    if (ok) this._duelNextStep();
+  },
+
+  /**
+   * «Ход отправлен» — не тупик: где ещё ждут твоего хода — «Твой ход против
+   * {имя}» (сразу в ту дуэль); иначе «Пока ждёшь — задачи дня», а если они
+   * на сегодня решены — бой с ботом. Список дуэлей — с сервера, кнопка
+   * появляется, когда он пришёл.
+   */
+  async _duelNextStep() {
+    const here = this.net?.duel?.id;
+    const r = await fetchDuels();
+    const panel = this.duelUi;
+    // Пока ждали ответа, плашку сменили или сцену закрыли
+    if (!panel?.length || panel !== this.duelUi || !this.sys.isActive()) return;
+    const other = r?.items?.find((d) => d.myTurn && d.id !== here) ?? null;
+    let label, go;
+    if (other) {
+      label = `Твой ход против ${other.opponent?.name ?? 'соперника'}`;
+      go = () => this._openOtherDuel(other.id);
+    } else {
+      const solved = PUZZLES.length === 0 || puzzleDay(dayKey()).filter((e) => e.s).length >= 3;
+      label = solved ? 'Пока ждёшь — бой с ботом' : 'Пока ждёшь — задачи дня';
+      go = () => this.toMenu(solved ? 'bot' : 'puzzles');
+    }
+    panel.push(this._overButton(0, label, go, 'duel-next', -96, { w: 520, variant: 'primary' }));
+  },
+
+  /** Открыть другую дуэль прямо отсюда: история с сервера, сцена — заново. */
+  async _openOtherDuel(id) {
+    if (this._duelOpening) return;
+    this._duelOpening = true;
+    try {
+      const d = await fetchDuel(id);
+      // Как «Реванш» с итога: сессию этой дуэли закроет перезапуск сцены
+      this.registry.set('duel', d);
+      const match = duelMatch(d);
+      this.registry.set('match', match);
+      this.registry.set('seed', match.seed ?? null);
+      this.registry.set('forceBiome', match.biome ?? null);
+      this.scene.restart();
+    } catch (e) {
+      this._duelOpening = false;
+      this.fx.banner(e.message || 'дуэль не открылась', '#ff9a9a', 2200);
+    }
   },
 
   /** Соперник сходил, пока мы смотрели дуэль: собираем партию заново и показываем его ход. */
@@ -127,15 +176,18 @@ export const DuelUi = {
    * Плашка посреди экрана с выходом: в список дуэлей или в меню (и
    * пересмотреть ход). При повороте экрана не перекладывается.
    */
-  _duelPanel(title, sub, color = '#ffd166') {
+  _duelPanel(title, sub, color = '#ffd166', roomForNext = false) {
     for (const o of this.duelUi ?? []) o.destroy();
     const ui = [];
+    // roomForNext — над кнопками место под «что дальше» (_duelNextStep)
+    const up = roomForNext ? 92 : 0;
     ui.push(this.rig.ui(this.add.rectangle(0, 0, CFG.VIEW_W, CFG.VIEW_H, 0x070b14, 0.5)
       .setOrigin(0, 0).setScrollFactor(0).setDepth(DEPTH.HUD + 10)));
-    ui.push(this._hudText(CFG.VIEW_W / 2, CFG.VIEW_H / 2 - 28, title, font(42, 800, color)));
-    ui.push(this._hudText(CFG.VIEW_W / 2, CFG.VIEW_H / 2 + 22, sub, font(18, 700, UI.textDim)).setAlign('center')
+    ui.push(this._hudText(CFG.VIEW_W / 2, CFG.VIEW_H / 2 - 28 - up, title, font(42, 800, color)));
+    ui.push(this._hudText(CFG.VIEW_W / 2, CFG.VIEW_H / 2 + 22 - up, sub, font(18, 700, UI.textDim)).setAlign('center')
       .setWordWrapWidth(Math.min(CFG.VIEW_W - 60, 640)));
-    ui.push(this._overButton(-140, 'Мои дуэли', () => this.toMenu('duels'), 'duels'));
+    // Под «что дальше» главная — она; «Мои дуэли» тогда спокойной
+    ui.push(this._overButton(-140, 'Мои дуэли', () => this.toMenu('duels'), 'duels', 0, roomForNext ? { variant: 'normal' } : {}));
     ui.push(this._overButton(140, 'В меню', () => this.toMenu('root'), 'menu'));
     ui.push(this._overButton(0, '↺ Пересмотреть ход', () => this.rewatchDuel(), 'rewatch', 96));
     this.duelUi = ui;

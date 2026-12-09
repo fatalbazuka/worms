@@ -416,9 +416,12 @@ export const Result = {
       .setOrigin(0.5).setScrollFactor(0).setDepth(DEPTH.HUD + 11));
   },
 
-  /** Кнопка на затемнении итога. */
-  _overButton(dx, label, onTap, key = null, dy = 0) {
-    const w = 250, h = 76;
+  /**
+   * Кнопка на затемнении итога. opts.w — шире обычной (длинная надпись
+   * ужимается, но не обрезается), opts.variant — свой цвет ('primary'…).
+   */
+  _overButton(dx, label, onTap, key = null, dy = 0, { w = 250, variant: forced = null } = {}) {
+    const h = 76;
     const x = CFG.VIEW_W / 2 + dx, y = CFG.VIEW_H / 2 + 118 + dy;
     // Центры кнопок и их действия наружу — тестам, чтобы не считать раскладку у себя
     if (key) {
@@ -426,13 +429,14 @@ export const Result = {
       (this.overHandlers ??= {})[key] = onTap;
     }
     // Главная кнопка — красная, вторая — спокойная: у каждой своя текстура
-    const variant = dx < 0 ? 'primary' : 'normal';
+    const variant = forced ?? (dx < 0 ? 'primary' : 'normal');
     ensureButton(this, `ui-over-${w}x${h}-${variant}`, w, h, variant);
     const img = this.rig.ui(this.add.image(x, y, `ui-over-${w}x${h}-${variant}`)
       .setScrollFactor(0).setDepth(DEPTH.HUD + 12));
     this._tapButton(img, onTap);
     const text = this.rig.ui(this.add.text(x, y, label, font(26, 800))
       .setOrigin(0.5).setScrollFactor(0).setDepth(DEPTH.HUD + 13));
+    if (text.width > w - 24) text.setScale((w - 24) / text.width);
     this.gameOverUi?.push(text);
     // Кнопку убрали — и надпись с ней (плашка дуэли живёт без gameOverUi)
     img.once('destroy', () => text.destroy());

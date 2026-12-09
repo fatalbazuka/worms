@@ -1791,4 +1791,6 @@ export const EN = {
  "бой с ботом «Новичок»": "fight the Rookie bot",
  "Ветер сносит снаряд — смотри стрелку вверху": "Wind pushes your shot — watch the arrow at the top",
  "Напишу, когда будет твой ход": "I'll message you when it's your turn",
+ "Пока ждёшь — задачи дня": "While you wait — daily puzzles",
+ "Пока ждёшь — бой с ботом": "While you wait — fight a bot",
 };
