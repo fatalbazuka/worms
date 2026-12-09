@@ -41,7 +41,8 @@ export const TOWER = [
     crateAmmo: 2,
     sound: 'toss',
     projectile: { radius: 6, windScale: 0.5, sticky: true, stickFuse: 3, trailStyle: 'goo' },
-    explosion: { radius: 42, damageRadius: 76, damage: 46, knockback: 320, shake: 0.007, fx: 'goo' },
+    // Урон 46 → 50 по замеру баланса: фитиль даёт цели время, взрыв должен быть весомее базуки
+    explosion: { radius: 42, damageRadius: 76, damage: 50, knockback: 320, shake: 0.007, fx: 'goo' },
     hint: 'липнет к стене или потолку, взрыв через 3 с',
   }),
 

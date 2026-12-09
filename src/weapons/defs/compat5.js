@@ -174,7 +174,8 @@ export const COMPAT5 = [
     range: 48,
     cause: 'апперкот',
     sound: 'swing',
-    explosion: { radius: 0, damageRadius: 40, damage: 20, knockback: 760, shake: 0.005 },
+    // Урон 20 → 24 по замеру баланса: при силе 0.8 бил слабее биты, хотя реже
+    explosion: { radius: 0, damageRadius: 40, damage: 24, knockback: 760, shake: 0.005 },
     hint: 'удар снизу: сосед в упор взлетает в небо',
   }),
 ];

@@ -200,8 +200,9 @@ export const CLASSIC = [
     range: 700,
     pellets: 3,
     spread: 0.07,
-    // Одна дробина; попавшие в одного бойца складываются (InstantWeapon.fire)
-    explosion: { radius: 7, damageRadius: 26, damage: 8, knockback: 80, shake: 0.003 },
+    // Одна дробина; попавшие в одного бойца складываются (InstantWeapon.fire).
+    // Урон 8 → 11 по замеру баланса: 3 × 2 дробины давали меньше одной базуки
+    explosion: { radius: 7, damageRadius: 26, damage: 11, knockback: 80, shake: 0.003 },
     hint: 'дробь веером, два выстрела: вплотную бьёт втрое сильнее',
   }),
 

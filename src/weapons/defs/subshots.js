@@ -31,7 +31,8 @@ export const SPLITLET = new Weapon({
   color: 0x9fd2ff,
   spriteKey: 'proj_mortar',
   projectile: { radius: 4, windScale: 0.6, trail: true, pointed: true },
-  explosion: { radius: 28, damageRadius: 52, damage: 26, knockback: 220, shake: 0.004 },
+  // Урон 26 → 30 по замеру баланса: сплит-ракета была вдвое хуже базуки
+  explosion: { radius: 28, damageRadius: 52, damage: 30, knockback: 220, shake: 0.004 },
 });
 
 /** Ракета авиаудара: падает почти отвесно, ветер её едва сносит. */
