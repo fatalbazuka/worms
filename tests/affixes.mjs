@@ -217,6 +217,32 @@ const STANDS = {
     check('минное поле: мины лежат с начала', r.n >= 4, `${r.n}`);
     check('минное поле: взведены и не под бойцами', r.armed && !r.near);
   },
+
+  async meteors() {
+    const r = await page.evaluate(async () => {
+      const s = window.__WORMS__.scene.getScene('Game');
+      const ba = s.battleAffix;
+      ba.endTurn(3);
+      const plans = ba.plans.map((p) => ({ x: p.x, y: p.y }));
+      const marks = ba.planViews.length;
+      const danger = plans.length ? ba.danger(plans[0].x, plans[0].y - 1) : 0;
+      ba.endTurn(4);
+      const waiting = ba.plans.length;
+      s.explosionLog = [];
+      ba.endTurn(5);
+      await new Promise((ok) => setTimeout(ok, 300));
+      return { plans, marks, danger, waiting };
+    });
+    await quiet();
+    const after = await page.evaluate(() => {
+      const s = window.__WORMS__.scene.getScene('Game');
+      return { left: s.battleAffix.plans.length, booms: s.explosionLog.map((e) => ({ x: e.x, y: e.y })) };
+    });
+    const landed = r.plans.every((p) => after.booms.some((b) => Math.hypot(b.x - p.x, b.y - p.y) < 40));
+    check('метеориты: метки за круг до удара', r.plans.length === 2 && r.marks >= 2 && r.waiting === 2, JSON.stringify(r.plans));
+    check('метеориты: бот обходит метку', r.danger > 0);
+    check('метеориты: упали в метки', after.left === 0 && landed, JSON.stringify(after.booms));
+  },
 };
 
 for (const id of ROTATION) {

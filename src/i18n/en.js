@@ -1841,4 +1841,6 @@ export const EN = {
  "Воронки в полтора раза больше: укрытия тают быстро.": "Craters are 1.5× bigger: cover crumbles fast.",
  "Минное поле": "Minefield",
  "С начала боя на карте лежат мины. Смотри под ноги.": "Mines are scattered across the map from the start. Watch your step.",
+ "Каждые три хода падают метеориты. Метка ⚠️ — за круг до удара.": "Meteors fall every three turns. A ⚠️ mark appears a round before impact.",
+ "Метеориты! Метки ⚠️ — куда упадут": "Meteors! ⚠️ marks show where they'll land",
 };
