@@ -38,6 +38,13 @@ import { cosState, buyCosmetic, equipCosmetic } from '../../platform/cosmetics.j
 import { fitScale } from '../../core/assets.js';
 import { notePromo } from '../../platform/achievements.js';
 
+/**
+ * Покупка скина за звёзды в карточке скина. Выключена решением владельца
+ * (09.12): кнопки нет, код и серверная продажа (/api/shop/buy) остаются —
+ * включить обратно значит поставить true.
+ */
+const STARS_SKINS = false;
+
 export class ShopPart {
   /**
    * Монеты на главном — кнопка магазина: плашка с монетой, числом и
@@ -397,7 +404,7 @@ export class ShopPart {
     this._button('skin-buy', cx, cy + 110, `Купить · ${price} 🪙`, coins >= price ? '' : `не хватает ${price - coins}`,
       () => this._buySkin(skin), { w: 320, h: 84, variant: 'primary', titleSize: 26, hintSize: 16, enabled: coins >= price, depth: 50 });
     // Звёзды — только в Telegram и со входом; цена — с сервера
-    const starsOk = inTelegram() && loggedIn();
+    const starsOk = STARS_SKINS && inTelegram() && loggedIn();
     const cancelY = starsOk ? cy + 300 : cy + 210;
     this._button('skin-cancel', cx, cancelY, 'Отмена', '', () => this.showSkins(), { w: 220, h: 64, titleSize: 22, depth: 50 });
     if (!starsOk) return;
