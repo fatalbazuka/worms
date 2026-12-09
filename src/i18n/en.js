@@ -1830,4 +1830,7 @@ export const EN = {
  "Удар по метке!": "Strike on the mark!",
  "замораживает: задетый пропустит свой следующий ход": "freezes: whoever it hits skips their next turn",
  "Лёд — ход пропущен": "Iced — turn skipped",
+ "Ком земли": "Dirt Clod",
+ "насыпает круг земли; тапни в полёте — застынет в воздухе": "builds a lump of earth; tap in flight to freeze it in mid-air",
+ "тапни по экрану — ком застынет здесь": "tap the screen — the clod sets right here",
 };

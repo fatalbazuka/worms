@@ -105,3 +105,25 @@ export class IceWeapon extends Weapon {
     return null;
   }
 }
+
+/**
+ * Ком земли: вместо воронки — насыпь радиуса build (scene.buildEarth): об
+ * землю — холмик, в бойца — подбрасывает его на насыпь, тап в полёте
+ * (projectile.tapBoom) — круг земли висит в воздухе: мост, ступенька,
+ * стена от выстрела, крышка над шахтой башни. Урона нет.
+ */
+export class EarthWeapon extends Weapon {
+  constructor(cfg) {
+    super(cfg);
+    this.build = cfg.build ?? 30;
+  }
+
+  onDetonate(scene, projectile, x, y) {
+    const t = scene.terrain;
+    const cx = Math.max(0, Math.min(t.width - 1, x));
+    const cy = Math.max(this.build, Math.min(t.height - 1, y));
+    scene.buildEarth(cx, cy, this.build);
+    scene.fx?.flare(Math.round(cx), Math.round(cy) - this.build, 'earth', 1);
+    return null;
+  }
+}

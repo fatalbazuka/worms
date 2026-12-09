@@ -13,7 +13,7 @@
  */
 import { Weapon } from '../base.js';
 import {
-  BeaconWeapon, IceWeapon,
+  BeaconWeapon, IceWeapon, EarthWeapon,
 } from '../novel.js';
 
 /**
@@ -73,6 +73,27 @@ export const COMPAT8 = [
     projectile: { radius: 6, windScale: 0.5, trailStyle: 'sparkle' },
     explosion: { radius: 8, damageRadius: 40, damage: 12, knockback: 60, shake: 0.003 },
     hint: 'замораживает: задетый пропустит свой следующий ход',
+  }),
+
+  // 35. Ком земли: не воронка, а насыпь; тап в полёте — насыпь в воздухе (EarthWeapon)
+  new EarthWeapon({
+    id: 'dirtball',
+    rarity: 'rare',
+    name: 'Ком земли',
+    icon: '🧱',
+    emojiIcon: '🧱',
+    iconKey: 'emoji_bricks',
+    shotKey: 'emoji_rock',
+    color: 0xa0784a,
+    category: 'снаряжение',
+    startAmmo: 0,
+    crateAmmo: 2,
+    sound: 'toss',
+    build: 30,
+    projectile: { radius: 8, windScale: 0.4, tapBoom: true, armless: true, trailStyle: 'dust' },
+    explosion: NO_BLAST,
+    hint: 'насыпает круг земли; тапни в полёте — застынет в воздухе',
+    tapHint: 'тапни по экрану — ком застынет здесь',
   }),
 
 ];

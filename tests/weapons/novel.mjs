@@ -242,6 +242,62 @@ await fresh(777);
     r.snap?.inSnap && r.snap.back && r.self && !r.water && r.track, JSON.stringify(r));
 }
 
+// --- Ком земли: насыпь вместо воронки; в бойца — подбросил наверх; тап — в воздухе; в снимке
+{
+  const r = await np.evaluate(async () => {
+    const nv = window.__nv;
+    const { s, W } = nv;
+    const out = {};
+    if (!nv.place(200)) return { stand: false, why: nv.why };
+    const { shooter, target } = nv;
+    // Бросок: где лёг — насыпь (в журнале хода — запись f: 1)
+    const s0 = nv.solid(), log0 = s.explosionLog.length;
+    nv.fire('dirtball', ...nv.aimAt(700));
+    nv.settle();
+    const e = s.explosionLog.slice(log0).find((x) => x.f);
+    // Прямо в мишень: насыпь в ней, мишень поднята наверх и стоит свободно
+    const y0 = target.y;
+    W.dirtball.onDetonate(s, { owner: shooter, hitWorm: target }, target.x, target.centerY);
+    nv.settle();
+    out.hit = { added: nv.solid() - s0, entry: Boolean(e), r: e?.r, lifted: Math.round(y0 - target.y), clear: target.bodyClear(target.x, target.y), dmg: 100 - target.health };
+    // Тап в полёте: насыпь там, где ком висел
+    nv.put(target, target.x);
+    const [p] = nv.fire('dirtball', 300, -500);
+    nv.run(20);
+    const at = { x: Math.round(p.x), y: Math.round(p.y) };
+    const air = !s.terrain.solidAt(at.x, at.y);
+    p.split();
+    out.tap = { air, solidNow: s.terrain.solidAt(at.x, at.y), alive: p.alive };
+    // Снимок: соперник получает насыпь записью {f: 1} и строит её сам
+    const { applyState, captureState } = await import('/src/net/protocol.js');
+    const snap = JSON.parse(JSON.stringify(captureState(s)));
+    snap.over = true;
+    snap.explosions = [{ x: at.x, y: at.y, r: W.dirtball.build, f: 1 }];
+    s.terrain.destroyCircle(at.x, at.y, W.dirtball.build + 4);
+    const gone = !s.terrain.solidAt(at.x, at.y);
+    applyState(s, snap);
+    out.snap = { gone, back: s.terrain.solidAt(at.x, at.y) && s.terrain.solidAt(at.x + W.dirtball.build - 3, at.y) };
+    // Запись хода: насыпь — событием terrain.fillCircle
+    const { TrackRecorder } = await import('/src/net/trackRec.js');
+    const { TrackReader } = await import('/src/net/track.js');
+    const rec = new TrackRecorder(s, { turn: s.turn.turnNumber });
+    W.dirtball.onDetonate(s, { owner: shooter }, shooter.x + 60, shooter.y - 120);
+    rec._sample(60, true);
+    const { track } = rec.finish();
+    out.track = new TrackReader().push(track?.d).some((fr) => (fr.ev ?? []).some((ev) => ev[0] === 'terrain' && ev[1] === 'fillCircle'));
+    // Край карты и под водой — без ошибок
+    W.dirtball.onDetonate(s, { owner: shooter }, -20, 300);
+    W.dirtball.onDetonate(s, { owner: shooter }, s.terrain.width + 20, 900);
+    out.edge = true;
+    return out;
+  });
+  check('ком земли: насыпь вместо воронки (запись f:1), мишень поднята на неё и стоит свободно, урона нет',
+    r.hit && r.hit.added > 1500 && r.hit.entry && r.hit.lifted > 10 && r.hit.clear && r.hit.dmg === 0, JSON.stringify(r.hit));
+  check('ком земли: тап в полёте — земля в воздухе', r.tap?.air && r.tap.solidNow && !r.tap.alive, JSON.stringify(r.tap));
+  check('ком земли: насыпь из снимка и из записи хода; край карты — без ошибок',
+    r.snap?.gone && r.snap.back && r.track && r.edge, JSON.stringify(r));
+}
+
 // --- Маяк: стрелок погиб до удара — удар всё равно будет (последним: убивает бойца)
 {
   const r = await np.evaluate(async () => {
