@@ -4,7 +4,7 @@
  * Статистика и напоминания, магазин и подарки.
  */
 import { signInitData } from '../../server/lib/telegram.js';
-import { check, BOT, ADMIN, clock, setClock, app, call, hook, calls, login } from './env.mjs';
+import { check, BOT, ADMIN, clock, setClock, db, app, call, hook, calls, login } from './env.mjs';
 
 // ------------------------------------------------- статистика и напоминания
 {
@@ -96,6 +96,22 @@ import { check, BOT, ADMIN, clock, setClock, app, call, hook, calls, login } fro
     successful_payment: { invoice_payload: skinInv.payload, total_amount: skinInv.prices[0].amount, telegram_payment_charge_id: 'shop-2' } } });
   shop = await call('GET', '/api/shop', null, buyer.token);
   check('купленный скин положен игроку', shop.data.owned.skins.includes('devil') && /Чертёнок/.test(skinInv.title));
+  {
+    // Повтор: Telegram прислал тот же successful_payment ещё раз, игрок жмёт
+    // «купить» снова, новый счёт на тот же скин — ничего не выдаётся и не списывается дважды
+    const msgs0 = calls('sendMessage').filter((c) => c.params.chat_id === 51).length;
+    await hook({ message: { from: { id: 51 }, chat: { id: 51, type: 'private' },
+      successful_payment: { invoice_payload: skinInv.payload, total_amount: skinInv.prices[0].amount, telegram_payment_charge_id: 'shop-2' } } });
+    const rows = db.prepare("select count(*) as n from payment where player_id = 'tg51' and ref = 'skin-devil'").get().n;
+    const again = await call('POST', '/api/shop/buy', { item: 'skin-devil' }, buyer.token);
+    await pq('pq-skin3'); const third = answer();
+    const owned = app.shop.owned('tg51').skins.filter((s) => s === 'devil').length;
+    check('скин за звёзды: повтор оплаты и покупки не выдаёт и не списывает дважды',
+      rows === 1 && owned === 1 && again.status === 409 && third?.ok === false
+        && calls('sendMessage').filter((c) => c.params.chat_id === 51).length === msgs0
+        && skinInv.prices[0].amount === 60,
+      `${rows} ${owned} ${again.status} ${JSON.stringify(third)}`);
+  }
   await hook({ message: { from: { id: ADMIN }, chat: { id: ADMIN, type: 'private' }, text: '/refund shop-1' } });
   shop = await call('GET', '/api/shop', null, buyer.token);
   check('после возврата звёзд коробки из покупок уходят', shop.data.owned.boxes === 0);
