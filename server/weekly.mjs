@@ -52,9 +52,14 @@ export function createWeekly({ db, tournaments, shop, notify = async () => null,
     announcing = true;
     let sent = 0;
     try {
-      const text = `🏆 ${t.name}: запись открыта!\n`
-        + `Старт в субботу в ${START_HOUR}:00 (МСК), ${WEEKLY_SIZE} мест, бесплатно.\n`
-        + `Чемпиону — титул, +${CHAMPION_BONUS} к рейтингу и ${WEEKLY_BOXES} коробки со скинами.\n\n/mute — не присылать такое`;
+      // Язык — по игроку (notify, server/lib/lang.js); название турнира — как есть
+      const text = (en) => (en
+        ? `🏆 ${t.name}: sign-up is open!\n`
+          + `Starts on Saturday at ${START_HOUR}:00 (Moscow time), ${WEEKLY_SIZE} places, free.\n`
+          + `The champion gets a title, +${CHAMPION_BONUS} rating and ${WEEKLY_BOXES} skin boxes.\n\n/mute — don't send me this`
+        : `🏆 ${t.name}: запись открыта!\n`
+          + `Старт в субботу в ${START_HOUR}:00 (МСК), ${WEEKLY_SIZE} мест, бесплатно.\n`
+          + `Чемпиону — титул, +${CHAMPION_BONUS} к рейтингу и ${WEEKLY_BOXES} коробки со скинами.\n\n/mute — не присылать такое`);
       for (const r of q.recipients.all()) {
         try {
           if (await notify(r.id, text, { tour: t.id })) sent++;

@@ -116,8 +116,10 @@ export function createAuth({ db, players, shop, duels, botToken = '', notify = a
       const linkHost = dh && !dh.p2 ? dh.p1 : rh ? `tg${Number(rh)}` : null;
       const host = shop.referral(p, v.startParam, players, linkHost);
       if (host) {
-        notify(host, `🎁 ${p.name} пришёл в игру по твоему приглашению — вам обоим по коробке со скином! `
-          + 'Открой игру, коробка уже там.').catch(() => {});
+        notify(host, (en) => (en
+          ? `🎁 ${p.name} joined the game with your invite — you both get a skin box! Open the game, the box is there.`
+          : `🎁 ${p.name} пришёл в игру по твоему приглашению — вам обоим по коробке со скином! `
+            + 'Открой игру, коробка уже там.')).catch(() => {});
       }
     }
     return signIn(p);

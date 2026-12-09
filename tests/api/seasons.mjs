@@ -112,9 +112,12 @@ import { check, fakeTg, BOT, ADMIN, clock, setClock, mediaDir, callAt, calls } f
   const dir = mkdtempSync(join(tmpdir(), 'worms-mig-'));
   const file = join(dir, 'old.db');
   const day = 86400_000, real = Date.now();
-  let mdb = openDb(file);
-  // Как на базе до шага 37: срока нет (заглушка «через 10 лет»), колонки warned_at нет
-  mdb.exec('alter table season drop column warned_at; pragma user_version = 36');
+  // База как до шага 37: первые 36 шагов, срока у сезона нет (заглушка «через 10 лет»)
+  const { MIGRATIONS } = await import('../../server/db.mjs');
+  const { DatabaseSync } = await import('node:sqlite');
+  let mdb = new DatabaseSync(file);
+  for (const m of MIGRATIONS.slice(0, 36)) mdb.exec(m);
+  mdb.exec('pragma user_version = 36');
   mdb.prepare('insert into season (starts_at, ends_at, finished_at) values (?, ?, ?)').run(real - 90 * day, real - 80 * day, real - 50 * day);
   mdb.prepare('insert into season (starts_at, ends_at) values (?, ?)').run(real - 40 * day, real + 3650 * day);
   mdb.close();

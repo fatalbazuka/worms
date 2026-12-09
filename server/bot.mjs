@@ -34,6 +34,13 @@
  * (он в полночь) — без звука, турнир недели заводится и зовёт только днём;
  * лимиты — журнал friend_ping (виды overtake, duel, duel_turn, rival).
  *
+ * Язык: ответы на команды — по language_code сообщения; то, что бот пишет
+ * сам, — по player.lang (миграция 38, пишет players.upsertTg при входе и
+ * при сообщении боту; server/lib/lang.js): дуэли, серия, друзья, соперники,
+ * сезон, «друг пришёл», «друг принял вызов», анонс турнира недели.
+ * По-русски остаются: сообщения турниров, подарок от админа, рассылка,
+ * группы и всё админу.
+ *
  * Модули бота (server/bot/): texts — описание, справка, /stats /top /tours;
  * payments — звёзды; rooms — room_owner; inline — карточки вызова;
  * groups — бот в групповых чатах; admin — команды админа; duellog — разбор дуэли.
@@ -45,6 +52,7 @@
 import { createHash } from 'node:crypto';
 import { isTowerCode } from './lib/rooms.js';
 import { tzParts } from './lib/tz.js';
+import { enCode, enOf as enOfPlayer } from './lib/lang.js';
 import { DESCRIPTIONS, ADMIN_HELP, statsText, topText, toursText, daysWord } from './bot/texts.mjs';
 import { createPayments, DONATE_AMOUNTS } from './bot/payments.mjs';
 import { createRoomOwners } from './bot/rooms.mjs';
@@ -61,11 +69,8 @@ export function webhookSecret(token, explicit = '') {
   return createHash('sha256').update(`worms-webhook:${token}`).digest('hex').slice(0, 48);
 }
 
-/** Английский — тем, у кого Telegram не на русском и не на соседнем языке. */
-const enOf = (from) => {
-  const c = String(from?.language_code ?? '');
-  return c !== '' && !/^(ru|uk|be|kk|ky|uz|tg|tt|ba|hy|az|ka|mn)\b/i.test(c);
-};
+/** Английский — тем, у кого Telegram не на русском и не на соседнем языке (server/lib/lang.js). */
+const enOf = (from) => enCode(from?.language_code);
 
 /**
  * @param {object} o
@@ -110,7 +115,7 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
 
   const payments = createPayments({ db, api, players, tournaments, send, playButton, shop, now, log,
     notifyAdmins: (text) => notifyAdmins(text) });
-  const rooms = createRoomOwners({ db, send, playButton, publicUrl, now });
+  const rooms = createRoomOwners({ db, send, playButton, publicUrl, now, enOfTg: (tg) => enOfPlayer(players.byId(`tg${Number(tg)}`)) });
   const inline = createInline({ api, players, duels, rooms, username: () => username, appName, log });
   const groupBot = createGroupBot({ api, groups, players, username: () => username, appName, tz, log, now, ...groupLimits });
 
@@ -143,12 +148,19 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
    * сразу в экран турнира; button и params — своя кнопка в игру (params —
    * хвост адреса: «?top=friends»). silent — без звука (ночью). /mute здесь
    * не проверяется — это решает вызывающий.
+   *
+   * Язык игрока (player.lang, server/lib/lang.js): text и button можно дать
+   * функцией (en) => строка — получат true для англоязычного; кнопка по
+   * умолчанию — «🎮 Play» / «🎮 Играть». Строка — как есть, всем.
    */
   async function notify(playerId, text, { tour = null, button = null, params = '', silent = false } = {}) {
     const p = players.byId(playerId);
     if (!p?.tg_id) return null;
-    if (tour) return send(p.tg_id, text, playButton('🏆 Открыть турнир', `?tour=${tour}`), { silent });
-    return send(p.tg_id, text, playButton(button ?? '🎮 Играть', params), { silent });
+    const en = enOfPlayer(p);
+    const body = typeof text === 'function' ? text(en) : text;
+    if (tour) return send(p.tg_id, body, playButton(en ? '🏆 Open tournament' : '🏆 Открыть турнир', `?tour=${tour}`), { silent });
+    const label = typeof button === 'function' ? button(en) : button;
+    return send(p.tg_id, body, playButton(label ?? (en ? '🎮 Play' : '🎮 Играть'), params), { silent });
   }
 
   /**
@@ -159,6 +171,11 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
   async function inviteDuel(to, from, room, { silent = false } = {}) {
     if (!to?.tg_id || !publicUrl || !isTowerCode(room)) return null;
     rooms.rememberRoom(room, from.tg_id, from.name);
+    if (enOfPlayer(to)) {
+      return send(to.tg_id, `⚔️ ${from.name} challenges you to a battle in Smiles!\n`
+        + 'Tower, rope and slingshot — the room is waiting, tap the button.\n\n/mute — no streak or friend messages',
+      playButton('⚔️ Accept', `?room=${room}`), { silent });
+    }
     return send(to.tg_id, `⚔️ ${from.name} вызывает тебя на бой в Smiles!\n`
       + 'Башня, трос и рогатка — комната уже ждёт, жми кнопку.\n\n/mute — не писать о серии и друзьях',
     playButton('⚔️ Принять вызов', `?room=${room}`), { silent });
@@ -310,8 +327,11 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
       for (const p of analytics.remindDue()) {
         analytics.markReminded(p.id);
         const n = p.last_streak;
-        const ok = await send(p.tg_id, `🔥 Серия ${n} ${daysWord(n)} подряд сгорит в полночь.\n`
-          + 'Загляни: бонус дня и новые задания уже ждут.\n\n/mute — не напоминать', playButton());
+        const en = enOfPlayer(p);
+        const ok = await send(p.tg_id, en
+          ? `🔥 Your ${n}-day streak burns out at midnight.\nDrop in: the daily bonus and new tasks are waiting.\n\n/mute — no reminders`
+          : `🔥 Серия ${n} ${daysWord(n)} подряд сгорит в полночь.\n`
+          + 'Загляни: бонус дня и новые задания уже ждут.\n\n/mute — не напоминать', play(en));
         if (ok) sent++;
       }
     } finally {

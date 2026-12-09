@@ -20,7 +20,8 @@
  *                referred_by, app_at (впервые открыл игру), banned_at,
  *                code (код игрока, 5 знаков), sim/sim_day/sim_games (боты),
  *                pub_id (публичный id p<hex> — чужим наружу вместо id),
- *                blocked_at (Telegram ответил 403 — сам бот не пишет)
+ *                blocked_at (Telegram ответил 403 — сам бот не пишет),
+ *                lang (language_code Telegram, шаг 38 — язык сообщений бота)
  *   session      token_hash* (SHA-256 токена), player_id, created_at, seen_at
  *   match        бой по сети на рейтинг: room+seed+пара (уникально, шаг 35), p1/p2, p1_claim/p2_claim,
  *                status pending|confirmed|disputed, delta
@@ -53,7 +54,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-const MIGRATIONS = [
+/** Шаги схемы по порядку; наружу — только для проверки миграций в тестах (tests/api/seasons.mjs). */
+export const MIGRATIONS = [
   // 1 — игроки, входы, бои
   `
   create table player (
@@ -641,6 +643,11 @@ const MIGRATIONS = [
   alter table season add column warned_at integer;
   update season set ends_at = max(starts_at + 28 * 86400000, cast(strftime('%s', 'now') as integer) * 1000 + 7 * 86400000)
     where finished_at is null;
+  `,
+  // 38: язык Telegram игрока (language_code из initData или сообщения боту):
+  // бот пишет ему по-русски или по-английски (server/lib/lang.js). null — не знаем, русский
+  `
+  alter table player add column lang text;
   `,
 ];
 

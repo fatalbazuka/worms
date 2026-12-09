@@ -20,7 +20,7 @@ import { isTowerCode, isPartyCode } from '../lib/rooms.js';
 const ROOM_TTL = 7 * 24 * 3600_000;   // сколько помним, чья комната
 const KNOCK_GAP = 10 * 60_000;        // не чаще раза в 10 минут на комнату
 
-export function createRoomOwners({ db, send, playButton, publicUrl = '', now = () => Date.now() }) {
+export function createRoomOwners({ db, send, playButton, publicUrl = '', now = () => Date.now(), enOfTg = () => false }) {
   const q = {
     ownerSet: db.prepare(`insert into room_owner (room, tg_id, name, created_at) values (?, ?, ?, ?)
                           on conflict (room) do update set tg_id = excluded.tg_id, name = excluded.name,
@@ -78,8 +78,10 @@ export function createRoomOwners({ db, send, playButton, publicUrl = '', now = (
     if (String(o.tg_id) === String(me.tg_id ?? '')) return { sent: false, reason: 'own', owner: o.name };
     if (o.knocked_at && now() - o.knocked_at < KNOCK_GAP) return { sent: false, reason: 'limit', owner: o.name };
     q.ownerKnocked.run(now(), room);
-    const ok = publicUrl && await send(o.tg_id, `⚔️ ${me.name} принял твой вызов и ждёт в бою!\n`
-      + 'Жми кнопку — и сразу в бой.', playButton('⚔️ В бой', `?room=${room}`)).catch(() => null);
+    const en = enOfTg(o.tg_id);
+    const ok = publicUrl && await send(o.tg_id, en ? `⚔️ ${me.name} accepted your challenge and is waiting in battle!\nTap the button and jump in.`
+      : `⚔️ ${me.name} принял твой вызов и ждёт в бою!\nЖми кнопку — и сразу в бой.`,
+    playButton(en ? '⚔️ To battle' : '⚔️ В бой', `?room=${room}`)).catch(() => null);
     if (!ok) { q.ownerKnocked.run(null, room); return { sent: false, reason: 'failed', owner: o.name }; }
     return { sent: true, owner: o.name };
   }

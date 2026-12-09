@@ -149,9 +149,12 @@ export function createFriends({ db, players, analytics, notify, invite, now = ()
     }
     let sent = 0;
     for (const f of due) {
-      const ok = await notify(f.id, `📈 ${w.name} обогнал тебя в рейтинге друзей: ${after} против твоих ${f.rating}.\n`
-        + 'Отыграйся — сыграй бой по сети на рейтинг.\n\n/mute — не писать о серии и друзьях',
-      { button: '🏅 Друзья в топе', params: '?top=friends' }).catch((e) => { log.warn?.('[friends]', e.message); return null; });
+      const ok = await notify(f.id, (en) => (en
+        ? `📈 ${w.name} overtook you in the friends' rating: ${after} vs your ${f.rating}.\n`
+          + 'Strike back — play a rated online battle.\n\n/mute — no streak or friend messages'
+        : `📈 ${w.name} обогнал тебя в рейтинге друзей: ${after} против твоих ${f.rating}.\n`
+          + 'Отыграйся — сыграй бой по сети на рейтинг.\n\n/mute — не писать о серии и друзьях'),
+      { button: (en) => (en ? '🏅 Friends top' : '🏅 Друзья в топе'), params: '?top=friends' }).catch((e) => { log.warn?.('[friends]', e.message); return null; });
       if (ok) sent++;
     }
     return sent;

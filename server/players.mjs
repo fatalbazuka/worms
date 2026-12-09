@@ -60,6 +60,7 @@ export function createPlayers({ db, now = () => Date.now(), adminIds = new Set()
                         values (?, ?, null, null, ?, ?, ?, ?, ?)`),
     // Пришёл сам (команда боту, вход в мини-приложение) — бот снова может ему писать
     update: db.prepare('update player set name = ?, photo = coalesce(?, photo), seen_at = ?, blocked_at = null where id = ?'),
+    setLang: db.prepare('update player set lang = ? where id = ? and coalesce(lang, \'\') != ?'),
     pubOf: db.prepare('select pub_id from player where id = ?'),
     byPub: db.prepare('select * from player where pub_id = ?'),
     // Запасной путь: строку вставили мимо триггера миграции 22 (не бывает, но id не должен стать null)
@@ -108,6 +109,9 @@ export function createPlayers({ db, now = () => Date.now(), adminIds = new Set()
     const t = now();
     if (q.byTg.get(tgId)) q.update.run(name, photo, t, id);
     else q.insert.run(id, name, tgId, START_RATING, photo, t, t);
+    // Язык Telegram — для сообщений бота (server/lib/lang.js); нет в запросе — прежний
+    const lang = typeof user.language_code === 'string' ? user.language_code.trim().slice(0, 12) : '';
+    if (lang) q.setLang.run(lang, id, lang);
     return q.byId.get(id);
   }
 

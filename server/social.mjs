@@ -109,8 +109,11 @@ export function createSocial({ db, players, analytics, seasons, friends = null, 
     }
     let sent = 0;
     for (const p of due) {
-      const ok = await notify(p.id, `📈 ${w.name} обогнал тебя в рейтинге: ${after} против твоих ${p.rating}.\n`
-        + 'Верни место — вызови на дуэль.\n\n/mute — не писать', { button: '⚔️ Вызвать', params: `?rival=${players.publicId(w.id)}` })
+      const ok = await notify(p.id, (en) => (en
+        ? `📈 ${w.name} overtook you in the rating: ${after} vs your ${p.rating}.\nTake your place back — challenge them to a duel.\n\n/mute — don't message me`
+        : `📈 ${w.name} обогнал тебя в рейтинге: ${after} против твоих ${p.rating}.\n`
+          + 'Верни место — вызови на дуэль.\n\n/mute — не писать'),
+      { button: (en) => (en ? '⚔️ Challenge' : '⚔️ Вызвать'), params: `?rival=${players.publicId(w.id)}` })
         .catch(() => null);
       if (ok) sent++;
     }

@@ -79,6 +79,22 @@ export function medalFor(rank, rating) {
 }
 const medalName = (id) => MEDALS.find((m) => m.id === id)?.name ?? id;
 
+/**
+ * Английские имена для сообщений бота (игра переводит сама, src/i18n/en.js;
+ * бот — здесь): медали, лиги и титулы за место (по русскому началу титула).
+ */
+const EN_NAMES = {
+  Чемпион: 'Champion', Призёр: 'Medalist', Бриллиант: 'Diamond', Золото: 'Gold', Серебро: 'Silver', Бронза: 'Bronze',
+  Дерево: 'Wood', Железо: 'Iron', Рубин: 'Ruby', Легенда: 'Legend',
+};
+const enName = (ru) => EN_NAMES[ru] ?? ru;
+const EN_TITLES = [['🏆 Чемпион сезона', '🏆 Season champion'], ['🥈 Призёр сезона', '🥈 Season runner-up'],
+  ['🥉 Призёр сезона', '🥉 Season third place'], ['⭐ Топ-10 сезона', '⭐ Season top 10']];
+const enTitle = (t) => {
+  const hit = EN_TITLES.find(([ru]) => t.startsWith(ru));
+  return hit ? hit[1] + t.slice(hit[0].length) : t;
+};
+
 export const LEAGUES = [
   { id: 'wood', name: 'Дерево', min: 0, coins: 50, boxes: 0 },
   { id: 'iron', name: 'Железо', min: 850, coins: 50, boxes: 0 },
@@ -237,17 +253,27 @@ export function createSeasons({ db, notify = async () => null, post = () => {}, 
     (async () => {
       for (const p of prizes) {
         if (p.muted) continue;
-        const gift = [p.boxes ? `🎁 ×${p.boxes}` : '', p.coins ? `+${p.coins} монет` : ''].filter(Boolean).join(', ');
-        const text = `🏁 Сезон ${s.id} окончен!\nТвоё место: ${p.rank} · лига ${p.leagueName}.`
-          + `\n🏅 Медаль сезона: ${medalName(p.medal)} — она в профиле.`
-          + `${p.title ? `\nТитул: ${p.title}` : ''}${gift ? `\nНаграда: ${gift} — уже в игре.` : ''}`
-          + `\n\nСезон ${s.id + 1} начался: у всех снова 1000 — самое время рвануть наверх.`;
-        await notify(p.id, text, { button: '🏆 Открыть рейтинг', params: '?top=1', silent }).catch(() => null);
+        const text = (en) => {
+          const gift = [p.boxes ? `🎁 ×${p.boxes}` : '', p.coins ? `+${p.coins} ${en ? 'coins' : 'монет'}` : ''].filter(Boolean).join(', ');
+          if (en) {
+            return `🏁 Season ${s.id} is over!\nYour place: #${p.rank} · ${enName(p.leagueName)} league.`
+              + `\n🏅 Season medal: ${enName(medalName(p.medal))} — it's in your profile.`
+              + `${p.title ? `\nTitle: ${enTitle(p.title)}` : ''}${gift ? `\nReward: ${gift} — already in the game.` : ''}`
+              + `\n\nSeason ${s.id + 1} has begun: everyone is back to 1000 — time to climb.`;
+          }
+          return `🏁 Сезон ${s.id} окончен!\nТвоё место: ${p.rank} · лига ${p.leagueName}.`
+            + `\n🏅 Медаль сезона: ${medalName(p.medal)} — она в профиле.`
+            + `${p.title ? `\nТитул: ${p.title}` : ''}${gift ? `\nНаграда: ${gift} — уже в игре.` : ''}`
+            + `\n\nСезон ${s.id + 1} начался: у всех снова 1000 — самое время рвануть наверх.`;
+        };
+        await notify(p.id, text, { button: (en) => (en ? '🏆 Open the rating' : '🏆 Открыть рейтинг'), params: '?top=1', silent }).catch(() => null);
       }
       for (const p of invites) {
         if (p.muted) continue;
-        const text = `👥 Сезон ${s.id}: ты ${p.place}-й по приглашённым друзьям (${p.n})!`
-          + `\nНаграда: 🎁 ×${p.boxes}, +${p.coins} монет — уже в игре.`;
+        const text = (en) => (en
+          ? `👥 Season ${s.id}: you're #${p.place} by invited friends (${p.n})!\nReward: 🎁 ×${p.boxes}, +${p.coins} coins — already in the game.`
+          : `👥 Сезон ${s.id}: ты ${p.place}-й по приглашённым друзьям (${p.n})!`
+            + `\nНаграда: 🎁 ×${p.boxes}, +${p.coins} монет — уже в игре.`);
         await notify(p.id, text, { silent }).catch(() => null);
       }
     })();
@@ -278,10 +304,15 @@ export function createSeasons({ db, notify = async () => null, post = () => {}, 
     }
     (async () => {
       for (const p of near) {
-        const gift = [p.next.boxes ? `🎁 ×${p.next.boxes}` : '', `+${p.next.coins} монет`].filter(Boolean).join(', ');
-        const text = `⏳ Сезон ${s.id} кончается через сутки!\nДо лиги ${p.next.name} тебе ${p.gap} ${pointsWord(p.gap)} рейтинга — `
-          + `успей её взять. Награда лиги: ${gift}.\n\n/mute — не писать`;
-        await notify(p.id, text, { button: '⚔️ В бой', silent }).catch(() => null);
+        const text = (en) => {
+          const gift = [p.next.boxes ? `🎁 ×${p.next.boxes}` : '', `+${p.next.coins} ${en ? 'coins' : 'монет'}`].filter(Boolean).join(', ');
+          return en
+            ? `⏳ Season ${s.id} ends in 24 hours!\nYou are ${p.gap} rating points from the ${enName(p.next.name)} league — `
+              + `grab it in time. League reward: ${gift}.\n\n/mute — don't message me`
+            : `⏳ Сезон ${s.id} кончается через сутки!\nДо лиги ${p.next.name} тебе ${p.gap} ${pointsWord(p.gap)} рейтинга — `
+              + `успей её взять. Награда лиги: ${gift}.\n\n/mute — не писать`;
+        };
+        await notify(p.id, text, { button: (en) => (en ? '⚔️ To battle' : '⚔️ В бой'), silent }).catch(() => null);
       }
     })();
     return near.length;
