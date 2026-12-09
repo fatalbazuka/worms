@@ -1795,4 +1795,6 @@ export const EN = {
  "Пока ждёшь — бой с ботом": "While you wait — fight a bot",
  "нет патронов": "out of ammo",
  "нет патронов · ещё {0} ›": "out of ammo · {0} more ›",
+ "👥 Играть в своём чате": "👥 Play in your chat",
+ "добавь бота в группу — там таблица чата": "add the bot to a group — it keeps a chat leaderboard",
 };

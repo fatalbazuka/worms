@@ -647,6 +647,28 @@ export function askDuelWriteAccess() {
 }
 
 /**
+ * «Играть в своём чате»: ссылка добавить бота в группу (?startgroup= —
+ * Telegram откроет выбор группы, бот там поздоровается сам; формат — как у
+ * кнопки в /help, server/bot.mjs). null — бот не назван.
+ */
+export function groupLink() {
+  const { bot } = telegramConfig();
+  return bot ? `https://t.me/${bot}?startgroup=play` : null;
+}
+
+/** Открыть groupLink: в Telegram — родным переходом, снаружи — новой вкладкой. @returns {boolean} */
+export function openGroupAdd() {
+  const link = groupLink();
+  if (!link) return false;
+  try {
+    const tg = tgApi();
+    if (tg?.openTelegramLink) tg.openTelegramLink(link);
+    else globalThis.open?.(link, '_blank', 'noopener');
+    return true;
+  } catch { return false; }
+}
+
+/**
  * Ссылка на бота: t.me/<бот>, со startParam — t.me/<бот>?startapp=…
  * (без имени Mini App, в отличие от appBase). null — бот не назван.
  */

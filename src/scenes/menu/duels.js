@@ -33,7 +33,7 @@ import { copyText } from '../../net/transport.js';
 import { loggedIn, onAccountChange, trackStep, fetchDuels, fetchDuel, createDuel, joinDuel, resignDuel, fetchFriends, fetchRivals } from '../../net/server.js';
 import { duelMatch, flushPendingTurns } from '../../net/duel.js';
 import { shareChessInvite } from '../../net/invite.js';
-import { haptic, inTelegram, refLink, shareLink, askDuelWriteAccess } from '../../platform/telegram.js';
+import { haptic, inTelegram, refLink, shareLink, askDuelWriteAccess, groupLink, openGroupAdd } from '../../platform/telegram.js';
 import { leftText, ellipsize, seenText } from './format.js';
 import { leagueOf } from '../../platform/league.js';
 import { TURN_TIMES, savedTurnMs, saveTurnMs, turnTimeLabel } from '../../net/duelTime.js';
@@ -279,7 +279,15 @@ export class DuelsPart {
         }, { w: 160, h: tall ? 44 : 50, titleSize: 24 });
       }
     });
-    this._scrollable(listTop + Math.max(items.length, 1) * rowH + 20);
+    let bottom = listTop + Math.max(items.length, 1) * rowH + 20;
+    // «Играть в своём чате» — добавить бота в группу: дуэли из чата и
+    // недельная таблица чата (раньше ссылка была только в /help бота)
+    if (groupLink()) {
+      this._button('group-add', cx, bottom + 40, '👥 Играть в своём чате', 'добавь бота в группу — там таблица чата',
+        () => { trackStep('invite'); openGroupAdd(); }, { w: Math.min(lw, 560), h: 80, titleSize: 26, hintSize: 20 });
+      bottom += 100;
+    }
+    this._scrollable(bottom);
   }
 
   /**
