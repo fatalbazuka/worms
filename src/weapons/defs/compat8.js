@@ -13,7 +13,7 @@
  */
 import { Weapon } from '../base.js';
 import {
-  BeaconWeapon, IceWeapon, EarthWeapon, VampireWeapon, VoodooWeapon,
+  BeaconWeapon, IceWeapon, EarthWeapon, VampireWeapon, VoodooWeapon, ChainWeapon,
 } from '../novel.js';
 import { NO_BLAST } from './subshots.js';
 
@@ -131,6 +131,27 @@ export const COMPAT8 = [
     range: 700,
     explosion: NO_BLAST,
     hint: 'луч: у тебя и у задетого здоровье становится поровну',
+  }),
+
+  // 38. Цепная молния: прыгает с бойца на бойца, и на своих (ChainWeapon)
+  new ChainWeapon({
+    id: 'chain',
+    rarity: 'rare',
+    name: 'Цепная молния',
+    icon: '⛓',
+    emojiIcon: '⛓️',
+    iconKey: 'emoji_chains',
+    color: 0x9fe8ff,
+    category: 'стрелковое',
+    startAmmo: 0,
+    crateAmmo: 2,
+    sound: '',
+    range: 520,
+    jumps: 3,
+    jump: 170,
+    decay: 0.7,
+    explosion: { radius: 0, damageRadius: 0, damage: 22, knockback: 120, shake: 0.003 },
+    hint: 'луч до бойца, дальше прыгает на ближайших — и на своих',
   }),
 
 ];

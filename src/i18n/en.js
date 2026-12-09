@@ -1837,4 +1837,6 @@ export const EN = {
  "взрыв лечит тебя на половину урона по врагам": "the blast heals you for half the damage dealt to enemies",
  "Кукла вуду": "Voodoo Doll",
  "луч: у тебя и у задетого здоровье становится поровну": "beam: you and the fighter it hits split your health evenly",
+ "Цепная молния": "Chain Lightning",
+ "луч до бойца, дальше прыгает на ближайших — и на своих": "beam to a fighter, then it jumps to the nearest ones — teammates too",
 };

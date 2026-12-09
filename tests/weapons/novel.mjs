@@ -388,6 +388,40 @@ await fresh(4242);
     r.miss?.[0] === 30 && r.miss[1] === 90 && (!r.mate || (r.mate[0] === 50 && r.mate[1] === 50)) && r.trace, JSON.stringify(r));
 }
 
+// --- Цепная молния: прыгает на ближайших (и на своих), слабее с каждым прыжком
+{
+  const r = await np.evaluate(async () => {
+    const nv = window.__nv;
+    const { s, W } = nv;
+    const out = {};
+    if (!nv.place(200)) return { stand: false, why: nv.why };
+    const { shooter, target } = nv;
+    const foe2 = s.worms.find((w) => w.alive && w.team === target.team && w !== target);
+    const mate = s.worms.find((w) => w.alive && w.team === shooter.team && w !== shooter);
+    nv.put(target, shooter.x + 200);
+    if (foe2) nv.put(foe2, shooter.x + 300);
+    if (mate) nv.put(mate, shooter.x + 390);
+    out.pos = [target, foe2, mate].map((w) => w && [Math.round(w.x - shooter.x), Math.round(w.centerY - shooter.centerY)]);
+    const hp = (w) => (w ? w.health : null);
+    nv.fire('chain', ...nv.aimAt(600));
+    out.hits = [100 - hp(target), foe2 ? 100 - hp(foe2) : null, mate ? 100 - hp(mate) : null, 100 - hp(shooter)];
+    nv.settle();
+    // Дальше jump px — не достаёт
+    if (foe2) {
+      nv.put(target, shooter.x + 200); nv.put(foe2, shooter.x + 200 + W.chain.jump + 60);
+      if (mate) nv.put(mate, shooter.x - 300);
+      nv.fire('chain', ...nv.aimAt(600));
+      out.far = [100 - target.health, 100 - foe2.health];
+    }
+    nv.settle();
+    return out;
+  });
+  const h = r.hits ?? [];
+  check('цепная молния: мишень, следом второй враг и свой — каждый слабее; стрелка не бьёт',
+    h[0] >= 15 && (h[1] === null || (h[1] > 0 && h[1] < h[0])) && (h[2] === null || (h[2] > 0 && h[2] < h[1])) && h[3] === 0, JSON.stringify(r));
+  check('цепная молния: дальше прыжка не достаёт', !r.far || (r.far[0] > 0 && r.far[1] === 0), JSON.stringify(r.far));
+}
+
 // --- Маяк: стрелок погиб до удара — удар всё равно будет (последним: убивает бойца)
 {
   const r = await np.evaluate(async () => {

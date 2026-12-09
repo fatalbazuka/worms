@@ -198,3 +198,60 @@ export class VoodooWeapon extends InstantWeapon {
     }
   }
 }
+
+/**
+ * Цепная молния: луч на range px до первого бойца (земля — искра, мимо).
+ * Задетый получает damage, и молния прыгает на ближайшего живого бойца в
+ * jump px от него (любой команды, кроме стрелка; кого уже била — нет), с
+ * уроном × decay — до jumps прыжков. Толпа врагов — подарок, свой рядом с
+ * врагом — беда. Земля цела, толчок маленький (от прошлого звена).
+ */
+export class ChainWeapon extends InstantWeapon {
+  constructor(cfg) {
+    super(cfg);
+    this.jumps = cfg.jumps ?? 3;
+    this.jump = cfg.jump ?? 170;
+    this.decay = cfg.decay ?? 0.7;
+  }
+
+  trace(scene, x, y, dx, dy, owner) { return beamTrace(this, scene, x, y, dx, dy, owner); }
+
+  /** Звенья цепи от первого задетого: [{worm, dmg}] — его же читают тесты. */
+  chain(scene, first, owner) {
+    const out = [];
+    let cur = first, dmg = this.explosion.damage;
+    while (cur && out.length <= this.jumps) {
+      out.push({ worm: cur, dmg: Math.max(1, Math.round(dmg)) });
+      dmg *= this.decay;
+      let best = null, bd = Infinity;
+      for (const w of scene.worms) {
+        if (!live(w) || w === owner || out.some((e) => e.worm === w)) continue;
+        const d = Math.hypot(w.x - cur.x, w.centerY - cur.centerY);
+        if (d <= this.jump && d < bd) { best = w; bd = d; }
+      }
+      cur = best;
+    }
+    return out;
+  }
+
+  fire(scene, x, y, vx, vy, owner) {
+    const len = Math.hypot(vx, vy) || 1;
+    const h = this.beam(scene, x, y, vx / len, vy / len, owner);
+    scene.drawBeam(x, y, h.x, h.y, this.color, 420);
+    if (!live(h.worm)) { scene.fx.dust(h.x, h.y, 4); scene.fx.flare(h.x, h.y, 'zap', 0.5); return []; }
+    // Цепь — сначала целиком, потом урон: гибель звена не должна менять путь
+    const links = this.chain(scene, h.worm, owner);
+    let px = x, py = y;
+    for (const { worm: w, dmg } of links) {
+      scene.drawBeam(px, py, w.x, w.centerY, this.color, 420);
+      const side = Math.sign(w.x - px) || 1;
+      px = w.x; py = w.centerY;
+      scene.fx.flare(w.x, w.centerY, 'zap', 1);
+      w.applyImpulse(side * this.explosion.knockback, -this.explosion.knockback * 0.6);
+      w.damage(dmg, 'молния');
+      if (scene._turnShot && owner && w.team !== owner.team) scene._turnShot.hits++;
+    }
+    scene.rig?.shake(140, 0.003);
+    return [];
+  }
+}
