@@ -197,10 +197,13 @@ export const Result = {
     // Башня дня: итог — в таблицу дня, за первую победу дня монеты
     if (this.match.mode === 'daily') this._dailyResult(winner >= 0 && winner === mine);
 
-    // Бой — в статистику: режим, итог, сколько ходов
+    // Бой — в статистику: настоящий режим, итог, сколько ходов. Только
+    // значения из server/analytics.mjs MODES (иначе сервер запишет 'quick'):
+    // Лобби 3–4 — 'party', Подъём и Башня дня — свои
     if (reward) track('battle', {
-      mode: this.match.fallback ? 'fallback' : duel ? 'duel' : this.net?.connected ? 'online'
-        : ['campaign', 'challenge'].includes(this.match.mode) ? this.match.mode : solo ? 'quick' : 'hotseat',
+      mode: this.match.fallback ? 'fallback' : duel ? 'duel' : this.net?.isParty || this.match.partySeats ? 'party'
+        : this.net?.connected ? 'online'
+          : ['campaign', 'challenge', 'ascent', 'daily'].includes(this.match.mode) ? this.match.mode : solo ? 'quick' : 'hotseat',
       won: winner >= 0 && winner === mine, turns: this.turn.turnNumber,
     });
 
