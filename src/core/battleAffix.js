@@ -56,13 +56,17 @@ export const BATTLE_AFFIXES = {
     icon: 'rock', name: 'Хрупкая земля',
     tip: 'Воронки в полтора раза больше: укрытия тают быстро.',
   },
+  mines: {
+    icon: 'skull', name: 'Минное поле',
+    tip: 'С начала боя на карте лежат мины. Смотри под ноги.',
+  },
 };
 
 /**
  * Порядок выбора от зерна. Только дописывать в конец; недоделанный
  * аффикс сюда не попадает.
  */
-export const ROTATION = ['isles', 'height', 'source', 'gale', 'fragile'];
+export const ROTATION = ['isles', 'height', 'source', 'gale', 'fragile', 'mines'];
 
 /**
  * Аффикс боя по зерну. hasIsles — есть ли на карте парящие островки

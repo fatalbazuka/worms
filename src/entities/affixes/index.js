@@ -9,6 +9,7 @@ import { height } from './height.js';
 import { source } from './source.js';
 import { gale } from './gale.js';
 import { fragile } from './fragile.js';
+import { mines } from './mines.js';
 
 export const IMPLS = {
   isles,
@@ -16,4 +17,5 @@ export const IMPLS = {
   source,
   gale,
   fragile,
+  mines,
 };

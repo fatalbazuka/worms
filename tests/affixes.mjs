@@ -207,6 +207,16 @@ const STANDS = {
     });
     check('хрупкая земля: воронка в полтора раза шире', r === 45, `${r}`);
   },
+
+  async mines() {
+    const r = await page.evaluate(() => {
+      const s = window.__WORMS__.scene.getScene('Game');
+      const near = s.mines.some((m) => s.worms.some((w) => Math.hypot(w.x - m.x, w.y - m.y) < 140));
+      return { n: s.mines.length, armed: s.mines.every((m) => m.armed), near };
+    });
+    check('минное поле: мины лежат с начала', r.n >= 4, `${r.n}`);
+    check('минное поле: взведены и не под бойцами', r.armed && !r.near);
+  },
 };
 
 for (const id of ROTATION) {
