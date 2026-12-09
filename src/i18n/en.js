@@ -1787,4 +1787,5 @@ export const EN = {
  "почти в полную силу": "almost full power",
  "чуть больше половины силы": "a bit over half power",
  "вполсилы или слабее": "half power or less",
+ "Все режимы ›": "All modes ›",
 };

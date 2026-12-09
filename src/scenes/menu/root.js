@@ -6,8 +6,10 @@
  *     лига», монеты), крупный боец, над вкладками три переключателя режима
  *     «Дуэль · Бот · Лобби» (выбор запоминается) и огромная жёлтая
  *     «ИГРАТЬ» с красным числом дуэлей, где твой ход; оборвалась партия —
- *     плашка «Вернуться в бой». Уровня, звука и музыки, сезона, «Пути
- *     новичка», ленты и «На экран Домой» тут нет (звук и музыка — в профиле);
+ *     плашка «Вернуться в бой». Под шапкой — строка плиток «Задания ·
+ *     Задачи дня · Башня дня», плашка «Путь новичка» (пока не пройден) и
+ *     ссылка «Все режимы ›» (= «Ещё режимы»). Уровня, звука и музыки,
+ *     сезона, ленты и «На экран Домой» тут нет (звук и музыка — в профиле);
  *   расширенный — шапка игрока (боец, имя, лига, уровень, монеты, звук и
  *     музыка), под ней столбец крупных цветных карточек — тап сразу ведёт
  *     в режим: «Твой ход» (если есть), «Дуэль», «Бой с ботом», «Лобби 3–4»,
@@ -30,7 +32,8 @@
  *     сезона) переживают перерисовку только потому, что умеют открыться
  *     снова; разовые действия сюда не класть.
  *   - Ключи кнопок — контракт с тестами. Простой: play («ИГРАТЬ»),
- *     mode-duel, mode-bot, mode-lobby, rating, hero (крупный боец), resume.
+ *     mode-duel, mode-bot, mode-lobby, rating, hero (крупный боец), resume,
+ *     simple-tasks, simple-puzzles, simple-daily, path, all-modes.
  *     Расширенный: duel (карточка «Дуэль»), play
  *     («Бой с ботом», у новичка — «ИГРАТЬ»), company, ascent-card, tasks,
  *     daily-card, puzzles-card, tournaments, modes («Ещё режимы»), home, resume,
@@ -196,7 +199,78 @@ export class RootPart {
         () => { forgetSession(pending.room); this.showRoot(); }, { w: 64, h: 64 });
       areaBottom = y - h / 2 - 12;
     }
-    this._rootHero(top + 8, areaBottom, 3.6);
+    // Ежедневное — строкой плиток под шапкой, «Путь новичка» и «Все режимы ›»
+    const dailyBottom = this._simpleDaily(top + 10, w);
+    this._rootHero(dailyBottom, areaBottom, 3.6);
+  }
+
+  /**
+   * Ежедневное на простой главной, сверху вниз от y: строка плиток
+   * «Задания» (точка — есть что забрать) · «Задачи дня» · «Башня дня»,
+   * плашка «Путь новичка» (пока не пройден, с «забери награду») и
+   * неброская ссылка «Все режимы ›» — тот же экран, что «Ещё режимы»
+   * расширенной. Обработчики — те же, что у карточек расширенной.
+   * @returns {number} низ последнего элемента
+   */
+  _simpleDaily(y, w) {
+    const cx = this.W / 2;
+    const portrait = this.portrait;
+    const gap = 12, h = portrait ? 96 : 74;
+    const tw = (w - gap * 2) / 3;
+    const tiles = [
+      ['simple-tasks', 'ui_ic_tasks', 'Задания', () => this.showTasks(), rewardWaiting()],
+      ['simple-puzzles', 'ui_ic_tasks', 'Задачи дня', () => this.showPuzzles(), puzzlesWaiting()],
+      ['simple-daily', 'ui_ic_tours', 'Башня дня', () => this.showDailyTower(), false],
+    ];
+    tiles.forEach(([key, icon, label, onTap, dot], i) => {
+      this._miniTile(key, cx - w / 2 + tw / 2 + i * (tw + gap), y + h / 2, tw, h, icon, label, onTap, dot);
+    });
+    y += h + 10;
+    const path = pathState({ duelsLive: this.duelsLive ?? 0, pastTutorial: true });
+    if (path) y = this._pathRow(cx, y + 100, w, path) + 100 + 8;
+    // «Все режимы ›» — тихой ссылкой справа: выбор бота, Подъём, испытания…
+    const link = this.add.text(cx + w / 2 - 6, y + 22, 'Все режимы ›', font(this.fz(26), 800, UI.textDim))
+      .setOrigin(1, 0.5);
+    this.items.push(link);
+    const lw = link.displayWidth + 24;
+    const zone = this.add.zone(cx + w / 2 - lw / 2, y + 22, lw, 52).setInteractive({ useHandCursor: true });
+    const go = () => this.showModes();
+    zone.on('pointerup', () => { if (!this._dragging) { haptic('tap'); go(); } });
+    this.items.push(zone);
+    this.buttons['all-modes'] = { x: cx + w / 2 - lw / 2, y: y + 22 + this.oy, w: lw, h: 52, enabled: true };
+    this.buttonHandlers ??= {};
+    this.buttonHandlers['all-modes'] = go;
+    return y + 48;
+  }
+
+  /**
+   * Плитка простой главной: деревянная дощечка, значок сверху, подпись
+   * снизу (ужимается до tMin), красная точка в углу — dot.
+   */
+  _miniTile(key, x, y, w, h, icon, label, onTap, dot = false) {
+    const texKey = `menu-mini-${Math.round(w)}x${h}`;
+    ensureButton(this, texKey, Math.round(w), h, 'wood');
+    const img = this.add.image(x, y, texKey);
+    this.items.push(img);
+    const size = h * 0.42;
+    if (this.textures.exists(icon)) {
+      this.items.push(this.add.image(x, y - h * 0.17, icon).setScale(fitScale(this, icon, size)));
+    }
+    const ts = this.fz(this.portrait ? 26 : 22);
+    const t = this.add.text(x, y + h * 0.27, label, font(ts, 900, UI.text)).setOrigin(0.5).setStroke('#3a1d00', 5);
+    if (t.width > w - 16) t.setScale(Math.max((w - 16) / t.width, this.tMin / ts));
+    this.items.push(t);
+    if (dot) this._dot(x + w / 2 - 12, y - h / 2 + 10);
+    img.setInteractive({ useHandCursor: true });
+    img.on('pointerdown', () => { img.setTint(0xdddddd); haptic('tap'); });
+    const release = () => img.clearTint();
+    img.on('pointerout', release);
+    img.on('pointerup', () => { release(); if (!this._dragging) onTap(); });
+    this.buttonTexts[key] = { title: t, sub: null };
+    this.buttonHandlers ??= {};
+    this.buttonHandlers[key] = onTap;
+    this.buttons[key] = { x, y: y + this.oy, w, h, enabled: true };
+    return img;
   }
 
   /** Подпись под «ИГРАТЬ» простой главной: что запустится в этом режиме. */
