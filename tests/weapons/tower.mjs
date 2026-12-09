@@ -274,7 +274,7 @@ import { URL, check, browser, errors } from './env.mjs';
     // Лазер: в пол под углом — отскакивает; рикошет бьёт сильнее прямого
     const L = WEAPONS_BY_ID.laser;
     const down = L.trace(s, w.x, w.centerY - 20, 0.6, 0.8, w);
-    const laser = { bounces: down.bounces, segs: down.segs.length, max: L.bounces };
+    const laser = { bounces: down.bounces, cuts: down.cuts.length, segs: down.segs.length, max: L.bounces };
     // Газ: травит стоящего в облаке в конце хода, живёт 3 хода, едет в снимке
     for (const g of s.gas) g.destroy();
     s.gas = [];
@@ -295,7 +295,9 @@ import { URL, check, browser, errors } from './env.mjs';
   });
   check('овца: приземлилась и бежит по полу, тап — взрыв',
     mx.sheep.walking && mx.sheep.walked > 30 && mx.sheep.tapped && mx.sheep.gone, JSON.stringify(mx.sheep));
-  check('лазер: отражается от пола', mx.laser.bounces >= 1 && mx.laser.segs === mx.laser.bounces + 1, JSON.stringify(mx.laser));
+  // Тонкий пол лазер прожигает (одну стенку за выстрел), от следующего — отражается
+  check('лазер: отражается от пола (тонкий — прожигает)', mx.laser.bounces + mx.laser.cuts >= 1 && mx.laser.cuts <= 1
+    && mx.laser.segs === mx.laser.bounces + 1, JSON.stringify(mx.laser));
   check('газ: травит в облаке, едет в снимке, через три хода рассеивается',
     mx.gas.t1 && mx.gas.lost === mx.gas.dmg && mx.gas.inSnap === 1 && mx.gas.back && mx.gas.after === 0, JSON.stringify(mx.gas));
   await tp.close();

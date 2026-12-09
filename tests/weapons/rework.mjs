@@ -144,6 +144,27 @@ const r = await np.evaluate(async () => {
     }
   }
 
+  // Лазер: тонкую перегородку прожигает и бьёт мишень за ней, оставляя щель; от толстой — рикошет
+  {
+    const b = flat(260);
+    if (b) {
+      bench([shooter, target]);
+      stand(shooter, b.x);
+      stand(target, b.x + 240);
+      const L = WEAPONS_BY_ID.laser;
+      const sy = shooter.centerY;
+      t.stamp([{ kind: 'rect', x: b.x + 120, y: b.y - 80, w: 12, h: 82 }]);
+      const log0 = s.explosionLog.length;
+      L.fire(s, shooter.x + 8, sy, 1000, 0, shooter);
+      const thin = { dmg: 100 - target.health, hole: !t.solidAt(b.x + 126, Math.round(sy)), cuts: s.explosionLog.length - log0 };
+      // Толстая стена (60 px) — насквозь не берёт: рикошет, мишени ничего
+      stand(target, b.x + 240);
+      t.stamp([{ kind: 'rect', x: b.x + 150, y: b.y - 80, w: 60, h: 82 }]);
+      const path = L.trace(s, shooter.x + 8, sy, 1, 0, shooter);   // сквозь уже прожжённую щель
+      out.laser = { thin, thick: { cuts: path.cuts.length, bounces: path.bounces, hitFoe: path.hit === target } };
+    }
+  }
+
   s.scene.resume();
   return out;
 });
@@ -156,5 +177,8 @@ check('магнит: поле ловит и роняет чужого, свое�
 check('вантуз: прямо в стену — ничего; дугой через стену — присосался и дёрнул мишень к стрелку',
   r.plunger && r.plunger.blocked.dmg === 0 && Math.abs(r.plunger.blocked.moved) < 4 && r.plunger.flew && r.plunger.dmg > 0,
   JSON.stringify(r.plunger));
+check('лазер: тонкую перегородку прожигает — щель в ней, мишень за ней задета; от толстой стены — рикошет, мишени нет',
+  r.laser && r.laser.thin.dmg > 0 && r.laser.thin.hole && r.laser.thin.cuts > 0
+    && r.laser.thick.cuts === 0 && r.laser.thick.bounces >= 1 && !r.laser.thick.hitFoe, JSON.stringify(r.laser));
 
 await np.close();

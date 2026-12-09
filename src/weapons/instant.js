@@ -106,30 +106,38 @@ export class InstantWeapon extends Weapon {
 }
 
 /**
- * Лазер: луч без полёта и гравитации, отражается от стен.
+ * Лазер: луч без полёта и гравитации; тонкую стенку прожигает, от толстой
+ * отражается.
  *
- * Земля не прожигается — луч отскакивает от неё по нормали, до bounces
- * раз. Каждый рикошет добавляет урона (bounceBonus hp): прямой выстрел —
- * слабый, хитрый через две стены — самый больной. Бойца можно достать за
- * углом, а можно и себя самого — после первого отскока свой стрелок уже
- * не защищён. Всё считается по маске земли без случайности, поэтому у
- * зрителя и в повторе луч идёт так же.
+ * Первую стенку не толще burnDepth px луч прожигает насквозь (burnThrough
+ * раз за выстрел) и режет в ней тонкую щель (cuts → fire: круги r = 3
+ * целыми, в журнал хода) — бойца за перегородкой или под тонким полом
+ * башни можно достать напрямую. От толстой земли луч отскакивает по
+ * нормали, до bounces раз. Каждый рикошет добавляет урона (bounceBonus hp):
+ * прямой выстрел — слабый, хитрый через две стены — самый больной. Бойца
+ * можно достать за углом, а можно и себя самого — после первого отскока
+ * свой стрелок уже не защищён. Всё считается по маске земли без
+ * случайности, поэтому у зрителя и в повторе луч идёт так же (прожиг —
+ * после расчёта всего пути).
  */
 export class LaserWeapon extends InstantWeapon {
   constructor(cfg) {
     super(cfg);
     this.bounces = cfg.bounces ?? 3;
     this.bounceBonus = cfg.bounceBonus ?? 10;
+    this.burnThrough = cfg.burnThrough ?? 0;
+    this.burnDepth = cfg.burnDepth ?? 24;
   }
 
   /**
    * Путь луча (его же рисует прицел, ui/AimController). (dx, dy) — единичный.
-   * @returns {{segs:number[][], hit:object|null, end:{x,y},
+   * @returns {{segs:number[][], cuts:number[][], hit:object|null, end:{x,y},
    * wall:boolean, bounces:number}}
    */
   trace(scene, x, y, dx, dy, owner) {
     const t = scene.terrain;
     const segs = [];
+    const cuts = [];
     let left = this.range;
     let cx = x, cy = y, bounces = 0, hit = null, wall = false;
     while (left > 0) {
@@ -140,7 +148,21 @@ export class LaserWeapon extends InstantWeapon {
         if (nx < 0 || nx > t.width || ny > t.height || ny < -1500) { out = true; break; }
         hit = scene.worms.find((w) => w.alive && (w !== owner || bounces > 0) && w.containsPoint(nx, ny)) ?? null;
         if (hit) { hx = nx; hy = ny; break; }
-        if (t.solidAt(nx, ny)) { wall = true; break; }
+        if (t.solidAt(nx, ny)) {
+          // Тонкая стенка — насквозь: ищем выход на воздух не дальше burnDepth
+          if (cuts.length < this.burnThrough) {
+            let k = 2;
+            while (k <= this.burnDepth && t.solidAt(nx + dx * k, ny + dy * k)) k += 2;
+            if (k <= this.burnDepth && d + k <= left) {
+              cuts.push([nx, ny, nx + dx * k, ny + dy * k]);
+              d += k;
+              hx = cx + dx * d; hy = cy + dy * d;
+              continue;
+            }
+          }
+          wall = true;
+          break;
+        }
         hx = nx; hy = ny;
       }
       segs.push([cx, cy, hx, hy]);
@@ -156,12 +178,30 @@ export class LaserWeapon extends InstantWeapon {
       cx = hx; cy = hy;
     }
     const last = segs[segs.length - 1];
-    return { segs, hit, end: { x: last[2], y: last[3] }, wall, bounces };
+    return { segs, cuts, hit, end: { x: last[2], y: last[3] }, wall, bounces };
+  }
+
+  /**
+   * Щель прожига: круги r = 3 через 3 px от входа до выхода, центры целые;
+   * в журнал хода и историю — только у ходившего (как Projectile._carve).
+   */
+  burn(scene, [x0, y0, x1, y1]) {
+    const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 3));
+    for (let i = 0; i <= n; i++) {
+      const x = Math.round(x0 + ((x1 - x0) * i) / n), y = Math.round(y0 + ((y1 - y0) * i) / n);
+      scene.terrain.destroyCircle(x, y, 3);
+      if (scene.replaying) continue;
+      scene.explosionLog?.push({ x, y, r: 3 });
+      scene.explosionHistory?.push({ x, y, r: 3 });
+    }
+    scene.fx?.dust(Math.round(x1), Math.round(y1), 5);
   }
 
   fire(scene, x, y, vx, vy, owner) {
     const len = Math.hypot(vx, vy) || 1;
     const path = this.trace(scene, x, y, vx / len, vy / len, owner);
+    // Прожиг — после расчёта пути: щель не должна менять уже посчитанный луч
+    for (const c of path.cuts) this.burn(scene, c);
     path.segs.forEach(([x0, y0, x1, y1], i) => {
       // Луч держится дольше выстрела дробовика: рикошет надо успеть разглядеть
       scene.drawBeam(x0, y0, x1, y1, this.color, 900);
