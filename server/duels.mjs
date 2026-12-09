@@ -38,7 +38,8 @@
  * (reason 'noshow'). Иначе вызов на 10 минут спящему был бы бесплатной
  * победой на рейтинг за полчаса. На сутки и дольше — как было: три пропуска.
  *
- * Бот пишет (все сообщения — с /mute и не заблокировавшим бота, ночью без
+ * Бот пишет (все сообщения — не отключившим дуэли (/muteall, player.turn_msgs;
+ * простой /mute дуэли не глушит) и не заблокировавшим бота, ночью без
  * звука, как о друзьях):
  *   «⚔️ твой ход против X» — когда очередь перешла к игроку. Не пишем, если
  *   он прямо сейчас смотрит эту дуэль (опрашивал её за WATCH_MS) — он и так
@@ -55,7 +56,7 @@
  * принял, тот и соперник; random() подбирает соперника по силе (живого,
  * иначе бота). От потока вызовов держат: MAX_ACTIVE идущих дуэлей у каждого,
  * одна идущая дуэль на пару, лимит duel в маршрутах (20 в час на игрока,
- * server/router.mjs) и /mute у получателя.
+ * server/router.mjs) и /muteall у получателя.
  *
  * Слоты (slotsFull): у человека дуэли с людьми (и ссылки-вызовы) — не больше
  * MAX_ACTIVE, с ботами — отдельно, не больше MAX_BOT_DUELS: боты не
@@ -209,7 +210,7 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
     // «⚔️ ДУЭЛЬ» без друга: соперник по силе — сначала живой, кто заходил
     // недавно и не занят, потом бот (server/simbots.mjs)
     pickHuman: db.prepare(`select p.* from player p where p.id != $me and p.sim is null and p.tg_id is not null
-                             and p.banned_at is null and p.remind = 1 and p.blocked_at is null and p.app_at is not null and p.seen_at > $since
+                             and p.banned_at is null and p.turn_msgs = 1 and p.blocked_at is null and p.app_at is not null and p.seen_at > $since
                              and abs(p.rating - $r) <= 200
                              and (select count(*) from duel d where (d.p1 = p.id or d.p2 = p.id) and d.status in ('open', 'active')) < 2
                              and not exists (select 1 from duel d where d.status in ('open', 'active')
@@ -360,7 +361,7 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
    */
   async function ping(d, toId, text, kind = 'other', button = '⚔️ Ходить', { late = false, params = `?duel=${d.id}` } = {}) {
     const p = toId ? players.byId(toId) : null;
-    if (!p?.tg_id || !p.remind || p.blocked_at || p.banned_at) return null;
+    if (!p?.tg_id || !p.turn_msgs || p.blocked_at || p.banned_at) return null;
     if (kind === 'turn') {
       const seen = p.id === d.p1 ? d.seen1 : d.seen2;
       // Смотрит дуэль прямо сейчас — увидит сам. Но если он тут же закрыл
@@ -374,7 +375,7 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
       if (!short && q.pinged.get(p.id, day).n >= TURN_PINGS_PER_DAY) return null;
       q.ping.run(otherOf(d, p.id) ?? p.id, p.id, day, now());
     }
-    return notify(p.id, `${text}\n\n/mute — не писать самому`,
+    return notify(p.id, `${text}\n\n/muteall — не писать и о дуэлях`,
       { button, params, silent: !daytime() })
       .catch((e) => { log.warn?.('[duels]', e.message); return null; });
   }
@@ -525,7 +526,7 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
     }
     // Вызвать можно любого: друга, знакомого, игрока из рейтинга или по
     // коду. От потока вызовов держат лимит на создание (index.mjs), не
-    // больше MAX_ACTIVE дуэлей у каждого, одна идущая дуэль на пару и /mute
+    // больше MAX_ACTIVE дуэлей у каждого, одна идущая дуэль на пару и /muteall
     // opponent — публичный id (из рейтинга, друзей, ?rival=) или прежний tg…/u…
     const f = playerCode ? players.byCode(playerCode) : players.resolve(opponent);
     if (!f || f.banned_at) return { status: 404, error: playerCode ? 'нет игрока с таким кодом' : 'нет такого игрока' };

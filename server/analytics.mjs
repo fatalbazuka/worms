@@ -63,7 +63,7 @@ export function createAnalytics({ db, now = () => Date.now(), tz = 'Europe/Mosco
       limit 200`),
     reminded: db.prepare('update player set reminded_day = ? where id = ?'),
     remindedCount: db.prepare('select count(*) as n from player where reminded_day = ?'),
-    mute: db.prepare('update player set remind = ? where id = ?'),
+    mute: db.prepare('update player set remind = ?, turn_msgs = ? where id = ?'),
     steps: db.prepare(`select json_extract(props, '$.step') as step, count(distinct player_id) as n
                        from event where day = ? and name = 'step' group by step`),
     // Шаги новичков, пришедших в [from, to), — все шаги одним запросом.
@@ -186,7 +186,12 @@ export function createAnalytics({ db, now = () => Date.now(), tz = 'Europe/Mosco
   function isDaytime(ms = now()) { const h = hourOf(ms); return h >= DAY_FROM && h < DAY_TO; }
 
   function markReminded(playerId) { q.reminded.run(dayOf(), playerId); }
-  function setRemind(playerId, on) { q.mute.run(on ? 1 : 0, playerId); }
+  /**
+   * Выключатели бота: on — напоминания (серия, друзья, соперники, анонсы),
+   * turns — дуэли по переписке («твой ход», итог). /mute — (false, true),
+   * /muteall — (false, false), /unmute — (true, true).
+   */
+  function setRemind(playerId, on, turns = true) { q.mute.run(on ? 1 : 0, turns ? 1 : 0, playerId); }
 
   /**
    * То же, что report, но данными — для графиков админки: по дням за days

@@ -23,8 +23,10 @@
  *   сезоны           — итог и награда (server/seasons.mjs);
  *   приглашение      — «друг пришёл по ссылке» (server/auth.mjs);
  *   админ            — подарок (server/admin.mjs, мимо notify) и рассылка.
- * Выключатель — /mute (player.remind = 0): его уважают все, кроме ответов
- * на команды и сообщений турниров. Заблокировавшим бота (Telegram ответил
+ * Выключатели: /mute (player.remind = 0) — серия, друзья, соперники, анонсы,
+ * итог сезона; дуэли по переписке слушают свой — /muteall (player.turn_msgs = 0,
+ * он же ставит remind = 0); /unmute включает оба. Ответы на команды и
+ * сообщения турниров не глушатся. Заблокировавшим бота (Telegram ответил
  * 403, player.blocked_at) не пишется ничего, пока они не напишут боту или
  * не войдут в игру: вызовы с их chat_id отсекает server/tgapi.mjs (skip).
  * Ночью (analytics.isDaytime, DAY_FROM–DAY_TO) друзья, соперники и дуэли
@@ -203,9 +205,9 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
     '/id': ({ chat, en, from }) => send(chat, en ? `Your id: ${from.id}. The admin needs it to give you a website login.`
       : `Твой id: ${from.id}. Его спросит админ, чтобы выдать вход на сайт.`),
     '/help': ({ chat, en, admin }) => send(chat, (en
-      ? '/stats — your stats\n/top — top 10\n/tours — tournaments\n/promo CODE — activate a promo code\n/bug text — report a bug\n/id — your id\n/mute — no reminders, friend or duel messages\n/unmute — turn them back on\n\n👥 Add me to a group: a challenge anyone can accept (/duel) and a chat leaderboard (/top).'
+      ? '/stats — your stats\n/top — top 10\n/tours — tournaments\n/promo CODE — activate a promo code\n/bug text — report a bug\n/id — your id\n/mute — no reminders or friend messages (duel turns still come)\n/muteall — no messages at all, duels too\n/unmute — turn everything back on\n\n👥 Add me to a group: a challenge anyone can accept (/duel) and a chat leaderboard (/top).'
       : '/stats — статистика\n/top — топ-10\n/tours — турниры\n/promo КОД — активировать промокод\n/bug текст — сообщить о баге\n/id — твой id'
-      + '\n/mute — не писать о серии, друзьях и дуэлях\n/unmute — снова писать'
+      + '\n/mute — не писать о серии и друзьях (о ходах в дуэлях — буду)\n/muteall — молчать обо всём, и о дуэлях\n/unmute — снова писать обо всём'
       + '\n\n⚔️ Позвать друга на дуэль: в чате с ним напиши @' + (username || 'бот') + ', нажми пробел и выбери карточку.'
       + ' На ход — сутки; другой срок: @' + (username || 'бот') + ' 10м, 1ч или 3д.'
       + '\n👥 Добавь меня в группу: вызов, который примет любой (/duel), и таблица чата (/top).')
@@ -227,18 +229,23 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
       return send(chat, en ? `🎁 Code activated: ${got}. Open the game — it's already there.`
         : `🎁 Промокод активирован: ${got}. Открой игру — всё уже там.`, play(en));
     },
-    // Один выключатель на всё, что бот пишет сам: серия, «друг обогнал»,
-    // вызовы на бой от друзей (их игра пошлёт карточкой через выбор чата),
-    // «твой ход» в дуэлях по переписке (их видно значком в игре)
+    // Два выключателя (player.remind, player.turn_msgs): /mute — серия,
+    // «друг обогнал», вызовы друзей, соперники, анонсы; «твой ход» в дуэлях
+    // остаётся (без него проигрывают по времени). /muteall — и дуэли тоже
     '/mute': ({ chat, me, en }) => {
-      analytics?.setRemind(me.id, false);
-      return send(chat, en ? 'OK, no more streak reminders, friend or duel messages. /unmute — turn them back on.'
-        : 'Хорошо, больше не пишу сам: ни о серии, ни о друзьях, ни о дуэлях. /unmute — вернуть.');
+      analytics?.setRemind(me.id, false, true);
+      return send(chat, en ? "OK, no more streak reminders or friend messages. I'll still tell you when it's your turn in a duel.\n/muteall — no duel messages either · /unmute — turn everything back on"
+        : 'Хорошо, больше не пишу о серии и друзьях. Когда в дуэли твой ход — напишу.\n/muteall — молчать и о дуэлях · /unmute — вернуть всё');
+    },
+    '/muteall': ({ chat, me, en }) => {
+      analytics?.setRemind(me.id, false, false);
+      return send(chat, en ? 'OK, I won\'t write on my own at all: no reminders, no friend or duel messages. /unmute — turn everything back on.'
+        : 'Хорошо, больше не пишу сам совсем: ни о серии, ни о друзьях, ни о дуэлях. /unmute — вернуть всё.');
     },
     '/unmute': ({ chat, me, en }) => {
-      analytics?.setRemind(me.id, true);
-      return send(chat, en ? "I'll remind you in the evening if your daily streak is about to burn, and tell you when a friend overtakes you."
-        : 'Буду напоминать вечером, если серия дней вот-вот сгорит, и напишу, если друг тебя обгонит.');
+      analytics?.setRemind(me.id, true, true);
+      return send(chat, en ? "I'll remind you in the evening if your daily streak is about to burn, tell you when a friend overtakes you and when it's your turn in a duel."
+        : 'Буду напоминать вечером, если серия дней вот-вот сгорит, напишу, если друг тебя обгонит и когда в дуэли твой ход.');
     },
   };
 
@@ -338,6 +345,7 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
       { command: 'top', description: 'Топ-10 по рейтингу' },
       { command: 'tours', description: 'Турниры' },
       { command: 'mute', description: 'Не писать о серии и друзьях' },
+      { command: 'muteall', description: 'Не писать совсем, и о дуэлях' },
       { command: 'bug', description: 'Сообщить о баге' },
     ];
     await api.call('setMyCommands', { commands: base });
@@ -358,6 +366,7 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
         { command: 'top', description: 'Top 10 by rating' },
         { command: 'tours', description: 'Tournaments' },
         { command: 'mute', description: 'No reminders or friend messages' },
+        { command: 'muteall', description: 'No messages at all, duels too' },
         { command: 'bug', description: 'Report a bug' },
       ],
     });

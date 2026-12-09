@@ -14,8 +14,9 @@
  *                name_key (логин для сайта; исторически «ник в нижнем
  *                регистре»), pass_hash (scrypt), email, tg_id, photo,
  *                rating/wins/losses/streak/best_streak/season_games,
- *                tourney_wins, titles (JSON), remind (0 — /mute, общий
- *                выключатель всех сообщений бота), last_streak, reminded_day,
+ *                tourney_wins, titles (JSON), remind (0 — /mute: напоминания,
+ *                друзья, соперники, анонсы), turn_msgs (0 — /muteall: и дуэли,
+ *                шаг 36), last_streak, reminded_day,
  *                referred_by, app_at (впервые открыл игру), banned_at,
  *                code (код игрока, 5 знаков), sim/sim_day/sim_games (боты),
  *                pub_id (публичный id p<hex> — чужим наружу вместо id),
@@ -623,6 +624,13 @@ const MIGRATIONS = [
   create unique index match_pair on match (room, seed, min(p1, p2), max(p1, p2));
   create index if not exists match_p1 on match (p1, status);
   create index if not exists match_p2 on match (p2, status);
+  `,
+  // 36: /mute больше не глушит дуэли — для них свой выключатель turn_msgs
+  // (0 — /muteall: молчать и о ходах). Кто уже отписался прежним /mute,
+  // выбирал «молчать обо всём» — им 0 и здесь
+  `
+  alter table player add column turn_msgs integer not null default 1;
+  update player set turn_msgs = 0 where remind = 0;
   `,
 ];
 
