@@ -4,5 +4,8 @@
  * свой файл здесь, строка импорта и id в конец ROTATION.
  * Зовёт: entities/BattleAffix.js.
  */
+import { isles } from './isles.js';
 
-export const IMPLS = {};
+export const IMPLS = {
+  isles,
+};

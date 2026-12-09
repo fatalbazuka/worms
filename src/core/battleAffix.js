@@ -36,13 +36,17 @@ export const NO_AFFIX_SHARE = 0.2;
  * только на карте с парящими островками (terrain.islands).
  */
 export const BATTLE_AFFIXES = {
+  isles: {
+    icon: 'palm', name: 'Плывущие острова', isles: true,
+    tip: 'Островки переезжают между ходами, бойцы едут на них. Стрелка — куда дальше.',
+  },
 };
 
 /**
  * Порядок выбора от зерна. Только дописывать в конец; недоделанный
  * аффикс сюда не попадает.
  */
-export const ROTATION = [];
+export const ROTATION = ['isles'];
 
 /**
  * Аффикс боя по зерну. hasIsles — есть ли на карте парящие островки

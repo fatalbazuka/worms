@@ -94,6 +94,51 @@ async function shot(id) {
 }
 
 const STANDS = {
+  async isles() {
+    const r = await page.evaluate(async () => {
+      const s = window.__WORMS__.scene.getScene('Game');
+      const ba = s.battleAffix, t = s.terrain;
+      const m = ba.data.movers[0];
+      const z = t.isleRect(m.i);
+      const w = s.worms[0];
+      const cx = Math.round(z.x + z.w / 2);
+      w.x = cx; w.y = t.surfaceYAt(cx, z.y) - 1; w.vx = 0; w.vy = 0; w.fallStartY = w.y;
+      await new Promise((ok) => setTimeout(ok, 500));
+      const x0 = w.x, ox0 = t.isles[m.i].ox, solid0 = t.solid.reduce((a, v) => a + v, 0);
+      s.explosionLog = [];
+      ba.endTurn(5);
+      for (let k = 0; k < 100 && ba.busy; k++) await new Promise((ok) => setTimeout(ok, 100));
+      const out = {
+        movers: ba.data.movers.length, dx: Math.round(w.x - x0), dox: t.isles[m.i].ox - ox0,
+        solidSame: solid0 === t.solid.reduce((a, v) => a + v, 0), onIsle: Math.abs(w.y - (t.surfaceYAt(Math.round(w.x), z.y) - 1)) <= 3,
+        log: s.explosionLog.filter((e) => e.isle != null).length, hp: w.health,
+      };
+      // Откат показа: точка отката, сдвиг, откат — островок на прежнем месте
+      const before = t.isles[m.i].ox;
+      t.checkpoint();
+      t.moveIsle(m.i, before + 56);
+      t.rollback();
+      out.rollback = t.isles[m.i].ox === before && t.solid.reduce((a, v) => a + v, 0) === solid0;
+      // Повтор журнала — та же земля: свёртка до и после «пересборки»
+      const { turnHashOf } = await import('/src/net/hash.js');
+      const { captureState, applyState } = await import('/src/net/protocol.js');
+      const st = captureState(s);
+      const h0 = turnHashOf(st, t);
+      t.checkpoint(); t.moveIsle(m.i, before - 56); // «показ» разошёлся
+      st.explosions = [{ isle: m.i, ox: before }];
+      applyState(s, st);
+      out.replay = turnHashOf(captureState(s), t) === h0 && t.isles[m.i].ox === before;
+      out.cap = JSON.stringify(ba.capture()).length;
+      return out;
+    });
+    check('острова: ездят несколько', r.movers >= 2, `${r.movers}`);
+    check('острова: островок сдвинулся на шаг', Math.abs(r.dox) === 56, `${r.dox}`);
+    check('острова: боец уехал вместе с ним и стоит на нём', r.dx === r.dox && r.onIsle, `боец ${r.dx}, островок ${r.dox}`);
+    check('острова: земли не прибыло и не убыло', r.solidSame);
+    check('острова: сдвиги в журнале хода', r.log >= 1, `${r.log}`);
+    check('острова: точка отката возвращает островок', r.rollback);
+    check('острова: снимок собирает ту же землю', r.replay);
+  },
 };
 
 for (const id of ROTATION) {

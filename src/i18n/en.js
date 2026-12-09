@@ -1829,4 +1829,6 @@ export const EN = {
 
  // Аффиксы боя (core/battleAffix.js, entities/affixes/*)
  "Аффикс боя": "Battle twist",
+ "Плывущие острова": "Drifting Isles",
+ "Островки переезжают между ходами, бойцы едут на них. Стрелка — куда дальше.": "Islands drift between turns and carry everyone on them. The arrow shows where they go next.",
 };
