@@ -4,7 +4,7 @@
  * MAGNET_FIELD, идол истукана STATUE) и редкости ящиков WEAPON_RARITY.
  *
  * Сами описания лежат группами в defs/*.js (classic 0–12, tower 13–17,
- * extra 18–24, compat5 25–32), подснаряды и общие взрывы — defs/subshots.js;
+ * extra 18–24, compat5 25–32, compat8 33–40), подснаряды и общие взрывы — defs/subshots.js;
  * здесь группы раскладываются в WEAPONS подряд, в том же порядке.
  *
  * Только вид и звук (на бой не влияют): sound — звук выстрела (Sfx; '' —
@@ -21,7 +21,7 @@
  * ненужное оружие получает startAmmo 0 и пропадает из ящиков иначе.
  *
  * Новое оружие — чек-лист:
- *   • объект в конец последней группы (defs/compat5.js) или новой группой
+ *   • объект в конец последней группы (defs/compat8.js) или новой группой
  *     в конец WEAPONS (класс из Weapon.js или новый наследник);
  *   • name — русская строка интерфейса: перевод в src/i18n/en.js;
  *   • hint — что делает, одной строкой (видна, когда берёшь в руки);
@@ -49,6 +49,7 @@ import { CLASSIC } from './defs/classic.js';
 import { TOWER } from './defs/tower.js';
 import { EXTRA } from './defs/extra.js';
 import { COMPAT5 } from './defs/compat5.js';
+import { COMPAT8 } from './defs/compat8.js';
 import { BOMBLET, AIR_MISSILE, SPLITLET, MAGNET_FIELD, STATUE } from './defs/subshots.js';
 
 // ---------------------------------------------------------------- реестр
@@ -58,7 +59,8 @@ export const WEAPONS = [
   ...TOWER, // 13–17: оружие башни
   ...EXTRA, // 18–24: после LEGACY_WEAPONS = 18
   ...COMPAT5, // 25–32: COMPAT 5, свои механики
-  // Новое — только в конец последней группы (defs/compat5.js) или новой группой сюда, в конец
+  ...COMPAT8, // 33–: COMPAT 8, свои механики (weapons/novel.js)
+  // Новое — только в конец последней группы (defs/compat8.js) или новой группой сюда, в конец
 ];
 
 export const WEAPONS_BY_ID = Object.fromEntries(WEAPONS.map((w) => [w.id, w]));

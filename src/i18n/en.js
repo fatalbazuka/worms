@@ -1823,4 +1823,9 @@ export const EN = {
  "совет: смотри на ветер вверху — он сносит снаряд": "tip: watch the wind at the top — it pushes your shot",
  "совет: заберись тросом повыше — сверху бить легче": "tip: climb higher with the rope — it's easier to hit from above",
  "совет: не достаёшь врага — окопайся 🛡, урон вдвое меньше": "tip: can't reach the enemy? Dig in 🛡 — you take half damage",
+ // Оружие COMPAT 8 (weapons/defs/compat8.js, weapons/novel.js, game/novel.js)
+ "Маяк": "Beacon",
+ "ставит метку: в конце хода соперника по ней ударят с неба": "places a mark: at the end of the enemy's turn a strike falls on it from the sky",
+ "Удар по метке": "Mark strike",
+ "Удар по метке!": "Strike on the mark!",
 };
