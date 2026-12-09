@@ -16,9 +16,9 @@
 
 ## Название и короткое описание
 
-**RU.** Smiles — пошаговая артиллерия со смайликами: башня, трос, рогатка, 18 видов оружия, онлайн и турниры.
+**RU.** Smiles — пошаговая артиллерия со смайликами: башня, трос, рогатка, 33 вида оружия, онлайн и турниры.
 
-**EN.** Smiles — turn-based smiley artillery: a tower, a grappling rope, a slingshot, 18 weapons, online duels.
+**EN.** Smiles — turn-based smiley artillery: a tower, a grappling rope, a slingshot, 33 weapons, online duels.
 
 ## Полное описание
 
@@ -27,7 +27,7 @@
 💥 Smiles — пошаговая артиллерия со смайликами прямо в Telegram.
 
 🏰 Бои на высокой башне: цепляйся тросом, стреляй рогаткой, роняй врагов с этажей.
-🎯 18 видов оружия: сплит-ракета, бумеранг, самонаводка, святая граната — и ящики с редкостью.
+🎯 33 вида оружия: сплит-ракета, бумеранг, самонаводка, святая граната — и ящики с редкостью.
 🤝 Онлайн-дуэли, турниры, таблица дня. Вызови друга из любого чата: @бот → «Вызвать на дуэль».
 🎁 Задания каждый день, серия, скины и кампания с боссами.
 
@@ -36,7 +36,7 @@
 💥 Smiles — turn-based smiley artillery right in Telegram.
 
 🏰 Battle on a tall tower: swing on a rope, shoot with a slingshot, knock enemies off the floors.
-🎯 18 weapons: split rocket, boomerang, homing missile, holy grenade — plus crates with rarity.
+🎯 33 weapons: split rocket, boomerang, homing missile, holy grenade — plus crates with rarity.
 🤝 Online duels, tournaments, a daily leaderboard. Challenge a friend from any chat: @bot → «Challenge to a duel».
 🎁 Daily tasks, streaks, skins and a campaign with bosses.
 
@@ -46,7 +46,7 @@
 |---|---|---|
 | 1 | Артиллерия смайликов прямо в Telegram | Smiley artillery right in Telegram |
 | 2 | Взрывай, роняй с этажей, цепляйся тросом | Blast, knock enemies off, swing on a rope |
-| 3 | 18 видов оружия | 18 weapons |
+| 3 | 33 вида оружия | 33 weapons |
 | 4 | Ящики с редкостью и оружейный дождь | Crates with rarity and weapon rain |
 | 5 | Делись победой в сторис и зови друзей на дуэль | Share wins in your story and challenge friends |
 

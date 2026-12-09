@@ -46,13 +46,13 @@ const frames = {
 const TEXT = {
   ru: {
     decisive: ['Попади, если сможешь', 'артиллерия смайликов в Telegram'],
-    boom: ['18 видов оружия', 'бумеранг, сплит-ракета, самонаводка'],
+    boom: ['33 вида оружия', 'бумеранг, сплит-ракета, самонаводка'],
     multi: ['Вызови друга на дуэль', 'напиши @Fatalgame в любом чате'],
     cta: 'Играть в Telegram',
   },
   en: {
     decisive: ['Hit it if you can', 'smiley artillery right in Telegram'],
-    boom: ['18 weapons', 'boomerang, split rocket, homing missile'],
+    boom: ['33 weapons', 'boomerang, split rocket, homing missile'],
     multi: ['Challenge a friend to a duel', 'type @Fatalgame in any chat'],
     cta: 'Play in Telegram',
   },

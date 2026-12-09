@@ -22,13 +22,13 @@ const TEXT = {
     poster: ['SMILES', 'Попади, если сможешь', 'Играть в Telegram · @Fatalgame'],
     duel: ['Вызови друга на дуэль', 'напиши @Fatalgame в любом чате'],
     tournament: ['Турнир недели', 'суббота, 19:00 МСК · 16 мест · бесплатно', 'Записаться · @Fatalgame'],
-    arsenal: ['18 видов оружия', 'ящики с редкостью и оружейный дождь', '@Fatalgame'],
+    arsenal: ['33 вида оружия', 'ящики с редкостью и оружейный дождь', '@Fatalgame'],
   },
   en: {
     poster: ['SMILES', 'Hit it if you can', 'Play in Telegram · @Fatalgame'],
     duel: ['Challenge a friend to a duel', 'type @Fatalgame in any chat'],
     tournament: ['Weekly Tournament', 'Saturday 19:00 MSK · 16 slots · free', 'Sign up · @Fatalgame'],
-    arsenal: ['18 weapons', 'crates with rarity and weapon rain', '@Fatalgame'],
+    arsenal: ['33 weapons', 'crates with rarity and weapon rain', '@Fatalgame'],
   },
 };
 const FILES = { poster: '01_poster.png', duel: '02_duel.png', tournament: '05_tournament.png', arsenal: '06_arsenal.png' };
