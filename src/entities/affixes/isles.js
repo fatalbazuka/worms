@@ -21,8 +21,8 @@ const RANGE = 168;
 /** Сколько островков ездит (если столько нашлось годных). */
 const MOVERS = 4;
 /** Сдвиг — по SUBSTEP px за SUB_MS мс: видно, как едет. */
-const SUBSTEP = 7;
-const SUB_MS = 45;
+const SUBSTEP = 8;
+const SUB_MS = 30;
 
 export const isles = {
   setup(ba) {
@@ -53,29 +53,42 @@ export const isles = {
     this._draw(ba);
   },
 
-  /** Фаза конца хода: каждый ездящий — на шаг (или разворот). */
+  /**
+   * Фаза конца хода: ездящие — по одному, каждый на шаг (или разворот).
+   * Строго по очереди: следующий решает и едет по земле, где предыдущий
+   * уже стоит, — тогда журнал ({isle, ox} в порядке окончания) у зрителя
+   * собирает ту же землю, что у ходившего. Одновременные сдвиги двух
+   * соседей могли перекрыть рамки R и разъехаться с повтором.
+   */
   endTurn(ba, n) {
-    if (n < 1) return false;
-    const s = ba.scene, t = s.terrain;
-    let any = false;
-    for (const m of ba.data.movers) {
-      const z = t.isles[m.i];
-      let dir = m.dir;
-      if (Math.abs(z.ox + STEP * dir) > RANGE) dir = -dir;
-      const riders = this._riders(ba, m.i);
-      const ok = (d) => !t.isleBlocked(m.i, STEP * d) && !this._bumps(ba, m.i, STEP * d, riders);
-      if (!ok(dir)) {
-        dir = -dir;
-        if (Math.abs(z.ox + STEP * dir) > RANGE || !ok(dir)) { m.dir = dir; continue; }
-      }
-      m.dir = dir;
-      // Следующий шаг упрётся в край дорожки — стрелка уже показывает обратно
-      if (Math.abs(z.ox + STEP * dir * 2) > RANGE) m.dir = -dir;
-      this._slide(ba, m.i, STEP * dir, riders);
-      any = true;
+    if (n < 1 || !ba.data.movers.length) return false;
+    ba.pending += 1;
+    const go = (k) => {
+      if (ba._dead) return;
+      if (k >= ba.data.movers.length) { this._draw(ba); ba.pending -= 1; return; }
+      if (!this._step(ba, ba.data.movers[k], () => go(k + 1))) go(k + 1);
+    };
+    go(0);
+    return true;
+  },
+
+  /** Решить и начать сдвиг одного ездящего; false — стоит. */
+  _step(ba, m, then) {
+    const t = ba.scene.terrain;
+    const z = t.isles[m.i];
+    let dir = m.dir;
+    if (Math.abs(z.ox + STEP * dir) > RANGE) dir = -dir;
+    const riders = this._riders(ba, m.i);
+    const ok = (d) => !t.isleBlocked(m.i, STEP * d) && !this._bumps(ba, m.i, STEP * d, riders);
+    if (!ok(dir)) {
+      dir = -dir;
+      if (Math.abs(z.ox + STEP * dir) > RANGE || !ok(dir)) { m.dir = dir; return false; }
     }
-    this._draw(ba);
-    return any;
+    m.dir = dir;
+    // Следующий шаг упрётся в край дорожки — стрелка уже показывает обратно
+    if (Math.abs(z.ox + STEP * dir * 2) > RANGE) m.dir = -dir;
+    this._slide(ba, m.i, STEP * dir, riders, then);
+    return true;
   },
 
   /** Кто едет на островке i: стоит ногами в его зоне. */
@@ -106,11 +119,10 @@ export const isles = {
   },
 
   /** Сдвиг по шажкам: земля, бойцы и предметы — вместе; в журнал — итог. */
-  _slide(ba, i, dx, riders) {
+  _slide(ba, i, dx, riders, then) {
     const s = ba.scene, t = s.terrain;
     const from = t.isles[i].ox;
     const n = Math.ceil(Math.abs(dx) / SUBSTEP);
-    ba.pending += 1;
     let done = 0;
     const step = () => {
       if (ba._dead) return;
@@ -127,7 +139,7 @@ export const isles = {
       if (done < n) { s.time.delayedCall(SUB_MS, step); return; }
       s.explosionLog.push({ isle: i, ox });
       s.explosionHistory.push({ isle: i, ox });
-      ba.pending -= 1;
+      then();
     };
     step();
   },
