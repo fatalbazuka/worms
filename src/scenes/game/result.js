@@ -18,7 +18,8 @@ import { CHALLENGES } from '../../campaign/challenges.js';
 import { loadProgress, markDone } from '../../campaign/missions.js';
 import { COMBO_CAP, FIRST_CLEAR_COINS, TASK_BY_ID } from '../../core/daily.js';
 import { battleXp } from '../../core/levels.js';
-import { ascentMatch, challengeMatch, rangeMatch, rookieMatch } from '../../core/match.js';
+import { ascentMatch, challengeMatch, rangeMatch, rookieMatch, towerMatch } from '../../core/match.js';
+import { BOT_LEVELS } from '../../ai/Bot.js';
 import { tr } from '../../i18n/index.js';
 import { inviteToChess } from '../../net/invite.js';
 import { turnTimeLabel } from '../../net/duelTime.js';
@@ -29,13 +30,23 @@ import { grantCoins } from '../../platform/daily.js';
 import { isDesktop } from '../../platform/device.js';
 import { leagueOf, nextLeague, toNextLeague } from '../../platform/league.js';
 import { gainXp } from '../../platform/levels.js';
-import { markWon } from '../../platform/onboard.js';
+import { markWon, onboardStage } from '../../platform/onboard.js';
 import { eloDelta, player, recordResult, START_RATING } from '../../platform/player.js';
 import { grantBoxes, syncCampaignBoxes, grantChapterSkins } from '../../platform/skins.js';
 import { SKIN_BY_ID } from '../../core/skins.js';
 import { canStory } from '../../platform/story.js';
 import { backToChat, forgetStartRoom, haptic, inTelegram, openedFromGroup, refLink, shareLink } from '../../platform/telegram.js';
 import { ensureButton, font, UI } from '../../ui/theme.js';
+
+/** Боты по силе — для «Против «Бойца»» после победы и «Полегче» после поражения. */
+const BOT_LADDER = ['rookie', 'fighter', 'sniper'];
+
+/** Совет одной строкой после поражения от бота (по номеру хода — разные). */
+const BOT_TIPS = [
+  'совет: смотри на ветер вверху — он сносит снаряд',
+  'совет: заберись тросом повыше — сверху бить легче',
+  'совет: не достаёшь врага — окопайся 🛡, урон вдвое меньше',
+];
 
 export const Result = {
   onGameOver(winner) {
@@ -197,10 +208,13 @@ export const Result = {
     // Башня дня: итог — в таблицу дня, за первую победу дня монеты
     if (this.match.mode === 'daily') this._dailyResult(winner >= 0 && winner === mine);
 
-    // Бой — в статистику: режим, итог, сколько ходов
+    // Бой — в статистику: настоящий режим, итог, сколько ходов. Только
+    // значения из server/analytics.mjs MODES (иначе сервер запишет 'quick'):
+    // Лобби 3–4 — 'party', Подъём и Башня дня — свои
     if (reward) track('battle', {
-      mode: this.match.fallback ? 'fallback' : duel ? 'duel' : this.net?.connected ? 'online'
-        : ['campaign', 'challenge'].includes(this.match.mode) ? this.match.mode : solo ? 'quick' : 'hotseat',
+      mode: this.match.fallback ? 'fallback' : duel ? 'duel' : this.net?.isParty || this.match.partySeats ? 'party'
+        : this.net?.connected ? 'online'
+          : ['campaign', 'challenge', 'ascent', 'daily'].includes(this.match.mode) ? this.match.mode : solo ? 'quick' : 'hotseat',
       won: winner >= 0 && winner === mine, turns: this.turn.turnNumber,
     });
 
@@ -309,11 +323,13 @@ export const Result = {
     // раньше тут же уносило с экрана итога
     title.setScale(0.3);
     this.tweens.add({ targets: title, scale: 1, duration: 420, ease: 'Back.easeOut' });
+    const lostToBot = winner >= 0 && winner !== mine && Boolean(this._botLadder());
     sub.setText(chapterSkin
       ? `Глава пройдена — скин «${chapterSkin}» твой и уже надет!`
       : box
         ? 'Получена коробка со скином! Открой её в меню'
-        : `бой занял ходов: ${this.turn.turnNumber}`);
+        // Проиграл боту — вместо числа ходов одна строка совета
+        : lostToBot ? BOT_TIPS[this.turn.turnNumber % BOT_TIPS.length] : `бой занял ходов: ${this.turn.turnNumber}`);
     if (box || chapterSkin) sub.setColor(UI.accent);
     this.time.delayedCall(500, () => {
       if (!this.gameOverUi) return;
@@ -331,6 +347,11 @@ export const Result = {
       if (story) {
         this.gameOverUi.push(this._overButton(-140, 'В сторис', () => this._shareStory(sub), 'story', 92));
       }
+      // Проиграл боту — «Полегче»: тот же бой с ботом послабее
+      const easier = lostToBot ? this._botStep(-1) : null;
+      if (easier) {
+        this.gameOverUi.push(this._overButton(-140, easier.label, () => this._startNext(easier.match), 'easier', 92));
+      }
       // Клип лучшего выстрела: дописывается чуть позже экрана итога
       this.clip?.finish();
       this.time.delayedCall(1300, () => {
@@ -339,12 +360,12 @@ export const Result = {
       });
       if (link && this.match.mode === 'daily') {
         // Башня дня одна на всех: делимся местом — друг идёт её побить
-        this.gameOverUi.push(this._overButton(story ? 140 : 0, 'Поделиться', () => {
+        this.gameOverUi.push(this._overButton(story || easier ? 140 : 0, 'Поделиться', () => {
           trackStep('invite');
           shareLink(link, this._dailyShareText());
         }, 'share', 92));
       } else if (link && solo) {
-        this.gameOverUi.push(this._overButton(story ? 140 : 0, '⚔️ Позвать друга', () => {
+        this.gameOverUi.push(this._overButton(story || easier ? 140 : 0, '⚔️ Позвать друга', () => {
           // Приглашение — всегда на шахматную партию; без входа — ссылка в игру
           if (loggedIn()) {
             inviteToChess().then((r) => { if (r && !r.shared) this.fx.banner('ссылка на дуэль скопирована', '#ffd166', 1800); })
@@ -362,11 +383,13 @@ export const Result = {
 
   /**
    * Куда вести после боя, кроме «ещё раз»: из обучения — в первый
-   * настоящий бой с «Новичком», из пройденного испытания — в следующее.
+   * настоящий бой с «Новичком», из пройденного испытания — в следующее,
+   * после победы над «Новичком» — против «Бойца».
    */
   _nextAction(won) {
     if (!won) return null;
     if (this.match.tutorial) return { label: 'В бой!', match: rookieMatch() };
+    if (this._botLadder()?.level === 'rookie') return this._botStep(1);
     if (this.match.mode === 'challenge') {
       const i = CHALLENGES.findIndex((c) => c.id === this.match.challengeId);
       const c = CHALLENGES[i + 1];
@@ -378,6 +401,31 @@ export const Result = {
       if (m) return { label: 'Дальше', match: ascentMatch(m.id) };
     }
     return null;
+  },
+
+  /**
+   * Бой один на один с ботом из «лестницы» (BOT_LADDER) в обычной башне —
+   * {level, i}; иначе null (сеть, хотсит, кампании, испытания, мишени).
+   */
+  _botLadder() {
+    if (this.match.mode !== 'quick' || this.net || this.match.fallback || this.match.party) return null;
+    const bots = this.match.teams.filter((t) => t.control === 'bot');
+    if (bots.length !== 1 || this.match.teams.length !== 2) return null;
+    const i = BOT_LADDER.indexOf(bots[0].level);
+    return i < 0 ? null : { level: bots[0].level, i };
+  },
+
+  /**
+   * Тот же бой с ботом на ступень сильнее (dir 1) или слабее (-1):
+   * {label, match} или null, если ступени нет. «Новичок» у новичка —
+   * бережный rookieMatch, как в меню (_quickBot).
+   */
+  _botStep(dir) {
+    const cur = this._botLadder();
+    const level = cur ? BOT_LADDER[cur.i + dir] : null;
+    if (!level) return null;
+    const match = level === 'rookie' && onboardStage() === 'rookie' ? rookieMatch() : towerMatch(level);
+    return { label: dir > 0 ? `Против «${BOT_LEVELS[level].name}»` : 'Полегче', match };
   },
 
   /** Итог «Полигона»: мишени выбиты — заново или в меню. Без монет, опыта и заданий. */
@@ -416,9 +464,12 @@ export const Result = {
       .setOrigin(0.5).setScrollFactor(0).setDepth(DEPTH.HUD + 11));
   },
 
-  /** Кнопка на затемнении итога. */
-  _overButton(dx, label, onTap, key = null, dy = 0) {
-    const w = 250, h = 76;
+  /**
+   * Кнопка на затемнении итога. opts.w — шире обычной (длинная надпись
+   * ужимается, но не обрезается), opts.variant — свой цвет ('primary'…).
+   */
+  _overButton(dx, label, onTap, key = null, dy = 0, { w = 250, variant: forced = null } = {}) {
+    const h = 76;
     const x = CFG.VIEW_W / 2 + dx, y = CFG.VIEW_H / 2 + 118 + dy;
     // Центры кнопок и их действия наружу — тестам, чтобы не считать раскладку у себя
     if (key) {
@@ -426,13 +477,14 @@ export const Result = {
       (this.overHandlers ??= {})[key] = onTap;
     }
     // Главная кнопка — красная, вторая — спокойная: у каждой своя текстура
-    const variant = dx < 0 ? 'primary' : 'normal';
+    const variant = forced ?? (dx < 0 ? 'primary' : 'normal');
     ensureButton(this, `ui-over-${w}x${h}-${variant}`, w, h, variant);
     const img = this.rig.ui(this.add.image(x, y, `ui-over-${w}x${h}-${variant}`)
       .setScrollFactor(0).setDepth(DEPTH.HUD + 12));
     this._tapButton(img, onTap);
     const text = this.rig.ui(this.add.text(x, y, label, font(26, 800))
       .setOrigin(0.5).setScrollFactor(0).setDepth(DEPTH.HUD + 13));
+    if (text.width > w - 24) text.setScale((w - 24) / text.width);
     this.gameOverUi?.push(text);
     // Кнопку убрали — и надпись с ней (плашка дуэли живёт без gameOverUi)
     img.once('destroy', () => text.destroy());

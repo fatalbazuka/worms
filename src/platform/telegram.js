@@ -627,6 +627,47 @@ export function requestWriteAccess() {
   });
 }
 
+const WRITE_ASK_KEY = 'worms.writeAsk.v1';
+
+/**
+ * Дуэли по переписке: попросить разрешение писать в личку при первом
+ * вызове или принятии — иначе бот не напишет «твой ход» тому, кто открыл
+ * игру по ссылке, ни разу не написав боту. Один раз на устройство (worms.
+ * writeAsk.v1), не ждём ответа: отказ дуэль не останавливает.
+ * @returns {boolean} спросили ли сейчас (тогда вызывающий поясняет зачем)
+ */
+export function askDuelWriteAccess() {
+  if (!tgCan('requestWriteAccess', '6.9')) return false;
+  try {
+    if (localStorage.getItem(WRITE_ASK_KEY)) return false;
+    localStorage.setItem(WRITE_ASK_KEY, '1');
+  } catch { return false; }
+  requestWriteAccess().catch(() => {});
+  return true;
+}
+
+/**
+ * «Играть в своём чате»: ссылка добавить бота в группу (?startgroup= —
+ * Telegram откроет выбор группы, бот там поздоровается сам; формат — как у
+ * кнопки в /help, server/bot.mjs). null — бот не назван.
+ */
+export function groupLink() {
+  const { bot } = telegramConfig();
+  return bot ? `https://t.me/${bot}?startgroup=play` : null;
+}
+
+/** Открыть groupLink: в Telegram — родным переходом, снаружи — новой вкладкой. @returns {boolean} */
+export function openGroupAdd() {
+  const link = groupLink();
+  if (!link) return false;
+  try {
+    const tg = tgApi();
+    if (tg?.openTelegramLink) tg.openTelegramLink(link);
+    else globalThis.open?.(link, '_blank', 'noopener');
+    return true;
+  } catch { return false; }
+}
+
 /**
  * Ссылка на бота: t.me/<бот>, со startParam — t.me/<бот>?startapp=…
  * (без имени Mini App, в отличие от appBase). null — бот не назван.

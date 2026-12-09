@@ -5,7 +5,12 @@
  * В HUD видно одно оружие: плашка текущего ствола (ПК, обычный телефон)
  * или лента из нескольких кружков (арена с крюком). Здесь же весь реестр
  * разложен сеткой по категориям: патроны, полоска редкости, цифра горячей
- * клавиши (на ПК), звезда у оружия из арсенала боя. Выбор — и панель
+ * клавиши (на ПК), звезда у оружия из арсенала боя. Сверху — то, что есть
+ * (запас > 0), по категориям; пустое — ниже, свёрнуто строкой «нет
+ * патронов · ещё N ›», тап — раскрыть приглушённым. Раскладка
+ * пересобирается при каждом открытии (запас меняется по ходу боя); порядок
+ * показа — не индексы: WEAPONS и выбор по индексу не трогаются. Длинное
+ * название — в две строки, мельче, но без обрезки. Выбор — и панель
  * закрывается; Esc или касание мимо — тоже.
  *
  * Экспорт: Inventory. Создаёт и уничтожает Hud (this.inventory, пересборка
@@ -20,7 +25,8 @@
  *
  * Подводные камни:
  * - Мерки (K, BW, BH…) — переменные модуля, их переписывает applyScale() в
- *   каждом конструкторе: два арсенала с разным масштабом сразу не живут.
+ *   каждом конструкторе и при каждой пересборке (_rebuild): два арсенала с
+ *   разным масштабом сразу не живут.
  * - Ключ клетки ui-inv-cell-${BW}: BH считается от того же K, что и BW.
  * - Выбор меняет ствол только в свой ход (_choose): TurnManager правит
  *   оружие той команды, чей сейчас ход.
@@ -47,6 +53,7 @@ let HEAD_H = 44;        // строка заголовка «АРСЕНАЛ» + 
 let CAT_H = 24;         // строка названия категории
 let CAT_GAP = 14;       // воздух между категориями
 let FOOT_H = 24;        // подсказка «Esc — закрыть»
+let MORE_H = 36;        // свёрнутая строка «нет патронов · ещё N ›»
 
 function applyScale(k) {
   K = k;
@@ -57,6 +64,21 @@ function applyScale(k) {
   CAT_H = Math.round(24 * k);
   CAT_GAP = Math.round(14 * k);
   FOOT_H = Math.round(24 * k);
+  MORE_H = Math.round(36 * k);
+}
+
+/**
+ * Длинное название — в две строки: разрыв у пробела или после дефиса,
+ * ближе к середине. null — разорвать негде («Самонаводка»).
+ */
+function twoLines(text) {
+  let best = -1;
+  for (let i = 1; i < text.length - 1; i++) {
+    const c = text[i];
+    if ((c === ' ' || c === '-') && (best < 0 || Math.abs(i - text.length / 2) < Math.abs(best - text.length / 2))) best = i;
+  }
+  if (best < 0) return null;
+  return text[best] === ' ' ? `${text.slice(0, best)}\n${text.slice(best + 1)}` : `${text.slice(0, best + 1)}\n${text.slice(best + 1)}`;
 }
 const fz = (n) => Math.round(n * K);
 
@@ -70,9 +92,11 @@ export class Inventory {
     this.cells = [];        // {index, weapon, plate, icon, name, ammo, enabled, x, y, tag?}
     this.buttons = {};
     this._open = false;
+    this.showEmpty = false;  // раскрыта ли строка «нет патронов»
 
     this.fix = (o, d = D) => scene.rig.ui(o.setScrollFactor(0).setDepth(d));
-    applyScale(isDesktop() ? 1 : 1.5);
+    this.baseK = isDesktop() ? 1 : 1.5;
+    applyScale(this.baseK);
     this._fitScale();
 
     this._build();
@@ -92,6 +116,8 @@ export class Inventory {
    * масштаб ступенями, пока панель не встанет, но не мельче 0.8.
    */
   _fitScale() {
+    // Под то, что сейчас покажем: оружия с патронами обычно немного — плашки
+    // крупнее и подписи читаются; раскрыли пустое — мельче
     const groups = this._groups();
     const availH = CFG.VIEW_H - SCREEN_MARGIN * 2;
     for (let k = K; k > 0.8 && this._panelHeight(groups, this._pickCols(groups)) > availH;) {
@@ -108,15 +134,24 @@ export class Inventory {
    * с реестром (WEAPONS только дописывается в конец). Категория без явной —
    * «взрывное» (умолчание Weapon).
    */
-  _groups() {
+  _groups(all = false) {
     const order = [];
     const byName = new Map();
+    const empty = [];
     WEAPONS.forEach((w, index) => {
+      // Пустое — не в своей категории, а в общей строке «нет патронов» внизу
+      if (!all && this._ammoOf(index) <= 0) { empty.push({ weapon: w, index }); return; }
       const cat = w.category;
       if (!byName.has(cat)) { byName.set(cat, []); order.push(cat); }
       byName.get(cat).push({ weapon: w, index });
     });
-    return order.map((name) => ({ name, entries: byName.get(name) }));
+    const groups = order.map((name) => ({ name, entries: byName.get(name) }));
+    if (empty.length) {
+      groups.push(this.showEmpty
+        ? { name: 'нет патронов', entries: empty, empty: true }
+        : { name: 'нет патронов', entries: [], empty: true, collapsed: empty.length });
+    }
+    return groups;
   }
 
   /**
@@ -128,7 +163,7 @@ export class Inventory {
     const availW = CFG.VIEW_W - SCREEN_MARGIN * 2;
     const availH = CFG.VIEW_H - SCREEN_MARGIN * 2;
     const maxCols = Math.max(1, Math.floor((availW - PAD * 2 + GAP) / (BW + GAP)));
-    const biggest = Math.max(...groups.map((g) => g.entries.length));
+    const biggest = Math.max(1, ...groups.map((g) => g.entries.length));
 
     let cols = Math.min(maxCols, biggest, MAX_COLS_PREFERRED);
     while (cols < maxCols && this._panelHeight(groups, cols) > availH) cols++;
@@ -138,8 +173,8 @@ export class Inventory {
   _panelHeight(groups, cols) {
     let h = PAD + HEAD_H;
     groups.forEach((g, i) => {
-      const rows = Math.ceil(g.entries.length / cols);
-      h += CAT_H + rows * (BH + GAP) - GAP;
+      if (g.collapsed) h += MORE_H;
+      else h += CAT_H + Math.ceil(g.entries.length / cols) * (BH + GAP) - GAP;
       if (i < groups.length - 1) h += CAT_GAP;
     });
     return h + FOOT_H + PAD;
@@ -176,6 +211,12 @@ export class Inventory {
 
     let y = py + PAD + HEAD_H;
     for (const g of groups) {
+      // Пустое свёрнуто: одна строка «нет патронов · ещё N ›», тап — раскрыть
+      if (g.collapsed) {
+        this._buildMore(px + PAD, y, panelW - PAD * 2, g.collapsed);
+        y += MORE_H + CAT_GAP;
+        continue;
+      }
       this.items.push(this.fix(
         s.add.text(px + PAD, y, g.name.toUpperCase(), font(fz(12), 800, UI.textDim))
           .setOrigin(0, 0), D + 2,
@@ -230,6 +271,35 @@ export class Inventory {
     this.buttons.close = { x: cx, y: cy };
   }
 
+  /** Свёрнутая строка пустого оружия: тап — раскрыть (панель пересобирается). */
+  _buildMore(x, y, w, n) {
+    const s = this.scene;
+    const t = this.fix(s.add.text(x + w / 2, y + MORE_H / 2, `нет патронов · ещё ${n} ›`,
+      font(fz(15), 800, UI.accent)).setOrigin(0.5), D + 2);
+    const zone = this.fix(s.add.zone(x, y, w, MORE_H).setOrigin(0, 0).setInteractive({ useHandCursor: true }), D + 2);
+    zone.on('pointerup', () => { this.showEmpty = true; this._rebuild(); });
+    this.items.push(t, zone);
+    this.buttons.more = { x: x + w / 2, y: y + MORE_H / 2 };
+  }
+
+  /** Собрать панель заново по текущему запасу (открыта — остаётся открытой). */
+  _rebuild() {
+    const open = this._open;
+    for (const o of this.items) o.destroy();
+    this.items = [];
+    this.cells = [];
+    this.buttons = {};
+    applyScale(this.baseK);
+    this._fitScale();
+    this._build();
+    if (open) {
+      this.refresh();
+      for (const o of this.items) o.setVisible(true);
+    } else {
+      for (const o of this.items) o.setVisible(false);
+    }
+  }
+
   _buildCell({ weapon, index }, x, y) {
     const s = this.scene;
     const cx = x + BW / 2;
@@ -243,16 +313,26 @@ export class Inventory {
 
     // Иконки может не быть (assets собираются отдельным скриптом и файла
     // может не оказаться) — тогда рисуем юникодный значок из реестра.
-    const iconKey = weaponIcon(s, weapon);
-    const icon = iconKey
-      ? this.fix(s.add.image(cx, y + fz(24), iconKey).setOrigin(0.5)
-        .setScale(fitScale(s, iconKey, fz(38))), D + 2)
-      : this.fix(s.add.text(cx, y + fz(24), weapon.icon, font(fz(20), 800)).setOrigin(0.5), D + 2);
-
     const name = this.fix(s.add.text(cx, y + fz(43), weapon.name, font(fz(12), 700, UI.textDim))
       .setOrigin(0.5, 0), D + 2);
-    // Длинное название иначе наползёт на соседнюю плашку
-    if (name.width > BW - 8) name.setScale((BW - 8) / name.width);
+    // Длинное название («Магнитная мина», «Сплит-ракета») — в две строки
+    // кеглем мельче, значок чуть меньше и выше; разорвать негде — только
+    // мельче. Обрезки нет: иначе не понять, что это за оружие
+    let two = false;
+    if (name.width > BW - 8) {
+      const split = twoLines(name.text);
+      if (split) {
+        two = true;
+        name.setText(split).setFontSize(fz(11)).setAlign('center').setLineSpacing(-3).setY(y + fz(34));
+      }
+      if (name.width > BW - 8) name.setScale((BW - 8) / name.width);
+    }
+    const iy = y + fz(two ? 19 : 24);
+    const iconKey = weaponIcon(s, weapon);
+    const icon = iconKey
+      ? this.fix(s.add.image(cx, iy, iconKey).setOrigin(0.5)
+        .setScale(fitScale(s, iconKey, fz(two ? 30 : 38))), D + 2)
+      : this.fix(s.add.text(cx, iy, weapon.icon, font(fz(two ? 17 : 20), 800)).setOrigin(0.5), D + 2);
 
     // Номер клавиши: с клавиатуры оружие по-прежнему выбирается цифрами
     if (index < 9) {
@@ -312,7 +392,7 @@ export class Inventory {
 
       c.enabled = !empty;
       c.plate.setTexture(on ? `${this.cellKey}-on` : this.cellKey);
-      c.plate.setAlpha(empty ? 0.45 : 1);
+      c.plate.setAlpha(empty ? 0.35 : 1);
       c.plate.input.enabled = !empty;
       c.ammo.setText(Number.isFinite(n) ? `${n}` : '∞');
       // На выбранной плашке фон янтарный — светлый текст на нём не читается
@@ -326,6 +406,9 @@ export class Inventory {
 
   open() {
     if (this._open) return;
+    // Запас поменялся с прошлого раза — сверху то, что есть; пустое свёрнуто
+    this.showEmpty = false;
+    this._rebuild();
     this._open = true;
     this.refresh();
     for (const o of this.items) o.setVisible(true);

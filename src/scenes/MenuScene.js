@@ -102,6 +102,8 @@ const RETURN_TO = {
   party: 'showPartyRoom',
   // «Что дальше» с экрана итога — в свой раздел
   tasks: 'showTasks', skins: 'showSkins', road: 'showRoad', achievements: 'showAchievements',
+  // «Пока ждёшь — бой с ботом» с плашки «Ход отправлен» (game/duelUi.js)
+  bot: '_quickBot',
   root: null,
 };
 
