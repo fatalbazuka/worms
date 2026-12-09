@@ -52,13 +52,17 @@ export const BATTLE_AFFIXES = {
     icon: 'tornado', name: 'Шторм',
     tip: 'Ветер сильный и в каждый твой ход дует в другую сторону.',
   },
+  fragile: {
+    icon: 'rock', name: 'Хрупкая земля',
+    tip: 'Воронки в полтора раза больше: укрытия тают быстро.',
+  },
 };
 
 /**
  * Порядок выбора от зерна. Только дописывать в конец; недоделанный
  * аффикс сюда не попадает.
  */
-export const ROTATION = ['isles', 'height', 'source', 'gale'];
+export const ROTATION = ['isles', 'height', 'source', 'gale', 'fragile'];
 
 /**
  * Аффикс боя по зерну. hasIsles — есть ли на карте парящие островки

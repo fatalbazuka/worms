@@ -196,6 +196,17 @@ const STANDS = {
     check('шторм: ветер сильный', strong, r.join(' '));
     check('шторм: у каждого через ход — в другую сторону', flips, r.join(' '));
   },
+
+  async fragile() {
+    const r = await page.evaluate(() => {
+      const s = window.__WORMS__.scene.getScene('Game');
+      s.explosionLog = [];
+      const x = 1000, y = s.terrain.surfaceYAt(1000, 1200) ?? 1300;
+      s.explode(x, y, { radius: 30, damageRadius: 40, damage: 0, knockback: 0 }, null);
+      return s.explosionLog.at(-1)?.r;
+    });
+    check('хрупкая земля: воронка в полтора раза шире', r === 45, `${r}`);
+  },
 };
 
 for (const id of ROTATION) {

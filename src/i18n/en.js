@@ -1837,4 +1837,6 @@ export const EN = {
  "Источник": "Spring",
  "Закончи ход у источника 🌿 — вылечишься на 12.": "End your turn at a spring 🌿 to heal 12.",
  "Ветер сильный и в каждый твой ход дует в другую сторону.": "Strong wind that flips direction on each of your turns.",
+ "Хрупкая земля": "Brittle Ground",
+ "Воронки в полтора раза больше: укрытия тают быстро.": "Craters are 1.5× bigger: cover crumbles fast.",
 };
