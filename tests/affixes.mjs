@@ -243,6 +243,23 @@ const STANDS = {
     check('метеориты: бот обходит метку', r.danger > 0);
     check('метеориты: упали в метки', after.left === 0 && landed, JSON.stringify(after.booms));
   },
+
+  async storm() {
+    const r = await page.evaluate(async () => {
+      const s = window.__WORMS__.scene.getScene('Game');
+      const ba = s.battleAffix;
+      const top = s.worms.filter((w) => w.alive).reduce((a, b) => (b.y < a.y ? b : a));
+      ba.endTurn(4);
+      const p = ba.plans[0];
+      top.health = 100;
+      ba.endTurn(5);
+      ba.endTurn(6);
+      await new Promise((ok) => setTimeout(ok, 400));
+      return { p, x: Math.round(top.x), hp: top.health };
+    });
+    check('гроза: метка у самого высокого', r.p && Math.abs(r.p.x - r.x) <= 2, JSON.stringify(r.p));
+    check('гроза: молния ударила того, кто остался', r.hp < 100, `${r.hp}`);
+  },
 };
 
 for (const id of ROTATION) {

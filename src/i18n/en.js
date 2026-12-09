@@ -1843,4 +1843,6 @@ export const EN = {
  "С начала боя на карте лежат мины. Смотри под ноги.": "Mines are scattered across the map from the start. Watch your step.",
  "Каждые три хода падают метеориты. Метка ⚠️ — за круг до удара.": "Meteors fall every three turns. A ⚠️ mark appears a round before impact.",
  "Метеориты! Метки ⚠️ — куда упадут": "Meteors! ⚠️ marks show where they'll land",
+ "Молния бьёт туда, где стоит самый высокий боец. Метка — за круг до удара.": "Lightning strikes where the highest fighter stands. Marked a round ahead.",
+ "Гроза над самым высоким — уходи!": "A storm gathers over the highest fighter — move!",
 };

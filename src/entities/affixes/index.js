@@ -11,6 +11,7 @@ import { gale } from './gale.js';
 import { fragile } from './fragile.js';
 import { mines } from './mines.js';
 import { meteors } from './meteors.js';
+import { storm } from './storm.js';
 
 export const IMPLS = {
   isles,
@@ -20,4 +21,5 @@ export const IMPLS = {
   fragile,
   mines,
   meteors,
+  storm,
 };

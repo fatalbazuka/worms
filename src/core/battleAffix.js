@@ -64,13 +64,17 @@ export const BATTLE_AFFIXES = {
     icon: 'comet', name: 'Метеориты',
     tip: 'Каждые три хода падают метеориты. Метка ⚠️ — за круг до удара.',
   },
+  storm: {
+    icon: 'zap', name: 'Гроза',
+    tip: 'Молния бьёт туда, где стоит самый высокий боец. Метка — за круг до удара.',
+  },
 };
 
 /**
  * Порядок выбора от зерна. Только дописывать в конец; недоделанный
  * аффикс сюда не попадает.
  */
-export const ROTATION = ['isles', 'height', 'source', 'gale', 'fragile', 'mines', 'meteors'];
+export const ROTATION = ['isles', 'height', 'source', 'gale', 'fragile', 'mines', 'meteors', 'storm'];
 
 /**
  * Аффикс боя по зерну. hasIsles — есть ли на карте парящие островки
