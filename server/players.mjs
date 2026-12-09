@@ -74,7 +74,16 @@ export function createPlayers({ db, now = () => Date.now(), adminIds = new Set()
                      where wins + losses > 0 and banned_at is null
                        -- боты (server/simbots.mjs) прячутся из таблицы по /simbots hide
                        and (sim is null or not ${SIMBOTS_HIDDEN_SQL})
-                     order by rating desc, wins desc, created_at asc limit ?`),
+                     order by rating desc, wins desc, created_at asc, id asc limit ?`),
+    // Место игрока в таблице top — тем же порядком (рейтинг, победы, кто раньше),
+    // чтобы соседи (around) стояли ровно так, как в общем топе
+    place: db.prepare(`select count(*) + 1 as place from player
+                       where wins + losses > 0 and banned_at is null and (sim is null or not ${SIMBOTS_HIDDEN_SQL})
+                         and (rating > $r or (rating = $r and (wins > $w or (wins = $w and created_at < $c)))
+                              or (rating = $r and wins = $w and created_at = $c and id < $id))`),
+    window: db.prepare(`select id, name, photo, rating, wins, losses, tourney_wins, ${SKIN_SQL} as skin from player
+                        where wins + losses > 0 and banned_at is null and (sim is null or not ${SIMBOTS_HIDDEN_SQL})
+                        order by rating desc, wins desc, created_at asc, id asc limit ? offset ?`),
     topTourney: db.prepare(`select id, name, photo, rating, wins, losses, tourney_wins, ${SKIN_SQL} as skin from player
                             where tourney_wins > 0 and banned_at is null order by tourney_wins desc, rating desc limit ?`),
     // Админка: поиск по нику, Telegram ID, id или публичному id; без запроса — последние зашедшие
@@ -255,6 +264,20 @@ export function createPlayers({ db, now = () => Date.now(), adminIds = new Set()
     },
     setBan: (id, on) => q.ban.run(on ? now() : null, id),
     top: (n) => q.top.all(n).map((r) => ({ ...r })),
+    /**
+     * Где игрок в общем топе и по n соседей сверху и снизу (с местом rank).
+     * Не играл на рейтинг, забанен или спрятан — null. id в строках — настоящие:
+     * наружу — через idFor.
+     */
+    around: (playerId, n = 2) => {
+      const p = q.byId.get(playerId);
+      if (!p || p.banned_at || p.wins + p.losses === 0) return null;
+      const place = q.place.get({ r: p.rating, w: p.wins, c: p.created_at, id: p.id }).place;
+      const from = Math.max(1, place - n);
+      const rows = q.window.all(place + n - from + 1, from - 1).map((r, i) => ({ ...r, rank: from + i }));
+      if (!rows.some((r) => r.id === p.id)) return null;      // спрятанный бот и т. п.
+      return { rank: place, rows };
+    },
     topTourney: (n) => q.topTourney.all(n).map((r) => ({ ...r })),
   };
 }

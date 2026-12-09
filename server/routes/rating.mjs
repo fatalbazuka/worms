@@ -1,8 +1,10 @@
 /**
  * Маршруты: рейтинг, сезон, лента, итог боя, «Башня дня».
  *
- *   GET  /api/top?kind=rating|tourney&limit=N  → {players}   без входа; скин — только из известных;
- *        id чужих — публичный (players.publicId), свой (вошёл) — настоящий
+ *   GET  /api/top?kind=rating|tourney&limit=N  → {players, me?}   без входа; скин — только из известных;
+ *        id чужих — публичный (players.publicId), свой (вошёл) — настоящий;
+ *        me (kind=rating, вошёл и играл на рейтинг) — {rank, around: [строки с rank]}: своё место
+ *        и по два соседа сверху и снизу (players.around)
  *   GET  /api/season                           → {season}    без входа можно: тогда без me и promos
  *   GET  /api/feed?limit=N                     → {items}     лента событий для главного, без входа
  *   POST /api/result {room, seed, opponent, won} → {status, delta?, player}  итог боя (server/matches.mjs)
@@ -25,7 +27,13 @@ export function ratingRoutes({ auth, players, matches, seasons, social, daily, p
       // клиент так находит себя в таблице (myRank, «это ты»)
       const meId = viewerId(req);
       // Скин — только из известных: в копию прогресса пишет клиент
-      return { players: rows.map((r) => ({ ...r, id: players.idFor(r.id, meId), skin: safeSkin(r.skin) })) };
+      const out = (r) => ({ ...r, id: players.idFor(r.id, meId), skin: safeSkin(r.skin) });
+      const res = { players: rows.map(out) };
+      if (meId && url.searchParams.get('kind') !== 'tourney') {
+        const a = players.around(meId, 2);
+        if (a) res.me = { rank: a.rank, around: a.rows.map(out) };
+      }
+      return res;
     } },
     // Сезон: сроки, награды, где игрок сейчас и чем кончился прошлый
     { method: 'GET', path: '/api/season', run: ({ req }) => {

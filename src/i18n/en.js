@@ -369,6 +369,7 @@ export const EN = {
  "Пока никого — будь первым.": "No one yet — be the first.",
  "чемпион": "champion",
  "ты": "you",
+ "Ты": "You",
  "проход": "bye",
  "Оплата прошла — записываем…": "Payment received — signing you up…",
  "не получилось записаться": "couldn't sign up",

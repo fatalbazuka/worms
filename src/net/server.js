@@ -351,10 +351,16 @@ export async function fetchSeason() {
   return (await call('GET', '/season')).season ?? null;
 }
 
-/** Таблица лидеров: по рейтингу (kind 'rating') или по победам в турнирах. */
+/**
+ * Таблица лидеров: по рейтингу (kind 'rating') или по победам в турнирах.
+ * У массива — свойство me: {rank, around} (своё место и по два соседа,
+ * с полем rank у строк) или null — нет входа, не играл, старый сервер.
+ */
 export async function fetchTop(limit = 20, kind = 'rating') {
   const data = await call('GET', `/top?limit=${limit}&kind=${kind}`);
-  return Array.isArray(data.players) ? data.players : [];
+  const rows = Array.isArray(data.players) ? data.players : [];
+  rows.me = data.me && Array.isArray(data.me.around) ? data.me : null;
+  return rows;
 }
 
 /** Моё место в таблице: null, если меня там нет. */

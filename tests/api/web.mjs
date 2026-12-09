@@ -105,4 +105,15 @@ import { a } from './core.mjs';
     anon.length > 0 && anon.every((p) => /^p[0-9a-f]{16}$/.test(p.id)) && mine.every((p) => !/^tg/.test(p.id))
       && own.some((p) => p.id === a.player.id) && own.filter((p) => /^tg/.test(p.id)).length === 1,
     JSON.stringify(anon.map((p) => p.id).slice(0, 5)));
+  // Своё место вне показанной части: me — место и по два соседа, тем же порядком, что весь топ
+  const full = (await call('GET', '/api/top?limit=100', null, a.token)).data.players;
+  const at = full.findIndex((p) => p.id === a.player.id);
+  const cut = (await call('GET', '/api/top?limit=1', null, a.token)).data;
+  const near = cut.me?.around ?? [];
+  check('топ: своё место и соседи (публичные id), как в полной таблице',
+    cut.me?.rank === at + 1 && near.some((p) => p.id === a.player.id && p.rank === at + 1)
+      && near.every((p) => p.id === full[p.rank - 1]?.id) && near.length === Math.min(full.length, at + 3) - Math.max(0, at - 2)
+      && near.filter((p) => /^tg/.test(p.id)).length === 1
+      && (await call('GET', '/api/top?limit=1')).data.me === undefined,
+    JSON.stringify({ at, me: cut.me }));
 }
