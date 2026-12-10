@@ -107,7 +107,7 @@ import { enOf } from './lib/lang.js';
  */
 /** Сила ИИ хода бота наружу (view.relay.k): уровень бота (simbots SIM_LEVELS) → число. */
 const RELAY_K = { weak: 1, mid: 2, strong: 3 };
-export const RULES = 8; // 8 — аффикс боя от зерна (core/battleAffix.js; COMPAT 8, src/net/duel.js)
+export const RULES = 9; // 9 — арсенал боя 12 гостей (core/loadout.js arsenalOf; COMPAT 9, src/net/duel.js); 8 — аффикс боя от зерна
 export const MAX_ACTIVE = 5;
 /** Дуэлей с ботами у человека одновременно — сверх MAX_ACTIVE, отдельно от людей. */
 export const MAX_BOT_DUELS = 2;

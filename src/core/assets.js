@@ -100,6 +100,27 @@ for (const id of ['mon_slime', 'mon_cactus', 'mon_boss', 'mon_boss_throw', 'mon_
 }
 
 /**
+ * Графика COMPAT 8 (tools/build_compat8.py, раскладка — assets/raw/PROMPTS_compat8.md):
+ * оружие 33–40 и то старое, что ещё было эмодзи (пчёлы, бур, магнит, овца),
+ * лёд на замёрзшем, пузырь вокруг бойца, значки аффиксов боя affix_<id>,
+ * стрелки островков, эффекты fx_*, значки состояний st_*. Всё боевое — грузится
+ * фоном после меню. Нет файла — остаётся прежний эмодзи или примитив.
+ */
+for (const id of ['beacon', 'icicle', 'dirtball', 'vampire', 'voodoo', 'chain', 'snowroll', 'ghost',
+  'bees', 'drill', 'magnet', 'sheep']) IMAGES[`hand_${id}`] = `assets/items/hand_${id}.png`;
+for (const id of ['beaconshell', 'icicle', 'dirtball', 'vampire', 'beacon', 'snowroll', 'ghost',
+  'bee', 'bees', 'drill', 'magnet', 'sheep']) IMAGES[`shot_${id}`] = `assets/items/shot_${id}.png`;
+// Поле магнита и падающий идол — те же картинки, что у самого оружия
+IMAGES.shot_magnetfield = IMAGES.shot_magnet;
+IMAGES.shot_statuedrop = IMAGES.shot_statue;
+for (const id of ['fx_iceblock', 'fx_bubble', 'fx_arrow_r', 'fx_arrow_l', 'fx_bonus_down',
+  'fx_iceburst', 'fx_chain', 'fx_leech', 'fx_voodoo', 'fx_skybeam', 'fx_earth', 'fx_ghosttrail', 'fx_snowburst',
+  ...['shield', 'frozen', 'marked', 'poison', 'burn'].map((k) => `st_${k}`),
+  ...['isles', 'height', 'source', 'gale', 'fragile', 'mines', 'meteors', 'storm', 'gravity'].map((k) => `affix_${k}`)]) {
+  IMAGES[id] = `assets/items/${id}.png`;
+}
+
+/**
  * Рисованный интерфейс (docs/ui-art-prompts.md): дощечки-кнопки, панели,
  * значки вкладок и разделов, щиты лиг. Лист нарезан по зелёному фону.
  */
@@ -130,7 +151,8 @@ export const EMOJI = ['pine', 'tree', 'palm', 'mushroom', 'rock', 'barrel', 'cac
   // оружие COMPAT 5: перчик, вихрь, пузырь, вантуз, рокировка, трясучка,
   // истукан, апперкот (огонь перчика — 'fire' выше)
   'pepper', 'tornado', 'bubbles', 'plunger', 'swap', 'shaking', 'moai', 'glove',
-  // оружие COMPAT 8 (weapons/novel.js) — временные значки, пока нет рисованных
+  // оружие COMPAT 8 (weapons/novel.js) — запасные значки, если рисованные
+  // hand_/shot_ (tools/build_compat8.py) не загрузились
   'antenna', 'siren', 'icecube', 'vampire', 'doll', 'chains', 'ghost'];
 
 /** Текстуры ландшафта: по четыре файла на каждую тему из biomes.js. */
@@ -197,6 +219,22 @@ export const SHEETS = {
 
   fx_flash: {},
   fx_smoke: { anims: { fx_smoke: { frameRate: 30, repeat: 0 } } },
+
+  // Анимации COMPAT 8 (tools/build_compat8.py): лента из 4 кадров в
+  // assets/anim/<file>.png, размер кадра — ANIM_META. Анимация зовётся так же,
+  // как ключ. shot_meteor — снаряд аффикса «Метеориты» (вместо кометы ☄️).
+  anim_fire: { file: 'anim/fire', anims: { anim_fire: { frameRate: 8, repeat: -1 } } },
+  anim_gas: { file: 'anim/gas', anims: { anim_gas: { frameRate: 4, repeat: -1 } } },
+  anim_heal: { file: 'anim/heal', anims: { anim_heal: { frameRate: 8, repeat: 0 } } },
+  anim_beacon: { file: 'anim/beacon', anims: { anim_beacon: { frameRate: 4, repeat: -1 } } },
+  anim_spring: { file: 'anim/spring', anims: { anim_spring: { frameRate: 5, repeat: -1 } } },
+  shot_meteor: { file: 'anim/meteor', anims: { shot_meteor: { frameRate: 12, repeat: -1 } } },
+  anim_cloud: { file: 'anim/cloud', anims: { anim_cloud: { frameRate: 3, repeat: -1 } } },
+  anim_bolt: { file: 'anim/bolt', anims: { anim_bolt: { frameRate: 14, repeat: 0 } } },
+  anim_gale: { file: 'anim/gale', anims: { anim_gale: { frameRate: 8, repeat: -1 } } },
+  anim_crumble: { file: 'anim/crumble', anims: { anim_crumble: { frameRate: 10, repeat: 0 } } },
+  anim_gravity: { file: 'anim/gravity', anims: { anim_gravity: { frameRate: 8, repeat: -1 } } },
+  anim_warn: { file: 'anim/warn', anims: { anim_warn: { frameRate: 6, repeat: -1 } } },
 };
 
 /** Число предрассчитанных поворотов у снарядов с rotational: true. */
@@ -272,7 +310,16 @@ export function watchBattleAssets(fn) {
  * призрака.
  */
 const FIGHTER_META = { frameWidth: 100, frameHeight: 100, frames: 16, originY: 0.92, scale: 0.52, ghost: 15 };
-const EXTRA_META = Object.fromEntries(SKINS.map((s) => [s.sheet, FIGHTER_META]));
+/** Кадры анимаций COMPAT 8 (печатает tools/build_compat8.py): [ширина, высота]. */
+const ANIM_META = {
+  anim_fire: [93, 96], anim_gas: [117, 128], anim_heal: [104, 112], anim_beacon: [67, 96],
+  anim_spring: [112, 104], shot_meteor: [96, 94], anim_cloud: [144, 119], anim_bolt: [186, 256],
+  anim_gale: [112, 73], anim_crumble: [112, 93], anim_gravity: [128, 127], anim_warn: [112, 70],
+};
+const EXTRA_META = {
+  ...Object.fromEntries(SKINS.map((s) => [s.sheet, FIGHTER_META])),
+  ...Object.fromEntries(Object.entries(ANIM_META).map(([k, [w, h]]) => [k, { frameWidth: w, frameHeight: h, frames: 4 }])),
+};
 
 /** Размер кадра листа: из sprite-meta.js или FIGHTER_META для листов скинов; null — не лист. */
 export function meta(key) {
@@ -283,6 +330,33 @@ export function meta(key) {
 export function fitScale(scene, key, box) {
   const src = scene.textures.get(key).getSourceImage();
   return box / Math.max(src.width, src.height, 1);
+}
+
+/**
+ * Масштаб, при котором кадр вписывается в квадрат box: у листа — по размеру
+ * кадра из meta, у картинки — как fitScale.
+ */
+export function frameFit(scene, key, box) {
+  const m = meta(key);
+  return m ? box / Math.max(m.frameWidth, m.frameHeight, 1) : fitScale(scene, key, box);
+}
+
+/**
+ * Анимация или картинка в мире: лист key с анимацией того же имени играет
+ * её (с кадра start; once — один раз и исчезнуть), иначе — картинка key.
+ * null — текстуры нет (зовущий рисует прежний эмодзи или примитив).
+ * Только вид: кадр — по часам Phaser, не по ГПСЧ боя.
+ */
+export function animSprite(scene, key, x, y, { size = 64, once = false, start = null } = {}) {
+  if (!has(scene, key)) return null;
+  const anim = scene.anims.exists(key);
+  const o = anim ? scene.add.sprite(x, y, key) : scene.add.image(x, y, key);
+  o.setScale(frameFit(scene, key, size));
+  if (anim) {
+    o.play({ key, startFrame: start ?? (once ? 0 : Math.floor(Math.random() * 4)) });
+    if (once) o.once('animationcomplete', () => o.destroy());
+  }
+  return o;
 }
 
 /** Значок оружия: свой, если загрузился, иначе прежний; null — картинки нет. */

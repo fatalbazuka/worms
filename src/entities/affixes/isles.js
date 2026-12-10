@@ -1,4 +1,5 @@
 import { DEPTH } from '../../config.js';
+import { has, fitScale } from '../../core/assets.js';
 
 /**
  * «Плывущие острова»: несколько парящих островков ездят туда-обратно по
@@ -184,6 +185,13 @@ export const isles = {
       const ax = m.dir > 0 ? r.x + r.w + 10 : r.x - 10;
       const ay = r.y + Math.min(40, r.h * 0.45);
       const d = m.dir;
+      // Рисованная золотая стрелка; нет картинки — треугольник
+      const key = d > 0 ? 'fx_arrow_r' : 'fx_arrow_l';
+      if (has(s, key)) {
+        const img = s.rig.world(s.add.image(ax + d * 6, ay, key).setScale(fitScale(s, key, 36)).setDepth(DEPTH.WORM - 3));
+        ba.views.push(img);
+        continue;
+      }
       g.fillStyle(0x10131a, 0.7).fillTriangle(ax - d * 2, ay - 15, ax + d * 22, ay, ax - d * 2, ay + 15);
       g.fillStyle(0xffe27a, 0.95).fillTriangle(ax, ay - 11, ax + d * 18, ay, ax, ay + 11);
       g.fillStyle(0xffe27a, 0.95).fillRect(d > 0 ? ax - 12 : ax, ay - 4, 12, 8);

@@ -291,6 +291,8 @@ export class SnowballWeapon extends Weapon {
 
   onDetonate(scene, projectile, x, y) {
     scene.explode(x, y, this.blastAt(projectile.age), projectile.owner);
+    // Только вид: снег разлетается, чем больше ком — тем шире
+    scene.fx?.flare?.(Math.round(x), Math.round(y), 'snow', this.growth(projectile.age));
     return null;
   }
 }

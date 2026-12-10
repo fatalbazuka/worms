@@ -432,12 +432,16 @@ check('срок из инлайн-запроса бота: 10м, 1ч, 3d — д�
   const { towerMatch, onlineMatch, challengeMatch, tutorialMatch, dailyMatch, ascentMatch } = await import('../src/core/match.js');
   const a = battleLoadout(123456, WEAPONS), b = battleLoadout(123456, WEAPONS);
   const zero = new Set(WEAPONS.filter((w) => w.startAmmo === 0).map((w) => w.id));
-  check('арсенал боя: то же зерно — тот же набор из пяти без стартовых',
-    a.length === 5 && a.join() === b.join() && a.every((id) => zero.has(id)) && new Set(a).size === 5, a.join());
-  // С человеком — восемь: те же пять и ещё три
-  const eight = battleLoadout(123456, WEAPONS, 8);
-  check('арсенал боя с человеком: восемь разных, в них те же пять',
-    eight.length === 8 && new Set(eight).size === 8 && a.every((id) => eight.includes(id)) && eight.every((id) => zero.has(id)), eight.join());
+  check('арсенал боя: то же зерно — тот же набор из восьми без стартовых',
+    a.length === 8 && a.join() === b.join() && a.every((id) => zero.has(id)) && new Set(a).size === 8, a.join());
+  // С человеком — двенадцать: те же восемь и ещё четыре
+  const eight = battleLoadout(123456, WEAPONS, 12);
+  check('арсенал боя с человеком: двенадцать разных, в них те же восемь',
+    eight.length === 12 && new Set(eight).size === 12 && a.every((id) => eight.includes(id)) && eight.every((id) => zero.has(id)), eight.join());
+  // Правила 2 (дуэли COMPAT 5–8): пять и восемь — начало тех же наборов
+  const five = battleLoadout(123456, WEAPONS, 5);
+  check('арсенал правил 2 — начало набора правил 3: пять гостей среди восьми',
+    five.length === 5 && five.every((id) => a.includes(id)), five.join());
   const seen = new Set();
   for (let s = 1; s <= 200; s++) for (const id of battleLoadout(s, WEAPONS)) seen.add(id);
   const fresh = ['pepper', 'twister', 'bubble', 'plunger', 'swap', 'quake', 'statue', 'uppercut'];
@@ -454,7 +458,8 @@ check('срок из инлайн-запроса бота: 10м, 1ч, 3d — д�
     JSON.stringify(legacy) === JSON.stringify([['mine', 'boomerang', 'homing', 'bees', 'laser'], ['holy', 'mortar', 'boomerang', 'bees', 'laser'],
       ['banana', 'mortar', 'mine', 'airstrike', 'magnet']])
       && JSON.stringify(legacy3) === JSON.stringify([['mine', 'bees', 'laser'], ['holy', 'mortar', 'laser'], ['banana', 'airstrike', 'magnet']])
-      && LEGACY_WEAPON_COUNT === 25 && arsenalOf({}).pvp === 8 && arsenalOf({}).size === 5, JSON.stringify(legacy));
+      && LEGACY_WEAPON_COUNT === 25 && arsenalOf({}).pvp === 12 && arsenalOf({}).size === 8
+      && arsenalOf({ arsenal: 2 }).pvp === 8 && arsenalOf({ arsenal: 2 }).size === 5, JSON.stringify(legacy));
   // Ящики правил 1 — те же, что прежде (те же вызовы turnRng), правил 2 — бывают двойные и с новым оружием
   const { Crates } = await import('../src/scenes/game/crates.js');
   const { subRng } = await import('../src/core/rng.js');
@@ -472,7 +477,10 @@ check('срок из инлайн-запроса бота: 10м, 1ч, 3d — д�
   const { duelMatch } = await import('../src/net/duel.js');
   const d6 = duelMatch({ id: 1, seed: 5, rules: 6 }).rules, d7 = duelMatch({ id: 1, seed: 5, rules: 7 }).rules;
   check('дуэль правил 7 — арсенал 2 и ящики 0.45; начатая на правилах 6 — арсенал 1 и ящики 0.3',
-    arsenalOf(d7).v === 2 && d7.crateChance === 0.45 && arsenalOf(d6).v === 1 && d6.crateChance === 0.3,
+    arsenalOf(d7).v === 2 && d7.crateChance === 0.45 && arsenalOf(d6).v === 1 && d6.crateChance === 0.3
+      // правила 8 доигрываются с восемью гостями, с правил 9 — двенадцать
+      && arsenalOf(duelMatch({ id: 1, seed: 5, rules: 8 }).rules).pvp === 8
+      && arsenalOf(duelMatch({ id: 1, seed: 5, rules: 9 }).rules).pvp === 12,
     JSON.stringify({ d6: [d6.arsenal, d6.crateChance], d7: [d7.arsenal, d7.crateChance] }));
   check('арсенал боя: только в боях без своих правил оружия',
     loadoutApplies(towerMatch('rookie')) && loadoutApplies(dailyMatch('2026-11-20'))

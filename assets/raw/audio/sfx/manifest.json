@@ -1,0 +1,902 @@
+{
+ "explosion_big": {
+  "prompt": "Big punchy cartoon explosion with a deep boom and bits of debris falling afterwards. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 2.0,
+  "node_id": "nsRAFoaus2MPuNN7OO39",
+  "loop": false,
+  "generation_ids": [
+   "bpNXd2U0QUeCb6BrmnOT",
+   "pFbstjr9glr4PSoXciOt"
+  ],
+  "files": [
+   "explosion_big_1.mp3",
+   "explosion_big_2.mp3"
+  ],
+  "real_durations": [
+   2.037551,
+   2.037551
+  ]
+ },
+ "explosion_small": {
+  "prompt": "Small short pop explosion, like a firecracker. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 1.0,
+  "node_id": "O3l1IAwgZ4a67CDUse07",
+  "loop": false,
+  "generation_ids": [
+   "n6ab56fEINJefgk135EN",
+   "dzyed4JqPa0jUb6RaGZQ"
+  ],
+  "files": [
+   "explosion_small_1.mp3",
+   "explosion_small_2.mp3"
+  ],
+  "real_durations": [
+   1.044898,
+   1.044898
+  ]
+ },
+ "bazooka_launch": {
+  "prompt": "Rocket launcher firing: hollow \"thoomp\" and a short whoosh. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 1.0,
+  "node_id": "37oZaGx455hfAHxuoT2S",
+  "loop": false,
+  "generation_ids": [
+   "tpgsFZtRnGkJFuQfLHwg",
+   "SVd12mAab2rA8XIhdtgf"
+  ],
+  "files": [
+   "bazooka_launch_1.mp3",
+   "bazooka_launch_2.mp3"
+  ],
+  "real_durations": [
+   1.044898,
+   1.044898
+  ]
+ },
+ "grenade_bounce": {
+  "prompt": "A metal grenade bouncing once on hard ground, a single clink. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 0.6,
+  "node_id": "EpHjkpXdRfDWsZv0JDwG",
+  "loop": false,
+  "generation_ids": [
+   "WXu2k4c2pTr2YCYLDyPJ",
+   "YMZPas9qZZDn3UsQmn9q"
+  ],
+  "files": [
+   "grenade_bounce_1.mp3",
+   "grenade_bounce_2.mp3"
+  ],
+  "real_durations": [
+   0.626939,
+   0.626939
+  ]
+ },
+ "shotgun_blast": {
+  "prompt": "Short loud shotgun blast with a quick pump click. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 0.8,
+  "node_id": "XQhh2ajKhjGjnjkFQZja",
+  "loop": false,
+  "generation_ids": [
+   "1BGX2f8MUu49uLRHT8YO",
+   "vD5jaMw73OViKpgUhH4l"
+  ],
+  "files": [
+   "shotgun_blast_1.mp3",
+   "shotgun_blast_2.mp3"
+  ],
+  "real_durations": [
+   0.835918,
+   0.835918
+  ]
+ },
+ "airstrike_whistle": {
+  "prompt": "Falling bombs: a descending whistle getting closer. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 2.0,
+  "node_id": "moYbETOsxicBVnL6maZt",
+  "loop": false,
+  "generation_ids": [
+   "ghkrhk7aE8V4vVdJ0a9U",
+   "weT4N9IBmV8HHSpiUKF8"
+  ],
+  "files": [
+   "airstrike_whistle_1.mp3",
+   "airstrike_whistle_2.mp3"
+  ],
+  "real_durations": [
+   2.037551,
+   2.037551
+  ]
+ },
+ "mine_beep": {
+  "prompt": "Two quick high electronic warning beeps of a proximity mine. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 0.5,
+  "node_id": "crFR6zX8Q9eLx9xd1zvi",
+  "loop": false,
+  "generation_ids": [
+   "IIVz4Q1ro0I6232VUV5E",
+   "8RZkFPpWROoEYpMGhPpU"
+  ],
+  "files": [
+   "mine_beep_1.mp3",
+   "mine_beep_2.mp3"
+  ],
+  "real_durations": [
+   0.522449,
+   0.522449
+  ]
+ },
+ "dynamite_fuse": {
+  "prompt": "Hissing burning fuse of a stick of dynamite. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 2.0,
+  "node_id": "n4ZOz60iYU5bYCO6cCG9",
+  "loop": true,
+  "generation_ids": [
+   "WSSDl5JlvxDD4yPpVdUV",
+   "wJ7uwsqj3EVfZy7iI5th"
+  ],
+  "files": [
+   "dynamite_fuse_1.mp3",
+   "dynamite_fuse_2.mp3"
+  ],
+  "real_durations": [
+   2.037551,
+   2.037551
+  ]
+ },
+ "holy_choir": {
+  "prompt": "A short angelic choir singing one glorious \"hallelujah\" chord. Cartoon game sound effect, clean, dry, no music, no background noise.",
+  "duration": 2.0,
+  "node_id": "YsxAMup3m2U1162mO3eE",
+  "loop": false,
+  "generation_ids": [
+   "4Eu0juYj1OcvKVRW6fI7",
+   "vI3xbNWtjpC0PFWdV0HN"
+  ],
+  "files": [
+   "holy_choir_1.mp3",
+   "holy_choir_2.mp3"
+  ],
+  "real_durations": [
+   2.037551,
+   2.037551
+  ]
+ },
+ "punch_hit": {
+  "prompt": "Comic boxing punch: a fat smack. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 0.5,
+  "node_id": "5Qs1Y0i947zYwDX6DYLR",
+  "loop": false,
+  "generation_ids": [
+   "CXaEmEdJtoWkdg5jfOej",
+   "3zZwK0aYzveY6cwB2PIh"
+  ],
+  "files": [
+   "punch_hit_1.mp3",
+   "punch_hit_2.mp3"
+  ],
+  "real_durations": [
+   0.522449,
+   0.522449
+  ]
+ },
+ "bat_hit": {
+  "prompt": "Baseball bat swing whoosh followed by a loud wooden crack. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 0.8,
+  "node_id": "bBXPeem3gKGI0ZZCg6VJ",
+  "loop": false,
+  "generation_ids": [
+   "swyb6zhHFViC6awQP7G3",
+   "bCvS27XYS6TBX8VTLYgH"
+  ],
+  "files": [
+   "bat_hit_1.mp3",
+   "bat_hit_2.mp3"
+  ],
+  "real_durations": [
+   0.835918,
+   0.835918
+  ]
+ },
+ "teleport": {
+  "prompt": "Magical teleport: rising shimmer and a soft pop. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 1.0,
+  "node_id": "a5L6v8n39HEHo0GzFgzP",
+  "loop": false,
+  "generation_ids": [
+   "SuHfV6OL1VZ5rxAZejok",
+   "8WP4Q79RH5F3u085CDNV"
+  ],
+  "files": [
+   "teleport_1.mp3",
+   "teleport_2.mp3"
+  ],
+  "real_durations": [
+   1.044898,
+   1.044898
+  ]
+ },
+ "drill": {
+  "prompt": "Electric drill boring into earth and stone. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 1.5,
+  "node_id": "R8KWfU4qYqxYGzZn7xYd",
+  "loop": false,
+  "generation_ids": [
+   "GYL7q131BwLx9gx8Pbxp",
+   "495jwibtgOUqeRpNUBKX"
+  ],
+  "files": [
+   "drill_1.mp3",
+   "drill_2.mp3"
+  ],
+  "real_durations": [
+   1.515102,
+   1.515102
+  ]
+ },
+ "sheep_baa": {
+  "prompt": "A funny sheep bleating once. Cartoon game sound effect, clean, dry, no music, no background noise.",
+  "duration": 1.0,
+  "node_id": "KHTsqktEcQwLcVnFcaAf",
+  "loop": false,
+  "generation_ids": [
+   "d80tQTNHlcDOcRdck6y3",
+   "fhwtNom333q4829h2mF4"
+  ],
+  "files": [
+   "sheep_baa_1.mp3",
+   "sheep_baa_2.mp3"
+  ],
+  "real_durations": [
+   1.044898,
+   1.044898
+  ]
+ },
+ "bees_swarm": {
+  "prompt": "A swarm of angry bees buzzing past. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 2.0,
+  "node_id": "HScYf7xfoY9yVfEu07V2",
+  "loop": false,
+  "generation_ids": [
+   "VNvkt3IPvIFgz0YmHtC5",
+   "vNs77nZSSlsxN37ulDRD"
+  ],
+  "files": [
+   "bees_swarm_1.mp3",
+   "bees_swarm_2.mp3"
+  ],
+  "real_durations": [
+   2.037551,
+   2.037551
+  ]
+ },
+ "laser_beam": {
+  "prompt": "Sci-fi laser beam firing, bright sustained zap. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 1.0,
+  "node_id": "KnetNgO4pNOaTlAW70CZ",
+  "loop": false,
+  "generation_ids": [
+   "8PqXqHu9hFVKmBORMjR3",
+   "nVdpyud2caRRtFy6SyUA"
+  ],
+  "files": [
+   "laser_beam_1.mp3",
+   "laser_beam_2.mp3"
+  ],
+  "real_durations": [
+   1.044898,
+   1.044898
+  ]
+ },
+ "boomerang_whirl": {
+  "prompt": "A wooden boomerang spinning through the air, rhythmic whooshing. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 1.5,
+  "node_id": "lmK1gqSmvKP308qMBQ4W",
+  "loop": true,
+  "generation_ids": [
+   "W3oLlLUCRbD74WAzzmEy",
+   "Wxcpi96R5Jj5QUtYOxdZ"
+  ],
+  "files": [
+   "boomerang_whirl_1.mp3",
+   "boomerang_whirl_2.mp3"
+  ],
+  "real_durations": [
+   1.515102,
+   1.515102
+  ]
+ },
+ "magnet_zap": {
+  "prompt": "Electromagnet humming up and snapping metal to itself with a clank. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 1.0,
+  "node_id": "eSTAQJuJkDnWASnDtE17",
+  "loop": false,
+  "generation_ids": [
+   "KPi5Lm0u2d6vLFnXFNTM",
+   "K5DiCMt1LTE52xdo5eOP"
+  ],
+  "files": [
+   "magnet_zap_1.mp3",
+   "magnet_zap_2.mp3"
+  ],
+  "real_durations": [
+   1.044898,
+   1.044898
+  ]
+ },
+ "gas_hiss": {
+  "prompt": "Gas canister releasing a cloud with a long hiss. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 1.5,
+  "node_id": "VJhvYfq8pdgaLVokmEKn",
+  "loop": false,
+  "generation_ids": [
+   "Ew5DnHDEvhiIm0WBJfna",
+   "0ZrivuN4lgmBEHgMnkQT"
+  ],
+  "files": [
+   "gas_hiss_1.mp3",
+   "gas_hiss_2.mp3"
+  ],
+  "real_durations": [
+   1.515102,
+   1.515102
+  ]
+ },
+ "twister_wind": {
+  "prompt": "A small tornado spinning, swirling wind. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 2.5,
+  "node_id": "PrFsXZR42y7sfvMhyMQn",
+  "loop": true,
+  "generation_ids": [
+   "0x05Ygt7BdU6Z7kTx0JS",
+   "PHjG8iXSsMJAtNWi20SW"
+  ],
+  "files": [
+   "twister_wind_1.mp3",
+   "twister_wind_2.mp3"
+  ],
+  "real_durations": [
+   2.507755,
+   2.507755
+  ]
+ },
+ "ice_freeze": {
+  "prompt": "Something freezing solid: fast crackling ice forming. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 1.2,
+  "node_id": "0UEFkbCR4TJbO3yoBdXs",
+  "loop": false,
+  "generation_ids": [
+   "AUBKbmvixZDsCImBTJyK",
+   "z7HOIE5n7TxNyW8KE9xz"
+  ],
+  "files": [
+   "ice_freeze_1.mp3",
+   "ice_freeze_2.mp3"
+  ],
+  "real_durations": [
+   1.227755,
+   1.227755
+  ]
+ },
+ "ice_shatter": {
+  "prompt": "A block of ice shattering into shards. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 1.0,
+  "node_id": "sFa9CLLA9TI3sGZinFAT",
+  "loop": false,
+  "generation_ids": [
+   "qfP9F6zytY72U6bITFC8",
+   "l4VWX4bq8tlJhS9GEpBi"
+  ],
+  "files": [
+   "ice_shatter_1.mp3",
+   "ice_shatter_2.mp3"
+  ],
+  "real_durations": [
+   1.044898,
+   1.044898
+  ]
+ },
+ "dirt_thud": {
+  "prompt": "A big clump of wet earth landing with a soft heavy splat. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 0.7,
+  "node_id": "IXODFPS20FTQhKeKGSqK",
+  "loop": false,
+  "generation_ids": [
+   "3VRMSCp2775LMEl9JmGO",
+   "iyvve9GNRxeiG30WJ4gL"
+  ],
+  "files": [
+   "dirt_thud_1.mp3",
+   "dirt_thud_2.mp3"
+  ],
+  "real_durations": [
+   0.731429,
+   0.731429
+  ]
+ },
+ "vampire_bite": {
+  "prompt": "Comic vampire bite: a chomp followed by a short slurp. Cartoon game sound effect, clean, dry, no music, no background noise.",
+  "duration": 1.0,
+  "node_id": "5Za0GNYxYu8wDgSj9xK5",
+  "loop": false,
+  "generation_ids": [
+   "WPaPhyPVPHKCzMgoFEmX",
+   "2P4X8V6bDFZkRbgSO6fQ"
+  ],
+  "files": [
+   "vampire_bite_1.mp3",
+   "vampire_bite_2.mp3"
+  ],
+  "real_durations": [
+   1.044898,
+   1.044898
+  ]
+ },
+ "voodoo_curse": {
+  "prompt": "Eerie voodoo curse sting: bone rattle and a low ghostly whisper swell. Cartoon game sound effect, clean, dry, no music, no background noise.",
+  "duration": 1.5,
+  "node_id": "vHKt63mWstCDtIcpkXga",
+  "loop": false,
+  "generation_ids": [
+   "PGy2CS3VgrkEM7FbFeZe",
+   "9SA3rrUXAAuJPk46v6Ee"
+  ],
+  "files": [
+   "voodoo_curse_1.mp3",
+   "voodoo_curse_2.mp3"
+  ],
+  "real_durations": [
+   1.515102,
+   1.515102
+  ]
+ },
+ "tesla_chain": {
+  "prompt": "Electric arc jumping between three targets: three quick crackling zaps. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 1.2,
+  "node_id": "J4PyojH3vTEKqUzVJz2Q",
+  "loop": false,
+  "generation_ids": [
+   "eBRZzNnyQXhxFuYsngeN",
+   "R91gPvvPRjziJhzU9qaQ"
+  ],
+  "files": [
+   "tesla_chain_1.mp3",
+   "tesla_chain_2.mp3"
+  ],
+  "real_durations": [
+   1.227755,
+   1.227755
+  ]
+ },
+ "snow_impact": {
+  "prompt": "A big snowball hitting and bursting with a soft poof. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 0.8,
+  "node_id": "DgZxVfFk8ZypaMXLUyq1",
+  "loop": false,
+  "generation_ids": [
+   "YibWRMIDQacQlXUstLWb",
+   "isPL59R4Cm919OMPymev"
+  ],
+  "files": [
+   "snow_impact_1.mp3",
+   "snow_impact_2.mp3"
+  ],
+  "real_durations": [
+   0.835918,
+   0.835918
+  ]
+ },
+ "ghost_whoosh": {
+  "prompt": "A playful cartoon ghost flying past with a spooky \"woooo\". Cartoon game sound effect, clean, dry, no music, no background noise.",
+  "duration": 1.5,
+  "node_id": "5xosugk3bfWE8ZGGAD5k",
+  "loop": false,
+  "generation_ids": [
+   "CiylucFmaFKxYU5W0IQV",
+   "rTm3DMhksprRBe3GkNSM"
+  ],
+  "files": [
+   "ghost_whoosh_1.mp3",
+   "ghost_whoosh_2.mp3"
+  ],
+  "real_durations": [
+   1.515102,
+   1.515102
+  ]
+ },
+ "beacon_beep": {
+  "prompt": "Radio beacon: three steady electronic beeps. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 1.0,
+  "node_id": "20zInHuLQ5mFKR8zBW4l",
+  "loop": false,
+  "generation_ids": [
+   "RZUTQWHLGD1xLfFCnJvZ",
+   "KjkeARhmI9RGcTiFYHQt"
+  ],
+  "files": [
+   "beacon_beep_1.mp3",
+   "beacon_beep_2.mp3"
+  ],
+  "real_durations": [
+   1.044898,
+   1.044898
+  ]
+ },
+ "sky_strike": {
+  "prompt": "A missile diving from the sky with a screaming whistle and a hard explosion. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 2.0,
+  "node_id": "J1kBLC48sIz9dbHwgtum",
+  "loop": false,
+  "generation_ids": [
+   "Wn5QL1A6jdykzW5TTnJS",
+   "nacMF7z3Zo0i1RT6RhGX"
+  ],
+  "files": [
+   "sky_strike_1.mp3",
+   "sky_strike_2.mp3"
+  ],
+  "real_durations": [
+   2.037551,
+   2.037551
+  ]
+ },
+ "thunder_strike": {
+  "prompt": "A close lightning strike: sharp crack and rolling thunder. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 2.0,
+  "node_id": "MjWCXKB3tiIWCQqN1nPb",
+  "loop": false,
+  "generation_ids": [
+   "ipnA5d3m2AGWRceuulrq",
+   "uyWT4qmamQPOAAMiPQpi"
+  ],
+  "files": [
+   "thunder_strike_1.mp3",
+   "thunder_strike_2.mp3"
+  ],
+  "real_durations": [
+   2.037551,
+   2.037551
+  ]
+ },
+ "meteor_impact": {
+  "prompt": "A flaming meteor roaring down and smashing into the ground. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 2.0,
+  "node_id": "Q8EuB6cJJVsquD3NnVpF",
+  "loop": false,
+  "generation_ids": [
+   "zzCfkJcNdgEziRHnoAGJ",
+   "lPtK6CcNA79ARoqk0Gnd"
+  ],
+  "files": [
+   "meteor_impact_1.mp3",
+   "meteor_impact_2.mp3"
+  ],
+  "real_durations": [
+   2.037551,
+   2.037551
+  ]
+ },
+ "wind_gust": {
+  "prompt": "One strong gust of wind sweeping past. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 2.0,
+  "node_id": "l1wsSDpJRxQLJaKBlDSf",
+  "loop": false,
+  "generation_ids": [
+   "qf4U59OT446s3Rt808zk",
+   "73h8HlohxzzfEV7o9L1e"
+  ],
+  "files": [
+   "wind_gust_1.mp3",
+   "wind_gust_2.mp3"
+  ],
+  "real_durations": [
+   2.037551,
+   2.037551
+  ]
+ },
+ "ground_crumble": {
+  "prompt": "Brittle rock and earth crumbling and falling apart. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 1.2,
+  "node_id": "8RbeaYslPs9Snt3B8yky",
+  "loop": false,
+  "generation_ids": [
+   "yKK0YtW3bwzoNvq8kgJ8",
+   "5kQCHJN4qtMULbLoLDdr"
+  ],
+  "files": [
+   "ground_crumble_1.mp3",
+   "ground_crumble_2.mp3"
+  ],
+  "real_durations": [
+   1.227755,
+   1.227755
+  ]
+ },
+ "gravity_shift": {
+  "prompt": "Gravity turning off: a low wobbling \"whoom\" that bends upward. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 1.5,
+  "node_id": "0g7TDC030IZ3ppv5UU2a",
+  "loop": false,
+  "generation_ids": [
+   "4skG3kvOXjuEdPdFHqp7",
+   "537seJA3alZiOlM1nM05"
+  ],
+  "files": [
+   "gravity_shift_1.mp3",
+   "gravity_shift_2.mp3"
+  ],
+  "real_durations": [
+   1.515102,
+   1.515102
+  ]
+ },
+ "spring_heal": {
+  "prompt": "Gentle healing: bubbling water and a soft sparkling chime. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 1.2,
+  "node_id": "ktKI7BYcJs9IAghEwzRo",
+  "loop": false,
+  "generation_ids": [
+   "hlrDKCQhbHQ2viURZMSQ",
+   "LT4qoxdxmeeoNVGPj4vo"
+  ],
+  "files": [
+   "spring_heal_1.mp3",
+   "spring_heal_2.mp3"
+  ],
+  "real_durations": [
+   1.227755,
+   1.227755
+  ]
+ },
+ "island_creak": {
+  "prompt": "A big floating island sliding: low rumble with wooden creaks. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 1.5,
+  "node_id": "WqWbtGP8M0JiNAVNTNkb",
+  "loop": false,
+  "generation_ids": [
+   "McqZTOn8cU0FeDihCTgP",
+   "0lU7FdREPD3bExMBUHrc"
+  ],
+  "files": [
+   "island_creak_1.mp3",
+   "island_creak_2.mp3"
+  ],
+  "real_durations": [
+   1.515102,
+   1.515102
+  ]
+ },
+ "water_splash": {
+  "prompt": "Something heavy falling into water: big splash and bubbles. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 1.0,
+  "node_id": "pj544RPIX4jcLkNVv784",
+  "loop": false,
+  "generation_ids": [
+   "TtmhENHmzCL7vqE6HpXH",
+   "W09OplnOwhXPjPxRnziA"
+  ],
+  "files": [
+   "water_splash_1.mp3",
+   "water_splash_2.mp3"
+  ],
+  "real_durations": [
+   1.044898,
+   1.044898
+  ]
+ },
+ "crate_land": {
+  "prompt": "A wooden crate landing on the ground with a solid thud. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 0.6,
+  "node_id": "LwQa2ZyREl2FfajQXv93",
+  "loop": false,
+  "generation_ids": [
+   "RxrsMS9vpR533t9jBRHi",
+   "qyMi0wuJ0PGl5Le0sCaS"
+  ],
+  "files": [
+   "crate_land_1.mp3",
+   "crate_land_2.mp3"
+  ],
+  "real_durations": [
+   0.626939,
+   0.626939
+  ]
+ },
+ "crate_pickup": {
+  "prompt": "Bright cheerful pickup chime, two rising notes. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 0.6,
+  "node_id": "S6UZ4elB2PpcQpyLN9Tb",
+  "loop": false,
+  "generation_ids": [
+   "twLcll7T93zUWtpIswzE",
+   "1M8vThZWIDxODHEFyRDI"
+  ],
+  "files": [
+   "crate_pickup_1.mp3",
+   "crate_pickup_2.mp3"
+  ],
+  "real_durations": [
+   0.626939,
+   0.626939
+  ]
+ },
+ "coin": {
+  "prompt": "A single bright coin ding. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 0.5,
+  "node_id": "",
+  "loop": false,
+  "generation_ids": [
+   "aBMxv1gWqotEddNosWDd",
+   "6Uq0e5bcapmHFBhByROX"
+  ],
+  "files": [
+   "coin_1.mp3",
+   "coin_2.mp3"
+  ],
+  "real_durations": [
+   0.522449,
+   0.522449
+  ]
+ },
+ "chest_open": {
+  "prompt": "A wooden treasure chest creaking open with a magical sparkle. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 1.5,
+  "node_id": "",
+  "loop": false,
+  "generation_ids": [
+   "lWLWrCT2nGjykcbIhELe",
+   "iiHpupEngyCiIpAh1gV4"
+  ],
+  "files": [
+   "chest_open_1.mp3",
+   "chest_open_2.mp3"
+  ],
+  "real_durations": [
+   1.515102,
+   1.515102
+  ]
+ },
+ "ui_click": {
+  "prompt": "A soft satisfying button click. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 0.5,
+  "node_id": "",
+  "loop": false,
+  "generation_ids": [
+   "OmFVpf0qIbelVMtxKShx",
+   "cO1I55foPrUp1L7arXpv"
+  ],
+  "files": [
+   "ui_click_1.mp3",
+   "ui_click_2.mp3"
+  ],
+  "real_durations": [
+   0.522449,
+   0.522449
+  ]
+ },
+ "turn_start": {
+  "prompt": "One short friendly bell ding signalling \"your turn\". Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 0.6,
+  "node_id": "",
+  "loop": false,
+  "generation_ids": [
+   "zAlqqrFxLsQ7P6jjyjAp",
+   "S8GZuwOCvzSxtysuZtIP"
+  ],
+  "files": [
+   "turn_start_1.mp3",
+   "turn_start_2.mp3"
+  ],
+  "real_durations": [
+   0.626939,
+   0.626939
+  ]
+ },
+ "timer_tick": {
+  "prompt": "A single woodblock clock tick. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 0.5,
+  "node_id": "",
+  "loop": false,
+  "generation_ids": [
+   "CO4ost8lKtNyVPNZE0Fr",
+   "BIjhN7qUF6SgXpWOft13"
+  ],
+  "files": [
+   "timer_tick_1.mp3",
+   "timer_tick_2.mp3"
+  ],
+  "real_durations": [
+   0.522449,
+   0.522449
+  ]
+ },
+ "level_up": {
+  "prompt": "Rising sparkling arpeggio for a level up. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 1.5,
+  "node_id": "",
+  "loop": false,
+  "generation_ids": [
+   "N9CX2rKig5LcAPcTANXm",
+   "5zB9awMjYR5A07lFjwlS"
+  ],
+  "files": [
+   "level_up_1.mp3",
+   "level_up_2.mp3"
+  ],
+  "real_durations": [
+   1.515102,
+   1.515102
+  ]
+ },
+ "jump_boing": {
+  "prompt": "A short springy cartoon \"boing\" jump. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 0.5,
+  "node_id": "",
+  "loop": false,
+  "generation_ids": [
+   "eROte75V3dYk2oz6kxhO",
+   "pU3PfEFZ29eK1B9wo1DF"
+  ],
+  "files": [
+   "jump_boing_1.mp3",
+   "jump_boing_2.mp3"
+  ],
+  "real_durations": [
+   0.522449,
+   0.522449
+  ]
+ },
+ "fall_thud": {
+  "prompt": "A soft body landing on the ground with a dull thud. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 0.5,
+  "node_id": "",
+  "loop": false,
+  "generation_ids": [
+   "pwONBxTSWGQxesPUbTXg",
+   "bwpSbWKJJEVmPFZrjfDU"
+  ],
+  "files": [
+   "fall_thud_1.mp3",
+   "fall_thud_2.mp3"
+  ],
+  "real_durations": [
+   0.522449,
+   0.522449
+  ]
+ },
+ "fire_crackle": {
+  "prompt": "A small fire crackling steadily. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 3.0,
+  "node_id": "",
+  "loop": true,
+  "generation_ids": [
+   "REKMCiTFaUEFaCtyPecB",
+   "obGOr0TwHMUAJOdOEPzt"
+  ],
+  "files": [
+   "fire_crackle_1.mp3",
+   "fire_crackle_2.mp3"
+  ],
+  "real_durations": [
+   3.030204,
+   3.030204
+  ]
+ },
+ "achievement": {
+  "prompt": "Short triumphant achievement jingle with a sparkle. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 1.5,
+  "node_id": "",
+  "loop": false,
+  "generation_ids": [
+   "QOLn1uBcVZvz7SZfFrkc",
+   "9RiCfyVFwaIaWJHXsxp5"
+  ],
+  "files": [
+   "achievement_1.mp3",
+   "achievement_2.mp3"
+  ],
+  "real_durations": [
+   1.515102,
+   1.515102
+  ]
+ }
+}

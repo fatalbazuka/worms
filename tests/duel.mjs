@@ -278,8 +278,8 @@ const arsenal = await pages[1].evaluate(() => {
   const s = window.__WORMS__.scene.getScene('Game');
   return { ids: s.loadout, ammo: s.loadoutIdx.map((i) => s.turn.ammo[0][i] === s.turn.ammo[1][i] && s.turn.ammo[0][i] > 0) };
 });
-check('дуэль: арсенал боя — восемь оружий сверх базовых, у обеих сторон поровну',
-  arsenal.ids.length === 8 && arsenal.ammo.every(Boolean), JSON.stringify(arsenal));
+check('дуэль: арсенал боя — двенадцать оружий сверх базовых, у обеих сторон поровну',
+  arsenal.ids.length === 12 && arsenal.ammo.every(Boolean), JSON.stringify(arsenal));
 // Правила 6: карта «Островки», старт на нижней земле по разные стороны,
 // в первый ход троса нет, запас шагов 440
 const map = await pages[1].evaluate(() => {

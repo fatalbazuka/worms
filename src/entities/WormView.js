@@ -177,7 +177,8 @@ export const WormView = {
 
   /** Части вида, которые гаснут, когда боец уходит под воду или гибнет. */
   _fadeParts() {
-    return [this.view, this.label, this.bar, this.barBg, this.barGhost, this.eye, this.ring, this.guardIcon, this.held].filter(Boolean);
+    return [this.view, this.label, this.bar, this.barBg, this.barGhost, this.eye, this.ring, this.guardIcon, this.held,
+      ...this._statusParts()].filter(Boolean);
   },
 
   /**
@@ -256,6 +257,9 @@ export const WormView = {
       this.view.destroy();
       this.label.destroy();
       this.guardIcon?.destroy();
+      for (const o of this._statusParts()) o.destroy();
+      this.iceView = null;
+      this.statusIcons = {};
       this.bar.destroy();
       this.barBg.destroy();
       this.barGhost?.destroy();
@@ -287,7 +291,14 @@ export const WormView = {
       return;
     }
     const s = this.scene;
+    if (!this.bubbleView && has(s, 'fx_bubble')) {
+      // Рисованный радужный пузырь (лист weapons4_hands, клетка 16)
+      this.bubbleView = s.rig.world(s.add.image(0, 0, 'fx_bubble').setScale(fitScale(s, 'fx_bubble', 58))
+        .setAlpha(0.78).setDepth(DEPTH.WORM + 1));
+      this.bubbleBase = this.bubbleView.scaleX;
+    }
     if (!this.bubbleView) {
+      this.bubbleBase = 1;
       const g = s.add.graphics();
       g.fillStyle(0x9fe3ff, 0.18).fillCircle(0, 0, 26);
       g.lineStyle(3, 0xe8fbff, 0.9).strokeCircle(0, 0, 26);
@@ -297,7 +308,54 @@ export const WormView = {
       this.bubbleView = s.rig.world(g.setDepth(DEPTH.WORM + 1));
     }
     const k = 1 + Math.sin(s.time.now / 140) * 0.05;
-    this.bubbleView.setPosition(rx, ry - CFG.WORM_H / 2).setScale(k, 2 - k);
+    const b = this.bubbleBase ?? 1;
+    this.bubbleView.setPosition(rx, ry - CFG.WORM_H / 2).setScale(b * k, b * (2 - k));
+  },
+
+  /**
+   * Состояния бойца рисованными значками справа от числа здоровья (только
+   * вид, по уже известному состоянию): замёрз (frozen/iced — ещё и глыба
+   * льда fx_iceblock вокруг), в ядовитом газе, в огне, под меткой «Маяка».
+   * Значка нет (картинка не загрузилась) — состояние видно, как раньше
+   * (голубой оттенок, облако, пламя, прицел на земле).
+   */
+  _syncStatus(rx, ry, ly) {
+    const s = this.scene;
+    const on = this.alive && !this.down;
+    const iced = on && Boolean(this.frozen || this.iced);
+    if (iced && !this.iceView && has(s, 'fx_iceblock')) {
+      this.iceView = s.rig.world(s.add.image(0, 0, 'fx_iceblock').setScale(fitScale(s, 'fx_iceblock', CFG.WORM_H * 1.9))
+        .setAlpha(0.8).setDepth(DEPTH.WORM + 1));
+    }
+    if (this.iceView) {
+      this.iceView.setVisible(iced);
+      if (iced) this.iceView.setPosition(rx, ry - CFG.WORM_H / 2 + 1).setAlpha(0.8);
+    }
+    const want = [];
+    if (on) {
+      if (iced) want.push('st_frozen');
+      if (s.gas?.some((g) => g.alive && g.contains(this))) want.push('st_poison');
+      if (s.fire?.some((f) => f.alive && f.contains(this))) want.push('st_burn');
+      if (s.marks?.some((m) => m.alive && Math.abs(m.x - this.x) < 34 && Math.abs(m.y - this.y) < 30)) want.push('st_marked');
+    }
+    this.statusIcons ??= {};
+    let i = 0;
+    for (const key of ['st_frozen', 'st_poison', 'st_burn', 'st_marked']) {
+      const show = want.includes(key);
+      let ic = this.statusIcons[key];
+      if (show && !ic && has(s, key)) {
+        ic = this.statusIcons[key] = s.rig.world(s.add.image(0, 0, key).setScale(fitScale(s, key, 20))
+          .setDepth(this.label.depth));
+      }
+      if (!ic) continue;
+      ic.setVisible(show);
+      if (show) ic.setPosition(rx + this.label.width / 2 + 13 + 21 * i++, ly + 1);
+    }
+  },
+
+  /** Значки состояний и лёд — для гибели и ухода под воду. */
+  _statusParts() {
+    return [this.iceView, ...Object.values(this.statusIcons ?? {})].filter(Boolean);
   },
 
   /** Надгробие на месте гибели — если под ним осталась земля. */
@@ -407,18 +465,22 @@ export const WormView = {
     const by = ceil ? ry + 17 : ry - CFG.WORM_H - 7 - lift;
     this.label.setPosition(rx + shake, ly);
     this.label.setText(`${Math.round(this.shownHealth)}`);
-    // Окопался — щит у числа здоровья, до своего следующего хода
+    // Окопался — щит у числа здоровья, до своего следующего хода:
+    // рисованный значок st_shield, эмодзи 🛡 или текст
     if (this.guard && !this.guardIcon) {
       const s = this.scene;
-      this.guardIcon = s.rig.world(s.textures.exists('emoji_shield')
-        ? s.add.image(0, 0, 'emoji_shield').setScale(22 / 128)
-        : s.add.text(0, 0, '🛡', { fontSize: '18px' }).setOrigin(0.5));
+      this.guardIcon = s.rig.world(has(s, 'st_shield')
+        ? s.add.image(0, 0, 'st_shield').setScale(fitScale(s, 'st_shield', 22))
+        : s.textures.exists('emoji_shield')
+          ? s.add.image(0, 0, 'emoji_shield').setScale(22 / 128)
+          : s.add.text(0, 0, '🛡', { fontSize: '18px' }).setOrigin(0.5));
       this.guardIcon.setDepth(this.label.depth);
     }
     if (this.guardIcon) {
       this.guardIcon.setVisible(Boolean(this.guard) && this.alive);
       this.guardIcon.setPosition(rx - this.label.width / 2 - 14, ly + 1);
     }
+    this._syncStatus(rx, ry, ly);
     this.barBg.setPosition(rx, by);
     this.bar.setPosition(rx - HP_BAR_W / 2, by);
     this.bar.width = HP_BAR_W * (this.health / CFG.MAX_HEALTH);
