@@ -1,5 +1,6 @@
 /**
- * «Режимы» и всё, что из них открывается: бой с ботом на башне, секретная
+ * «Режимы» и всё, что из них открывается («Кампания» — своя часть,
+ * menu/story.js): бой с ботом на башне, секретная
  * «Вечеринка», «Башня дня», карта кампании «Подъём», «Испытания» и их
  * вводные перед боем.
  *
@@ -25,6 +26,7 @@ import { UI, font } from '../../ui/theme.js';
 import { TEAM_COLORS, TEAM_NAMES } from '../../config.js';
 import { towerMatch, challengeMatch, ascentMatch, dailyMatch, partyMatch, rangeMatch } from '../../core/match.js';
 import { CHALLENGES, challengeOpen, totalStars, STAR_COINS } from '../../campaign/challenges.js';
+import { STORY } from '../../campaign/story.js';
 import { ASCENT, CHAPTERS, ascentOpen, bossName, chapterOf } from '../../campaign/ascent.js';
 import { AFFIXES, DEFAULT_AFFIXES } from '../../entities/Affixes.js';
 import { ascentDone, ascentStars, claimChapterBoxes } from '../../platform/ascent.js';
@@ -65,6 +67,7 @@ export class ModesPart {
     const modes = [
       ['tower', 'Бой с ботом', 'выбери силу · или вдвоём', () => this.showTower()],
       ['online', 'Бой по сети', 'живой соперник · на рейтинг', () => this.showOnline()],
+      ['story', 'Кампания', this._storyModeHint(), () => this.showStory()],
       ['ascent', 'Кампания «Подъём»', `пройдено ${done} из ${ASCENT.length}`, () => this.showAscent()],
       ['daily', 'Башня дня', 'одна башня на всех', () => this.showDailyTower()],
       ['puzzles', 'Задачи дня', 'три позиции · один выстрел', () => this.showPuzzles()],
@@ -82,13 +85,21 @@ export class ModesPart {
     modes.forEach(([key, title, hint, go], i) => {
       const x = cols === 1 ? cx : cx + ((i % 2) ? 1 : -1) * (w / 2 + 12);
       const y = y0 + Math.floor(i / cols) * step;
-      const look = { tower: ['green', 'ui_ic_quick'], online: ['blue', 'ui_ic_duel'], ascent: ['wood', 'ui_ic_modes'],
+      const look = { story: ['red', this._storyEmblem()], tower: ['green', 'ui_ic_quick'], online: ['blue', 'ui_ic_duel'], ascent: ['wood', 'ui_ic_modes'],
         daily: ['wood', 'ui_ic_tours'], puzzles: ['orange', 'ui_ic_tasks'], challenges: ['wood', 'ui_ic_tasks'], range: ['green', 'ui_ic_modes'], party: ['purple', 'ui_ic_friend'] }[key];
       this._button(key, x, y, title, hint, go,
         { w, h, titleSize: 30, hintSize: 26, variant: look[0], icon: look[1] });
     });
     // Открыты с главного («Ещё режимы») — внизу вкладки, возврат — «Играть»
     this._tabs('battle');
+    // Невысокий экран — список крутится, а не уходит под вкладки
+    this._scrollable(y0 + Math.ceil(modes.length / cols - 1) * step + h / 2 + 12);
+  }
+
+  /** Подпись «Кампании» в списке режимов: следующий бой или звёзды. */
+  _storyModeHint() {
+    const { done, total, max, next } = this._storySummary();
+    return next ? `${done.size} из ${STORY.length} · дальше: ${next.title}` : `★ ${total} из ${max}`;
   }
 
   /**
