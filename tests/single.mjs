@@ -222,19 +222,19 @@ await menuTap('story-cm-2');
 const lockedCard = await page.evaluate(() => Boolean(window.__WORMS__.scene.getScene('Menu').buttons['story-go']));
 await page.evaluate(() => {
   const m = window.__WORMS__.scene.getScene('Menu');
-  m.start = (match) => { m.storyStarted = match; };
+  m.start = (match) => { m.storyPicked = match; };
 });
 await menuTap('story-cm-1');
 await menuTap('story-go');
-const storyStart = await page.evaluate(() => {
+const storyPick = await page.evaluate(() => {
   const m = window.__WORMS__.scene.getScene('Menu');
-  const got = m.storyStarted;
+  const got = m.storyPicked;
   delete m.start;
-  delete m.storyStarted;
+  delete m.storyPicked;
   return got ? { mode: got.mode, id: got.storyId } : null;
 });
 check('запертый бой кампании не открывается, открытый — «В бой» даёт бой mode story',
-  !lockedCard && storyStart?.mode === 'story' && storyStart?.id === 'cm-1', `${lockedCard} · ${JSON.stringify(storyStart)}`);
+  !lockedCard && storyPick?.mode === 'story' && storyPick?.id === 'cm-1', `${lockedCard} · ${JSON.stringify(storyPick)}`);
 
 // --- кампания: миссия «Пристрелка» (из списка убрана, экран остался) ---
 await openSection('showCampaign');
