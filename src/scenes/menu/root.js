@@ -6,13 +6,15 @@
  *     лига», монеты), крупный боец, над вкладками три переключателя режима
  *     «Дуэль · Бот · Лобби» (выбор запоминается) и огромная жёлтая
  *     «ИГРАТЬ» с красным числом дуэлей, где твой ход; оборвалась партия —
- *     плашка «Вернуться в бой». Под шапкой — строка плиток «Задания ·
+ *     плашка «Вернуться в бой». Под шапкой — карточка «Кампании» (в
+ *     ландшафте — в шапке справа от имени), строка плиток «Задания ·
  *     Задачи дня · Башня дня», плашка «Путь новичка» (пока не пройден) и
  *     ссылка «Все режимы ›» (= «Ещё режимы»). Уровня, звука и музыки,
  *     сезона, ленты и «На экран Домой» тут нет (звук и музыка — в профиле);
  *   расширенный — шапка игрока (боец, имя, лига, уровень, монеты, звук и
  *     музыка), под ней столбец крупных цветных карточек — тап сразу ведёт
- *     в режим: «Твой ход» (если есть), «Дуэль», «Бой с ботом», «Лобби 3–4»,
+ *     в режим: «Твой ход» (если есть), «Кампания» (широкой карточкой,
+ *     menu/story.js), «Дуэль», «Бой с ботом», «Лобби 3–4»,
  *     «Подъём», плитки «Задания» · «Башня дня», «Задачи дня» · «Турниры» и
  *     «Ещё режимы» во всю ширину.
  *     Над карточками — плашки, когда они есть: сезон, «Путь новичка»,
@@ -33,8 +35,8 @@
  *     снова; разовые действия сюда не класть.
  *   - Ключи кнопок — контракт с тестами. Простой: play («ИГРАТЬ»),
  *     mode-duel, mode-bot, mode-lobby, rating, hero (крупный боец), resume,
- *     simple-tasks, simple-puzzles, simple-daily, path, all-modes.
- *     Расширенный: duel (карточка «Дуэль»), play
+ *     simple-story, simple-tasks, simple-puzzles, simple-daily, path, all-modes.
+ *     Расширенный: story-card, duel (карточка «Дуэль»), play
  *     («Бой с ботом», у новичка — «ИГРАТЬ»), company, ascent-card, tasks,
  *     daily-card, puzzles-card, tournaments, modes («Ещё режимы»), home, resume,
  *     duel-turn, hero (боец в шапке), box, path, level, coins-shop, sound,
@@ -199,8 +201,22 @@ export class RootPart {
         () => { forgetSession(pending.room); this.showRoot(); }, { w: 64, h: 64 });
       areaBottom = y - h / 2 - 12;
     }
+    // «Кампания» — в портрете карточкой под шапкой, в ландшафте — в шапке
+    // справа от имени (по высоте там места нет: столбец уже полный)
+    let y = top + 10;
+    if (portrait) {
+      const h = 104;
+      this._storyBanner('simple-story', cx, y + h / 2, w, h);
+      y += h + 12;
+    } else {
+      const coins = this.buttons['coins-shop'];
+      const left = PAD + 100 + 16 + 440 + 24;   // за пределом имени (_rootHeader)
+      const right = coins.x - coins.w / 2 - 20;
+      const bw = Math.min(640, right - left);
+      this._storyBanner('simple-story', right - bw / 2, this.topY(0) + 62, bw, 100);
+    }
     // Ежедневное — строкой плиток под шапкой, «Путь новичка» и «Все режимы ›»
-    const dailyBottom = this._simpleDaily(top + 10, w);
+    const dailyBottom = this._simpleDaily(y, w);
     this._rootHero(dailyBottom, areaBottom, 3.6);
   }
 
@@ -522,6 +538,10 @@ export class RootPart {
       });
       y += h + gap;
     }
+    // «Кампания» — широкой карточкой над режимами
+    const sh = portrait ? 128 : 100;
+    this._storyBanner('story-card', cx, y + sh / 2, portrait ? w : Math.min(w, 900), sh);
+    y += sh + gap;
     const cards = [
       ['duel', 'green', 'ui_ic_duel', 'Дуэль', 'друг или соперник по силе', () => { this.duelsFrom = 'tab'; this.showDuels(); }],
       ['play', 'blue', 'ui_ic_quick', 'Бой с ботом', 'быстро, без рейтинга', quick],
