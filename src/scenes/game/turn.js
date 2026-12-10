@@ -288,6 +288,8 @@ export const Turn = {
       if (v === 'lose') return this.myTeamIndex === 0 ? 1 : 0;
       return null;
     }
+    // «История» (game/story.js): союзы, босс, «продержаться»
+    if (this.match.mode === 'story') return this.storyVictory(atTurnEnd);
     // Бой с Великаном: повалил — победа, выбили своих — поражение
     if (this.match.boss) {
       const mine = this.myTeamIndex;

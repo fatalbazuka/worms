@@ -164,6 +164,8 @@ export const World = {
     // Детали в теле земли — по месту (terrainDetails.js); на обычных картах нет
     if (this.variant) { this.terrain.look = this.variant.id; this.terrain.decorSeed = this.seed; }
     this.terrain.generate(this.shape, shapeRng(this.seed));
+    // «История»: стены и ямы миссии поверх карты от зерна (game/story.js)
+    if (this.match.earth?.length) this._shapeEarth(this.match.earth);
 
     // По одной Phaser-текстуре на чанк: после взрыва в GPU уходит
     // только задетый кусок, а не вся карта целиком.

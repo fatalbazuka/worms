@@ -16,6 +16,7 @@
 export const SAVE_KEYS = new Set([
   'worms.skins.v1', 'worms.daily.v1', 'worms.challenges.v1', 'worms.ascent.v1', 'worms.cosmetics.v1',
   'worms.level.v1', 'worms.ach.v1', 'worms.dailytower.v1', 'worms.ascentstars.v1', 'worms.puzzles.v1',
+  'worms.story.v1', 'worms.storystars.v1',
 ]);
 const MAX_VALUE = 32 * 1024;
 

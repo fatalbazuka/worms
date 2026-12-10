@@ -2,6 +2,7 @@ import { MISSION_BY_ID } from '../campaign/missions.js';
 import { CHALLENGE_BY_ID } from '../campaign/challenges.js';
 import { ASCENT_BY_ID, chapterOf } from '../campaign/ascent.js';
 import { PUZZLES } from '../campaign/puzzleSet.js';
+import { STORY_BY_ID } from '../campaign/story.js';
 import { isTowerRoom } from '../net/rooms.js';
 
 /**
@@ -14,14 +15,14 @@ import { isTowerRoom } from '../net/rooms.js';
  * ЭКСПОРТЫ — фабрики описаний: HOTSEAT, quickMatch, towerMatch, islandsMatch, partyMatch,
  * partyOnlineMatch (живая «Лобби», net/party.js),
  * rookieMatch, tutorialMatch, campaignMatch, dailySeed/dailyMatch,
- * ascentMatch, challengeMatch, puzzleMatch, onlineMatch, fallbackMatch; QUICK_OPTIONS.
+ * ascentMatch, challengeMatch, puzzleMatch, storyMatch, onlineMatch, fallbackMatch; QUICK_OPTIONS.
  * Зовут: MenuScene, BootScene (onlineMatch), GameScene (fallbackMatch,
  * перезапуск), net/duel.js (duelMatch строится из towerMatch), tools/sim,
  * tools/passability.mjs, tests (match, terrain, single).
  *
  * СХЕМА ОПИСАНИЯ (что читают GameScene, net/*, loadout, аналитика):
  *   mode      — 'quick' | 'campaign' | 'ascent' | 'daily' | 'challenge' |
- *               'puzzle' | 'online' | 'duel'; строки ходят в server/analytics.mjs
+ *               'puzzle' | 'story' | 'online' | 'duel'; строки ходят в server/analytics.mjs
  *               (MODES), core/loadout.js loadoutApplies и GameScene;
  *   teams     — [{ worms, control: 'human' | 'bot', level? (id BOT_LEVELS) }];
  *   rules     — { turnTime, hook (тросов за ход), walk (запас шагов),
@@ -35,7 +36,10 @@ import { isTowerRoom } from '../net/rooms.js';
  *   seed, shape ('tower', 'island'…), variant (вид башни), biome;
  *   monsters  — { slime, cactus } (только башня); boss (true | id босса |
  *               false), bossHp; affixes (null — по виду башни, [] — нет);
- *   missionId / challengeId / ascentId / day / duelId — откуда бой;
+ *               «История»: bossAt, totems (entities/storyBosses.js);
+ *   missionId / challengeId / ascentId / storyId / day / duelId — откуда бой;
+ *   earth     — правка земли «Истории» [{rect|oval:[x,y,w,h], cut?}]
+ *               (game/story.js); rules.allies — союзы команд [[0, 1]];
  *   puzzle    — «Задача дня» (puzzleMatch): { id, slot, day, practice,
  *               demo, fails }; placement — [{team, x, y, hp}] вместо
  *               расстановки от зерна (spawn.js); rules.sling (рогатка без
@@ -381,3 +385,31 @@ export function puzzleMatchOf(p, opts = {}) {
   };
 }
 
+/**
+ * Миссия «Истории» (campaign/story.js): карта по зерну миссии, стороны,
+ * правила, расстановка и правка земли, монстры и босс. Аффиксов башни нет,
+ * если миссия их не задала (на «Островках» их бы иначе выбрал вид места).
+ * Итог, союзы и звёзды — scenes/game/story.js. Только офлайн.
+ */
+export function storyMatch(id) {
+  const m = STORY_BY_ID[id];
+  if (!m) return towerMatch('rookie');
+  return {
+    mode: 'story',
+    storyId: m.id,
+    seed: m.seed,
+    shape: m.shape ?? 'islands',
+    ...(m.layout ? { layout: m.layout } : {}),
+    ...(m.variant ? { variant: m.variant } : {}),
+    teams: m.teams.map((t) => ({ ...t })),
+    rules: { ...m.rules, ...(m.rules.allies ? { allies: m.rules.allies.map((g) => [...g]) } : {}) },
+    ...(m.placement ? { placement: m.placement.map((p) => ({ ...p })) } : {}),
+    ...(m.earth ? { earth: m.earth.map((e) => ({ ...e })) } : {}),
+    monsters: { ...(m.monsters ?? {}) },
+    boss: m.boss === true ? true : (m.boss || false),
+    bossHp: m.bossHp ?? null,
+    ...(m.bossAt ? { bossAt: { ...m.bossAt } } : {}),
+    ...(m.totems ? { totems: m.totems.map((p) => ({ ...p })) } : {}),
+    affixes: m.affixes ?? [],
+  };
+}

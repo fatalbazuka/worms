@@ -1,6 +1,6 @@
 /**
  * Конец боя: onGameOver (запись результата: рейтинг Эло, кампания,
- * «Подъём», испытания, дуэль, турнир; награды и экран итога), кнопки
+ * «Подъём», «История» (game/story.js), испытания, дуэль, турнир; награды и экран итога), кнопки
  * итога («Дальше», «Заново», «Позвать», «В меню») и выход в меню (toMenu).
  *
  * «Лобби» (net/party.js): победитель — последняя живая команда, по
@@ -26,6 +26,7 @@ import { turnTimeLabel } from '../../net/duelTime.js';
 import { isCasualRoom, isTournamentRoom } from '../../net/rooms.js';
 import { createDuel, loggedIn, track, trackStep } from '../../net/server.js';
 import { claimChapterBoxes, markAscentDone } from '../../platform/ascent.js';
+import { claimStoryChapterBoxes, markStory } from '../../platform/storyProgress.js';
 import { grantCoins } from '../../platform/daily.js';
 import { isDesktop } from '../../platform/device.js';
 import { leagueOf, nextLeague, toNextLeague } from '../../platform/league.js';
@@ -107,6 +108,21 @@ export const Result = {
       if (chapters.length) { grantBoxes(chapters.length); box += chapters.length; }
       // и свой скин главы — сразу надет (platform/skins.js)
       chapterSkin = grantChapterSkins().map((id) => SKIN_BY_ID[id]?.name).filter(Boolean).join(', ');
+    }
+    // «История» (game/story.js): пройдено, звёзды (монеты за новые), коробка за главу
+    let story = null;
+    if (this.match.mode === 'story') {
+      story = this._storyScore(winner >= 0 && winner === mine);
+      const res = markStory(this.match.storyId, story.stars);
+      story.coins = res.coins;
+      story.gained = res.gained;
+      if (res.first) {
+        firstCoins = this.storyDef?.boss ? FIRST_CLEAR_COINS.boss : FIRST_CLEAR_COINS.mission;
+        firstClear = this.storyDef?.boss ? 2 : 1;
+      }
+      grantCoins(res.coins);
+      const chapters = winner === mine ? claimStoryChapterBoxes() : [];
+      if (chapters.length) { grantBoxes(chapters.length); box += chapters.length; }
     }
     grantCoins(firstCoins);
     // Партия доиграна: запись сессии больше не нужна
@@ -204,7 +220,9 @@ export const Result = {
 
     // Испытание: звёзды и монеты за новые звёзды — строкой над заголовком
     const newStars = this.match.mode === 'challenge' ? this._challengeResult(winner >= 0 && winner === mine)
-      : this.match.mode === 'ascent' ? this._ascentResult(winner >= 0 && winner === mine) : 0;
+      : this.match.mode === 'ascent' ? this._ascentResult(winner >= 0 && winner === mine)
+        : story ? story.gained : 0;
+    if (story) this._storyStars(story.stars, story.coins);
     // Башня дня: итог — в таблицу дня, за первую победу дня монеты
     if (this.match.mode === 'daily') this._dailyResult(winner >= 0 && winner === mine);
 
@@ -214,7 +232,7 @@ export const Result = {
     if (reward) track('battle', {
       mode: this.match.fallback ? 'fallback' : duel ? 'duel' : this.net?.isParty || this.match.partySeats ? 'party'
         : this.net?.connected ? 'online'
-          : ['campaign', 'challenge', 'ascent', 'daily'].includes(this.match.mode) ? this.match.mode : solo ? 'quick' : 'hotseat',
+          : ['campaign', 'challenge', 'ascent', 'daily', 'story'].includes(this.match.mode) ? this.match.mode : solo ? 'quick' : 'hotseat',
       won: winner >= 0 && winner === mine, turns: this.turn.turnNumber,
     });
 
@@ -400,6 +418,7 @@ export const Result = {
       const m = ASCENT[i + 1];
       if (m) return { label: 'Дальше', match: ascentMatch(m.id) };
     }
+    if (this.match.mode === 'story') return this._storyNext();
     return null;
   },
 
@@ -529,6 +548,7 @@ export const Result = {
     // Из испытания — обратно к списку испытаний
     else if (this.match.mode === 'challenge' && !this.match.tutorial) this.registry.set('returnTo', 'challenges');
     else if (this.match.mode === 'ascent') this.registry.set('returnTo', 'ascent');
+    else if (this.match.mode === 'story') this.registry.set('returnTo', 'story');
     else if (this.match.mode === 'daily') this.registry.set('returnTo', 'daily');
     else if (this.match.mode === 'puzzle') this.registry.set('returnTo', 'puzzles');
     if (new URLSearchParams(location.search).has('room')) {

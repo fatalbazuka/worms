@@ -29,7 +29,8 @@ export const Rewards = {
   /** Строка итога «Победа: 1 добил ты · 1 утонул» — под заголовком. */
   _koResult(winner, y) {
     if (!this._vsOpponent || winner < 0) return;
-    const text = koSummary(this.kos, { won: winner === this.myTeamIndex, myTeam: this.myTeamIndex, boss: Boolean(this.match.boss) });
+    const text = koSummary(this.kos, { won: winner === this.myTeamIndex, myTeam: this.myTeamIndex, boss: this.match.mode === 'story' && this.match.boss
+      ? (this.monsters.find((m) => m.def.boss)?.name ?? true) : Boolean(this.match.boss) });
     if (!text) return;
     const t = this.rig.ui(this.add.text(CFG.VIEW_W / 2, y, text, font(19, 800, '#e8f0ff'))
       .setOrigin(0.5).setScrollFactor(0).setDepth(DEPTH.HUD + 11).setStroke('#10131a', 5)

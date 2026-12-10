@@ -90,6 +90,8 @@ export const Spawn = {
     for (const p of list) {
       const n = idx[p.team] = (idx[p.team] ?? -1) + 1;
       const worm = new Worm(this, p.x, p.y, p.team, n);
+      // «История»: y — откуда опустить на землю под собой (game/story.js)
+      if (this.match.mode === 'story') this._storyLand(worm);
       worm.snapToGround();
       worm.fallStartY = worm.y;
       // Здоровье — с порога, без «тающего» числа (WormView досчитывает вниз)
@@ -184,7 +186,8 @@ export const Spawn = {
 
   /**
    * Монстры из описания партии (кампания «Подъём»): match.monsters —
-   * сколько каких, match.boss — Великан на вершине. Места — от зерна,
+   * сколько каких, match.boss — Великан на вершине (или у match.bossAt —
+   * «История»). Места — от зерна,
    * подальше от бойцов и друг от друга. ДЕТЕРМИНИЗМ: свой поток
    * subRng(seed, 0xb055) — this.rng не трогает.
    */
@@ -202,7 +205,13 @@ export const Spawn = {
       // Великан — на самом верхнем месте, где хватает простора над головой
       const roomy = spots.filter((p) => !this.terrain.solidInRect(p.x - 46, p.y - 104, p.x + 46, p.y - 6)
         && free(p, 260));
-      const top = (roomy.length ? roomy : spots).reduce((a, b) => (b.y < a.y ? b : a));
+      // match.bossAt («История», campaign/story.js) — место ближе всего к
+      // точке миссии; без него — как было (ГПСЧ не тратится ни там, ни там)
+      const at = this.match.bossAt;
+      const near = (p) => Math.hypot(p.x - at.x, p.y - at.y);
+      const top = (roomy.length ? roomy : spots).reduce(at
+        ? (a, b) => (near(b) < near(a) ? b : a)
+        : (a, b) => (b.y < a.y ? b : a));
       // boss: true — тролль; иначе имя босса главы (yeti, golem, slimeking)
       this.addMonster(isBoss(this.match.boss) ? this.match.boss : 'boss', top.x, top.y, this.match.bossHp ?? null);
       taken.push({ x: top.x, y: top.y, r: 160 });

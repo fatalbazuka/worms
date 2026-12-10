@@ -50,11 +50,12 @@ const one = (n, single, many) => `${n} ${n === 1 ? single : many}`;
  * Одна строка итога: за что победа или поражение.
  *   «Победа: 1 добил ты · 1 утонул», «Поражение: оба твоих бойца утонули».
  * @param {{team:number, kind:string, byTeam:number|null}[]} kos — все выбывшие за бой
- * @param {{won:boolean, myTeam:number, boss?:boolean}} o
+ * @param {{won:boolean, myTeam:number, boss?:boolean|string}} o
  * @returns {string} пусто — сказать нечего (ничья, никто не выбыл)
  */
 export function koSummary(kos, { won, myTeam, boss = false }) {
-  if (won && boss) return 'Победа: Великан повален';
+  // boss — true (Великан) или имя босса «Истории»
+  if (won && boss) return typeof boss === 'string' ? `Победа: ${boss} повержен` : 'Победа: Великан повален';
   // Победа — разбираем выбывших соперников, поражение — своих
   const list = kos.filter((k) => (won ? k.team !== myTeam : k.team === myTeam));
   if (!list.length) return '';

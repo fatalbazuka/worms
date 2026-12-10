@@ -91,7 +91,7 @@ export function sourceLabel(source) {
   if (source.startsWith('src_')) return `метка ${source.slice(4)}`;
   return names[source] ?? source;
 }
-const MODES = new Set(['quick', 'campaign', 'ascent', 'daily', 'challenge', 'online', 'duel', 'fallback', 'hotseat', 'party']);
+const MODES = new Set(['quick', 'campaign', 'ascent', 'daily', 'challenge', 'online', 'duel', 'fallback', 'hotseat', 'party', 'story']);
 
 /** Шаги воронки и их подписи в отчёте — по порядку, как их проходит новичок. */
 export const STEPS = {
