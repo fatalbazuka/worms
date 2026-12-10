@@ -1,8 +1,7 @@
-import { DEPTH } from '../../config.js';
-
 /**
  * «Гроза» (из «Подъёма», entities/Affixes.js — туча, метка и молния
- * _bolt): каждые EVERY ходов над самым высоким бойцом собирается туча 🌩️,
+ * _bolt): каждые EVERY ходов над самым высоким бойцом собирается туча
+ * (рисованная anim_cloud или 🌩️),
  * на его месте — метка; через круг туда бьёт молния и выбивает кусок
  * земли. В «Подъёме» гроза била в вершину башни, здесь — в того, кто
  * забрался выше всех: сидеть на макушке весь бой нельзя.
@@ -26,8 +25,7 @@ export const storm = {
   drawPlan(ba, p) {
     const s = ba.scene;
     const cy = Math.max(150, p.y - 130);
-    const cloud = ba.emoji('storm', p.x, cy, 100, DEPTH.FX)
-      ?? s.rig.world(s.add.ellipse(p.x, cy, 120, 50, 0x3a4050, 0.9).setDepth(DEPTH.FX));
+    const cloud = ba.look._cloud(p.x, cy, 100);
     s.tweens.add({ targets: cloud, x: p.x + 10, yoyo: true, repeat: -1, duration: 900, ease: 'Sine.easeInOut' });
     return [cloud, ...ba._defaultMark(p)];
   },

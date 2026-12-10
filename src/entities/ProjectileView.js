@@ -18,7 +18,7 @@
  */
 import { DEPTH } from '../config.js';
 import { item } from '../core/cosmetics.js';
-import { has, rotFrame, meta, fitScale } from '../core/assets.js';
+import { has, rotFrame, meta, fitScale, frameFit } from '../core/assets.js';
 import { font } from '../ui/theme.js';
 
 export const ProjectileView = {
@@ -29,14 +29,18 @@ export const ProjectileView = {
     this.sprited = Boolean(key) && has(s, key);
     // Своя картинка снаряда: одна на все повороты. Ракеты и мины смотрят
     // носом по курсу, остальное кувыркается в полёте
-    const own = this.weapon.shotKey ?? `shot_${this.weapon.id}`;
-    if (has(s, own)) {
+    // Рисованная shot_<id> — первой (COMPAT 8 заменила ею временные эмодзи
+    // shotKey), нет её — shotKey. Лист с анимацией того же имени (метеорит) играет её
+    const own = [`shot_${this.weapon.id}`, this.weapon.shotKey].find((k) => k && has(s, k));
+    if (own) {
       this.own = true;
       this.sprited = false;
       this.pointed = Boolean(p.pointed);
       this.tilt = p.tilt ?? 0;
       const size = Math.max(14, (meta(key)?.frameWidth ?? p.radius * 4) * 1.35);
-      this.view = s.add.image(this.x, this.y, own).setScale(fitScale(s, own, size));
+      this.view = s.anims.exists(own)
+        ? s.add.sprite(this.x, this.y, own).play(own).setScale(frameFit(s, own, size))
+        : s.add.image(this.x, this.y, own).setScale(fitScale(s, own, size));
       this.baseScale = this.view.scaleX;
       if (this.pointed) this.view.setRotation(Math.atan2(this.vy, this.vx) + this.tilt);
     } else if (this.sprited) {
@@ -49,6 +53,11 @@ export const ProjectileView = {
       this.view.setStrokeStyle(2, 0x1a1a24, 0.6);
     }
     s.rig.world(this.view.setDepth(DEPTH.PROJECTILE));
+    // Призрак тянет за собой рисованный дымный шлейф (fx_ghosttrail)
+    if (this.weapon.id === 'ghost' && has(s, 'fx_ghosttrail')) {
+      this.wisp = s.rig.world(s.add.image(this.x, this.y, 'fx_ghosttrail').setOrigin(0.92, 0.5)
+        .setScale(fitScale(s, 'fx_ghosttrail', 70)).setAlpha(0.55).setDepth(DEPTH.PROJECTILE - 1));
+    }
 
     if (p.trail || p.cruise > 0 || p.field) {
       this.trail = s.rig.world(s.add.graphics().setDepth(DEPTH.PROJECTILE - 1));
@@ -212,6 +221,10 @@ export const ProjectileView = {
   _syncView() {
     const wp = this.weapon.projectile;
     this.view.setPosition(this.x, this.y);
+    if (this.wisp && (this.vx || this.vy)) {
+      this.wisp.setPosition(this.x, this.y).setRotation(Math.atan2(this.vy, this.vx));
+      this.wisp.setAlpha(0.45 + Math.sin(this.age * 9) * 0.1);
+    }
     if (wp.boomerang) this.view.rotation += 0.45;
     if (wp.twister) {
       // Вихрь стоит на земле, а не по центру: воронка вверх, колышется
@@ -280,5 +293,6 @@ export const ProjectileView = {
     this.view.destroy();
     if (this.trail) this.trail.destroy();
     this.fuseText?.destroy();
+    this.wisp?.destroy();
   },
 };

@@ -25,7 +25,7 @@
  *   висящие плашки, как и новые, встают на BANNER_Y.
  */
 import { CFG, DEPTH } from '../config.js';
-import { has } from '../core/assets.js';
+import { has, animSprite, fitScale } from '../core/assets.js';
 import { sfx } from '../audio/Sfx.js';
 import { font } from './theme.js';
 
@@ -50,6 +50,18 @@ const BLAST_STYLE = {
   goo: { flash: 0xd8ffb0, ring: 0x7ed650, sparks: [0x7ed650, 0x4fae2a] },
   toxic: { flash: 0xd8ffb0, ring: 0x8fdc4a, sparks: [0x8fdc4a, 0xc8ff7a] },
   honey: { flash: 0xffe8a0, ring: 0xffc23a, sparks: [0xffd23f, 0xffa020] },
+};
+
+/**
+ * Рисованные эффекты к flare(kind) (tools/build_compat8.py): ключ картинки,
+ * размер, сдвиг и параметры art(). Нет картинки — только кольца и частицы.
+ */
+const FLARE_ART = {
+  ice: { key: 'fx_iceburst', size: 84 },
+  leech: { key: 'fx_leech', size: 70, rise: 24 },
+  earth: { key: 'fx_earth', size: 90, origin: [0.5, 0.8], dy: 20 },
+  strike: { key: 'fx_skybeam', size: 170, origin: [0.5, 0.92], hold: 200, fade: 320, from: 0.8 },
+  snow: { key: 'fx_snowburst', size: 100, hold: 200 },
 };
 
 export class Fx {
@@ -311,10 +323,15 @@ export class Fx {
    *   uppercut — огненный столб из кулака; plunger — чпок присоски;
    *   swap — фиолетовые кольца рокировки; bubble — поймал в пузырь;
    *   pop — пузырь лопнул; quake — топот трясучки; tornado — вихрь
-   *   рассеялся; burn — ожог перчика.
+   *   рассеялся; burn — ожог перчика. COMPAT 8: ice, zap, leech, voodoo,
+   *   beacon, strike (удар по метке), earth, ghost, snow (снежный ком) —
+   *   у части ещё рисованная картинка поверх (FLARE_ART).
    */
   flare(x, y, kind, k = 1) {
     const s = this.scene;
+    // Рисованный эффект COMPAT 8 (fx_*) поверх колец — если загрузился
+    const art = FLARE_ART[kind];
+    if (art) this.art(art.key, x + (art.dx ?? 0), y + (art.dy ?? 0), art.size * (0.7 + 0.3 * k), art);
     const ring = (r0, r1, color, dur, w = 3) => {
       const c = s.rig.world(s.add.circle(x, y, r0).setStrokeStyle(w, color, 0.95).setDepth(DEPTH.FX));
       s.tweens.add({ targets: c, radius: r1, alpha: 0, duration: dur, ease: 'Cubic.easeOut', onComplete: () => c.destroy() });
@@ -375,6 +392,7 @@ export class Fx {
         break;
       case 'leech':    // Пиявка: здоровье течёт к стрелку
         sfx.play('blub');
+        this.healGlow(x, y);
         ring(30, 6, 0xff3a5a, 380, 3);
         this.burst(x, y, { count: 8, colors: [0xff3a5a, 0xb0102a], speed: [40, 120], angle: [240, 300],
           gravity: -80, life: [300, 600], scale: [0.7, 0.2] });
@@ -387,6 +405,13 @@ export class Fx {
       case 'beacon':   // Маяк: метка поставлена / удар пошёл
         sfx.play('whistle');
         ring(6, 46, 0xff4a3a, 520, 3);
+        break;
+      case 'strike':   // Удар по метке: луч с неба в метку (картинка fx_skybeam)
+        ring(10, 50, 0xff7a3a, 420, 3);
+        break;
+      case 'snow':     // Снежный ком: снег разлетается (картинка fx_snowburst)
+        this.burst(x, y, { count: Math.round(6 + 8 * k), colors: [0xffffff, 0xeaf6ff, 0xcfe8ff], speed: [80, 240],
+          angle: [0, 360], gravity: 400, life: [300, 650], scale: [0.9, 0.2] });
         break;
       case 'earth':    // Ком земли: насыпь
         sfx.play('thunk');
@@ -401,6 +426,32 @@ export class Fx {
       default:
         break;
     }
+  }
+
+  /**
+   * Рисованный эффект key в мире: появляется с отскоком из from доли
+   * размера и тает (или — у листа с анимацией — проигрывается один раз).
+   * size — по большей стороне, px; origin — [ox, oy]; hold — мс до таяния.
+   * Нет картинки — ничего (кольца и частицы flare остаются).
+   */
+  art(key, x, y, size, { origin = [0.5, 0.5], from = 0.45, hold = 260, fade = 380, rise = 0 } = {}) {
+    const s = this.scene;
+    if (!has(s, key)) return null;
+    if (s.anims.exists(key)) {
+      const a = animSprite(s, key, x, y, { size, once: true });
+      return s.rig.world(a.setOrigin(...origin).setDepth(DEPTH.FX + 1));
+    }
+    const o = s.rig.world(s.add.image(x, y, key).setOrigin(...origin).setDepth(DEPTH.FX + 1));
+    const full = fitScale(s, key, size);
+    o.setScale(full * from);
+    s.tweens.add({ targets: o, scale: full, duration: 180, ease: 'Back.easeOut' });
+    s.tweens.add({ targets: o, alpha: 0, y: y - rise, delay: hold, duration: fade, onComplete: () => o.destroy() });
+    return o;
+  }
+
+  /** Лечение: бирюзовые плюсы поднимаются вокруг бойца (anim_heal). Только вид. */
+  healGlow(x, y) {
+    this.art('anim_heal', x, y - 6, 70);
   }
 
   splash(x, y = CFG.WATER_Y) {

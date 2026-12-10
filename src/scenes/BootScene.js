@@ -59,7 +59,7 @@ export default class BootScene extends Phaser.Scene {
       this.load.svg(key, assetUrl(`assets/emoji/${key.slice(6)}.svg`), { width: 128, height: 128 });
     } else if (SHEETS[key] && meta(key)) {
       const m = meta(key);
-      this.load.spritesheet(key, assetUrl(`assets/${key}.png`), { frameWidth: m.frameWidth, frameHeight: m.frameHeight });
+      this.load.spritesheet(key, assetUrl(`assets/${SHEETS[key].file ?? key}.png`), { frameWidth: m.frameWidth, frameHeight: m.frameHeight });
     }
   }
 

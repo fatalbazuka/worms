@@ -1,5 +1,6 @@
 import { CFG, DEPTH } from '../../config.js';
 import { font } from '../../ui/theme.js';
+import { animSprite } from '../../core/assets.js';
 
 /**
  * «Источник»: две точки на карте — слева и справа от середины, на ярусе
@@ -51,7 +52,10 @@ export const source = {
     const before = w.health;
     w.heal(HEAL);
     const got = w.health - before;
-    if (!s.fastForward) s.fx.callout(w.x, w.y - 60, `+${got}`, '#8dff9a', 34);
+    if (!s.fastForward) {
+      s.fx.callout(w.x, w.y - 60, `+${got}`, '#8dff9a', 34);
+      s.fx.healGlow?.(w.x, w.centerY);
+    }
     return true;
   },
 
@@ -67,7 +71,10 @@ export const source = {
       g.lineStyle(2, 0x8dff9a, 0.7).strokeEllipse(p.x, p.y - 4, RADIUS * 2, 30);
       ba.views.push(g);
       s.tweens.add({ targets: g, alpha: 0.55, yoyo: true, repeat: -1, duration: 900 });
-      const e = ba.emoji('herb', p.x, p.y - 22, 38, DEPTH.WORM - 1);
+      // Рисованный источник с бьющей струйкой (anim_spring), нет его — 🌿
+      const a = animSprite(s, 'anim_spring', p.x, p.y + 2, { size: 52 });
+      const e = a ? s.rig.world(a.setOrigin(0.5, 1).setDepth(DEPTH.WORM - 1))
+        : ba.emoji('herb', p.x, p.y - 22, 38, DEPTH.WORM - 1);
       if (e) ba.views.push(e);
       const t = s.rig.world(s.add.text(p.x, p.y + 16, `+${HEAL}`, font(18, 800, '#8dff9a')).setOrigin(0.5)
         .setStroke('#10200f', 5).setDepth(DEPTH.WORM - 1));

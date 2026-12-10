@@ -1,5 +1,6 @@
 import { DEPTH } from '../../config.js';
 import { font } from '../../ui/theme.js';
+import { has, fitScale } from '../../core/assets.js';
 
 /**
  * «Сила высоты»: взрыв по бойцу, стоящему заметно ниже стрелка (на LIFT px
@@ -29,16 +30,27 @@ export const height = {
     const on = me?.alive && s.canPlayerAct?.() && !s.turn.retreating;
     const list = on ? s.worms.filter((w) => w.alive && w.team !== me.team && w.y - me.y >= LIFT) : [];
     ba.data.tags ??= [];
+    // Рисованная стрелка вниз (fx_bonus_down) и «+25%»; нет её — «⬇+25%» текстом
+    const art = has(s, 'fx_bonus_down');
     while (ba.data.tags.length < list.length) {
-      const t = s.rig.world(s.add.text(0, 0, '⬇+25%', font(18, 800, '#ffe27a')).setOrigin(0.5).setStroke('#1a1408', 5)
+      const t = s.rig.world(s.add.text(0, 0, art ? '+25%' : '⬇+25%', font(18, 800, '#ffe27a')).setOrigin(0.5).setStroke('#1a1408', 5)
         .setDepth(DEPTH.FX + 2));
-      ba.data.tags.push(t);
+      const a = art ? s.rig.world(s.add.image(0, 0, 'fx_bonus_down').setScale(fitScale(s, 'fx_bonus_down', 24))
+        .setDepth(DEPTH.FX + 2)) : null;
+      ba.data.tags.push({ t, a });
       ba.views.push(t);
+      if (a) ba.views.push(a);
     }
-    ba.data.tags.forEach((t, i) => {
+    const bob = Math.sin((s.time?.now ?? 0) / 180) * 2;
+    ba.data.tags.forEach(({ t, a }, i) => {
       const w = list[i];
       t.setVisible(Boolean(w));
-      if (w) t.setPosition(w.x, w.y - 74);
+      a?.setVisible(Boolean(w));
+      if (!w) return;
+      if (a) {
+        t.setPosition(w.x + 10, w.y - 74);
+        a.setPosition(w.x - t.width / 2 - 2, w.y - 74 + bob);
+      } else t.setPosition(w.x, w.y - 74);
     });
   },
 };

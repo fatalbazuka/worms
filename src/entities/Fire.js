@@ -1,5 +1,5 @@
 import { CFG, DEPTH } from '../config.js';
-import { has } from '../core/assets.js';
+import { has, animSprite } from '../core/assets.js';
 
 /**
  * Горящее пятно на земле — от перчика (weapons/special.js FireWeapon).
@@ -19,7 +19,7 @@ import { has } from '../core/assets.js';
  * applyState и показ записи (net/trackPlay.js) — пересоздают.
  *
  * ДЕТЕРМИНИЗМ: ожог — по месту бойца и номеру хода, без случайности;
- * огоньки колышутся по часам — только вид.
+ * огоньки колышутся по часам, кадры анимации — от Math.random — только вид.
  */
 export class FirePatch {
   constructor(scene, x, y, cfg, owner = null) {
@@ -35,15 +35,18 @@ export class FirePatch {
     this.t = 0;
     this.ph = (x * 0.37) % 6.28;
 
-    // Два языка пламени: эмодзи 🔥 или оранжевые капли
+    // Два языка пламени: рисованная анимация костра (anim_fire, кадры с
+    // разного места — не в такт), эмодзи 🔥 или оранжевые капли
     const fire = has(scene, 'emoji_fire');
     this.flames = [];
     for (let i = 0; i < 2; i++) {
       const ox = (i ? 0.45 : -0.35) * this.r;
       const size = this.r * (i ? 1.7 : 2.1);
-      const v = fire
-        ? scene.add.image(x + ox, y + 2, 'emoji_fire').setOrigin(0.5, 1).setScale(size / 128)
-        : scene.add.triangle(x + ox, y + 2, 0, size, size / 2, 0, size, size, 0xff7a2a).setOrigin(0.5, 1);
+      const anim = animSprite(scene, 'anim_fire', x + ox, y + 3, { size: size * 1.15 });
+      const v = anim ? anim.setOrigin(0.5, 1)
+        : fire
+          ? scene.add.image(x + ox, y + 2, 'emoji_fire').setOrigin(0.5, 1).setScale(size / 128)
+          : scene.add.triangle(x + ox, y + 2, 0, size, size / 2, 0, size, size, 0xff7a2a).setOrigin(0.5, 1);
       v.setDepth(DEPTH.WORM - 1).setAlpha(0);
       scene.rig.world(v);
       scene.tweens.add({ targets: v, alpha: 0.95, duration: 220 });

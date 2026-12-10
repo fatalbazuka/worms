@@ -1,5 +1,5 @@
 import { CFG, DEPTH } from '../config.js';
-import { has } from '../core/assets.js';
+import { has, fitScale } from '../core/assets.js';
 import { BATTLE_AFFIXES, AFFIX_SALT } from '../core/battleAffix.js';
 import { subRng } from '../core/rng.js';
 import { font, UI } from '../ui/theme.js';
@@ -209,8 +209,8 @@ export class BattleAffix {
     const bw = Math.min(W - 24, 440);
     const y = Math.round(H * (H > W ? 0.3 : 0.34));
     const g = add(s.add.graphics(), 5);
-    const icon = has(s, `emoji_${this.def.icon}`)
-      ? add(s.add.image(W / 2 - bw / 2 + 46, y, `emoji_${this.def.icon}`).setScale(52 / 128)) : null;
+    const ik = this._iconKey();
+    const icon = ik ? add(s.add.image(W / 2 - bw / 2 + 46, y, ik).setScale(fitScale(s, ik, ik.startsWith('affix_') ? 60 : 52))) : null;
     const tx = W / 2 - bw / 2 + (icon ? 84 : 22);
     const tw = W / 2 + bw / 2 - 18 - tx;
     add(s.add.text(tx, y - 40, 'Аффикс боя', font(16, 800, '#ffe27a')).setOrigin(0, 0));
@@ -224,6 +224,13 @@ export class BattleAffix {
     const parts = this.card.slice();
     s.tweens.add({ targets: parts, alpha: 1, duration: 200 });
     s.tweens.add({ targets: parts, alpha: 0, delay: hold, duration: 400, onComplete: () => parts.forEach((o) => o.destroy()) });
+  }
+
+  /** Ключ значка: рисованный affix_<id>, иначе эмодзи def.icon; null — нет ни того ни другого. */
+  _iconKey() {
+    const s = this.scene;
+    if (has(s, `affix_${this.id}`)) return `affix_${this.id}`;
+    return has(s, `emoji_${this.def.icon}`) ? `emoji_${this.def.icon}` : null;
   }
 
   /** Значок аффикса в углу под верхней панелью: тап — карточка снова. */
@@ -240,9 +247,14 @@ export class BattleAffix {
     const y = Math.round((hud?.stripBottom ?? TOP_H + 4) + 62 + r);
     const add = (o, d = 1) => { s.rig.ui(o.setScrollFactor(0).setDepth(DEPTH.HUD + d)); this.badge.push(o); return o; };
     const g = add(s.add.graphics());
-    g.fillStyle(0x10131a, 0.82).fillCircle(x, y, r);
-    g.lineStyle(3, 0xffd23f, 0.9).strokeCircle(x, y, r);
-    if (has(s, `emoji_${this.def.icon}`)) add(s.add.image(x, y, `emoji_${this.def.icon}`).setScale(28 / 128), 2);
+    const ik = this._iconKey();
+    // Рисованный значок — сам круглый медальон: под ним только тень, без рамки
+    if (ik?.startsWith('affix_')) g.fillStyle(0x10131a, 0.5).fillCircle(x, y + 2, r + 1);
+    else {
+      g.fillStyle(0x10131a, 0.82).fillCircle(x, y, r);
+      g.lineStyle(3, 0xffd23f, 0.9).strokeCircle(x, y, r);
+    }
+    if (ik) add(s.add.image(x, y, ik).setScale(fitScale(s, ik, ik.startsWith('affix_') ? r * 2 + 4 : 28)), 2);
     else add(s.add.text(x, y, '!', font(22, 800, '#ffd166')).setOrigin(0.5), 2);
     const zone = add(s.add.zone(x - r, y - r, r * 2, r * 2).setOrigin(0, 0).setInteractive(), 3);
     zone.on('pointerdown', () => this.showCard(2600));

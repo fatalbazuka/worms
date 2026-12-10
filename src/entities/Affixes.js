@@ -1,5 +1,5 @@
 import { CFG, DEPTH, canvasSize } from '../config.js';
-import { has } from '../core/assets.js';
+import { has, animSprite } from '../core/assets.js';
 import { subRng } from '../core/rng.js';
 import { Projectile } from './Projectile.js';
 import { Weapon } from '../weapons/Weapon.js';
@@ -126,9 +126,14 @@ export class Affixes {
     return s.rig.ui(s.add.image(x, y, key).setScale(size / 128).setScrollFactor(0).setDepth(DEPTH.HUD - 4));
   }
 
-  /** Метка «сюда упадёт»: ⚠️ пульсирует (или круг, если эмодзи нет). */
+  /**
+   * Метка «сюда упадёт»: рисованная мишень с треугольником лежит на земле и
+   * мигает кольцом (anim_warn); нет её — ⚠️ пульсирует (или круг).
+   */
   _mark(x, y, color = 0xff4a2a) {
     const s = this.scene;
+    const w = animSprite(s, 'anim_warn', x, y + 6, { size: 64 });
+    if (w) return s.rig.world(w.setOrigin(0.5, 0.85).setDepth(DEPTH.FX));
     const m = this._emoji('warning', x, y - 18, 34)
       ?? s.rig.world(s.add.circle(x, y - 3, 16, color, 0.35).setStrokeStyle(3, 0xffd166, 0.9).setDepth(DEPTH.FX));
     s.tweens.add({ targets: m, scale: m.scale * 0.7, alpha: 0.75, yoyo: true, repeat: -1, duration: 260 });
@@ -348,6 +353,18 @@ export class Affixes {
 
   // ------------------------------------------------------------ гроза
 
+  /**
+   * Грозовая туча над (x, y): рисованная анимация (anim_cloud — копит искры
+   * и вспыхивает), иначе эмодзи 🌩️, иначе серый овал.
+   */
+  _cloud(x, y, size) {
+    const s = this.scene;
+    const a = animSprite(s, 'anim_cloud', x, y, { size: size * 1.15 });
+    if (a) return s.rig.world(a.setDepth(DEPTH.FX));
+    return this._emoji('storm', x, y, size, DEPTH.FX)
+      ?? s.rig.world(s.add.ellipse(x, y, 120, 50, 0x3a4050, 0.9).setDepth(DEPTH.FX));
+  }
+
   /** Самая высокая точка башни: x и верх тверди. */
   _peak() {
     const t = this.scene.terrain;
@@ -367,8 +384,7 @@ export class Affixes {
     // Туча 🌩️ над вершиной покачивается и мигает; на вершине — ⚠️
     // Вершина бывает у самого верха мира — туча не выше, чем видно под панелью
     const cy = Math.max(150, p.y - 110);
-    const cloud = this._emoji('storm', p.x, cy, 110, DEPTH.FX)
-      ?? s.rig.world(s.add.ellipse(p.x, cy, 120, 50, 0x3a4050, 0.9).setDepth(DEPTH.FX));
+    const cloud = this._cloud(p.x, cy, 110);
     s.tweens.add({ targets: cloud, x: p.x + 10, yoyo: true, repeat: -1, duration: 900, ease: 'Sine.easeInOut' });
     const flicker = s.time.addEvent({
       delay: 1100, loop: true, callback: () => {
@@ -398,8 +414,30 @@ export class Affixes {
    */
   _bolt(x, y, top = y - 300) {
     const s = this.scene;
-    if (has(s, 'fx_bolt')) {
+    // Рисованная анимация молнии (anim_bolt: тонкая — толстая — с ветками и
+    // вспышкой — гаснет) от тучи до цели; дальше удар — как у картинки fx_bolt
+    const anim = has(s, 'anim_bolt') && s.anims.exists('anim_bolt');
+    if (anim || has(s, 'fx_bolt')) {
       const len = Math.max(140, y - top);
+      if (anim) {
+        const k = len / 256;
+        const glow = s.rig.world(s.add.sprite(x, y + 8, 'anim_bolt').setOrigin(0.5, 1).setScale(k * 1.4, k)
+          .setTint(0x8fd8ff).setAlpha(0.35).setBlendMode('ADD').setDepth(DEPTH.FX + 2));
+        const bolt = s.rig.world(s.add.sprite(x, y + 8, 'anim_bolt').setOrigin(0.5, 1).setScale(k).setDepth(DEPTH.FX + 3));
+        glow.play('anim_bolt');
+        bolt.play('anim_bolt');
+        bolt.once('animationcomplete', () => { bolt.destroy(); glow.destroy(); });
+      } else this._boltImage(x, y, len);
+      this._boltHit(x, y);
+      return;
+    }
+    this._boltShapes(x, y);
+  }
+
+  /** Молния картинкой fx_bolt (лист аффиксов): растянута на len, мигает. */
+  _boltImage(x, y, len) {
+    const s = this.scene;
+    {
       const src = s.textures.get('fx_bolt').getSourceImage();
       const k = len / src.height;
       // Остриё на картинке левее середины — им и бьём точно в цель
@@ -412,6 +450,13 @@ export class Affixes {
       seq.forEach((a, i) => s.time.delayedCall(i * 60, () => { bolt.setAlpha(a); glow.setAlpha(a * 0.45); }));
       s.tweens.add({ targets: [bolt, glow], alpha: 0, delay: seq.length * 60 + 60, duration: 280,
         onComplete: () => { bolt.destroy(); glow.destroy(); } });
+    }
+  }
+
+  /** Удар молнии в (x, y): камень с искрами, голубые искры, вспышка экрана, тряска, гром. */
+  _boltHit(x, y) {
+    const s = this.scene;
+    {
       // Удар: расколотый камень с искрами
       if (has(s, 'fx_impact')) {
         const im = s.rig.world(s.add.image(x, y + 10, 'fx_impact').setOrigin(0.5, 0.85).setScale(0.2).setDepth(DEPTH.FX + 4));
@@ -430,8 +475,12 @@ export class Affixes {
       s.tweens.add({ targets: flash, alpha: 0, duration: 200, onComplete: () => flash.destroy() });
       s.rig.shake(320, 0.012);
       s.fx.sound?.('explosion', { radius: 60 });
-      return;
     }
+  }
+
+  /** Молния без картинок: ломаная линия, ⚡ и вспышка. */
+  _boltShapes(x, y) {
+    const s = this.scene;
     const g = s.rig.world(s.add.graphics().setDepth(DEPTH.FX + 2));
     const pts = [[x, y - 520]];
     for (let i = 1; i < 9; i++) pts.push([x + (i % 2 ? 1 : -1) * (10 + (i * 13) % 17), y - 520 + i * 58]);

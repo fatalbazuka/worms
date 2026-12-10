@@ -56,6 +56,17 @@ export function avatar(p, small = false) {
   return el('div', { class: cls }, initial(p));
 }
 
+/**
+ * Значок титула: у «Мецената» — рисованная медаль (assets/ui/patron.png,
+ * tools/build_compat8.py; не загрузилась — 🏆), у остальных — 🏆.
+ */
+function titleIcon(title) {
+  if (title !== 'Меценат') return el('span', {}, '🏆');
+  const img = el('img', { src: assetUrl('assets/ui/patron.png'), alt: '', width: 22, height: 22, style: 'vertical-align:middle' });
+  img.addEventListener('error', () => img.replaceWith(el('span', {}, '🏆')));
+  return img;
+}
+
 /** Музыка вкл/выкл — надпись меняется на месте, окно не перерисовываем. */
 function musicButton() {
   const label = () => (music.enabled ? '🎵 Музыка: вкл' : '🎵 Музыка: выкл');
@@ -204,7 +215,7 @@ function profileSummary(p) {
   if (p.titles?.length) {
     nodes.push(el('div', { class: 'ov-sec' }, 'Титулы'),
       el('div', { class: 'ov-list' }, ...p.titles.slice(0, 5).map((t) => el('div', { class: 'ov-row' },
-        el('span', {}, '🏆'), el('span', { class: 'grow' }, t.title), el('span', { class: 'sub' }, fmtDate(t.at))))));
+        titleIcon(t.title), el('span', { class: 'grow' }, t.title), el('span', { class: 'sub' }, fmtDate(t.at))))));
   }
   return nodes;
 }
