@@ -276,6 +276,23 @@ function propsScene(terrain) {
   };
 }
 
+/** Правка земли миссии «Истории» (match.earth) — повтор game/story.js _shapeEarth. */
+export function shapeEarth(t, list) {
+  const ctx = t.maskCtx;
+  for (const e of list) {
+    const [x, y, w, h] = (e.rect ?? e.oval).map((v) => Math.round(v));
+    ctx.globalCompositeOperation = e.cut ? 'destination-out' : 'source-over';
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    if (e.oval) ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
+    else ctx.rect(x, y, w, h);
+    ctx.fill();
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  t._syncSolidFromMask();
+  if (t.tops) t._findTops();
+}
+
 /** Только земля партии — как GameScene._buildTerrain (и всё, что до неё). */
 function makeTerrain(match, seed) {
   const shape = pickShape(seed, match.shape ?? (match.mode === 'campaign' ? 'island' : null));
@@ -300,6 +317,10 @@ function makeTerrain(match, seed) {
   terrain.walls = Boolean(variant?.walls);
   terrain.climb = Boolean(rules.climb);
   terrain.generate(shape, shapeRng(seed));
+  // «История»: стены и ямы миссии — как game/story.js _shapeEarth (без картинки)
+  if (match.earth?.length) shapeEarth(terrain, match.earth);
+  // «Задача дня» и «История»: вода выше обычной — как setup._initRules
+  if (Number.isFinite(rules.waterY)) { CFG.WATER_Y = rules.waterY; CFG.DROWN_Y = CFG.WATER_Y + CFG.DROWN_DEPTH; }
   return { shape, variant, rules, rng, terrain };
 }
 
@@ -315,7 +336,19 @@ export function buildMap(match, seed = match.seed) {
 
   const phys = new Physics(terrain, rules);
   const spawns = [];
-  if (terrain.tops) {
+  if (match.placement) {
+    // Готовая позиция («Задача дня», «История»): spawn.js _placeWorms, без ГПСЧ
+    for (const p of match.placement) {
+      const w = phys.worm(p.x, p.y);
+      // «История»: опустить на землю под точкой — как game/story.js _storyLand
+      if (match.mode === 'story') {
+        for (let i = 0; i < 300 && !w.bodyClear(w.x, w.y); i++) w.y -= 1;
+        for (let i = 0; i < 700 && w.bodyClear(w.x, w.y + 1) && !w.supported(w.x, w.y); i++) w.y += 1;
+      }
+      w.snapToGround();
+      spawns.push({ x: w.x, y: w.y, team: p.team, placed: { x: p.x, y: p.y } });
+    }
+  } else if (terrain.tops) {
     // _findIslandSpots (островки) или _findFloorSpots
     const all = terrain.standSpots();
     for (let i = all.length - 1; i > 0; i--) { const j = rng.int(0, i); [all[i], all[j]] = [all[j], all[i]]; }

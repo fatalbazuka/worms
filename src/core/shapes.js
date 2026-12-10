@@ -285,15 +285,20 @@ export function islandsIntro(variant, layout) {
     : `${place}: вода пойдёт вверх с 10-го хода или сразу после первой потери — лезь наверх`;
 }
 
-/** Вид островков для партии: от зерна (поток SHAPE_SALT + 11), у обоих игроков один. */
-export function islandVariant(seed) {
+/**
+ * Вид островков для партии: от зерна (поток SHAPE_SALT + 11), у обоих игроков один.
+ * wanted — явный вид (только описание партии «Истории», setup.js): поток тогда не нужен.
+ */
+export function islandVariant(seed, wanted = null) {
+  const forced = ISLAND_VARIANTS.find((v) => v.id === wanted);
+  if (forced) return forced;
   return pickWeighted(subRng(seed, SHAPE_SALT + 11), ISLAND_VARIANTS);
 }
 
 /** Вид места для формы: башни — towerVariant, островков — islandVariant, иначе null. */
 export function shapeVariant(shape, seed, wanted = null) {
   if (shape.id === 'tower') return towerVariant(seed, wanted);
-  if (shape.id === 'islands') return islandVariant(seed);
+  if (shape.id === 'islands') return islandVariant(seed, wanted);
   return null;
 }
 

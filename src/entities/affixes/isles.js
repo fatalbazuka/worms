@@ -5,7 +5,7 @@ import { has, fitScale } from '../../core/assets.js';
  * «Плывущие острова»: несколько парящих островков ездят туда-обратно по
  * своей дорожке — шаг STEP за ход, не дальше RANGE от места. Едут в фазе
  * конца хода (не в полёте снаряда — так проще и честно); бойцы, мины,
- * ящики, батуты, ломкие предметы и метки «Маяка» на островке едут с ним. Упёрся в чужую
+ * ящики, батуты, ломкие предметы, метки «Маяка» (и чудища в «Истории») на островке едут с ним. Упёрся в чужую
  * землю, бойца, предмет или край дорожки — разворачивается; не может и
  * назад — стоит. Под островком — рельс дорожки, сбоку — стрелка «куда
  * дальше»: видно заранее, куда тебя увезёт и куда приедет соперник.
@@ -103,9 +103,18 @@ export const isles = {
     const z = s.terrain.isleRect(i);
     const inZone = (x, y) => x >= z.zx && x <= z.zx + z.zw && y >= z.zy && y <= z.y + z.h;
     const worms = s.worms.filter((w) => w.alive && !w.zip && inZone(w.x, w.y));
-    const things = [...(s.mines ?? []), ...(s.crates ?? []), ...(s.springs ?? [])]
+    const things = [...(s.mines ?? []), ...(s.crates ?? []), ...(s.springs ?? []), ...this._monsters(s)]
       .filter((o) => o.alive && inZone(o.x, o.y));
     return { worms, things };
+  },
+
+  /**
+   * Чудища едут и упираются наравне с предметами — только в «Истории»
+   * (босс на плывущих островах, campaign/story.js). В прочих режимах
+   * чудищ с этим аффиксом не бывает, а гейт держит их бой побитно прежним.
+   */
+  _monsters(s) {
+    return s.match?.mode === 'story' ? (s.monsters ?? []) : [];
   },
 
   /** Упрётся ли в бойца или предмет, который не едет с ним. */
@@ -118,7 +127,7 @@ export const isles = {
     for (const w of s.worms) {
       if (w.alive && !riders.worms.includes(w) && hit(w.x, w.y, 12, 32)) return true;
     }
-    for (const o of [...(s.mines ?? []), ...(s.crates ?? []), ...(s.springs ?? [])]) {
+    for (const o of [...(s.mines ?? []), ...(s.crates ?? []), ...(s.springs ?? []), ...this._monsters(s)]) {
       if (o.alive && !riders.things.includes(o) && hit(o.x, o.y, 10, 16)) return true;
     }
     return false;

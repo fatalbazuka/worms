@@ -1,0 +1,235 @@
+/**
+ * Кампания «История»: двенадцать миссий в трёх главах по четыре, четвёртая
+ * в главе — босс. У каждой миссии ОДНА особенность (twist): стена, которую
+ * берёт только призрак; враги гуськом под цепную молнию; три стороны все
+ * против всех; Капитан Краб с панцирем (и союзники); шторм; море под
+ * ногами; заморозка; Шаман с тотемами; два фронта; кукла вуду; звездопад;
+ * Железный Смайл с тремя фазами на плывущих островах. Боссы глав — свои
+ * (entities/storyBosses.js), не из «Подъёма».
+ *
+ * Миссия — данные, как бой «Подъёма»: зерно (одна карта у всех), форма и
+ * раскладка, стороны, правила; у постановочных — готовая расстановка
+ * (placement, как у «Задачи дня»), правка земли (earth: стены и ямы поверх
+ * карты от зерна, game/story.js _shapeEarth) и выданное оружие (only/ammo).
+ * Сцену строит core/match.js storyMatch, итог и союзы — scenes/game/story.js,
+ * прогресс — platform/storyProgress.js, экран — меню («История»).
+ *
+ * ПОЛЯ МИССИИ (контракт с меню):
+ *   id 'cm-N', chapter, title, brief (вводная с намёком), twist (одна строка:
+ *   что особенного — плашкой в начале боя), boss (id босса | true | null),
+ *   weapons — id оружия, о котором миссия, foes — с кем бой (строка);
+ *   stars: { turns } — ★★ за победу не дольше turns своих ходов (у
+ *   «продержаться» turns нет: ★★ — потерять не больше одного бойца);
+ * движок: seed, shape ('islands' | 'tower'), layout, variant, teams, rules
+ *   (allies — союзы команд, affix — аффикс боя, waterY, only, ammo…),
+ *   placement, earth, monsters, boss, bossHp, bossAt (где встанет босс —
+ *   ближайшее к точке место), totems (точки тотемов Шамана), affixes
+ *   (аффиксы башни), objective
+ *   ({kind:'eliminate'} | {kind:'survive', turns}; protect — номер команды,
+ *   которую нельзя потерять).
+ *
+ * ЭКСПОРТЫ: STORY_CHAPTERS, STORY, STORY_BY_ID, storyOpen, storyStarsFor,
+ * storyChapterCleared, storyObjectiveText. Зовут: core/match.js, меню,
+ * scenes/game/story.js, platform/storyProgress.js, tools/story.mjs,
+ * tests/terrain.mjs и match.mjs.
+ *
+ * ИНВАРИАНТЫ.
+ *   • id 'cm-N' хранятся (worms.story.v1, worms.storystars.v1) — не
+ *     переименовывать; порядок массива — порядок открытия.
+ *   • Зёрна, расстановки и правила проверены tools/story.mjs --check
+ *     (миссия собирается, никто не в земле и не в воде, бот за игрока
+ *     побеждает); менять — с новым прогоном.
+ *   • title, brief, twist, foes и названия глав — ключи перевода (en.js).
+ *   • Модуль без импортов: его читают node-тесты и tools.
+ */
+
+// Правила «Островков» без сети: трос, шаги, тактика, ступеньки; без воды
+// и без аффикса (его задаёт миссия). Свои, не towerMatch: тот — протокол дуэлей
+const isles = {
+  turnTime: 35, hook: 2, walk: 440, tactics: true, crateChance: 0.2, bounce: 0.5, roll: 0.7,
+  flood: null, climb: true, affix: false,
+};
+// Постановка: ящиков нет — решает выданное оружие
+const stage = { ...isles, crateChance: 0 };
+
+const human = (n) => ({ worms: n, control: 'human' });
+const bot = (n, level) => ({ worms: n, control: 'bot', level });
+/** Боец расстановки: команда, место, здоровье. */
+const at = (team, x, y, hp = 100) => ({ team, x, y, hp });
+
+export const STORY_CHAPTERS = [
+  { id: 'yard', title: 'Задний двор', blurb: 'Соседи начали первыми. Покажи им, что у тебя тоже есть арсенал.' },
+  { id: 'sea', title: 'Море островов', blurb: 'Шторм, вода со всех сторон и лава. Тут думают, чем стрелять.' },
+  { id: 'fort', title: 'Крепость', blurb: 'Враги объединились. Последняя глава — без поблажек.' },
+];
+
+export const STORY = [
+  // --- Задний двор ---
+  {
+    id: 'cm-1', chapter: 'yard', title: 'Через забор', boss: null,
+    twist: 'Между вами стена до неба. Нужен снаряд, которому земля не помеха.',
+    brief: 'Соседи отгородились забором и думают, что в домике. Призраки заборов не замечают.',
+    foes: 'двое «Новичков» за стеной', weapons: ['ghost', 'drill'], stars: { turns: 5 },
+    seed: 4242, shape: 'islands', layout: 'large', variant: 'classic',
+    teams: [human(2), bot(2, 'rookie')],
+    placement: [at(0, 360, 1240), at(0, 560, 1240), at(1, 1430, 1240, 60), at(1, 1690, 1240, 60)],
+    earth: [{ rect: [985, 0, 60, 1400] }],
+    rules: { ...stage, only: ['ghost', 'drill', 'bazooka'], ammo: { ghost: 4, drill: 2 } },
+  },
+  {
+    id: 'cm-2', chapter: 'yard', title: 'Гуськом', boss: null,
+    twist: 'Пятеро стоят гуськом. Одним разрядом — по всей очереди.',
+    brief: 'Соседские цыплята выстроились в очередь за взбучкой. Молния любит очереди.',
+    foes: 'пятеро цыплят «Новичка»', weapons: ['chain'], stars: { turns: 5 },
+    seed: 5150, shape: 'islands', layout: 'small', variant: 'classic',
+    teams: [human(2), bot(5, 'rookie')],
+    placement: [
+      at(0, 600, 1240), at(0, 380, 1240),
+      at(1, 1080, 1240, 18), at(1, 1190, 1240, 18), at(1, 1300, 1240, 18), at(1, 1410, 1240, 18), at(1, 1510, 1240, 18),
+    ],
+    rules: { ...stage, hook: 0, sling: true, only: ['chain', 'bazooka', 'grenade'], ammo: { chain: 3, grenade: 2 } },
+  },
+  {
+    id: 'cm-3', chapter: 'yard', title: 'Третий лишний', boss: null,
+    twist: 'Три стороны, все против всех. Пусть соседи поработают на тебя.',
+    brief: 'Красные и синие не поделили грядку. Не мешай им ссориться — добей того, кто останется.',
+    foes: 'две команды ботов, которые бьют и друг друга', weapons: [], stars: { turns: 6 },
+    seed: 7311, shape: 'islands', layout: 'mixed', variant: 'classic',
+    teams: [human(2), bot(2, 'rookie'), bot(2, 'fighter')],
+    rules: { ...isles },
+  },
+  {
+    id: 'cm-4', chapter: 'yard', title: 'Капитан Краб', boss: 'crab',
+    twist: 'Круг через круг Краб прячется в панцирь — тогда урон почти не проходит. Бей, когда открыт.',
+    brief: 'Пиратский краб приплыл во двор с пушкой вместо клешни. Соседи на твоей стороне — не задень их.',
+    foes: 'Капитан Краб (с тобой отряд «Бойцов»)', weapons: ['weight', 'sticky'], stars: { turns: 6 },
+    seed: 21004, shape: 'islands', layout: 'large', variant: 'classic',
+    teams: [human(3), bot(2, 'fighter')],
+    // Посреди карты на земле, не на вершине: и свои, и союзники достают
+    monsters: {}, bossHp: 220, bossAt: { x: 1000, y: 1300 }, affixes: [],
+    rules: { ...isles, allies: [[0, 1]], ammo: { weight: 2, sticky: 2 } },
+  },
+  // --- Море островов ---
+  {
+    id: 'cm-5', chapter: 'sea', title: 'Встречный ветер', boss: null,
+    twist: 'Шторм: ветер сильный и каждый ход дует в другую сторону.',
+    brief: 'Ветер сносит всё, что летит дугой. Самонаводке и дробовику он не указ.',
+    foes: 'двое «Бойцов»', weapons: ['homing', 'shotgun'], stars: { turns: 5 },
+    seed: 8808, shape: 'islands', layout: 'stairs', variant: 'classic',
+    teams: [human(2), bot(2, 'fighter')],
+    rules: { ...isles, affix: 'gale', ammo: { homing: 3, shotgun: 3 } },
+  },
+  {
+    id: 'cm-6', chapter: 'sea', title: 'Край', boss: null,
+    twist: 'Под ногами только море, враги стоят у самого края. Не стреляй — толкай.',
+    brief: 'Здоровья у них много, плавать они не умеют. Бита, апперкот и вантуз решают быстрее базуки.',
+    foes: 'трое «Новичков» на краях островов', weapons: ['bat', 'uppercut', 'plunger'], stars: { turns: 8 },
+    seed: 6206, shape: 'islands', layout: 'large', variant: 'classic',
+    teams: [human(2), bot(3, 'rookie')],
+    placement: [at(0, 250, 900), at(0, 1450, 900), at(1, 800, 900), at(1, 815, 620), at(1, 1595, 620)],
+    rules: { ...stage, waterY: 1160, only: ['bat', 'uppercut', 'plunger', 'bazooka'], ammo: { bat: 3, uppercut: 2, plunger: 2 } },
+  },
+  {
+    id: 'cm-7', chapter: 'sea', title: 'Холодный приём', boss: null,
+    twist: 'Их четверо, вас двое. Кого не успеешь добить — заморозь: пропустит ход.',
+    brief: 'Ледышка много не снимает, зато замёрзший стоит и не стреляет. Считай, кто опаснее.',
+    foes: 'четверо «Бойцов»', weapons: ['icicle'], stars: { turns: 8 },
+    seed: 9417, shape: 'islands', layout: 'mixed', variant: 'classic',
+    teams: [human(2), bot(4, 'fighter')],
+    placement: [at(0, 300, 1240), at(0, 480, 1240), at(1, 1250, 1240, 60), at(1, 1450, 1240, 60), at(1, 1650, 1240, 60), at(1, 1850, 1240, 60)],
+    rules: { ...isles, ammo: { icicle: 5 } },
+  },
+  {
+    id: 'cm-8', chapter: 'sea', title: 'Тотемы шамана', boss: 'shaman',
+    twist: 'Пока стоит хоть один тотем, Шаман неуязвим. Один тотем за стеной, другой — в бункере.',
+    brief: 'Шаман прячется за своими истуканами, а они проклинают ближних. За стену — навесом, в бункер — призраком или буром.',
+    foes: 'Шаман и три тотема', weapons: ['ghost', 'drill', 'mole'], stars: { turns: 10 },
+    seed: 23008, shape: 'islands', layout: 'large', variant: 'lava',
+    teams: [human(3)],
+    // Тотемы: открытый (левый остров), за стеной (справа), в бункере (посередине)
+    totems: [{ x: 420, y: 900 }, { x: 1760, y: 1150 }, { x: 1250, y: 1160 }],
+    earth: [
+      { rect: [1640, 1020, 40, 280] },
+      { rect: [1180, 1100, 140, 190] }, { rect: [1205, 1140, 90, 130], cut: true },
+    ],
+    monsters: {}, bossHp: 180, bossAt: { x: 1000, y: 950 }, affixes: [],
+    rules: { ...stage, ammo: { ghost: 2, drill: 2, mole: 2, weight: 2 } },
+  },
+  // --- Крепость ---
+  {
+    id: 'cm-9', chapter: 'fort', title: 'Два фронта', boss: null,
+    twist: 'Враги заодно и заходят с двух сторон. Спину не подставляй.',
+    brief: 'Ты в середине, слева «Новички», справа «Бойцы», и друг в друга они не стреляют.',
+    foes: '«Новички» слева, «Бойцы» справа — заодно', weapons: [], stars: { turns: 10 },
+    seed: 3109, shape: 'islands', layout: 'large', variant: 'classic',
+    teams: [human(3), bot(2, 'rookie'), bot(2, 'fighter')],
+    placement: [
+      at(0, 900, 1240), at(0, 1000, 1240), at(0, 1100, 1240),
+      at(1, 200, 1240, 70), at(2, 1800, 1240, 70), at(1, 400, 1240, 70), at(2, 1600, 1240, 70),
+    ],
+    rules: { ...isles, allies: [[1, 2]], ammo: { cluster: 2, airstrike: 2 } },
+  },
+  {
+    id: 'cm-10', chapter: 'fort', title: 'Кукла', boss: null,
+    twist: 'У твоих по 15 здоровья, у Громил — по сто. Поделитесь по-братски.',
+    brief: 'Кукла вуду делит здоровье поровну: тебе половину, Громиле половину.',
+    foes: 'двое Громил («Боец»)', weapons: ['voodoo'], stars: { turns: 6 },
+    seed: 1010, shape: 'islands', layout: 'stairs', variant: 'classic',
+    teams: [human(3), bot(2, 'fighter')],
+    placement: [at(0, 400, 1240, 15), at(0, 560, 1240, 15), at(0, 720, 1240, 15), at(1, 1300, 1240), at(1, 1500, 1240)],
+    rules: { ...stage, ammo: { voodoo: 4 } },
+  },
+  {
+    id: 'cm-11', chapter: 'fort', title: 'Звездопад', boss: null,
+    twist: 'Каждые три хода с неба падают метеориты. Продержись шесть своих ходов.',
+    brief: 'Врагов больше, небо злое. Не обязательно побеждать — обязательно выжить.',
+    foes: 'трое «Снайперов»', weapons: ['dirtball'], stars: {},
+    seed: 1111, shape: 'islands', layout: 'mixed', variant: 'classic',
+    teams: [human(3), bot(3, 'sniper')],
+    objective: { kind: 'survive', turns: 6 },
+    rules: { ...isles, affix: 'meteors', ammo: { dirtball: 3 } },
+  },
+  {
+    id: 'cm-12', chapter: 'fort', title: 'Железный Смайл', boss: 'robot',
+    twist: 'У Смайла три фазы: ракеты, потом удары по меткам ⚠️, потом дроны. Острова плывут.',
+    brief: 'Финал. Железный Смайл злеет с каждой третью здоровья: уходи с меток, сбивай дронов, догоняй его по островам.',
+    foes: 'Железный Смайл и его дроны', weapons: ['homing', 'weight'], stars: { turns: 14 },
+    seed: 1212, shape: 'islands', layout: 'small', variant: 'classic',
+    teams: [human(3)],
+    monsters: {}, bossHp: 300, affixes: [],
+    rules: { ...isles, affix: 'isles', ammo: { homing: 2, weight: 2, sticky: 2 } },
+  },
+];
+
+export const STORY_BY_ID = Object.fromEntries(STORY.map((m) => [m.id, m]));
+
+/** Открыта ли миссия: первая всегда, дальше — после победы в предыдущей. */
+export function storyOpen(done, id) {
+  const i = STORY.findIndex((m) => m.id === id);
+  if (i < 0) return false;
+  return i === 0 || done.has(STORY[i - 1].id);
+}
+
+/**
+ * Звёзды победы (1…3): ★ — победа; ★★ — не дольше stars.turns своих ходов
+ * (у миссии без порога — потерять не больше одного бойца); ★★★ — ещё и
+ * без потерь бойцов. lost — сколько своих бойцов выбыло (true = хоть один).
+ */
+export function storyStarsFor(m, { turns, lost }) {
+  const n = Number(lost) || 0;
+  const two = m.stars?.turns ? turns <= m.stars.turns : n <= 1;
+  if (!two) return 1;
+  return n ? 2 : 3;
+}
+
+/** Пройдена ли глава целиком. done — Set пройденных id. */
+export function storyChapterCleared(done, chapterId) {
+  return STORY.filter((m) => m.chapter === chapterId).every((m) => done.has(m.id));
+}
+
+/** Задача миссии одной строкой (ключи перевода). */
+export function storyObjectiveText(m) {
+  if (m.objective?.kind === 'survive') return `Продержаться ${m.objective.turns} своих ходов`;
+  if (m.boss) return 'Повалить босса';
+  return 'Выбить всех врагов';
+}
