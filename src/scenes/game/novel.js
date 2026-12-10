@@ -27,6 +27,7 @@ import { CFG, DEPTH } from '../../config.js';
 import { STATE } from '../../core/TurnManager.js';
 import { WEAPONS_BY_ID } from '../../weapons/index.js';
 import { font } from '../../ui/theme.js';
+import { animSprite } from '../../core/assets.js';
 
 export const Novel = {
   /** Метка «Маяка»: через turns концов хода сюда упадёт удар. */
@@ -48,7 +49,10 @@ export const Novel = {
     const g = this.rig.world(this.add.graphics().setDepth(DEPTH.FX - 1));
     const label = this.rig.world(this.add.text(m.x, m.y - 46, '', font(18, 900, '#ffdf6e')).setOrigin(0.5).setDepth(DEPTH.FX - 1));
     label.setStroke('#3a0d0d', 5);
-    m.view = { g, label };
+    // Сам маяк — рисованный, мигает лампой и шлёт волны (anim_beacon); нет — только прицел
+    const a = animSprite(this, 'anim_beacon', m.x, m.y + 2, { size: 40 });
+    const spr = a ? this.rig.world(a.setOrigin(0.5, 1).setDepth(DEPTH.FX - 1)) : null;
+    m.view = { g, label, spr };
     this._drawMark(m, 0);
   },
 
@@ -68,12 +72,15 @@ export const Novel = {
     v.g.lineStyle(2, 0xff4a3a, 0.22 * pulse);
     v.g.lineBetween(m.x, m.y - 4 - r, m.x, m.y - 420);
     v.label.setText(m.turns <= 1 ? '!' : String(m.turns - 1));
+    v.label.setPosition(m.x, m.y - 46);   // метка на плывущем островке едет
+    v.spr?.setPosition(m.x, m.y + 2);
   },
 
   _dropMark(m) {
     m.alive = false;
     m.view?.g.destroy();
     m.view?.label.destroy();
+    m.view?.spr?.destroy();
     m.view = null;
   },
 
@@ -91,6 +98,7 @@ export const Novel = {
       if (m.turns > 0) { this._drawMark(m, 0); continue; }
       const w = WEAPONS_BY_ID[m.weapon];
       const shots = w?.strike?.(this, m) ?? [];
+      if (shots.length) this.fx?.flare?.(m.x, m.y, 'strike', 1);   // только вид: луч с неба в метку
       this.projectiles.push(...shots);
       this._dropMark(m);
       n += shots.length;

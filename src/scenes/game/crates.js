@@ -110,6 +110,7 @@ export const Crates = {
     if (crate.kind === 'health') {
       worm.heal(CFG.CRATE_HEALTH);
       this.fx.pickup(crate.x, crate.y, `+${CFG.CRATE_HEALTH} здоровья`, '#7de07d');
+      this.fx.healGlow?.(worm.x, worm.centerY);   // только вид: плюсы вокруг бойца
     } else {
       const i = crate.weaponIndex ?? this.turn.randomCrateWeapon(this.turnRng);
       const w = WEAPONS[i];

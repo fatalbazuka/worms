@@ -1,5 +1,5 @@
 import { CFG, DEPTH } from '../config.js';
-import { has } from '../core/assets.js';
+import { has, animSprite, fitScale } from '../core/assets.js';
 
 /** Тяжёлый газ: шаг стекания, px; на сколько шагов растекается при рождении и за ход. */
 const FLOW_STEP = 12;
@@ -34,24 +34,32 @@ export class GasCloud {
     this.alive = true;
     this.t = 0;
 
-    // Несколько зелёных клубов: эмодзи ☁️, перекрашенное в яд, или круги
+    // Несколько ядовитых клубов: рисованная анимация газа (anim_gas, пять
+    // клубов не в такт), эмодзи ☁️, перекрашенное в яд, или круги
     this.puffs = [];
+    const drawn = has(scene, 'anim_gas');
     const cloud = has(scene, 'emoji_cloud');
-    for (let i = 0; i < 7; i++) {
-      const a = (i / 7) * Math.PI * 2;
+    const n = drawn ? 5 : 7;
+    for (let i = 0; i < n; i++) {
+      const a = (i / (n - 1)) * Math.PI * 2;
       const k = i === 0 ? 0 : 0.55;
       const ox = Math.cos(a) * this.r * k, oy = Math.sin(a) * this.r * k * 0.6;
       const size = this.r * (i === 0 ? 1.2 : 0.85);
-      const v = cloud
-        ? scene.add.image(x + ox, y + oy, 'emoji_cloud').setScale(size / 128).setTint(0x7fdc3a)
-        : scene.add.circle(x + ox, y + oy, size / 2, 0x7fdc3a);
+      const v = drawn
+        ? animSprite(scene, 'anim_gas', x + ox, y + oy, { size: size * 1.1 }).setFlipX(i % 2 === 1)
+        : cloud
+          ? scene.add.image(x + ox, y + oy, 'emoji_cloud').setScale(size / 128).setTint(0x7fdc3a)
+          : scene.add.circle(x + ox, y + oy, size / 2, 0x7fdc3a);
       v.setAlpha(0).setDepth(DEPTH.FX ?? 50);
       scene.rig.world(v);
       this.puffs.push({ v, ox, oy, ph: i * 1.3 });
-      scene.tweens.add({ targets: v, alpha: 0.5, duration: 400 });
+      scene.tweens.add({ targets: v, alpha: drawn ? 0.62 : 0.5, duration: 400 });
     }
-    this.label = scene.rig.world(scene.add.text(x, y, '☠️', { fontSize: '22px' })
-      .setOrigin(0.5).setDepth((DEPTH.FX ?? 50) + 1).setAlpha(0.85));
+    // Над облаком — значок яда (st_poison) или ☠️
+    this.label = scene.rig.world((has(scene, 'st_poison')
+      ? scene.add.image(x, y, 'st_poison').setScale(fitScale(scene, 'st_poison', 24))
+      : scene.add.text(x, y, '☠️', { fontSize: '22px' }).setOrigin(0.5))
+      .setDepth((DEPTH.FX ?? 50) + 1).setAlpha(0.85));
   }
 
   /** Первая твердь под точкой (x, y), не ниже воды и низа мира. */
