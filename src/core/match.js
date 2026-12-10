@@ -381,3 +381,10 @@ export function puzzleMatchOf(p, opts = {}) {
   };
 }
 
+// ЗАГЛУШКА — заменит ветка feat/story-game: настоящий бой «Кампании»
+// (карта, стороны, босс, арсенал миссии) строит она. Здесь — обычный бой
+// с ботом на башне с пометкой режима, чтобы меню было что запускать.
+export function storyMatch(id) {
+  return { ...towerMatch('fighter'), mode: 'story', storyId: id };
+}
+
