@@ -138,6 +138,131 @@ const STANDS = {
     check('острова: сдвиги в журнале хода', r.log >= 1, `${r.log}`);
     check('острова: точка отката возвращает островок', r.rollback);
     check('острова: снимок собирает ту же землю', r.replay);
+    await STANDS.islesNovel();
+  },
+
+  /**
+   * Острова и оружие COMPAT 8 (game/novel.js): насыпь «Кома земли» на
+   * островке едет с ним целиком, насыпь на пути — островок разворачивается,
+   * метка «Маяка» едет с островком и удар падает в неё; воронки до и после
+   * сдвига. Каждый «ход» — под точкой отката, потом applyState по журналу
+   * (как у зрителя): земля и свёртка те же, что у ходившего.
+   */
+  async islesNovel() {
+    const r = await page.evaluate(async () => {
+      const s = window.__WORMS__.scene.getScene('Game');
+      const ba = s.battleAffix, t = s.terrain;
+      const { turnHashOf } = await import('/src/net/hash.js');
+      const { captureState, applyState } = await import('/src/net/protocol.js');
+      const sum = () => t.solid.reduce((a, v) => a + v, 0);
+      const wait = async () => { for (let k = 0; k < 100 && ba.busy; k++) await new Promise((ok) => setTimeout(ok, 100)); };
+      const effDir = (m) => (Math.abs(t.isles[m.i].ox + 56 * m.dir) > 168 ? -m.dir : m.dir);
+      // Один «ход»: act() под точкой отката, фаза конца хода, потом показ
+      // зрителя — applyState по журналу хода от земли до хода
+      const turn = async (n, act) => {
+        t.checkpoint();
+        s.explosionLog = [];
+        const res = await act();
+        ba.endTurn(n);
+        await wait();
+        const st = captureState(s);
+        const h0 = turnHashOf(st, t), solid0 = t.solid.slice(), oxs = t.isles.map((z) => z.ox);
+        const log = s.explosionLog.slice();
+        st.explosions = log;
+        applyState(s, st);
+        let sd = 0, sx = -1, sy = -1;
+        t.solid.forEach((v, k) => { if (v !== solid0[k]) { sd++; sx = k % t.width; sy = (k - sx) / t.width; } });
+        const hs = turnHashOf(captureState(s), t) === h0, os = t.isles.every((z, k) => z.ox === oxs[k]);
+        const same = hs && !sd && os;
+        return { ...res, same, log, why: same ? '' : `hash ${hs} solid ${sd} @${sx},${sy} ox ${os} log ${JSON.stringify(log)}` };
+      };
+      const out = {};
+      // Ход не кончается сам, пока идут проверки (иначе новый ход сотрёт журнал)
+      s.turn.timeLeft = 9999;
+      const m = ba.data.movers[0];
+
+      // 1. Насыпь на островке + воронка на нём до сдвига
+      {
+        const z = t.isleRect(m.i);
+        const cx = Math.round(z.x + z.w / 2), sy = t.surfaceYAt(cx, z.y);
+        const d = effDir(m), ox0 = t.isles[m.i].ox, n0 = sum();
+        const ex = d > 0 ? z.x + 6 : z.x + z.w - 7, ey = Math.round(z.y + z.h / 2);
+        const res = await turn(11, async () => {
+          s.explode(Math.round(z.x + 12), Math.round(t.surfaceYAt(Math.round(z.x + 12), z.y)), { radius: 14, damageRadius: 0, damage: 0, knockback: 0 });
+          s.buildEarth(cx, sy, 30);
+          // И сбоку, с хвоста по ходу: насыпь торчит за рамку островка
+          s.buildEarth(ex, ey, 30);
+          return { n1: sum(), side0: t.solidAt(ex - 21 * d, ey) };
+        });
+        const dox = t.isles[m.i].ox - ox0;
+        out.fill = {
+          d, dox, same: res.same, why: res.why, kept: res.n1 === sum(),
+          // Верх насыпи (выше запаса R) уехал вместе с островком, на старом месте — пусто
+          leftover: dox ? t.solidAt(cx, sy - 26) || t.solidAt(ex - 21 * d, ey) : null,
+          moved: t.solidAt(cx + dox, sy - 26) && t.solidAt(ex - 21 * d + dox, ey) && res.side0,
+          order: res.log.map((e) => (e.f ? 'f' : e.isle != null ? 'i' : 'c')).join(''),
+          grew: n0 < res.n1,
+        };
+      }
+      // 4. Воронка по островку после сдвига и ещё один сдвиг
+      {
+        const z = t.isleRect(m.i);
+        const x = Math.round(z.x + z.w / 2) - 20;
+        const ox0 = t.isles[m.i].ox;
+        const res = await turn(12, async () => {
+          s.explode(x, Math.round(t.surfaceYAt(x, z.y)), { radius: 18, damageRadius: 0, damage: 0, knockback: 0 });
+          return {};
+        });
+        out.crater = { same: res.same, why: res.why, dox: t.isles[m.i].ox - ox0 };
+      }
+      // 2. Насыпь на пути другого островка: дальше той стороны не едет
+      {
+        const m2 = ba.data.movers[1] ?? m;
+        const d = effDir(m2), z = t.isleRect(m2.i), ox0 = t.isles[m2.i].ox;
+        const fx = d > 0 ? z.x + z.w + 50 : z.x - 50, fy = Math.round(z.y + z.h / 2);
+        const res = await turn(13, async () => { s.buildEarth(fx, fy, 30); return {}; });
+        const dox = t.isles[m2.i].ox - ox0;
+        out.block = { d, dox, same: res.same, blocked: t.isleBlocked(m2.i, 56 * d) || dox === -56 * d };
+      }
+      // 3. Метка «Маяка» на островке: едет с ним, снимок её помнит, удар — в неё
+      {
+        const z = t.isleRect(m.i);
+        const cx = Math.round(z.x + z.w / 2) + 10, sy = t.surfaceYAt(cx, z.y);
+        const ox0 = t.isles[m.i].ox;
+        const res = await turn(14, async () => { s.addMark(cx, sy, s.worms[1], 'beacon', 3); return {}; });
+        const dox = t.isles[m.i].ox - ox0;
+        const after = s.marks[0];
+        out.mark = { dox, same: res.same, x: after?.x, want: cx + dox, onGround: after && t.solidAt(after.x, after.y + 3) };
+        // Ещё сдвиг после снимка (метка из applyNovel — снова «знает» островок)
+        const ox1 = t.isles[m.i].ox;
+        await turn(15, async () => ({}));
+        const m3 = s.marks[0];
+        out.mark.dox2 = t.isles[m.i].ox - ox1; out.mark.x2 = m3?.x; out.mark.want2 = (out.mark.x ?? 0) + t.isles[m.i].ox - ox1;
+        // Удар: снаряд падает над нарисованной меткой
+        m3.turns = 1;
+        s._tickMarks();
+        const p = s.projectiles.at(-1);
+        out.mark.strike = p ? Math.round(p.x) : null;
+        out.mark.drawn = m3.x;
+        for (const q of s.projectiles) q.destroy();
+        s.projectiles.length = 0;
+      }
+      return out;
+    });
+    const f = r.fill;
+    check('острова+насыпь: журнал хода — воронка, насыпь, сдвиги', /^cff(i)+$/.test(f.order), f.order);
+    check('острова+насыпь: островок поехал', Math.abs(f.dox) === 56, `${f.dox}`);
+    check('острова+насыпь: насыпь уехала с островком целиком', f.leftover === false && f.moved === true && f.kept,
+      JSON.stringify(f));
+    check('острова+насыпь: зритель собирает ту же землю', f.same, f.why);
+    check('острова: воронка после сдвига — повтор тот же', r.crater.same, JSON.stringify(r.crater));
+    check('острова+насыпь на пути: туда не едет', r.block.blocked && r.block.dox !== 56 * r.block.d, JSON.stringify(r.block));
+    check('острова+насыпь на пути: повтор тот же', r.block.same);
+    const mk = r.mark;
+    check('острова+маяк: метка едет с островком', mk.x === mk.want && mk.onGround, JSON.stringify(mk));
+    check('острова+маяк: после снимка метка едет дальше', mk.dox2 !== 0 && mk.x2 === mk.want2, JSON.stringify(mk));
+    check('острова+маяк: удар падает в нарисованную метку', mk.strike === mk.drawn, JSON.stringify(mk));
+    check('острова+маяк: повтор тот же', mk.same);
   },
 
   async height() {

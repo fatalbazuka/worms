@@ -4,7 +4,7 @@ import { DEPTH } from '../../config.js';
  * «Плывущие острова»: несколько парящих островков ездят туда-обратно по
  * своей дорожке — шаг STEP за ход, не дальше RANGE от места. Едут в фазе
  * конца хода (не в полёте снаряда — так проще и честно); бойцы, мины,
- * ящики, батуты и ломкие предметы на островке едут с ним. Упёрся в чужую
+ * ящики, батуты, ломкие предметы и метки «Маяка» на островке едут с ним. Упёрся в чужую
  * землю, бойца, предмет или край дорожки — разворачивается; не может и
  * назад — стоит. Под островком — рельс дорожки, сбоку — стрелка «куда
  * дальше»: видно заранее, куда тебя увезёт и куда приедет соперник.
@@ -40,14 +40,19 @@ export const isles = {
     // Ломкие предметы на островке — его (едут с ним, Terrain.onIsleMove)
     for (const it of s.props?.items ?? []) {
       const k = t.isles.findIndex((z) => it.x >= z.zx && it.x <= z.zx + z.zw && it.y >= z.zy && it.y <= z.y + z.h);
-      if (k >= 0) { it.isle = k; it.rel = it.x - t.isles[k].x; }
+      if (k >= 0) { it.isle = k; it.rel = it.x - t.isles[k].bx; }
     }
+    // Место — от bx (рамка при выборе): насыпь растит рамку (growIsles), x меняется
     t.onIsleMove = (i) => {
       const z = t.isles[i];
       for (const it of s.props?.items ?? []) {
         if (it.isle !== i || !it.alive || it.vy) continue;
-        it.x = z.x + z.ox + it.rel;
+        it.x = z.bx + z.ox + it.rel;
         it.img?.setX(it.x);
+      }
+      // Метки «Маяка» на островке (game/novel.js addMark) — едут с ним
+      for (const m of s.marks ?? []) {
+        if (m.isle === i && m.alive) m.x = z.bx + z.ox + m.rel;
       }
     };
     this._draw(ba);

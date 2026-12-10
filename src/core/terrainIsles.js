@@ -11,8 +11,19 @@
  * в R: solid (целыми, по строкам), маска и картинка (чанки), без
  * пиксельной заливки на каждом ходу. Воронки на островке едут с ним.
  *
- *   isles[i] = { x, y, w, h, zx, zy, zw, zh, ox } — R и Z при ox = 0,
- *              ox — текущий сдвиг по x (целый).
+ *   isles[i] = { x, y, w, h, zx, zy, zw, zh, ox, bx } — R и Z при ox = 0,
+ *              ox — текущий сдвиг по x (целый), bx — x рамки при выборе
+ *              (не меняется: от него меряют место предметов и меток).
+ *
+ * Насыпь «Кома земли» (Terrain.fillCircle → growIsles), задевшая рамку R,
+ * становится землёй островка: R (и Z) растёт до рамки круга, и насыпь едет
+ * с ним целиком, а не режется по старой рамке. Если в выросшей рамке
+ * оказалась бы чужая твердь (насыпь приварила островок к соседней земле) —
+ * рамка не растёт: остаток насыпи — чужая твердь в зоне, островок в неё
+ * упирается (isleBlocked) и стоит. Насыпь рядом, не задевшая R, — просто
+ * чужая твердь: островок перед ней разворачивается. Рост — в том же порядке
+ * журнала, что и сдвиги, поэтому повтор (applyState) собирает ту же рамку;
+ * точка отката помнит рамки целиком (Terrain._keep).
  *
  * moveIsle(i, ox) ставит островок на АБСОЛЮТНЫЙ сдвиг: повтор той же записи
  * журнала ничего не меняет (полный снимок вернувшемуся, повтор показа). Её
@@ -48,7 +59,7 @@ export const TerrainIsles = {
         Math.round(it.y) - 90, Math.round(it.y) + 320);
       if (!box) continue;
       const x = box.x0 - PAD, y = box.y0 - PAD_UP, w = box.x1 - box.x0 + 1 + 2 * PAD, h = box.y1 - box.y0 + 1 + PAD_UP + PAD;
-      const isle = { x, y, w, h, zx: x - ZONE_SIDE, zy: y - ZONE_UP, zw: w + 2 * ZONE_SIDE, zh: h + ZONE_UP, ox: 0 };
+      const isle = { x, y, w, h, zx: x - ZONE_SIDE, zy: y - ZONE_UP, zw: w + 2 * ZONE_SIDE, zh: h + ZONE_UP, ox: 0, bx: x };
       // В зоне — только этот кусок
       if (isle.zx < 0 || isle.zx + isle.zw > this.width || isle.zy < 0) continue;
       if (this._foreignIn(isle, isle.zx, box.cells)) continue;
@@ -108,6 +119,66 @@ export const TerrainIsles = {
     const zx = isle.zx + isle.ox + dx;
     if (zx < 0 || zx + isle.zw > this.width) return true;
     return this._foreignIn(isle, zx);
+  },
+
+  /**
+   * Чей островок под точкой (x, y): в его зоне по ширине, не ниже низа R.
+   * Тот же признак, что у ломких предметов и седоков (entities/affixes/isles.js).
+   * @returns {number} индекс или -1
+   */
+  isleAt(x, y) {
+    if (!this.isles?.length) return -1;
+    return this.isles.findIndex((s) => {
+      const zx = s.zx + s.ox;
+      return x >= zx && x <= zx + s.zw && y >= s.zy && y <= s.y + s.h;
+    });
+  },
+
+  /**
+   * Насыпь (cx, cy, radius) — Terrain.fillCircle, уже в solid: островок,
+   * чью рамку R она задела, забирает её себе (рамка и зона растут). Не
+   * растёт, если в новой рамке есть твердь не из старой R и не из круга
+   * или рамка налезла бы на рамку другого островка. Всё целое.
+   */
+  growIsles(cx, cy, radius) {
+    if (!this.isles?.length) return;
+    const W = this.width, r2 = radius * radius;
+    const bx0 = Math.floor(cx - radius) - PAD, bx1 = Math.ceil(cx + radius) + PAD;
+    const by0 = Math.floor(cy - radius) - PAD, by1 = Math.ceil(cy + radius) + PAD;
+    this.isles.forEach((s, i) => {
+      const rx0 = s.x + s.ox, rx1 = rx0 + s.w - 1, ry0 = s.y, ry1 = s.y + s.h - 1;
+      // Круг задел R: ближняя к центру точка R — в круге
+      const nx = Math.max(rx0, Math.min(rx1, cx)), ny = Math.max(ry0, Math.min(ry1, cy));
+      if ((nx - cx) * (nx - cx) + (ny - cy) * (ny - cy) > r2) return;
+      const x0 = Math.max(0, Math.min(rx0, bx0)), x1 = Math.min(W - 1, Math.max(rx1, bx1));
+      const y0 = Math.max(0, Math.min(ry0, by0)), y1 = Math.min(this.height - 1, Math.max(ry1, by1));
+      if (x0 === rx0 && x1 === rx1 && y0 === ry0 && y1 === ry1) return;
+      // Чужие рамки — не трогать
+      for (let k = 0; k < this.isles.length; k++) {
+        const o = this.isles[k];
+        if (k === i) continue;
+        const ox0 = o.x + o.ox;
+        if (x0 <= ox0 + o.w - 1 && x1 >= ox0 && y0 <= o.y + o.h - 1 && y1 >= o.y) return;
+      }
+      // Чужая твердь в новой рамке — приварено, рамка как есть
+      for (let y = y0; y <= y1; y++) {
+        const row = y * W, dy = y - cy;
+        for (let x = x0; x <= x1; x++) {
+          if (this.solid[row + x] !== 1) continue;
+          if (x >= rx0 && x <= rx1 && y >= ry0 && y <= ry1) continue;
+          if ((x - cx) * (x - cx) + dy * dy <= r2) continue;
+          return;
+        }
+      }
+      s.x = x0 - s.ox;
+      s.y = y0;
+      s.w = x1 - x0 + 1;
+      s.h = y1 - y0 + 1;
+      s.zx = s.x - ZONE_SIDE;
+      s.zy = s.y - ZONE_UP;
+      s.zw = s.w + 2 * ZONE_SIDE;
+      s.zh = s.h + ZONE_UP;
+    });
   },
 
   /** Где сейчас R и Z островка i (мировые px). */

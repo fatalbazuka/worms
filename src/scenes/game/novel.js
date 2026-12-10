@@ -3,6 +3,7 @@
  * действует в начале чужого хода.
  *
  *   метки «Маяка» (scene.marks) — в конце каждого хода стареют на ход
+ *     (на плывущем островке метка едет с ним — m.isle, m.rel; isleAt)
  *     (_tickMarks из combat.tickHazards); дошли до нуля — с неба падает
  *     снаряд (BeaconWeapon.strike);
  *   лёд «Ледышки» (worm.iced) — замёрзший пропускает свой следующий ход:
@@ -32,6 +33,10 @@ export const Novel = {
   addMark(x, y, owner, weaponId, turns) {
     this.marks ??= [];
     const m = { x: Math.round(x), y: Math.round(y), owner: owner ?? null, weapon: weaponId, turns, alive: true };
+    // На плывущем островке — едет с ним (affixes/isles.js onIsleMove): удар
+    // туда, где метка нарисована. Снимок хранит x, applyNovel узнаёт островок заново
+    const k = this.terrain?.isleAt?.(m.x, m.y) ?? -1;
+    if (k >= 0) { m.isle = k; m.rel = m.x - this.terrain.isles[k].bx - this.terrain.isles[k].ox; }
     this._markView(m);
     this.marks.push(m);
     return m;

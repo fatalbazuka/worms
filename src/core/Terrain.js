@@ -321,6 +321,8 @@ export class Terrain {
         if (dx * dx + dy * dy <= r2) this.solid[row + x] = 1;
       }
     }
+    // Задела плывущий островок — стала его землёй (terrainIsles.js)
+    this.growIsles?.(cx, cy, radius);
   }
 
   // ------------------------------------------------------- откат показа
@@ -352,7 +354,8 @@ export class Terrain {
     if (!u.solid) {
       u.solid = this.solid.slice();
       // Сдвиги плывущих островков (terrainIsles.js) — тоже к точке отката
-      u.isles = this.isles?.map((s) => s.ox) ?? null;
+      // (рамки целиком: насыпь их растит — growIsles)
+      u.isles = this.isles?.map((s) => ({ ...s })) ?? null;
     }
     for (const i of this._chunksIn(x0, x1)) {
       if (u.chunks.has(i)) continue;
@@ -389,7 +392,7 @@ export class Terrain {
       this.dirtyChunks.add(i);
     }
     if (u.isles) {
-      u.isles.forEach((ox, i) => { this.isles[i].ox = ox; });
+      u.isles.forEach((was, i) => { Object.assign(this.isles[i], was); });
       this.isles.forEach((_, i) => this.onIsleMove?.(i));
     }
     return Boolean(u.solid);
