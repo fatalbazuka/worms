@@ -14,7 +14,8 @@
  * ДЕТЕРМИНИЗМ: fireActiveWorm ставит w.facing и отдаёт приказ в сеть
  * (net.begin, captureCommand, onShot, sendShot) ДО weapon.fire, при
  * replaying — мимо canAct; с тактикой у каждого снаряда p.launch. Воронки
- * explode и onWormDied — по целым координатам. Math.random здесь — только
+ * explode и onWormDied — по целым координатам и в журнале хода (у гибели —
+ * {d: номер бойца}, protocol.applyState). Math.random здесь — только
  * голос выстрела.
  *
  * ПОКАЗ ЧУЖОГО ХОДА (replaying, от applyCommand до applyState): взрывы идут
@@ -606,8 +607,18 @@ export const Combat = {
     }
     // Выбыл в показе чужого хода — взрыв уже был показан (onWormDown)
     if (!worm.down) this.fx.explosion(worm.x, worm.centerY, 26);
-    // Тоже по целым: у соперника гибель приходит снимком с целыми координатами
-    this.terrain.destroyCircle(Math.round(worm.x), Math.round(worm.centerY), 22);
+    // Воронка гибели — по целым и в журнал хода (d — номер бойца), по порядку
+    // с остальными правками земли: соперник и запись дуэли режут её в тот же
+    // миг партии, а не потом по месту из снимка (островок, уехавший после
+    // гибели, увозит воронку). Гибель по снимку (protocol.applyState,
+    // stateKill) не пишется; 'logged' — воронка уже вырезана по журналу
+    const cx = Math.round(worm.x), cy = Math.round(worm.centerY);
+    if (this.stateKill !== 'logged') this.terrain.destroyCircle(cx, cy, 22);
+    if (!this.stateKill && !this.replaying) {
+      const d = this.worms.indexOf(worm);
+      this.explosionLog?.push({ x: cx, y: cy, r: 22, d });
+      this.explosionHistory?.push({ x: cx, y: cy, r: 22, d });
+    }
     if (!worm.down) this.rig.shake(160, 0.004);
     // Ход обрывается, если погиб тот, кто ходит, либо если команда выбита
     // целиком — иначе победа ждала бы истечения 30-секундного таймера.

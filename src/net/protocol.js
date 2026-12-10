@@ -50,7 +50,11 @@ import { WEAPONS, WEAPONS_BY_ID } from '../weapons/index.js';
  * дописываются в конец). Координаты всюду округляются до целых: воронки
  * должны совпасть у обоих. server/bot.mjs читает cmd.weapon. Запись журнала
  * взрывов бывает не воронкой, а сдвигом островка {isle, ox} (аффикс боя,
- * Terrain.moveIsle): её применяют по порядку вместе с воронками.
+ * Terrain.moveIsle): её применяют по порядку вместе с воронками. Воронка
+ * гибели бойца — {x, y, r, d: номер бойца} (combat.onWormDied): режется в
+ * свой миг, по порядку с остальными, а не потом, по месту из снимка, —
+ * иначе островок, уехавший после гибели, увозил воронку только у ходившего.
+ * Снимок без d (старый клиент) — воронка гибели, как раньше, в kill.
  *
  * Перенос бойца (applyCommand, applyMove, applyState) обязан сбросить
  * fallStartY: иначе местная физика зрителя считает «падение» со старой
@@ -320,11 +324,15 @@ export function applyState(scene, state) {
 
   // Земля — как до показа: дальше её режут только воронки снимка
   scene.terrain.rollback?.();
+  // Бойцы, чья воронка гибели уже в журнале (d) — kill ниже её не режет
+  const craterLogged = new Set();
   for (const e of state.explosions ?? []) {
     // f — насыпь «Кома земли» (Terrain.fillCircle), не воронка
     if (e.f) { scene.terrain.fillCircle(e.x, e.y, e.r); continue; }
     // Сдвиг островка (аффикс «Плывущие острова»): куда встал — по порядку с воронками
     if (e.isle != null) { scene.terrain.moveIsle?.(e.isle, e.ox); continue; }
+    // Воронка гибели (combat.onWormDied): только земля — предметы она и у ходившего не задела
+    if (e.d != null) { scene.terrain.destroyCircle(e.x, e.y, e.r); craterLogged.add(e.d); continue; }
     scene.terrain.destroyCircle(e.x, e.y, e.r);
     scene.props?.hit(e.x, e.y, e.r * 1.8, false);
   }
@@ -344,7 +352,12 @@ export function applyState(scene, state) {
     // down); у ходившего уцелел — вид обратно. Флаги показа — снимаем
     const down = w.down;
     if (!s.alive) {
-      if (w.alive) w.kill(w.doomed ?? 'сеть');
+      // Гибель по снимку: в журнал не пишется; воронку режет, только если
+      // её нет в журнале (старый снимок) — тогда по месту из снимка
+      if (w.alive) {
+        scene.stateKill = craterLogged.has(i) ? 'logged' : 'crater';
+        try { w.kill(w.doomed ?? 'сеть'); } finally { scene.stateKill = null; }
+      }
       w.down = false;
       w.doomed = null;
       return;
