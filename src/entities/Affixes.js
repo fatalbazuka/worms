@@ -27,9 +27,10 @@ import { Weapon } from '../weapons/Weapon.js';
  * из трещины, столб 🔥, метка ⚠️, удар 💥, ветер 🌬️, комета ☄️, туча 🌩️ и
  * ⚡, воронка 🌀 и ✨. Нет картинки — рисуем простыми фигурами.
  *
- * Всё решается от зерна партии и номера хода — у двух игроков это было бы
- * одинаково, поэтому аффиксы потом можно включить и в сетевой игре. Пока
- * они только без сети: фаз между ходами в сетевой партии нет.
+ * Всё решается от зерна партии и номера хода. Эти аффиксы — только без
+ * сети («Подъём», испытания); в обычных боях и по сети — аффикс боя
+ * (entities/BattleAffix.js), который берёт отсюда картинки (_mark, _bolt,
+ * _emoji), снаряды (METEOR) и skyDrop.
  */
 
 export const AFFIXES = {
@@ -56,7 +57,7 @@ const LAVA_BOMB = new Weapon({
   explosion: { radius: 34, damageRadius: 64, damage: 24, knockback: 260, shake: 0.008 },
 });
 // Комета ☄️ нарисована носом вниз-влево
-const METEOR = new Weapon({
+export const METEOR = new Weapon({
   id: 'meteor', name: 'Метеорит', color: 0x9a8a7a,
   projectile: { radius: 8, windScale: 0, gravityScale: 1, pointed: true, tilt: (-3 * Math.PI) / 4 },
   explosion: { radius: 30, damageRadius: 60, damage: 22, knockback: 240, shake: 0.007 },
@@ -80,6 +81,19 @@ const ICICLE = new IcicleWeapon({
 });
 const VENT_BLAST = { radius: 34, damageRadius: 62, damage: 38, knockback: 480, shake: 0.012 };
 const BOLT = { radius: 46, damageRadius: 72, damage: 45, knockback: 380, shake: 0.016 };
+
+/**
+ * Снаряд с неба точно в метку (tx, floor): стартует над экраном так, чтобы
+ * прийти в неё с наклоном vx. Зовут _fallers и аффикс боя «Метеориты»
+ * (entities/affixes/meteors.js).
+ */
+export function skyDrop(s, weapon, tx, floor, vx, fall = 520) {
+  const h = 700;
+  const t = (-fall + Math.sqrt(fall * fall + 2 * CFG.GRAVITY * h)) / CFG.GRAVITY;
+  const p = new Projectile(s, tx - vx * t, floor - h, vx, fall, weapon, null);
+  s.projectiles.push(p);
+  return p;
+}
 
 /** Сколько фаз ждать до срабатывания: полный круг — каждая команда походила. */
 const ROUND = 2;
@@ -496,10 +510,7 @@ export class Affixes {
         this.pending -= 1;
         mark.destroy();
         if (!s.sys.isActive()) return;
-        // Стартуем над экраном так, чтобы прийти точно в метку
-        const h = 700;
-        const t = (-fall + Math.sqrt(fall * fall + 2 * CFG.GRAVITY * h)) / CFG.GRAVITY;
-        s.projectiles.push(new Projectile(s, tx - vx * t, floor - h, vx, fall, weapon, null));
+        skyDrop(s, weapon, tx, floor, vx);
       });
     }
     return true;

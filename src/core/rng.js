@@ -23,6 +23,8 @@
  *   монстры             | subRng(seed, 0xb055)       | GameScene._spawnMonsters (и passability)      | обязан
  *   арсенал боя         | subRng(seed, 7331)         | core/loadout.battleLoadout                    | обязан
  *   аффиксы             | subRng(seed ^ 0x9e37, n)   | entities/Affixes.run (только без сети)        | —
+ *   аффикс боя: выбор   | subRng(seed, 0xaf1c)       | core/battleAffix.pickBattleAffix — одно число | обязан
+ *   аффикс боя: фазы    | subRng(seed^0xaf1c, n*8+k) | entities/BattleAffix.rng (k — своя у фазы)    | обязан
  *   блики земли         | makeRng(seed ^ 0x5eed7e11) | core/terrainDetails (только картинка)         | не важно
  *   звёзды, задник      | subRng(seed, 0x57a2 /      | GameScene._buildStars, ui/Ambience (картинка) | не важно
  *                       |   0xa7b1 / 0x5e77)         |                                               |

@@ -38,7 +38,8 @@
  * (reason 'noshow'). Иначе вызов на 10 минут спящему был бы бесплатной
  * победой на рейтинг за полчаса. На сутки и дольше — как было: три пропуска.
  *
- * Бот пишет (все сообщения — с /mute и не заблокировавшим бота, ночью без
+ * Бот пишет (все сообщения — не отключившим дуэли (/muteall, player.turn_msgs;
+ * простой /mute дуэли не глушит) и не заблокировавшим бота, ночью без
  * звука, как о друзьях):
  *   «⚔️ твой ход против X» — когда очередь перешла к игроку. Не пишем, если
  *   он прямо сейчас смотрит эту дуэль (опрашивал её за WATCH_MS) — он и так
@@ -55,7 +56,7 @@
  * принял, тот и соперник; random() подбирает соперника по силе (живого,
  * иначе бота). От потока вызовов держат: MAX_ACTIVE идущих дуэлей у каждого,
  * одна идущая дуэль на пару, лимит duel в маршрутах (20 в час на игрока,
- * server/router.mjs) и /mute у получателя.
+ * server/router.mjs) и /muteall у получателя.
  *
  * Слоты (slotsFull): у человека дуэли с людьми (и ссылки-вызовы) — не больше
  * MAX_ACTIVE, с ботами — отдельно, не больше MAX_BOT_DUELS: боты не
@@ -93,18 +94,20 @@ import { settle } from './lib/elo.js';
 import { CODE_ABC } from './lib/rooms.js';
 import { cappedWin } from './simbots.mjs';
 import { DAY_MS, TURN_TIMES, turnMsOf, turnTime } from './lib/duelTime.js';
+import { enOf } from './lib/lang.js';
 
 /**
  * Версия правил новых дуэлей (клиент: src/net/duel.js duelMatch): 1 —
  * базовые, 2 — + «арсенал боя», 3 — + тактика, 4 — ступеньки между этажами
  * и трос 560, 5 — два троса за ход вместо одного, 6 — карта «Островки»
  * вместо башни (земля внизу, ярусы островков, вода с 10-го хода или после
- * первой гибели). Только увеличивать: у идущей дуэли правила те, с которыми
+ * первой гибели), 7 — арсенал 8 и новое оружие, 8 — аффикс боя от зерна
+ * (src/core/battleAffix.js). Только увеличивать: у идущей дуэли правила те, с которыми
  * она создана (duel.rules).
  */
 /** Сила ИИ хода бота наружу (view.relay.k): уровень бота (simbots SIM_LEVELS) → число. */
 const RELAY_K = { weak: 1, mid: 2, strong: 3 };
-export const RULES = 7; // 7 — арсенал 8, новое оружие, ящики чаще (COMPAT 5, src/net/duel.js)
+export const RULES = 8; // 8 — аффикс боя от зерна (core/battleAffix.js; COMPAT 8, src/net/duel.js)
 export const MAX_ACTIVE = 5;
 /** Дуэлей с ботами у человека одновременно — сверх MAX_ACTIVE, отдельно от людей. */
 export const MAX_BOT_DUELS = 2;
@@ -209,7 +212,7 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
     // «⚔️ ДУЭЛЬ» без друга: соперник по силе — сначала живой, кто заходил
     // недавно и не занят, потом бот (server/simbots.mjs)
     pickHuman: db.prepare(`select p.* from player p where p.id != $me and p.sim is null and p.tg_id is not null
-                             and p.banned_at is null and p.remind = 1 and p.blocked_at is null and p.app_at is not null and p.seen_at > $since
+                             and p.banned_at is null and p.turn_msgs = 1 and p.blocked_at is null and p.app_at is not null and p.seen_at > $since
                              and abs(p.rating - $r) <= 200
                              and (select count(*) from duel d where (d.p1 = p.id or d.p2 = p.id) and d.status in ('open', 'active')) < 2
                              and not exists (select 1 from duel d where d.status in ('open', 'active')
@@ -356,11 +359,13 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
 
   /**
    * Сообщение игроку о дуэли с кнопкой прямо в неё. kind = 'turn' — с
-   * ограничениями «смотрит сейчас» и дневным лимитом (см. шапку).
+   * ограничениями «смотрит сейчас» и дневным лимитом (см. шапку). text —
+   * строка или (en) => строка; button — строка или [русская, английская]:
+   * язык — по игроку (server/lib/lang.js).
    */
-  async function ping(d, toId, text, kind = 'other', button = '⚔️ Ходить', { late = false, params = `?duel=${d.id}` } = {}) {
+  async function ping(d, toId, text, kind = 'other', button = ['⚔️ Ходить', '⚔️ Move'], { late = false, params = `?duel=${d.id}` } = {}) {
     const p = toId ? players.byId(toId) : null;
-    if (!p?.tg_id || !p.remind || p.blocked_at || p.banned_at) return null;
+    if (!p?.tg_id || !p.turn_msgs || p.blocked_at || p.banned_at) return null;
     if (kind === 'turn') {
       const seen = p.id === d.p1 ? d.seen1 : d.seen2;
       // Смотрит дуэль прямо сейчас — увидит сам. Но если он тут же закрыл
@@ -374,12 +379,16 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
       if (!short && q.pinged.get(p.id, day).n >= TURN_PINGS_PER_DAY) return null;
       q.ping.run(otherOf(d, p.id) ?? p.id, p.id, day, now());
     }
-    return notify(p.id, `${text}\n\n/mute — не писать самому`,
-      { button, params, silent: !daytime() })
+    const en = enOf(p);
+    const body = typeof text === 'function' ? text(en) : text;
+    return notify(p.id, `${body}\n\n${en ? '/muteall — no duel messages either' : '/muteall — не писать и о дуэлях'}`,
+      { button: Array.isArray(button) ? button[en ? 1 : 0] : button, params, silent: !daytime() })
       .catch((e) => { log.warn?.('[duels]', e.message); return null; });
   }
 
   const nameOf = (id) => players.byId(id)?.name ?? 'соперник';
+  /** Срок хода словами на языке получателя: «24 часа» / «24 hours». */
+  const perOf = (d, en) => (en ? turnTime(turnMsFor(d)).textEn : turnTime(turnMsFor(d)).text);
 
   /**
    * Очередь у бота: он «думает» столько минут, сколько думал бы человек при
@@ -402,15 +411,24 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
     if (!to) return null;
     if (simOf(to)) { scheduleBot(d); return null; }
     const foe = nameOf(otherOf(d, to));
-    const per = turnTime(turnMsFor(d)).text;
-    const why = skippedBy ? `\n${foe} не успел походить — его ход пропущен.` : '';
+    const long = turnMsFor(d) >= DAY_MS;
     // Короткий срок: не начал вовремя — вызов отменится (см. шапку), об этом сразу
-    const invite = turnMsFor(d) >= DAY_MS
-      ? `Ходите по очереди, когда удобно, — твой ход первый. На ход ${per}.`
-      : `Быстрая дуэль: на ход ${per}, твой ход первый. Не начнёшь вовремя — вызов отменится.`;
+    const invite = (en) => {
+      const per = perOf(d, en);
+      if (en) {
+        return long ? `Take turns whenever it suits you — you move first. ${per} per move.`
+          : `Quick duel: ${per} per move, you move first. Don't start in time — the challenge is cancelled.`;
+      }
+      return long ? `Ходите по очереди, когда удобно, — твой ход первый. На ход ${per}.`
+        : `Быстрая дуэль: на ход ${per}, твой ход первый. Не начнёшь вовремя — вызов отменится.`;
+    };
+    const why = (en) => (!skippedBy ? '' : en ? `\n${foe} didn't move in time — their turn was skipped.`
+      : `\n${foe} не успел походить — его ход пропущен.`);
     const sent = d.turn === 1 && !skippedBy
-      ? await ping(d, to, `⚔️ ${foe} зовёт тебя на дуэль в Smiles!\n${invite}`, 'turn', '⚔️ Сделать ход', { late })
-      : await ping(d, to, `⚔️ Твой ход против ${foe}!${why}\nДуэль: на ход ${per}.`, 'turn', '⚔️ Ходить', { late });
+      ? await ping(d, to, (en) => (en ? `⚔️ ${foe} challenges you to a duel in Smiles!\n${invite(en)}`
+        : `⚔️ ${foe} зовёт тебя на дуэль в Smiles!\n${invite(en)}`), 'turn', ['⚔️ Сделать ход', '⚔️ Make a move'], { late })
+      : await ping(d, to, (en) => (en ? `⚔️ Your turn against ${foe}!${why(en)}\nDuel: ${perOf(d, en)} per move.`
+        : `⚔️ Твой ход против ${foe}!${why(en)}\nДуэль: на ход ${perOf(d, en)}.`), 'turn', undefined, { late });
     // Написали — отмечаем; не написали («смотрит») — tick проверит позже
     if (sent || late) q.notified.run(d.id);
     return sent;
@@ -418,19 +436,25 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
 
   async function resultNotice(d, { only = null } = {}) {
     const why = { resign: 'сдался', timeout: 'пропустил три хода подряд' }[d.reason] ?? null;
+    const whyEn = { resign: 'resigned', timeout: 'missed three turns in a row' }[d.reason] ?? null;
+    // Проигравший у пола 1000 теряет меньше (или ничего) — пишем как есть
+    const lost = d.loss ?? d.delta;
     for (const id of [d.p1, d.p2]) {
       if (!id || (only && id !== only)) continue;
       const foe = nameOf(otherOf(d, id));
-      let text;
-      if (!d.winner) text = `🤝 Дуэль против ${foe} — ничья.`;
-      else if (d.winner === id) text = `🏆 Победа в дуэли против ${foe}!${why ? ` Соперник ${why}.` : ''}${d.delta ? ` Рейтинг +${d.delta}.` : ''}`;
-      else {
-        // Проигравший у пола 1000 теряет меньше (или ничего) — пишем как есть
-        const lost = d.loss ?? d.delta;
+      const text = (en) => {
+        if (en) {
+          if (!d.winner) return `🤝 Duel against ${foe} — a draw.`;
+          if (d.winner === id) return `🏆 You won the duel against ${foe}!${whyEn ? ` Your opponent ${whyEn}.` : ''}${d.delta ? ` Rating +${d.delta}.` : ''}`;
+          const rating = d.delta == null ? '' : lost > 0 ? ` Rating −${lost}.` : ' Rating stays at 1000 — it never goes lower.';
+          return `You lost the duel against ${foe}${whyEn ? `: you ${whyEn}` : ''}.${rating} Rematch?`;
+        }
+        if (!d.winner) return `🤝 Дуэль против ${foe} — ничья.`;
+        if (d.winner === id) return `🏆 Победа в дуэли против ${foe}!${why ? ` Соперник ${why}.` : ''}${d.delta ? ` Рейтинг +${d.delta}.` : ''}`;
         const rating = d.delta == null ? '' : lost > 0 ? ` Рейтинг −${lost}.` : ' Рейтинг остаётся 1000 — ниже он не опускается.';
-        text = `Дуэль против ${foe} проиграна${why ? `: ты ${why}` : ''}.${rating} Реванш?`;
-      }
-      await ping(d, id, text, 'result', '🎬 Открыть дуэль');
+        return `Дуэль против ${foe} проиграна${why ? `: ты ${why}` : ''}.${rating} Реванш?`;
+      };
+      await ping(d, id, text, 'result', ['🎬 Открыть дуэль', '🎬 Open the duel']);
     }
   }
 
@@ -439,12 +463,16 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
    * обоим, кнопкой в список дуэлей (в отменённой партии смотреть нечего).
    */
   async function noshowNotice(d, mover) {
-    const per = turnTime(turnMsFor(d)).text;
     const other = otherOf(d, mover);
-    await ping(d, mover, `Дуэль против ${nameOf(other)} отменена: на ход было ${per}, а первый ход ты не сделал. `
-      + 'Рейтинг не меняется.', 'result', '⚔️ Дуэли', { params: '?duels=1' });
-    await ping(d, other, `${nameOf(mover)} не успел сделать первый ход (на ход было ${per}) — дуэль отменена, `
-      + 'рейтинг не меняется. Позови, когда он будет в игре, или выбери срок подлиннее.', 'result', '⚔️ Дуэли', { params: '?duels=1' });
+    await ping(d, mover, (en) => (en
+      ? `Duel against ${nameOf(other)} cancelled: you had ${perOf(d, en)} per move but didn't make the first one. Rating unchanged.`
+      : `Дуэль против ${nameOf(other)} отменена: на ход было ${perOf(d, en)}, а первый ход ты не сделал. Рейтинг не меняется.`),
+    'result', ['⚔️ Дуэли', '⚔️ Duels'], { params: '?duels=1' });
+    await ping(d, other, (en) => (en
+      ? `${nameOf(mover)} didn't make the first move in time (${perOf(d, en)} per move) — the duel is cancelled, `
+        + 'rating unchanged. Challenge them when they are in the game, or pick a longer time.'
+      : `${nameOf(mover)} не успел сделать первый ход (на ход было ${perOf(d, en)}) — дуэль отменена, `
+        + 'рейтинг не меняется. Позови, когда он будет в игре, или выбери срок подлиннее.'), 'result', ['⚔️ Дуэли', '⚔️ Duels'], { params: '?duels=1' });
   }
 
   // ------------------------------------------------------------- действия
@@ -525,7 +553,7 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
     }
     // Вызвать можно любого: друга, знакомого, игрока из рейтинга или по
     // коду. От потока вызовов держат лимит на создание (index.mjs), не
-    // больше MAX_ACTIVE дуэлей у каждого, одна идущая дуэль на пару и /mute
+    // больше MAX_ACTIVE дуэлей у каждого, одна идущая дуэль на пару и /muteall
     // opponent — публичный id (из рейтинга, друзей, ?rival=) или прежний tg…/u…
     const f = playerCode ? players.byCode(playerCode) : players.resolve(opponent);
     if (!f || f.banned_at) return { status: 404, error: playerCode ? 'нет игрока с таким кодом' : 'нет такого игрока' };
@@ -843,8 +871,12 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
         const foe = nameOf(otherOf(d, moverOf(d)));
         // Короткий срок и ещё не начал — пропуск отменит вызов, а не отнимет ход
         const fresh = turnMsFor(d) < DAY_MS && !q.moved.get(d.id, moverOf(d));
-        const ok = await ping(d, moverOf(d), `⏳ Осталось ${turnTime(turnMsFor(d)).remindText} на ход против ${foe}.\n`
-          + (fresh ? 'Не успеешь — дуэль отменится.' : `Не успеешь — ход пропадёт, а ${MAX_SKIPS} пропуска подряд — поражение.`));
+        const tt = turnTime(turnMsFor(d));
+        const ok = await ping(d, moverOf(d), (en) => (en
+          ? `⏳ ${tt.remindEn} left to move against ${foe}.\n`
+            + (fresh ? "Miss it and the duel is cancelled." : `Miss it and you lose the turn; ${MAX_SKIPS} missed turns in a row is a loss.`)
+          : `⏳ Осталось ${tt.remindText} на ход против ${foe}.\n`
+            + (fresh ? 'Не успеешь — дуэль отменится.' : `Не успеешь — ход пропадёт, а ${MAX_SKIPS} пропуска подряд — поражение.`)));
         if (ok) out.reminded++;
       }
       for (const { id } of q.staleOpen.all(t - OPEN_TTL)) { q.cancel.run(t, t, id); ended(id); }
@@ -854,9 +886,11 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
         const human = otherOf(d, moverOf(d));
         const foe = nameOf(moverOf(d));
         const first = (q.turns.all(d.id) ?? []).length === 0;
-        const per = turnTime(turnMsFor(d)).text;
-        await ping(d, human, first ? `⚔️ ${foe} сделал первый ход в дуэли!\nТвой ответ — на ход ${per}.`
-          : `⚔️ Твой ход против ${foe}!\nДуэль: на ход ${per}.`, 'turn', '⚔️ Ходить', { late: true });
+        await ping(d, human, (en) => {
+          const per = perOf(d, en);
+          if (en) return first ? `⚔️ ${foe} made the first move in your duel!\nYour reply — ${per} per move.` : `⚔️ Your turn against ${foe}!\nDuel: ${per} per move.`;
+          return first ? `⚔️ ${foe} сделал первый ход в дуэли!\nТвой ответ — на ход ${per}.` : `⚔️ Твой ход против ${foe}!\nДуэль: на ход ${per}.`;
+        }, 'turn', undefined, { late: true });
       }
     } finally {
       ticking = false;

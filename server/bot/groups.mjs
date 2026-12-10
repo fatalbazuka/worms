@@ -223,7 +223,8 @@ export function createGroupBot({ api, groups, players, username, appName = '', t
     }
     return lines.join('\n');
   }
-  const boardMarkup = (en) => kb([[duelBtn(en)], urlBtn(en ? '🎮 Play' : '🎮 Играть', startLink())]);
+  // gr_top — метка «пришёл из группы» (analytics.sourceOf); игра её не разбирает, просто открывается
+  const boardMarkup = (en) => kb([[duelBtn(en)], urlBtn(en ? '🎮 Play' : '🎮 Играть', startLink('gr_top'))]);
 
   function chestText(c, en) {
     const week = `${fmtDay(c.week, en)} – ${fmtDay(c.week + 6 * DAY_MS, en)}`;

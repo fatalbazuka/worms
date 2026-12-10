@@ -14,6 +14,9 @@
  * В ref двоеточия быть не может. Формат не менять: уже выписанные счета
  * перестанут разбираться.
  *
+ * Донат даёт титул «Меценат» (PATRON_TITLE, players.addTitle — один раз
+ * на игрока) и благодарность с упоминанием титула.
+ *
  * Покупка в магазине выдаётся неявно: строка payment(purpose='shop') — её
  * считает shop.owned(). onPaid идемпотентен за счёт ключа payment.charge_id:
  * повтор от Telegram ничего не выдаёт второй раз. Ссылка на счёт
@@ -49,8 +52,11 @@
  * сейчас выдаёт onPaid.
  */
 import { shopItem } from '../shop.mjs';
+import { enOf } from '../lib/lang.js';
 
 export const DONATE_AMOUNTS = [10, 50, 100];
+/** Титул за любой донат (players.addTitle — один раз на игрока); перевод — src/i18n/en.js. */
+export const PATRON_TITLE = 'Меценат';
 /** Сколько помним одобренную, но ещё не пришедшую оплату скина, мс. */
 export const PAYING_MS = 2 * 60_000;
 /** Не чаще этого повторяем сорвавшуюся выдачу, мс. */
@@ -100,7 +106,7 @@ export function createPayments({ db, api, players, tournaments, send, playButton
     return invoice({
       purpose: 'donate', ref: String(amount), player, amount,
       title: `Поддержать игру — ${amount} ⭐`,
-      description: 'Спасибо! Звёзды идут на сервер и развитие игры.',
+      description: `Спасибо! Звёзды идут на сервер и развитие игры. В благодарность — титул «${PATRON_TITLE}».`,
     });
   }
 
@@ -204,7 +210,19 @@ export function createPayments({ db, api, players, tournaments, send, playButton
       if (!shopItem(p.ref)) return { manual: 'такого товара больше нет' };
       return { text: '✅ Покупка прошла! Открой игру — она уже в твоём профиле.', markup: playButton() };
     }
-    if (p.purpose === 'donate') return { text: `💛 Спасибо за ${p.amount} ⭐! Это правда помогает игре.` };
+    if (p.purpose === 'donate') {
+      // Титул — один на игрока: повтор выдачи (тик) и второй донат его не дублируют
+      const fresh = players.addTitle?.(p.player_id, PATRON_TITLE) ?? false;
+      const en = enOf(players.byId(p.player_id));
+      const thanks = en ? `💛 Thanks for ${p.amount} ⭐! It really helps the game.`
+        : `💛 Спасибо за ${p.amount} ⭐! Это правда помогает игре.`;
+      const title = fresh
+        ? (en ? '🏅 You now hold the “Patron” title — it is in your profile.'
+          : `🏅 Тебе титул «${PATRON_TITLE}» — он уже в твоём кабинете.`)
+        : (en ? '🏅 The “Patron” title is already yours — thank you for supporting us again!'
+          : `🏅 Титул «${PATRON_TITLE}» уже твой — спасибо, что снова поддержал!`);
+      return { text: `${thanks}\n${title}` };
+    }
     return { manual: 'неизвестная покупка' };
   }
 

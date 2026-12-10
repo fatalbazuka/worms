@@ -33,7 +33,7 @@ import { copyText } from '../../net/transport.js';
 import { loggedIn, onAccountChange, trackStep, fetchDuels, fetchDuel, createDuel, joinDuel, resignDuel, fetchFriends, fetchRivals } from '../../net/server.js';
 import { duelMatch, flushPendingTurns } from '../../net/duel.js';
 import { shareChessInvite } from '../../net/invite.js';
-import { haptic, inTelegram, refLink, shareLink } from '../../platform/telegram.js';
+import { haptic, inTelegram, refLink, shareLink, askDuelWriteAccess, groupLink, openGroupAdd } from '../../platform/telegram.js';
 import { leftText, ellipsize, seenText } from './format.js';
 import { leagueOf } from '../../platform/league.js';
 import { TURN_TIMES, savedTurnMs, saveTurnMs, turnTimeLabel } from '../../net/duelTime.js';
@@ -86,6 +86,7 @@ export class DuelsPart {
     this.duelsFrom = this.duelsFrom ?? 'tab';
     this.showDuels();
     this._duelNote('подбираю соперника по силе…');
+    this._askDuelWrite();
     try {
       const d = await createDuel({ random: true, turnMs: savedTurnMs() });
       trackStep('invite');
@@ -119,11 +120,14 @@ export class DuelsPart {
         haptic('win');
         this.showDuels();
         this._duelNote(`Вызов ушёл: ${friend.name} ходит первым · бот напишет, когда твой ход`, 6000);
+        this._askDuelWrite();
         return;
       }
       const shared = await shareChessInvite(d.code, d.turnMs);
       this.showDuels();
       this._duelNote(shared ? 'Вызов отправлен · ждать не надо: бот напишет, когда твой ход' : 'ссылка на вызов скопирована', 6000);
+      // После окна выбора чата: два окна Telegram разом не открываются
+      this._askDuelWrite();
     } catch (e) {
       this._duelNote(e.message);
     }
@@ -275,7 +279,15 @@ export class DuelsPart {
         }, { w: 160, h: tall ? 44 : 50, titleSize: 24 });
       }
     });
-    this._scrollable(listTop + Math.max(items.length, 1) * rowH + 20);
+    let bottom = listTop + Math.max(items.length, 1) * rowH + 20;
+    // «Играть в своём чате» — добавить бота в группу: дуэли из чата и
+    // недельная таблица чата (раньше ссылка была только в /help бота)
+    if (groupLink()) {
+      this._button('group-add', cx, bottom + 40, '👥 Играть в своём чате', 'добавь бота в группу — там таблица чата',
+        () => { trackStep('invite'); openGroupAdd(); }, { w: Math.min(lw, 560), h: 80, titleSize: 26, hintSize: 20 });
+      bottom += 100;
+    }
+    this._scrollable(bottom);
   }
 
   /**
@@ -415,6 +427,7 @@ export class DuelsPart {
   /** Вызов соперника по рейтингу: ходишь первым — сразу в бой. */
   async _rivalDuel(r) {
     this._duelNote(`вызываю: ${r.name}…`);
+    this._askDuelWrite();
     try {
       const d = await createDuel({ opponent: r.id, turnMs: savedTurnMs() });
       trackStep('invite');
@@ -432,6 +445,15 @@ export class DuelsPart {
       .setOrigin(0.5, 0).setDepth(60).setPadding(10, 4, 10, 4).setBackgroundColor('#10131a');
     this.items.push(this.duelNoteText);
     this.time.delayedCall(ms, () => this.duelNoteText?.destroy());
+  }
+
+  /**
+   * Первый вызов или принятие дуэли: Telegram один раз спросит разрешение
+   * писать в личку (askDuelWriteAccess), а мы поясняем зачем. Не ждём —
+   * отказ дуэль не останавливает.
+   */
+  _askDuelWrite() {
+    if (askDuelWriteAccess()) this._toast('Напишу, когда будет твой ход', { y: this.topY(70), color: '#8ef0a0', stroke: true, hold: 3500 });
   }
 
   /** Открыть дуэль: вся история с сервера, сцена соберёт партию сама. */
@@ -465,6 +487,7 @@ export class DuelsPart {
   /** Открыли игру по ссылке на дуэль: принять и сразу в неё. */
   async joinDuelByCode(code) {
     this._duelNote('принимаю дуэль…');
+    this._askDuelWrite();
     if (!(await this._whenLoggedIn())) { this._openFailed('дуэли — после входа через Telegram'); return; }
     try {
       const d = await joinDuel(code);

@@ -235,7 +235,7 @@ export class RatingPart {
     const W = this.W, cx = W / 2;
     const me = player();
     const top = 196;
-    const bottom = this.bottomY(this.topFrom === 'tab' ? (this.footH ?? 96) + 52 : 110);
+    let bottom = this.bottomY(this.topFrom === 'tab' ? (this.footH ?? 96) + 52 : 110);
     if (!rows.length) {
       this.items.push(this.add.text(cx, top + 20, kind === 'tourney'
         ? 'пока ни одного чемпиона — турниры впереди' : 'пока пусто — сыграй первый бой по сети на рейтинг',
@@ -244,6 +244,15 @@ export class RatingPart {
     }
     const score = (r) => (kind === 'tourney' ? `🏆 ${r.tourney_wins}` : `${r.rating}`);
     const add = (o) => { this.items.push(o); return o; };
+    // Не в десятке — внизу закреплены своё место и соседи (сервер: rows.me);
+    // в ландшафте по высоте тесно — по одному соседу
+    const rank = myRank(rows);
+    const pin = !rank && kind === 'rating' && rows.me?.around?.length
+      ? rows.me.around.filter((r) => this.portrait || Math.abs(r.rank - rows.me.rank) <= 1) : null;
+    const pinRow = 34;
+    const pinTop = pin ? bottom - pin.length * pinRow : bottom;
+    const bottomAll = bottom;
+    bottom = pin ? pinTop - 12 : bottom;
 
     // Где пьедестал и где лестница
     const podW = this.portrait ? W : W * 0.46;
@@ -310,11 +319,35 @@ export class RatingPart {
       if (shield) add(this.add.image(sc.x - sc.width - 26, y + h / 2, shieldKey).setScale(fitScale(this, shieldKey, Math.min(44, h * 0.62))));
     });
 
-    const rank = myRank(rows);
+    if (pin) this._renderPinned(add, pin, pinTop, pinRow);
+
     // Одна короткая строка: длинная (с «нажми на игрока…») мельчила до
     // нечитаемого; вызов по тапу на строке работает и без подсказки
-    const foot = rank ? `ты на ${rank} месте` : !loggedIn() ? 'в таблицу — через Telegram'
+    const foot = rank ? `ты на ${rank} месте` : pin ? `ты на ${rows.me.rank} месте` : !loggedIn() ? 'в таблицу — через Telegram'
       : kind === 'tourney' ? 'выиграй турнир — и ты здесь' : 'побеждай — и ты в десятке';
-    this._fit(add(this.add.text(cx, bottom + 8, foot, font(this.fz(this.fs(12)), 700, UI.textDim)).setOrigin(0.5, 0)), W - 32);
+    this._fit(add(this.add.text(cx, bottomAll + 8, foot, font(this.fz(this.fs(12)), 700, UI.textDim)).setOrigin(0.5, 0)), W - 32);
+  }
+
+  /**
+   * Своё место вне десятки — закреплённые строки под лестницей: «#37 · Ты ·
+   * 1000» и соседи сверху и снизу (тап по соседу — вызов, как в топе).
+   * rows — строки сервера с rank (fetchTop → rows.me.around).
+   */
+  _renderPinned(add, rows, top, rowH) {
+    const me = player();
+    const x0 = 24, x1 = this.W - 24, w = x1 - x0;
+    const g = add(this.add.graphics());
+    rows.forEach((r, i) => {
+      const mine = r.id === me.id;
+      const y = top + i * rowH, h = rowH - 4;
+      g.fillStyle(mine ? 0x2a2a1a : 0x161d2e, mine ? 1 : 0.85).fillRoundedRect(x0, y, w, h, 10);
+      g.lineStyle(mine ? 3 : 1, mine ? 0xffd166 : 0xffffff, mine ? 1 : 0.08).strokeRoundedRect(x0, y, w, h, 10);
+      const c = mine ? UI.accent : UI.text;
+      const sz = this.fz(this.fs(mine ? 15 : 13));
+      add(this.add.text(x0 + 16, y + h / 2, `#${r.rank}`, font(sz, 800, mine ? UI.accent : UI.textDim)).setOrigin(0, 0.5));
+      add(this.add.text(x0 + 92, y + h / 2, mine ? 'Ты' : ellipsize(r.name, 18), font(sz, 800, c)).setOrigin(0, 0.5));
+      add(this.add.text(x1 - 16, y + h / 2, `${r.rating}`, font(sz, 800, mine ? UI.accent : leagueOf(r.rating).text)).setOrigin(1, 0.5));
+      this._tapToChallenge(r, x0, y, w, h);
+    });
   }
 }

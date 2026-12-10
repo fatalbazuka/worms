@@ -351,10 +351,16 @@ export async function fetchSeason() {
   return (await call('GET', '/season')).season ?? null;
 }
 
-/** Таблица лидеров: по рейтингу (kind 'rating') или по победам в турнирах. */
+/**
+ * Таблица лидеров: по рейтингу (kind 'rating') или по победам в турнирах.
+ * У массива — свойство me: {rank, around} (своё место и по два соседа,
+ * с полем rank у строк) или null — нет входа, не играл, старый сервер.
+ */
 export async function fetchTop(limit = 20, kind = 'rating') {
   const data = await call('GET', `/top?limit=${limit}&kind=${kind}`);
-  return Array.isArray(data.players) ? data.players : [];
+  const rows = Array.isArray(data.players) ? data.players : [];
+  rows.me = data.me && Array.isArray(data.me.around) ? data.me : null;
+  return rows;
 }
 
 /** Моё место в таблице: null, если меня там нет. */
@@ -384,6 +390,16 @@ export async function fetchFriends() {
 export async function knockRoom(room) {
   if (!token) return null;
   try { return await call('POST', '/room/knock', { room }); } catch { return null; }
+}
+
+/**
+ * Делюсь ссылкой на «Лобби»: сервер запомнит меня её хозяином, и новичок,
+ * пришедший по ссылке, засчитается мне приведённым другом (коробка обоим).
+ * Без входа — ничего; ошибки глотаются: поделиться можно и без этого.
+ */
+export async function claimPartyRoom(room) {
+  if (!token) return null;
+  try { return await call('POST', '/room/own', { room }); } catch { return null; }
 }
 
 /**
@@ -504,4 +520,13 @@ export async function startTournament(id) {
 /** Счёт на поддержку игры звёздами: 10, 50 или 100. */
 export async function donateInvoice(amount) {
   return (await call('POST', '/stars/donate', { amount })).invoice;
+}
+
+/**
+ * Счёт на скин за звёзды (только прямая покупка: товар skin-<id>). Скин уже
+ * куплен — ApiError 409; бот не настроен — 503. Выдаёт скин сервер после
+ * оплаты (shop.owned), игра забирает его через fetchShop + applyServerOwned.
+ */
+export async function skinInvoice(skinId) {
+  return (await call('POST', '/shop/buy', { item: `skin-${skinId}` })).invoice;
 }

@@ -379,7 +379,8 @@ function wormBoxes(scene, skip) {
 
 /**
  * Бумеранг: летит по прицелу, тормозит и возвращается; бьёт каждого на
- * пути по разу туда и по разу обратно (Projectile._boomerangStep).
+ * пути по разу туда и по разу обратно (Projectile._boomerangStep); caught —
+ * вернулся в руки (патрон не потрачен).
  */
 function boomerangFlight(scene, x, y, vx, vy, p, owner) {
   const terrain = scene.terrain;
@@ -402,11 +403,13 @@ function boomerangFlight(scene, x, y, vx, vy, p, owner) {
     for (let i = 0; i < worms.length; i++) {
       const w = worms[i];
       const key = back ? -1 - i : i;
-      if (seen.has(key) || Math.hypot(w.x - nx, w.centerY - ny) > 22) continue;
+      if (seen.has(key) || Math.hypot(w.x - nx, w.centerY - ny) > (p.hitRadius ?? 22)) continue;
       seen.add(key);
       hits.push({ worm: w, back });
     }
-    if (back && owner && t > 0.4 && Math.hypot(owner.x - nx, owner.centerY - ny) < 24) break;
+    if (back && owner && t > 0.4 && Math.hypot(owner.x - nx, owner.centerY - ny) < 24) {
+      return { kind: 'boomerang', x: nx, y: ny, worm: null, time: 0, hits, caught: true };
+    }
     if (nx < -120 || nx > W + 120 || ny > H + 60) break;
     if (terrain.raycast(x, y, nx, ny).hit) break;
     x = nx; y = ny;

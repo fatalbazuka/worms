@@ -28,7 +28,9 @@ import { isTowerRoom } from '../net/rooms.js';
  *               tactics, crateChance, bounce, roll, flood: { after, step,
  *               death? } | null, wind, windRange, ammo, enemyAmmo, only, loadout,
  *               arsenal (версия правил арсенала и ящиков, core/loadout.js),
- *               gravity, hookRange, groundFriction, liquid } — часть полей
+ *               gravity, hookRange, groundFriction, liquid, affix (аффикс
+ *               боя: true — от зерна, 'id' — этот, false — нет;
+ *               core/battleAffix.js) } — часть полей
  *               дописывает вид башни (shapes.js TOWER_VARIANTS);
  *   seed, shape ('tower', 'island'…), variant (вид башни), biome;
  *   monsters  — { slime, cactus } (только башня); boss (true | id босса |
@@ -118,10 +120,14 @@ export function towerMatch(botLevel = null) {
     // crateChance 0.45 (было 0.3) — с COMPAT 5: ящиков больше, в них новое
     // оружие и двойные (правила арсенала 2, core/loadout.js arsenalOf); в
     // дуэлях — с правил 7, начатые раньше — 0.3 и прежний арсенал (net/duel.js)
+    // affix — аффикс боя от зерна (core/battleAffix.js): один на бой, примерно
+    // каждый пятый бой без него; в дуэлях — с правил 8 (net/duel.js). Аффиксы
+    // «Подъёма» по виду башни (match.affixes) в таком бою молчат — см. ниже
     rules: {
       turnTime: 25, hook: 2, walk: 440, tactics: true, crateChance: 0.45, bounce: 0.5, roll: 0.7,
-      flood: { after: 8, step: 85 }, climb: true,
+      flood: { after: 8, step: 85 }, climb: true, affix: true,
     },
+    affixes: [],
   };
 }
 
@@ -199,7 +205,11 @@ export function rookieMatch() {
   const m = towerMatch('rookie');
   // Вода — позже (с 15-го хода): первые бои должны решаться выстрелами.
   // Слепые игроки побеждали, потому что соперник тонул сам, и не понимали за что
-  return { ...m, variant: 'classic', rules: { ...m.rules, flood: { after: 14, step: 85 } } };
+  // windRange — ветер слабый (±60 вместо ±300): первый бой учит целиться,
+  // а не угадывать снос. Только этот офлайн-бой: CFG, дуэли и сеть — как были.
+  // При lo < 0 rollWind не тянет лишнего числа из ГПСЧ хода
+  // affix — без аффикса боя: первые бои учат стрелять, а не стихии
+  return { ...m, variant: 'classic', rules: { ...m.rules, flood: { after: 14, step: 85 }, windRange: [-60, 60], affix: false } };
 }
 
 /** Обучение: «Первый выстрел» без потопа — мишень не должна утонуть сама. */
@@ -221,7 +231,7 @@ export function rangeMatch() {
     ...m,
     mode: 'range',
     teams: [{ worms: 1, control: 'human' }, { worms: 3, control: 'bot', level: 'dummy' }],
-    rules: { ...m.rules, flood: null, unlimited: true, turnTime: 90 },
+    rules: { ...m.rules, flood: null, unlimited: true, turnTime: 90, affix: false },
   };
 }
 
@@ -315,7 +325,8 @@ export function onlineMatch(room = null) {
   // ?map=classic в адресе — прежняя широкая карта: для отладки и для
   // проверки сетевого движка в tests/net.mjs
   const classic = new URLSearchParams(globalThis.location?.search ?? '').get('map') === 'classic';
-  if (classic && !isTowerRoom(room)) return { ...HOTSEAT, mode: 'online' };
+  // Аффикс боя — и здесь: сетевой движок проверяется с ним (tests/net.mjs)
+  if (classic && !isTowerRoom(room)) return { ...HOTSEAT, mode: 'online', rules: { affix: true } };
   return { ...islandsMatch(null), mode: 'online' };
 }
 

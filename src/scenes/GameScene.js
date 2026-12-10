@@ -46,7 +46,7 @@
  *     showEmote, onDuelSent/onDuelUpdate/onDuelDiverge, setWind, aimAngle,
  *     charging/charge, remoteAim/remoteCharge, followTarget, battleStats;
  *   • сущности и оружие — explode, addMine, addGas, addFire, addSpring, addMonster, tagHit, _combo,
- *     boomerangHit, drawBeam, _countHit, onWormHurt, onWormDied, onWormDown,
+ *     boomerangHit, boomerangCaught, drawBeam, _countHit, onWormHurt, onWormDied, onWormDown,
  *     onMonsterDied, walkBudget, spendWalk, heldDirection, aimDirection,
  *     skinFor, cosmeticsFor, setGravityMul, myTeamIndex, turnRng; blastMul
  *     ставит Projectile.detonate, barrelsPending — Props;
@@ -115,6 +115,7 @@ import { BattleStats } from './game/battleStats.js';
 import { Result } from './game/result.js';
 import { Rewards } from './game/rewards.js';
 import { Puzzle } from './game/puzzle.js';
+import { Novel } from './game/novel.js';
 
 export default class GameScene extends Phaser.Scene {
   /** Через сколько секунд ожидания соперника предложить выход. */
@@ -140,6 +141,7 @@ export default class GameScene extends Phaser.Scene {
    *   3. _buildTerrain — Terrain тратит this.rng;
    *   4. _spawnWorms — this.rng; _spawnMonsters — subRng(seed, 0xb055);
    *   5. _buildTowerExtras — Props/Ambience/Affixes от зерна и мест бойцов;
+   *      _buildBattleAffix — аффикс боя (свой поток; мины, островки);
    *   6. _applyAmmoRules → _applyLoadout (добавляет поверх правил);
    *   7. _startFirstTurn — turn.begin: ящик и ветер из turnRng, потоп;
    *   8. _setupNet — сессия (в дуэли — перемотка истории).
@@ -167,6 +169,7 @@ export default class GameScene extends Phaser.Scene {
     this._spawnWorms();
     this._spawnMonsters();
     this._buildTowerExtras();
+    this._buildBattleAffix();
     this._setupKeyboard();
     this._setupBots();
     this._applyAmmoRules();
@@ -269,6 +272,8 @@ export default class GameScene extends Phaser.Scene {
     // чужого хода: там их приносит запись и снимок)
     for (const f of this.fire) f.update(dt);
     if (!show && !this.replaying) this._burnStep();
+    // Метки «Маяка» и лёд «Ледышки» (game/novel.js)
+    this._novelStep();
     if (!show) for (const sp of this.springs) sp.update(dt);
     if (this.springs.some((sp) => !sp.alive)) {
       this.springs = this.springs.filter((sp) => sp.alive);
@@ -352,6 +357,8 @@ export default class GameScene extends Phaser.Scene {
     this.props = null;
     this.ambience = null;
     this.affixes = null;
+    this.battleAffix?.destroy();
+    this.battleAffix = null;
     this.aim?.destroy();
     this.shotTrace?.destroy();
     this.shotTrace = null;
@@ -365,4 +372,4 @@ export default class GameScene extends Phaser.Scene {
 }
 
 mixin(GameScene, Setup, World, Spawn, Teams, Turn, Crates, Input, Camera, Combat, Tactics,
-  Net, Track, DuelUi, Emotes, Share, BattleStats, Result, Rewards, Puzzle);
+  Net, Track, DuelUi, Emotes, Share, BattleStats, Result, Rewards, Puzzle, Novel);

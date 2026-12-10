@@ -182,9 +182,13 @@ export function createApp({
   function friendGift({ hostId, guestId, hostSkin, guestSkin }) {
     const name = (id) => players.byId(id)?.name ?? 'друг';
     const what = (skin) => (skin ? `скин «${SKIN_NAMES[skin]}»` : 'коробка со скином');
-    notify(hostId, `🎁 ${name(guestId)} сыграл первый бой — тебе ${what(hostSkin)}! Открой игру, подарок уже там.`)
+    // Имя скина в английском — не переводим (словарь у игры): просто «новый скин»
+    const whatEn = (skin) => (skin ? 'a new skin' : 'a skin box');
+    notify(hostId, (en) => (en ? `🎁 ${name(guestId)} played their first battle — you get ${whatEn(hostSkin)}! Open the game, the gift is there.`
+      : `🎁 ${name(guestId)} сыграл первый бой — тебе ${what(hostSkin)}! Открой игру, подарок уже там.`))
       .catch(() => {});
-    notify(guestId, `🎁 Первый бой сыгран! Тебе ${what(guestSkin)}, и ${name(hostId)}, который тебя позвал, тоже получил подарок.`)
+    notify(guestId, (en) => (en ? `🎁 First battle played! You get ${whatEn(guestSkin)}, and ${name(hostId)}, who invited you, got a gift too.`
+      : `🎁 Первый бой сыгран! Тебе ${what(guestSkin)}, и ${name(hostId)}, который тебя позвал, тоже получил подарок.`))
       .catch(() => {});
   }
   // Вызовы из групп (server/groups.mjs) узнают о дуэлях хуками — группы заводятся следом
@@ -195,7 +199,7 @@ export function createApp({
   groups = createGroups({ db, players, duels: () => duels, api, out: () => bot.groupChat, limits, tz, now, log });
   // Игроки-боты: играют между собой и вызывают людей на дуэли (server/simbots.mjs)
   const simbots = createSimBots({ db, players, duels, analytics, social, now, log, random: simRandom });
-  const auth = createAuth({ db, players, shop, duels, botToken, notify, now });
+  const auth = createAuth({ db, players, shop, duels, botToken, notify, now, roomHost: (param) => bot?.roomHostOf(param) ?? null });
   const matches = createMatches({ db, players, tournaments, duels, onRated, now });
   const hookSecret = botToken ? webhookSecret(botToken, secret) : '';
 
@@ -278,6 +282,8 @@ export function createApp({
   handle.seasons = seasons;
   handle.social = social;
   handle.groups = groups;
+  handle.auth = auth;
+  handle.shop = shop;
   handle.webhookSecret = hookSecret;
   /** Настроить бота (вебхук, меню) — вызывается при запуске сервера. */
   handle.setupBot = () => bot.setup({ secret: hookSecret });

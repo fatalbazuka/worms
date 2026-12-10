@@ -394,13 +394,14 @@ let refIdOf = () => null;
 /** Откуда брать публичный id игрока для ref_ (ставит platform/player.js — без цикла импортов). */
 export function setRefIdSource(fn) { refIdOf = fn; }
 
-export function refLink() {
+export function refLink(prefix = 'ref') {
   const cfg = telegramConfig();
   // Публичный id (сервер: players.publicId) — Telegram ID в ссылке видел бы
   // каждый, кому её переслали. Сервер принимает и старые ref_<Telegram ID>
   const id = refIdOf() ?? tgApi()?.initDataUnsafe?.user?.id;
   if (!cfg.bot || !id) return null;
-  return `${appBase(cfg)}?startapp=ref_${id}`;
+  // prefix 'st' — та же ссылка друга со сторис (сервер различает источник прихода)
+  return `${appBase(cfg)}?startapp=${prefix === 'st' ? 'st' : 'ref'}_${id}`;
 }
 
 /**
@@ -625,6 +626,47 @@ export function requestWriteAccess() {
   return new Promise((resolve) => {
     try { tgApi().requestWriteAccess((ok) => resolve(Boolean(ok))); } catch { resolve(false); }
   });
+}
+
+const WRITE_ASK_KEY = 'worms.writeAsk.v1';
+
+/**
+ * Дуэли по переписке: попросить разрешение писать в личку при первом
+ * вызове или принятии — иначе бот не напишет «твой ход» тому, кто открыл
+ * игру по ссылке, ни разу не написав боту. Один раз на устройство (worms.
+ * writeAsk.v1), не ждём ответа: отказ дуэль не останавливает.
+ * @returns {boolean} спросили ли сейчас (тогда вызывающий поясняет зачем)
+ */
+export function askDuelWriteAccess() {
+  if (!tgCan('requestWriteAccess', '6.9')) return false;
+  try {
+    if (localStorage.getItem(WRITE_ASK_KEY)) return false;
+    localStorage.setItem(WRITE_ASK_KEY, '1');
+  } catch { return false; }
+  requestWriteAccess().catch(() => {});
+  return true;
+}
+
+/**
+ * «Играть в своём чате»: ссылка добавить бота в группу (?startgroup= —
+ * Telegram откроет выбор группы, бот там поздоровается сам; формат — как у
+ * кнопки в /help, server/bot.mjs). null — бот не назван.
+ */
+export function groupLink() {
+  const { bot } = telegramConfig();
+  return bot ? `https://t.me/${bot}?startgroup=play` : null;
+}
+
+/** Открыть groupLink: в Telegram — родным переходом, снаружи — новой вкладкой. @returns {boolean} */
+export function openGroupAdd() {
+  const link = groupLink();
+  if (!link) return false;
+  try {
+    const tg = tgApi();
+    if (tg?.openTelegramLink) tg.openTelegramLink(link);
+    else globalThis.open?.(link, '_blank', 'noopener');
+    return true;
+  } catch { return false; }
 }
 
 /**

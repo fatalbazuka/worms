@@ -22,6 +22,9 @@
  *   • правила 7: арсенал из восьми; ходы новым оружием (перчик — огонь в
  *     снимке, пузырь, вихрь) сходятся по свёртке и в повторе.
  *
+ *   • правила 8: аффикс боя от зерна; AFFIX=id node tests/run.mjs duel —
+ *     с этим аффиксом у обоих (острова, метеориты…), AFFIX=none — без.
+ *
  * Сервер и поддельный Telegram — в этом же процессе, на одном порту
  * (DUEL_PORT, по умолчанию любой свободный).
  */
@@ -85,7 +88,10 @@ async function open(i, query = '') {
       CloudStorage: { getItem(k, cb) { cb(null, ''); }, setItem(k, v, cb) { cb?.(null, true); } },
     } };
   }, { initData, user });
-  await page.goto(`${base}/${query}`, { waitUntil: 'domcontentloaded' });
+  // AFFIX=id (или none) — зафиксировать аффикс боя (core/battleAffix.js) у обоих
+  const affix = process.env.AFFIX ? `affix=${process.env.AFFIX}` : '';
+  const q = affix ? (query ? `${query}&${affix}` : `?${affix}`) : query;
+  await page.goto(`${base}/${q}`, { waitUntil: 'domcontentloaded' });
   return page;
 }
 
@@ -298,6 +304,12 @@ const ticking = await pages[1].evaluate(() => {
 });
 check('дуэль: часы хода стоят до первого касания и идут после', idle === 60 && ticking.started && ticking.left < 60,
   `${idle} → ${JSON.stringify(ticking)}`);
+// «Твой ход!», не успевший показаться за ход (ждёт в очереди подсказок),
+// не должен всплыть после «Ход отправлен»
+await pages[1].evaluate(() => {
+  const t = window.__WORMS__.scene.getScene('Game').tips;
+  t.queue.push({ id: 'duel_play', text: '⚔️ Твой ход! На него сутки — можно выйти и вернуться. Часы пойдут, когда начнёшь' });
+});
 await playTurn(pages[1], 1);
 const pinged = tgCalls.filter((c) => c.method === 'sendMessage' && c.params.chat_id === 811 && /ход/.test(c.params.text));
 check('Ане бот пишет «твой ход против Боря» с кнопкой в дуэль', pinged.length === 1
@@ -308,6 +320,11 @@ check('ход ушёл — плашка «Ход отправлен», ходи�
   await pages[1].evaluate(() => {
     const s = window.__WORMS__.scene.getScene('Game');
     return s.net.phase === 'sent' && !s.canPlayerAct() && Boolean(s.duelUi?.length);
+  }));
+check('ход отправлен — не показанная за ход подсказка «Твой ход!» снята',
+  await pages[1].evaluate(() => {
+    const t = window.__WORMS__.scene.getScene('Game').tips;
+    return !t.queue.some((x) => x.id === 'duel_play') && t.cur?.id !== 'duel_play';
   }));
 await pages[1].close();
 pages[1] = null;

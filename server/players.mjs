@@ -47,6 +47,8 @@ export function createPlayers({ db, now = () => Date.now(), adminIds = new Set()
     byId: db.prepare('select * from player where id = ?'),
     byTg: db.prepare('select * from player where tg_id = ?'),
     markApp: db.prepare('update player set app_at = ? where id = ? and app_at is null'),
+    setTitles: db.prepare('update player set titles = ? where id = ?'),
+    setSource: db.prepare('update player set source = ? where id = ? and source is null'),
     byLogin: db.prepare('select * from player where name_key = ?'),
     setLogin: db.prepare('update player set name_key = ?, pass_hash = ? where id = ?'),
     byEmail: db.prepare('select * from player where email = ?'),
@@ -60,6 +62,7 @@ export function createPlayers({ db, now = () => Date.now(), adminIds = new Set()
                         values (?, ?, null, null, ?, ?, ?, ?, ?)`),
     // Пришёл сам (команда боту, вход в мини-приложение) — бот снова может ему писать
     update: db.prepare('update player set name = ?, photo = coalesce(?, photo), seen_at = ?, blocked_at = null where id = ?'),
+    setLang: db.prepare('update player set lang = ? where id = ? and coalesce(lang, \'\') != ?'),
     pubOf: db.prepare('select pub_id from player where id = ?'),
     byPub: db.prepare('select * from player where pub_id = ?'),
     // Запасной путь: строку вставили мимо триггера миграции 22 (не бывает, но id не должен стать null)
@@ -74,7 +77,16 @@ export function createPlayers({ db, now = () => Date.now(), adminIds = new Set()
                      where wins + losses > 0 and banned_at is null
                        -- боты (server/simbots.mjs) прячутся из таблицы по /simbots hide
                        and (sim is null or not ${SIMBOTS_HIDDEN_SQL})
-                     order by rating desc, wins desc, created_at asc limit ?`),
+                     order by rating desc, wins desc, created_at asc, id asc limit ?`),
+    // Место игрока в таблице top — тем же порядком (рейтинг, победы, кто раньше),
+    // чтобы соседи (around) стояли ровно так, как в общем топе
+    place: db.prepare(`select count(*) + 1 as place from player
+                       where wins + losses > 0 and banned_at is null and (sim is null or not ${SIMBOTS_HIDDEN_SQL})
+                         and (rating > $r or (rating = $r and (wins > $w or (wins = $w and created_at < $c)))
+                              or (rating = $r and wins = $w and created_at = $c and id < $id))`),
+    window: db.prepare(`select id, name, photo, rating, wins, losses, tourney_wins, ${SKIN_SQL} as skin from player
+                        where wins + losses > 0 and banned_at is null and (sim is null or not ${SIMBOTS_HIDDEN_SQL})
+                        order by rating desc, wins desc, created_at asc, id asc limit ? offset ?`),
     topTourney: db.prepare(`select id, name, photo, rating, wins, losses, tourney_wins, ${SKIN_SQL} as skin from player
                             where tourney_wins > 0 and banned_at is null order by tourney_wins desc, rating desc limit ?`),
     // Админка: поиск по нику, Telegram ID, id или публичному id; без запроса — последние зашедшие
@@ -99,6 +111,9 @@ export function createPlayers({ db, now = () => Date.now(), adminIds = new Set()
     const t = now();
     if (q.byTg.get(tgId)) q.update.run(name, photo, t, id);
     else q.insert.run(id, name, tgId, START_RATING, photo, t, t);
+    // Язык Telegram — для сообщений бота (server/lib/lang.js); нет в запросе — прежний
+    const lang = typeof user.language_code === 'string' ? user.language_code.trim().slice(0, 12) : '';
+    if (lang) q.setLang.run(lang, id, lang);
     return q.byId.get(id);
   }
 
@@ -152,10 +167,28 @@ export function createPlayers({ db, now = () => Date.now(), adminIds = new Set()
   /** Игрок впервые открыл игру. */
   function markApp(id) { q.markApp.run(now(), id); }
 
+  /** Откуда пришёл (analytics.sourceOf) — только первый раз, дальше не меняется. */
+  function setSource(id, source) { if (source) q.setSource.run(String(source).slice(0, 48), id); }
+
   const isAdmin = (p) => Boolean(p?.tg_id && adminIds.has(Number(p.tg_id)));
 
   function titles(p) {
     try { return JSON.parse(p.titles || '[]'); } catch { return []; }
+  }
+
+  /**
+   * Дать титул, если его ещё нет (по тексту): «Меценат» за донат — один на
+   * игрока, сколько бы раз ни поддержал. Новый — в начало, как у турниров.
+   * @returns {boolean} выдан сейчас (false — уже был или нет игрока)
+   */
+  function addTitle(id, title) {
+    const p = q.byId.get(id);
+    if (!p) return false;
+    const list = titles(p);
+    if (list.some((t) => t?.title === title)) return false;
+    list.unshift({ title, at: now() });
+    q.setTitles.run(JSON.stringify(list.slice(0, 20)), id);
+    return true;
   }
 
   /**
@@ -235,7 +268,7 @@ export function createPlayers({ db, now = () => Date.now(), adminIds = new Set()
     byId: (id) => q.byId.get(id),
     byTg: (tgId) => q.byTg.get(Number(tgId)),
     upsertTg, markApp, byLogin, setLogin, byEmail, setEmail, view, isAdmin, duelHistory, codeOf, byCode, rate,
-    publicId, idFor, resolve, setBlocked, isBlocked,
+    publicId, idFor, resolve, setBlocked, isBlocked, addTitle, setSource,
     /** Регистрация с сайта по почте: id u<hex>, без Telegram. */
     createEmail: (email, name, passHash) => {
       const id = `u${randomBytes(6).toString('hex')}`;
@@ -255,6 +288,20 @@ export function createPlayers({ db, now = () => Date.now(), adminIds = new Set()
     },
     setBan: (id, on) => q.ban.run(on ? now() : null, id),
     top: (n) => q.top.all(n).map((r) => ({ ...r })),
+    /**
+     * Где игрок в общем топе и по n соседей сверху и снизу (с местом rank).
+     * Не играл на рейтинг, забанен или спрятан — null. id в строках — настоящие:
+     * наружу — через idFor.
+     */
+    around: (playerId, n = 2) => {
+      const p = q.byId.get(playerId);
+      if (!p || p.banned_at || p.wins + p.losses === 0) return null;
+      const place = q.place.get({ r: p.rating, w: p.wins, c: p.created_at, id: p.id }).place;
+      const from = Math.max(1, place - n);
+      const rows = q.window.all(place + n - from + 1, from - 1).map((r, i) => ({ ...r, rank: from + i }));
+      if (!rows.some((r) => r.id === p.id)) return null;      // спрятанный бот и т. п.
+      return { rank: place, rows };
+    },
     topTourney: (n) => q.topTourney.all(n).map((r) => ({ ...r })),
   };
 }

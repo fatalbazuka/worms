@@ -22,14 +22,14 @@ const CAPTIONS = {
   ru: [
     ['Артиллерия смайликов', 'прямо в Telegram'],
     ['Взрывай, роняй с этажей,', 'цепляйся тросом'],
-    ['18 видов оружия', 'бумеранг, сплит-ракета, самонаводка'],
+    ['33 вида оружия', 'бумеранг, сплит-ракета, самонаводка'],
     ['Ящики с редкостью', 'и оружейный дождь'],
     ['Делись победой в сторис', 'и зови друзей на дуэль'],
   ],
   en: [
     ['Smiley artillery', 'right in Telegram'],
     ['Blast, knock enemies off,', 'swing on a rope'],
-    ['18 weapons', 'boomerang, split rocket, homing missile'],
+    ['33 weapons', 'boomerang, split rocket, homing missile'],
     ['Crates with rarity', 'and weapon rain'],
     ['Share wins in your story', 'and challenge friends'],
   ],

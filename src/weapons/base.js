@@ -54,6 +54,8 @@ import { Projectile } from '../entities/Projectile.js';
  * @property {number} [homeSpeed=380] самонаводка не медленнее, px/с
  * @property {number} boomerang    >0 — возвратное ускорение бумеранга, px/с²
  * @property {number} hitDamage    урон бумеранга каждому, кого задел (scene.boomerangHit)
+ * @property {number} [backMul=1]  бумеранг: во сколько раз больнее на обратном пути
+ * @property {number} [hitRadius=22] бумеранг: кого задевает, px от центра бойца
  * @property {'mine'|null} deploy  'mine' — легла и стала миной (магнитная мина)
  * @property {boolean} [walker]    овца: приземлилась — бежит сама
  * @property {number} [walkSpeed=70] скорость бега овцы, px/с

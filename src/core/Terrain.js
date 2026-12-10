@@ -22,6 +22,9 @@
  * Показ чужого хода режет землю под точкой отката (checkpoint/rollback):
  * итог земли всё равно приносит снимок.
  *
+ * Плывущие островки (аффикс боя) — terrainIsles.js: перенос куска земли
+ * целиком, с откатом и записью в журнал хода.
+ *
  * Висящие в воздухе куски после взрыва НЕ падают — как в оригинале.
  * Единицы — пиксели мира, y растёт вниз; за краем мира — пусто.
  *
@@ -37,6 +40,7 @@ import { CFG } from '../config.js';
 import { makeNoise1D } from './rng.js';
 import { mixin } from './mixin.js';
 import { TerrainPaint } from './terrainPaint.js';
+import { TerrainIsles } from './terrainIsles.js';
 
 /** Ширина одного чанка видимой текстуры, px (см. this.chunks). */
 const CHUNK_W = 640;
@@ -292,6 +296,35 @@ export class Terrain {
     this._clearSolidCircle(cx, cy, radius);
   }
 
+  /**
+   * Насыпать круг земли — обратное destroyCircle (оружие «Ком земли»,
+   * weapons/novel.js): картинка (_paintFill), маска (source-over) и solid
+   * той же целой арифметикой. В журнале хода такая запись — {x, y, r, f: 1}
+   * (net/protocol.applyState различает по f), центр — целый. Под точкой
+   * отката показа — как воронка (_keep).
+   */
+  fillCircle(cx, cy, radius) {
+    if (this._undo) this._keep(cx - radius - 8, cx + radius + 8);
+    this._paintFill(cx, cy, radius);
+    this.maskCtx.globalCompositeOperation = 'source-over';
+    this.maskCtx.fillStyle = '#fff';
+    this.maskCtx.beginPath();
+    this.maskCtx.arc(cx, cy, radius, 0, Math.PI * 2);
+    this.maskCtx.fill();
+    const r2 = radius * radius;
+    const x0 = Math.max(0, Math.floor(cx - radius)), x1 = Math.min(this.width - 1, Math.ceil(cx + radius));
+    const y0 = Math.max(0, Math.floor(cy - radius)), y1 = Math.min(this.height - 1, Math.ceil(cy + radius));
+    for (let y = y0; y <= y1; y++) {
+      const dy = y - cy, row = y * this.width;
+      for (let x = x0; x <= x1; x++) {
+        const dx = x - cx;
+        if (dx * dx + dy * dy <= r2) this.solid[row + x] = 1;
+      }
+    }
+    // Задела плывущий островок — стала его землёй (terrainIsles.js)
+    this.growIsles?.(cx, cy, radius);
+  }
+
   // ------------------------------------------------------- откат показа
 
   /**
@@ -318,7 +351,12 @@ export class Terrain {
   /** Сохранить чанки в [x0, x1] (картинку и маску), если ещё не сохранены. */
   _keep(x0, x1) {
     const u = this._undo;
-    if (!u.solid) u.solid = this.solid.slice();
+    if (!u.solid) {
+      u.solid = this.solid.slice();
+      // Сдвиги плывущих островков (terrainIsles.js) — тоже к точке отката
+      // (рамки целиком: насыпь их растит — growIsles)
+      u.isles = this.isles?.map((s) => ({ ...s })) ?? null;
+    }
     for (const i of this._chunksIn(x0, x1)) {
       if (u.chunks.has(i)) continue;
       const ch = this.chunks[i];
@@ -352,6 +390,10 @@ export class Terrain {
       ctx.drawImage(pic, 0, 0);
       this.maskCtx.putImageData(mask, ch.x0, 0);
       this.dirtyChunks.add(i);
+    }
+    if (u.isles) {
+      u.isles.forEach((was, i) => { Object.assign(this.isles[i], was); });
+      this.isles.forEach((_, i) => this.onIsleMove?.(i));
     }
     return Boolean(u.solid);
   }
@@ -513,7 +555,7 @@ export class Terrain {
   }
 }
 
-mixin(Terrain, TerrainPaint);
+mixin(Terrain, TerrainPaint, TerrainIsles);
 
 /**
  * Толщина каменной стены башни на высоте y (side: 0 — левая, 1 — правая).

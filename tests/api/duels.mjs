@@ -325,13 +325,31 @@ import { check, fakeTg, BOT, clock, setClock, mediaDir, callAt, calls } from './
     r.data?.duel?.status === 'finished' && r.data.duel.winner === 1 && r.data.duel.reason === 'resign'
       && msgsTo(7003).length === toCbefore + 1 && msgsTo(7001).length === toAbefore, JSON.stringify(r.data?.duel));
 
-  // /mute: о дуэлях бот молчит
+  // /mute глушит напоминания, но не «твой ход»; /muteall — и дуэли
   await hook({ message: { from: { id: 7002, first_name: 'Гость' }, chat: { id: 7002, type: 'private' }, text: '/mute' } });
   setClock(Date.UTC(2026, 10, 28, 10, 0));
   const d2 = (await call('POST', '/api/duels', { opponent: B.player.id }, A.token)).data.duel;
   const toBmuted = msgsTo(7002).length;
   await call('POST', `/api/duels/${d2.id}/turn`, turn(1), A.token);
-  check('после /mute «твой ход» не приходит', msgsTo(7002).length === toBmuted);
+  check('после /mute «твой ход» всё равно приходит', msgsTo(7002).length === toBmuted + 1 && /твой ход/i.test(msgsTo(7002).at(-1).params.text),
+    JSON.stringify(msgsTo(7002).slice(-1)));
+  await hook({ message: { from: { id: 7003, first_name: 'Третий' }, chat: { id: 7003, type: 'private' }, text: '/muteall' } });
+  const d3 = (await call('POST', '/api/duels', { opponent: C.player.id }, A.token)).data.duel;
+  const toCmuted = msgsTo(7003).length;
+  await call('POST', `/api/duels/${d3.id}/turn`, turn(1), A.token);
+  check('после /muteall «твой ход» не приходит', msgsTo(7003).length === toCmuted, JSON.stringify(msgsTo(7003).slice(-1)));
+  await hook({ message: { from: { id: 7003, first_name: 'Третий' }, chat: { id: 7003, type: 'private' }, text: '/unmute' } });
+  await call('POST', `/api/duels/${d3.id}/resign`, null, A.token);    // слот A — для проверки лимита ниже
+  // Язык Telegram запоминается при входе: англоязычному бот пишет «твой ход» по-английски
+  const john = dapp.players.upsertTg({ id: 7021, first_name: 'John', language_code: 'en-US' });
+  const dj = (await call('POST', '/api/duels', { opponent: dapp.players.publicId(john.id) }, A.token)).data.duel;
+  await call('POST', `/api/duels/${dj.id}/turn`, turn(1), A.token);
+  const toJohn = msgsTo(7021).at(-1)?.params;
+  check('англоязычному «твой ход» — по-английски, с английской кнопкой; русскому — по-русски',
+    /^⚔️ Your turn against Хозяин!/.test(toJohn?.text ?? '') && /24 hours per move/.test(toJohn.text) && /\/muteall — no duel/.test(toJohn.text)
+      && toJohn.reply_markup.inline_keyboard[0][0].text === '⚔️ Move' && dapp.players.byId(john.id).lang === 'en-US'
+      && /Твой ход против/.test(msgsTo(7002).at(-1)?.params.text ?? ''), JSON.stringify(toJohn));
+  await call('POST', `/api/duels/${dj.id}/resign`, null, A.token);
 
   // Срок хода на выбор (10 минут, 1 час, 1 день, 3 дня): хранится у дуэли, по нему —
   // сроки, напоминание и пропуск; старый клиент (без поля) и чужое число — сутки

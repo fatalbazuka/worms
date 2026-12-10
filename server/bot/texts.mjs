@@ -8,24 +8,24 @@
 /**
  * Описание бота. long — экран до «Старт» (до 512 знаков: сейчас ~430/460), short — профиль
  * бота и превью ссылки (до 120). '' — по умолчанию (русский), en — английский.
- * «18 видов оружия» отстало от игры (в src/weapons их больше) — это
- * продуктовый текст, правится вместе с витриной (docs/store).
+ * Число видов оружия — WEAPONS.length (src/weapons/index.js); добавили
+ * оружие — поправь здесь и в витрине (docs/store, tools/store_shots.mjs, tools/ads).
  */
 export const DESCRIPTIONS = {
   '': {
-    short: 'Smiles — пошаговая артиллерия со смайликами: башня, трос, рогатка, 18 видов оружия, онлайн и турниры.',
+    short: 'Smiles — пошаговая артиллерия со смайликами: башня, трос, рогатка, 33 вида оружия, онлайн и турниры.',
     long: '💥 Smiles — пошаговая артиллерия со смайликами прямо в Telegram.\n\n'
       + '🏰 Бои на высокой башне: цепляйся тросом, стреляй рогаткой, роняй врагов с этажей.\n'
-      + '🎯 18 видов оружия: сплит-ракета, бумеранг, самонаводка, святая граната — и ящики с редкостью.\n'
+      + '🎯 33 вида оружия: сплит-ракета, бумеранг, самонаводка, святая граната — и ящики с редкостью.\n'
       + '🤝 Онлайн-дуэли (на ход от 10 минут до 3 дней), турниры, таблица дня. Вызови друга из любого чата.\n'
       + '🎁 Задания каждый день, серия, скины и кампания с боссами.\n\n'
       + 'Жми «Старт» — и в бой!',
   },
   en: {
-    short: 'Smiles — turn-based smiley artillery: a tower, a grappling rope, a slingshot, 18 weapons, online duels.',
+    short: 'Smiles — turn-based smiley artillery: a tower, a grappling rope, a slingshot, 33 weapons, online duels.',
     long: '💥 Smiles — turn-based smiley artillery right in Telegram.\n\n'
       + '🏰 Battle on a tall tower: swing on a rope, shoot with a slingshot, knock enemies off the floors.\n'
-      + '🎯 18 weapons: split rocket, boomerang, homing missile, holy grenade — plus crates with rarity.\n'
+      + '🎯 33 weapons: split rocket, boomerang, homing missile, holy grenade — plus crates with rarity.\n'
       + '🤝 Online duels (10 minutes to 3 days per move), tournaments, a daily leaderboard. Challenge a friend from any chat.\n'
       + '🎁 Daily tasks, streaks, skins and a campaign with bosses.\n\n'
       + 'Tap «Start» and fight!',
@@ -43,8 +43,9 @@ export const ADMIN_HELP = [
   '/canceltour ID — отменить (взносы вернутся)',
   '/settle МАТЧ 1|2 — решить спорный матч',
   '/refund CHARGE_ID — вернуть платёж звёздами',
-  '/stars — сколько звёзд пришло',
+  '/stars — звёзды: всего, платящие (7/30 дней, доля среди активных), первая покупка, по товарам',
   '/metrics — игроки, новички, бои, возврат на второй день',
+  '/growth — рост (только люди): новички по источникам за 7/30 дней (D1/D7), когорты по неделям (D1/D7/D30), дуэли и группы за 7 дней',
   '/boot [часов=24] — запуски игры: сколько открылось, где застревают, ошибки',
   '/errors [часов=24] — ошибки игры после загрузки, рассинхрон, жалобы, ошибки сервера',
   '/simbots [on|off|hide] — игроки-боты: сводка, включить, выключить, спрятать из топа',

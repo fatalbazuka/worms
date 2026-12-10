@@ -17,6 +17,9 @@ import { WEAPONS } from '../../weapons/index.js';
 import { trackStep } from '../../net/server.js';
 import { haptic } from '../../platform/telegram.js';
 
+/** Подсказки своего хода: отправил ход — не показанные из них снимаются (Tips.cancel). */
+export const TURN_TIPS = ['duel_play', 'wind', 'tac_move', 'tac_arm', 'tac_guard'];
+
 export const Tactics = {
   /**
    * Куда зацепится трос, если пустить его от бойца в сторону точки (px, py):
@@ -186,12 +189,15 @@ export const Tactics = {
 
   /**
    * Подсказки «один раз» по ходу боя: первая дуэль — что за повтор, что
-   * значит свой ход; новые правила — трос и шаги, взвод, «Окопаться».
+   * значит свой ход; первый ход с ветром — стрелка; новые правила — трос
+   * и шаги, взвод, «Окопаться».
    * Обучение (Coach) говорит своё — тогда здесь молчим.
    */
   _tipsTick() {
     const t = this.tips;
     if (!t || this.fastForward || this.gameOverUi || this.match.tutorial) return;
+    // Дуэль: свой ход ушёл — подсказки этого хода, не успевшие показаться, снимаем
+    if (this.net?.isDuel && this.net.phase !== 'play' && t.busy) t.cancel(TURN_TIPS);
     // Плашка (вводная башни, «Ход: …») висит на том же месте под рядом
     // оружия — карточка подождёт, иначе закрыла бы её
     if (this._introPending > 0 || (this.fx?.bannerUntil ?? 0) > this.time.now) return;
@@ -203,6 +209,8 @@ export const Tactics = {
       }
     }
     const mine = this.canPlayerAct() && this.isLocalTeam(this.turn.currentTeam) && !n?.showing;
+    // Первый свой ход с заметным ветром — один раз: что значит стрелка вверху
+    if (mine && Math.abs(this.wind ?? 0) >= 20) t.show('wind', 'Ветер сносит снаряд — смотри стрелку вверху');
     if (this.tactics && mine && !this.turn.retreating) {
       // Тросов за ход — по правилам партии (на башне два, в обучении один)
       t.show('tac_move', this.hookPerTurn === 1

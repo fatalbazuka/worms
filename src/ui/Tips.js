@@ -63,6 +63,18 @@ export class Tips {
 
   get busy() { return Boolean(this.cur) || this.queue.length > 0; }
 
+  /**
+   * Снять подсказки ids, которые ещё ждут очереди (и закрыть показанную,
+   * если она из них): ход отправлен — «Твой ход!» после «Ход отправлен»
+   * только путает. Снятые не считаются показанными — придут в другой раз;
+   * в этом бою их больше не спрашивают (asked).
+   */
+  cancel(ids) {
+    const drop = new Set(ids);
+    if (this.queue.length) this.queue = this.queue.filter((t) => !drop.has(t.id));
+    if (this.cur && drop.has(this.cur.id)) this._next();
+  }
+
   _next() {
     this._clear();
     const t = this.queue.shift();
@@ -89,7 +101,7 @@ export class Tips {
     s.tweens.add({ targets: parts, alpha: 1, duration: 180 });
     s.fx?.sound?.('select');
     const timer = s.time.delayedCall(SHOW_MS + t.text.length * 25, () => { if (this.cur?.timer === timer) this._next(); });
-    this.cur = { parts, rect, timer };
+    this.cur = { id: t.id, parts, rect, timer };
   }
 
   _clear() {

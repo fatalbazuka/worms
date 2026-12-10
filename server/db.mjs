@@ -14,12 +14,15 @@
  *                name_key (логин для сайта; исторически «ник в нижнем
  *                регистре»), pass_hash (scrypt), email, tg_id, photo,
  *                rating/wins/losses/streak/best_streak/season_games,
- *                tourney_wins, titles (JSON), remind (0 — /mute, общий
- *                выключатель всех сообщений бота), last_streak, reminded_day,
+ *                tourney_wins, titles (JSON), remind (0 — /mute: напоминания,
+ *                друзья, соперники, анонсы), turn_msgs (0 — /muteall: и дуэли,
+ *                шаг 36), last_streak, reminded_day,
  *                referred_by, app_at (впервые открыл игру), banned_at,
  *                code (код игрока, 5 знаков), sim/sim_day/sim_games (боты),
  *                pub_id (публичный id p<hex> — чужим наружу вместо id),
- *                blocked_at (Telegram ответил 403 — сам бот не пишет)
+ *                blocked_at (Telegram ответил 403 — сам бот не пишет),
+ *                lang (language_code Telegram, шаг 38 — язык сообщений бота),
+ *                source (откуда пришёл: категория первого start_param, шаг 40)
  *   session      token_hash* (SHA-256 токена), player_id, created_at, seen_at
  *   match        бой по сети на рейтинг: room+seed+пара (уникально, шаг 35), p1/p2, p1_claim/p2_claim,
  *                status pending|confirmed|disputed, delta
@@ -52,7 +55,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-const MIGRATIONS = [
+/** Шаги схемы по порядку; наружу — только для проверки миграций в тестах (tests/api/seasons.mjs). */
+export const MIGRATIONS = [
   // 1 — игроки, входы, бои
   `
   create table player (
@@ -623,6 +627,48 @@ const MIGRATIONS = [
   create unique index match_pair on match (room, seed, min(p1, p2), max(p1, p2));
   create index if not exists match_p1 on match (p1, status);
   create index if not exists match_p2 on match (p2, status);
+  `,
+  // 36: /mute больше не глушит дуэли — для них свой выключатель turn_msgs
+  // (0 — /muteall: молчать и о ходах). Кто уже отписался прежним /mute,
+  // выбирал «молчать обо всём» — им 0 и здесь
+  `
+  alter table player add column turn_msgs integer not null default 1;
+  update player set turn_msgs = 0 where remind = 0;
+  `,
+  // 37: сезон со сроком (server/seasons.mjs SEASON_DAYS = 28). До этого
+  // ends_at был заглушкой «через 10 лет». Идущему сезону — 28 дней от начала,
+  // но не меньше 7 дней от этой минуты (выкладки): сезон, идущий дольше 21 дня,
+  // не закроется внезапно. warned_at — когда бот разослал «сезон кончается
+  // через сутки» (один раз за сезон)
+  `
+  alter table season add column warned_at integer;
+  update season set ends_at = max(starts_at + 28 * 86400000, cast(strftime('%s', 'now') as integer) * 1000 + 7 * 86400000)
+    where finished_at is null;
+  `,
+  // 38: язык Telegram игрока (language_code из initData или сообщения боту):
+  // бот пишет ему по-русски или по-английски (server/lib/lang.js). null — не знаем, русский
+  `
+  alter table player add column lang text;
+  `,
+  // 39: лента на главном — структура события (JSON: имена, числа) рядом с
+  // готовым русским текстом: новый клиент собирает строку сам, на своём языке
+  `
+  alter table feed add column data text;
+  `,
+  // 40: откуда пришёл игрок — первый start_param при первом открытии игры,
+  // категорией (server/analytics.mjs sourceOf): ref | duel | group | party |
+  // room | story | src_<метка> | organic | site | other. null — пришёл до
+  // этого шага. Индекс по app_at — «новички за 7/30 дней» и когорты
+  // админки без перебора всех игроков
+  `
+  alter table player add column source text;
+  create index if not exists player_app_at on player (app_at);
+  `,
+  // 41: здоровье дуэлей в админке (analytics.duelHealth): дуэли, начатые и
+  // закрытые за неделю, — по индексам, а не перебором всей таблицы duel
+  `
+  create index if not exists duel_created on duel (created_at);
+  create index if not exists duel_finished on duel (finished_at);
   `,
 ];
 

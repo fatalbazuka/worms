@@ -23,14 +23,23 @@
  *   сезоны           — итог и награда (server/seasons.mjs);
  *   приглашение      — «друг пришёл по ссылке» (server/auth.mjs);
  *   админ            — подарок (server/admin.mjs, мимо notify) и рассылка.
- * Выключатель — /mute (player.remind = 0): его уважают все, кроме ответов
- * на команды и сообщений турниров. Заблокировавшим бота (Telegram ответил
+ * Выключатели: /mute (player.remind = 0) — серия, друзья, соперники, анонсы,
+ * итог сезона; дуэли по переписке слушают свой — /muteall (player.turn_msgs = 0,
+ * он же ставит remind = 0); /unmute включает оба. Ответы на команды и
+ * сообщения турниров не глушатся. Заблокировавшим бота (Telegram ответил
  * 403, player.blocked_at) не пишется ничего, пока они не напишут боту или
  * не войдут в игру: вызовы с их chat_id отсекает server/tgapi.mjs (skip).
  * Ночью (analytics.isDaytime, DAY_FROM–DAY_TO) друзья, соперники и дуэли
  * молчат или идут без звука, итог сезона
  * (он в полночь) — без звука, турнир недели заводится и зовёт только днём;
  * лимиты — журнал friend_ping (виды overtake, duel, duel_turn, rival).
+ *
+ * Язык: ответы на команды — по language_code сообщения; то, что бот пишет
+ * сам, — по player.lang (миграция 38, пишет players.upsertTg при входе и
+ * при сообщении боту; server/lib/lang.js): дуэли, серия, друзья, соперники,
+ * сезон, «друг пришёл», «друг принял вызов», анонс турнира недели.
+ * По-русски остаются: сообщения турниров, подарок от админа, рассылка,
+ * группы и всё админу.
  *
  * Модули бота (server/bot/): texts — описание, справка, /stats /top /tours;
  * payments — звёзды; rooms — room_owner; inline — карточки вызова;
@@ -43,6 +52,7 @@
 import { createHash } from 'node:crypto';
 import { isTowerCode } from './lib/rooms.js';
 import { tzParts } from './lib/tz.js';
+import { enCode, enOf as enOfPlayer } from './lib/lang.js';
 import { DESCRIPTIONS, ADMIN_HELP, statsText, topText, toursText, daysWord } from './bot/texts.mjs';
 import { createPayments, DONATE_AMOUNTS } from './bot/payments.mjs';
 import { createRoomOwners } from './bot/rooms.mjs';
@@ -59,11 +69,8 @@ export function webhookSecret(token, explicit = '') {
   return createHash('sha256').update(`worms-webhook:${token}`).digest('hex').slice(0, 48);
 }
 
-/** Английский — тем, у кого Telegram не на русском и не на соседнем языке. */
-const enOf = (from) => {
-  const c = String(from?.language_code ?? '');
-  return c !== '' && !/^(ru|uk|be|kk|ky|uz|tg|tt|ba|hy|az|ka|mn)\b/i.test(c);
-};
+/** Английский — тем, у кого Telegram не на русском и не на соседнем языке (server/lib/lang.js). */
+const enOf = (from) => enCode(from?.language_code);
 
 /**
  * @param {object} o
@@ -108,7 +115,7 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
 
   const payments = createPayments({ db, api, players, tournaments, send, playButton, shop, now, log,
     notifyAdmins: (text) => notifyAdmins(text) });
-  const rooms = createRoomOwners({ db, send, playButton, publicUrl, now });
+  const rooms = createRoomOwners({ db, send, playButton, publicUrl, now, enOfTg: (tg) => enOfPlayer(players.byId(`tg${Number(tg)}`)) });
   const inline = createInline({ api, players, duels, rooms, username: () => username, appName, log });
   const groupBot = createGroupBot({ api, groups, players, username: () => username, appName, tz, log, now, ...groupLimits });
 
@@ -141,12 +148,19 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
    * сразу в экран турнира; button и params — своя кнопка в игру (params —
    * хвост адреса: «?top=friends»). silent — без звука (ночью). /mute здесь
    * не проверяется — это решает вызывающий.
+   *
+   * Язык игрока (player.lang, server/lib/lang.js): text и button можно дать
+   * функцией (en) => строка — получат true для англоязычного; кнопка по
+   * умолчанию — «🎮 Play» / «🎮 Играть». Строка — как есть, всем.
    */
   async function notify(playerId, text, { tour = null, button = null, params = '', silent = false } = {}) {
     const p = players.byId(playerId);
     if (!p?.tg_id) return null;
-    if (tour) return send(p.tg_id, text, playButton('🏆 Открыть турнир', `?tour=${tour}`), { silent });
-    return send(p.tg_id, text, playButton(button ?? '🎮 Играть', params), { silent });
+    const en = enOfPlayer(p);
+    const body = typeof text === 'function' ? text(en) : text;
+    if (tour) return send(p.tg_id, body, playButton(en ? '🏆 Open tournament' : '🏆 Открыть турнир', `?tour=${tour}`), { silent });
+    const label = typeof button === 'function' ? button(en) : button;
+    return send(p.tg_id, body, playButton(label ?? (en ? '🎮 Play' : '🎮 Играть'), params), { silent });
   }
 
   /**
@@ -157,6 +171,11 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
   async function inviteDuel(to, from, room, { silent = false } = {}) {
     if (!to?.tg_id || !publicUrl || !isTowerCode(room)) return null;
     rooms.rememberRoom(room, from.tg_id, from.name);
+    if (enOfPlayer(to)) {
+      return send(to.tg_id, `⚔️ ${from.name} challenges you to a battle in Smiles!\n`
+        + 'Tower, rope and slingshot — the room is waiting, tap the button.\n\n/mute — no streak or friend messages',
+      playButton('⚔️ Accept', `?room=${room}`), { silent });
+    }
     return send(to.tg_id, `⚔️ ${from.name} вызывает тебя на бой в Smiles!\n`
       + 'Башня, трос и рогатка — комната уже ждёт, жми кнопку.\n\n/mute — не писать о серии и друзьях',
     playButton('⚔️ Принять вызов', `?room=${room}`), { silent });
@@ -203,9 +222,9 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
     '/id': ({ chat, en, from }) => send(chat, en ? `Your id: ${from.id}. The admin needs it to give you a website login.`
       : `Твой id: ${from.id}. Его спросит админ, чтобы выдать вход на сайт.`),
     '/help': ({ chat, en, admin }) => send(chat, (en
-      ? '/stats — your stats\n/top — top 10\n/tours — tournaments\n/promo CODE — activate a promo code\n/bug text — report a bug\n/id — your id\n/mute — no reminders, friend or duel messages\n/unmute — turn them back on\n\n👥 Add me to a group: a challenge anyone can accept (/duel) and a chat leaderboard (/top).'
+      ? '/stats — your stats\n/top — top 10\n/tours — tournaments\n/promo CODE — activate a promo code\n/bug text — report a bug\n/id — your id\n/mute — no reminders or friend messages (duel turns still come)\n/muteall — no messages at all, duels too\n/unmute — turn everything back on\n\n👥 Add me to a group: a challenge anyone can accept (/duel) and a chat leaderboard (/top).'
       : '/stats — статистика\n/top — топ-10\n/tours — турниры\n/promo КОД — активировать промокод\n/bug текст — сообщить о баге\n/id — твой id'
-      + '\n/mute — не писать о серии, друзьях и дуэлях\n/unmute — снова писать'
+      + '\n/mute — не писать о серии и друзьях (о ходах в дуэлях — буду)\n/muteall — молчать обо всём, и о дуэлях\n/unmute — снова писать обо всём'
       + '\n\n⚔️ Позвать друга на дуэль: в чате с ним напиши @' + (username || 'бот') + ', нажми пробел и выбери карточку.'
       + ' На ход — сутки; другой срок: @' + (username || 'бот') + ' 10м, 1ч или 3д.'
       + '\n👥 Добавь меня в группу: вызов, который примет любой (/duel), и таблица чата (/top).')
@@ -227,18 +246,23 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
       return send(chat, en ? `🎁 Code activated: ${got}. Open the game — it's already there.`
         : `🎁 Промокод активирован: ${got}. Открой игру — всё уже там.`, play(en));
     },
-    // Один выключатель на всё, что бот пишет сам: серия, «друг обогнал»,
-    // вызовы на бой от друзей (их игра пошлёт карточкой через выбор чата),
-    // «твой ход» в дуэлях по переписке (их видно значком в игре)
+    // Два выключателя (player.remind, player.turn_msgs): /mute — серия,
+    // «друг обогнал», вызовы друзей, соперники, анонсы; «твой ход» в дуэлях
+    // остаётся (без него проигрывают по времени). /muteall — и дуэли тоже
     '/mute': ({ chat, me, en }) => {
-      analytics?.setRemind(me.id, false);
-      return send(chat, en ? 'OK, no more streak reminders, friend or duel messages. /unmute — turn them back on.'
-        : 'Хорошо, больше не пишу сам: ни о серии, ни о друзьях, ни о дуэлях. /unmute — вернуть.');
+      analytics?.setRemind(me.id, false, true);
+      return send(chat, en ? "OK, no more streak reminders or friend messages. I'll still tell you when it's your turn in a duel.\n/muteall — no duel messages either · /unmute — turn everything back on"
+        : 'Хорошо, больше не пишу о серии и друзьях. Когда в дуэли твой ход — напишу.\n/muteall — молчать и о дуэлях · /unmute — вернуть всё');
+    },
+    '/muteall': ({ chat, me, en }) => {
+      analytics?.setRemind(me.id, false, false);
+      return send(chat, en ? 'OK, I won\'t write on my own at all: no reminders, no friend or duel messages. /unmute — turn everything back on.'
+        : 'Хорошо, больше не пишу сам совсем: ни о серии, ни о друзьях, ни о дуэлях. /unmute — вернуть всё.');
     },
     '/unmute': ({ chat, me, en }) => {
-      analytics?.setRemind(me.id, true);
-      return send(chat, en ? "I'll remind you in the evening if your daily streak is about to burn, and tell you when a friend overtakes you."
-        : 'Буду напоминать вечером, если серия дней вот-вот сгорит, и напишу, если друг тебя обгонит.');
+      analytics?.setRemind(me.id, true, true);
+      return send(chat, en ? "I'll remind you in the evening if your daily streak is about to burn, tell you when a friend overtakes you and when it's your turn in a duel."
+        : 'Буду напоминать вечером, если серия дней вот-вот сгорит, напишу, если друг тебя обгонит и когда в дуэли твой ход.');
     },
   };
 
@@ -303,8 +327,11 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
       for (const p of analytics.remindDue()) {
         analytics.markReminded(p.id);
         const n = p.last_streak;
-        const ok = await send(p.tg_id, `🔥 Серия ${n} ${daysWord(n)} подряд сгорит в полночь.\n`
-          + 'Загляни: бонус дня и новые задания уже ждут.\n\n/mute — не напоминать', playButton());
+        const en = enOfPlayer(p);
+        const ok = await send(p.tg_id, en
+          ? `🔥 Your ${n}-day streak burns out at midnight.\nDrop in: the daily bonus and new tasks are waiting.\n\n/mute — no reminders`
+          : `🔥 Серия ${n} ${daysWord(n)} подряд сгорит в полночь.\n`
+          + 'Загляни: бонус дня и новые задания уже ждут.\n\n/mute — не напоминать', play(en));
         if (ok) sent++;
       }
     } finally {
@@ -338,6 +365,7 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
       { command: 'top', description: 'Топ-10 по рейтингу' },
       { command: 'tours', description: 'Турниры' },
       { command: 'mute', description: 'Не писать о серии и друзьях' },
+      { command: 'muteall', description: 'Не писать совсем, и о дуэлях' },
       { command: 'bug', description: 'Сообщить о баге' },
     ];
     await api.call('setMyCommands', { commands: base });
@@ -358,6 +386,7 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
         { command: 'top', description: 'Top 10 by rating' },
         { command: 'tours', description: 'Tournaments' },
         { command: 'mute', description: 'No reminders or friend messages' },
+        { command: 'muteall', description: 'No messages at all, duels too' },
         { command: 'bug', description: 'Report a bug' },
       ],
     });
@@ -376,6 +405,7 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
           { command: 'settle', description: 'Решить спорный матч' },
           { command: 'stars', description: 'Звёзды' },
           { command: 'metrics', description: 'Статистика игры' },
+          { command: 'growth', description: 'Рост: источники, когорты, дуэли' },
           { command: 'boot', description: 'Запуски: где застревают' },
           { command: 'errors', description: 'Ошибки и жалобы' },
           { command: 'season', description: 'Сезон: сводка' }],
@@ -390,6 +420,7 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
     handleUpdate, setup, notify, notifyAdmins, remind, inviteDuel, payTick: payments.tick,
     refund: payments.refund, donateInvoice: payments.donateInvoice, tourInvoice: payments.tourInvoice,
     shopInvoice: payments.shopInvoice, prepareChallenge: inline.prepareChallenge, knockRoom: rooms.knockRoom,
+    claimParty: rooms.claimParty, roomHostOf: rooms.hostOf,
     groupChat: groupBot,
     get username() { return username; },
   };

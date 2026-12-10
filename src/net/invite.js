@@ -1,4 +1,4 @@
-import { loggedIn, createDuel, prepareDuelChallenge } from './server.js';
+import { loggedIn, createDuel, prepareDuelChallenge, claimPartyRoom } from './server.js';
 import { copyText } from './transport.js';
 import { inTelegram, shareMessage, shareLink, duelLink, partyLink } from '../platform/telegram.js';
 import { savedTurnMs, turnTimeLabel } from './duelTime.js';
@@ -51,10 +51,14 @@ export async function inviteToChess() {
 /**
  * Позвать в «Лобби» (живой бой на 3–4, net/party.js): ссылка
  * startapp=party_КОД выбором чата в Telegram, снаружи — в буфер обмена.
+ * Сервер запоминает поделившегося хозяином кода (claimPartyRoom): новичок
+ * по ссылке — ему приведённым другом.
  * Текст — ключ перевода «Заходи в лобби Smiles! Код {0}».
  * @returns {Promise<boolean>} true — ушло в чат, false — ссылка скопирована
  */
 export async function shareParty(room) {
+  // Хозяин ссылки — для подарка за приведённого друга; ждать ответа не нужно
+  claimPartyRoom(room);
   const link = partyLink(room);
   if (shareLink(link, `Заходи в лобби Smiles! Код ${room}`)) return true;
   copyText(link);

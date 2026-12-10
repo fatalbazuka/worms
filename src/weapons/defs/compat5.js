@@ -47,7 +47,9 @@ export const COMPAT5 = [
     sound: '',
     projectile: {
       radius: 16, gravityScale: 0, windScale: 0, trail: false, armless: true,
-      twister: { life: 2.6, speed: 200, radius: 30, height: 96, damage: 22, hold: 1.1, fling: 500 },
+      // Ослаблен по замеру (docs/reports/night-2026-12-05-balance.md): 86% попаданий
+      // без прицела. Урон 22 → 15, путь 520 → 400 px — дальних не достаёт сам
+      twister: { life: 2.0, speed: 200, radius: 30, height: 96, damage: 15, hold: 1.1, fling: 500 },
     },
     explosion: NO_BLAST,
     hint: 'идёт по земле, подхватывает всех на пути и швыряет',
@@ -73,7 +75,9 @@ export const COMPAT5 = [
     hint: 'запирает бойца в пузырь: всплывёт, лопнет — и вниз',
   }),
 
-  // 28. Вантуз: присосался к бойцу — дёрнул к себе (PlungerWeapon)
+  // 28. Вантуз: летит дугой через бугор, присосался к бойцу — дёрнул к себе
+  // (PlungerWeapon). Был лучом прямой наводки — с типичной позиции почти не
+  // попадал (замер: 3.7% попаданий)
   new PlungerWeapon({
     id: 'plunger',
     rarity: 'rare',
@@ -85,12 +89,12 @@ export const COMPAT5 = [
     category: 'стрелковое',
     startAmmo: 0,
     crateAmmo: 2,
-    sound: '',
-    range: 540,
+    sound: 'toss',
     pull: 640,
-    lift: 320,
+    lift: 420,
+    projectile: { radius: 6, gravityScale: 0.6, windScale: 0, armless: true, trailStyle: 'ribbon' },
     explosion: { radius: 0, damageRadius: 0, damage: 22, knockback: 0, shake: 0.003 },
-    hint: 'присасывается к бойцу и дёргает его к тебе',
+    hint: 'летит дугой через укрытие; присосался — дёргает бойца к тебе',
   }),
 
   // 29. Рокировка: стрелок и боец в прицеле меняются местами (SwapWeapon)
@@ -127,7 +131,8 @@ export const COMPAT5 = [
     sound: '',
     projectile: {
       radius: 14, gravityScale: 0, windScale: 0, trail: false, armless: true, fuse: 1.9,
-      quake: { pulses: 5, every: 0.34, push: 300, hop: 240, damage: 14 },
+      // Урон 14 → 9 (замер: 48 по чужим без прицела): сила — в сбросе со склонов
+      quake: { pulses: 5, every: 0.34, push: 300, hop: 240, damage: 9 },
     },
     explosion: NO_BLAST,
     hint: 'трясёт всю карту: все, кроме тебя, подскакивают и съезжают',
@@ -169,7 +174,8 @@ export const COMPAT5 = [
     range: 48,
     cause: 'апперкот',
     sound: 'swing',
-    explosion: { radius: 0, damageRadius: 40, damage: 20, knockback: 760, shake: 0.005 },
+    // Урон 20 → 24 по замеру баланса: при силе 0.8 бил слабее биты, хотя реже
+    explosion: { radius: 0, damageRadius: 40, damage: 24, knockback: 760, shake: 0.005 },
     hint: 'удар снизу: сосед в упор взлетает в небо',
   }),
 ];

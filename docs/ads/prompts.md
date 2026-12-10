@@ -35,7 +35,7 @@
 
 > Wide 16:9 illustration. A festive tournament podium on top of a floating sandstone tower at golden hour: a yellow smiley with a tiny golden crown stands on the first place, raising a big golden trophy; a light-blue smiley on second place and a pink smiley on third clap. Confetti, fireworks, cartoon spotlights, small explosions in the sky like celebration. Leave the left third of the image calmer for a title.
 
-## 6. Арсенал 16:9 — «18 видов оружия»
+## 6. Арсенал 16:9 — «33 вида оружия»
 
 > Wide 16:9 illustration. A yellow smiley in the center strikes a heroic pose, surrounded by floating cartoon weapons arranged in an arc: a chunky olive bazooka, a green grenade, a glowing golden holy grenade, a wooden boomerang with red stripes, a red homing rocket with a target eye, a pink striped bouncy rubber ball, a blue magnet mine with a horseshoe magnet, a three-part split rocket. Each weapon has a soft colored glow (blue, purple, gold) like loot rarity. Dark purple background with sparkles.
 

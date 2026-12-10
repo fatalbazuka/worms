@@ -618,10 +618,25 @@ check('срок из инлайн-запроса бота: 10м, 1ч, 3d — д�
   check('задачи дня: свод — больше попыток, решённое остаётся, и в обе стороны одинаково',
     P.dayRecord(m, day)[1].t === 2 && P.dayRecord(m, day)[0].s === 1
       && JSON.stringify(P.mergePZ(b, a)) === JSON.stringify(m) && P.normalizePZ('мусор').streak === 0);
-  // Выбор задачи на день: подряд идущие дни обходят весь пул без повторов
-  const seen = new Set();
-  for (let d = 0; d < 30; d++) seen.add(P.puzzleIndexOfDay(new Date(Date.UTC(2026, 0, 1 + d)).toISOString().slice(0, 10), 1, 30));
-  check('задачи дня: за 30 дней — 30 разных задач пула из 30', seen.size === 30);
+  // Выбор задач дня: в дне цели разные (ключи goalKey), внутри очереди
+  // (сложность и ключ) задача повторяется, только когда показаны все её
+  // соседи по очереди; пустой пул — пустое место
+  const L = [['kill', 'drown', 'kill', 'kill'], ['drown', 'kill', 'drown2', 'kill2'], ['spare', 'kill', 'drown', 'spare', 'kill2']];
+  let distinct = true, fair = true;
+  const shownQ = new Map();
+  for (let i = 0; i < 90; i++) {
+    const at = P.puzzleSlotsOfDay(new Date(Date.UTC(2026, 11, 1 + i)).toISOString().slice(0, 10), L);
+    if (new Set(at.map((k, s) => L[s][k])).size < 3) distinct = false;
+    at.forEach((k, s) => {
+      const q = `${s}/${L[s][k]}`, size = L[s].filter((g) => g === L[s][k]).length;
+      const list = shownQ.get(q) ?? [];
+      if (size > 1 && list.slice(1 - size).includes(k)) fair = false;
+      shownQ.set(q, [...list, k]);
+    });
+  }
+  const empty = P.puzzleSlotsOfDay('2026-12-20', [['kill'], [], ['kill', 'spare']]);
+  check('задачи дня: в дне разные цели, очереди по кругу без ранних повторов', distinct && fair
+    && empty[1] === -1 && empty[0] === 0 && empty[2] === 1);
 }
 
 console.log(failures.length

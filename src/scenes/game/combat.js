@@ -6,7 +6,7 @@
  *
  * Кто зовёт: releaseCharge/digIn/бот/ui/net (fireActiveWorm — при показе
  * чужого хода через net/protocol.applyCommand); weapons/* и entities/* —
- * explode, addMine, addGas, addSpring, boomerangHit, drawBeam; Worm —
+ * explode, addMine, addGas, addSpring, boomerangHit, boomerangCaught, drawBeam; Worm —
  * onWormDied, onWormHurt (BattleStats) → _noteHit; TurnManager —
  * tickHazards; Hud — trySplit; net/session.js — remoteSplit; tools/* —
  * подменяют _impact на экземпляре.
@@ -20,13 +20,17 @@
  * ПОКАЗ ЧУЖОГО ХОДА (replaying, от applyCommand до applyState): взрывы идут
  * настоящей физикой (_replayExplode), но итог — снимок; гибели у зрителя
  * нет (Worm._downInShow, onWormDown), земля — под точкой отката (Terrain.checkpoint).
+ *
+ * АФФИКС БОЯ (this.battleAffix, entities/BattleAffix.js): onFire запоминает
+ * точку выстрела, crater меняет радиус воронки (explode и _replayExplode —
+ * одинаково), blastDamage — урон бойцу в _blastWorms. Без аффикса — прежний счёт.
  */
 import { CFG, DEPTH, TEAM_NAMES } from '../../config.js';
 import { STATE } from '../../core/TurnManager.js';
 import { koCause } from '../../core/knockouts.js';
 import { Mine } from '../../entities/Mine.js';
 import { Spring } from '../../entities/Spring.js';
-import { GasCloud } from '../../entities/Gas.js';
+import { GasCloud, FLOW_NEW } from '../../entities/Gas.js';
 import { FirePatch } from '../../entities/Fire.js';
 import { WEAPONS, WEAPONS_BY_ID } from '../../weapons/index.js';
 import { captureCommand } from '../../net/protocol.js';
@@ -72,6 +76,7 @@ export const Combat = {
     const sy = ray.hit ? ray.freeY : ray.y;
 
     w.facing = nx >= 0 ? 1 : -1;
+    this.battleAffix?.onFire(w);
     // Приказ уходит наружу до симуляции: сеть должна получить ровно то,
     // что игрок задал, а не то, что из этого вышло локально.
     if (!this.replaying) {
@@ -126,12 +131,14 @@ export const Combat = {
     // журнала, а он целочисленный — на дробных координатах края круга
     // разъезжались бы на пиксель, и земля переставала совпадать.
     const ix = Math.round(x), iy = Math.round(y);
+    // Аффикс «Хрупкая земля» — воронка шире (целым радиусом: он в журнале)
+    const rad = this.battleAffix ? this.battleAffix.crater(cfg.radius) : cfg.radius;
     // Магнит (pull) землю не трогает: воронки нет — только тяга к точке
     if (cfg.radius > 0) {
-      this.explosionLog.push({ x: ix, y: iy, r: cfg.radius });
-      this.explosionHistory.push({ x: ix, y: iy, r: cfg.radius });
-      this.terrain.destroyCircle(ix, iy, cfg.radius);
-      this.fx.explosion(x, y, cfg.radius, cfg.fx);
+      this.explosionLog.push({ x: ix, y: iy, r: rad });
+      this.explosionHistory.push({ x: ix, y: iy, r: rad });
+      this.terrain.destroyCircle(ix, iy, rad);
+      this.fx.explosion(x, y, rad, cfg.fx);
     } else this._pullFx(x, y, cfg.damageRadius);
     this.rig.shake(220, cfg.shake ?? 0.006);
 
@@ -164,9 +171,10 @@ export const Combat = {
    */
   _replayExplode(x, y, cfg, owner) {
     const ix = Math.round(x), iy = Math.round(y);
+    const rad = this.battleAffix ? this.battleAffix.crater(cfg.radius) : cfg.radius;
     if (cfg.radius > 0) {
-      this.terrain.destroyCircle(ix, iy, cfg.radius);
-      this.fx.explosion(x, y, cfg.radius, cfg.fx);
+      this.terrain.destroyCircle(ix, iy, rad);
+      this.fx.explosion(x, y, rad, cfg.fx);
     } else this._pullFx(x, y, cfg.damageRadius);
     this.rig.shake(220, cfg.shake ?? 0.006);
     this._blastObjects(x, y, cfg);
@@ -271,7 +279,9 @@ export const Combat = {
       if (d > cfg.damageRadius) continue;
 
       const f = 1 - d / cfg.damageRadius;      // линейный спад от центра
-      const dmg = Math.round(cfg.damage * f * mul);
+      let dmg = Math.round(cfg.damage * f * mul);
+      // Аффикс боя («Сила высоты»): поправка к урону — целым числом
+      if (this.battleAffix) dmg = this.battleAffix.blastDamage(dmg, w, owner);
 
       let nx, ny;
       if (d < 1) { nx = 0; ny = -1; } else { nx = (wx - x) / d; ny = (wy - y) / d; }
@@ -382,6 +392,21 @@ export const Combat = {
     if (owner && w.team !== owner.team) this._impact(w.x, w.centerY, dmg, 1);
   },
 
+  /**
+   * Бумеранг вернулся в руки бросившему (ProjectileMotion._boomerangStep):
+   * патрон назад его команде. Только у ходившего: зрителю патроны приносит
+   * снимок хода (ammo), запись хода — выкрик «Поймал!».
+   */
+  boomerangCaught(p) {
+    const owner = p.owner;
+    if (!owner) return;
+    this.fx.sound('select');
+    if (this.replaying) return;
+    const i = WEAPONS.indexOf(p.weapon);
+    if (i >= 0) this.turn.addAmmo(i, 1, owner.team);
+    this.fx.callout(owner.x, owner.y - 60, 'Поймал!', '#ffd166', 26);
+  },
+
   /** Свой снаряд, который откликается на тап в полёте, или null. */
   _tapProjectile() {
     if (this.replaying || this.isBotTurn() || !this.isLocalTeam(this.turn.currentTeam)) return null;
@@ -412,9 +437,11 @@ export const Combat = {
     else p.splitAt = msg.t;
   },
 
-  /** Облако ядовитого газа: живёт в сцене несколько ходов. */
+  /** Облако ядовитого газа: оседает и стекает в низину, живёт в сцене несколько ходов. */
   addGas(x, y, cfg, owner = null) {
-    this.gas.push(new GasCloud(this, Math.round(x), Math.round(y), cfg, owner));
+    const g = new GasCloud(this, Math.round(x), Math.round(y), cfg, owner);
+    g.settle(FLOW_NEW);
+    this.gas.push(g);
     this.fx.sound('thunk');
   },
 
@@ -456,7 +483,8 @@ export const Combat = {
    */
   tickHazards() {
     if (this.replaying) return false;
-    let hit = 0;
+    // Метки «Маяка» (game/novel.js): дошла до нуля — удар с неба, ход ждёт
+    let hit = this._tickMarks?.() ?? 0;
     if (this.fire.length) {
       for (const f of this.fire) hit += f.tick();
       this.fire = this.fire.filter((f) => f.alive);

@@ -57,8 +57,9 @@ export const ProjectileMotion = {
 
   /**
    * Поле магнита (снаряд MAGNET_FIELD — его ставит MagnetWeapon.onDetonate):
-   * стоит на месте и тянет к себе. Каждый боец в радиусе — свой и чужой —
-   * отрывается от земли, стены и троса и плывёт к точке чуть выше магнита
+   * стоит на месте и тянет к себе. Каждый чужой боец в радиусе (команду
+   * стрелка поле не трогает, разряд её не ранит — spareOwn) отрывается от
+   * земли, стены и троса и плывёт к точке чуть выше магнита
    * (lift) со скоростью не больше speed, ближе — медленнее (stiff); тяжесть
    * поле гасит, скорость доводится к нужной с «хваткой» grip, 1/с. Окопался
    * — тянет втрое слабее. Мины в радиусе ползут к магниту сквозь воздух
@@ -79,8 +80,11 @@ export const ProjectileMotion = {
     const R = f.radius;
     const cy = this.y - f.lift;
     const a = 1 - Math.exp(-f.grip * dt);
+    const team = this.owner?.team;
     for (const w of s.worms) {
       if (!w.alive || w.down) continue;
+      // Своих не тянет: «магнит на свалку» не должен ронять своих же
+      if (team != null && w.team === team) continue;
       if (!this.caught.has(w)) {
         // Ловит в радиусе вокруг самого магнита; пойманного уже не отпускает
         if (Math.hypot(this.x - w.x, this.y - w.centerY) > R) continue;
@@ -477,8 +481,10 @@ export const ProjectileMotion = {
   /**
    * Бумеранг: летит по прицелу, тормозит (boomerang px/с² против начального
    * направления boomDir) и возвращается к хозяину. Бьёт каждого, кого
-   * заденет в 22 px, — по разу туда и по разу обратно (scene.boomerangHit).
-   * Стена его ловит; вернулся к бросившему — пойман; дольше 4.5 с не живёт.
+   * заденет в hitRadius px, — по разу туда и по разу обратно
+   * (scene.boomerangHit); на обратном пути — в backMul раз сильнее.
+   * Стена его ловит (пропал); вернулся к бросившему — пойман, и патрон
+   * возвращается (scene.boomerangCaught); дольше 4.5 с не живёт.
    */
   _boomerangStep(dt, p) {
     if (!this.boomDir) {
@@ -497,12 +503,15 @@ export const ProjectileMotion = {
     for (const w of this.scene.worms) {
       // Своего бросившего не бьёт ни туда, ни обратно
       if (!w.alive || hit.has(w) || w === this.owner) continue;
-      if (Math.hypot(w.x - nx, w.centerY - ny) > 22) continue;
+      if (Math.hypot(w.x - nx, w.centerY - ny) > (p.hitRadius ?? 22)) continue;
       hit.add(w);
-      this.scene.boomerangHit?.(w, p.hitDamage, this.vx, this.vy, this.owner, back);
+      const dmg = back ? Math.round(p.hitDamage * (p.backMul ?? 1)) : p.hitDamage;
+      this.scene.boomerangHit?.(w, dmg, this.vx, this.vy, this.owner, back);
     }
-    // Вернулся к бросившему — пойман
+    // Вернулся к бросившему — пойман: патрон назад (combat.boomerangCaught)
     if (back && this.owner?.alive && this.age > 0.4 && Math.hypot(this.owner.x - nx, this.owner.centerY - ny) < 24) {
+      this.caughtBack = true;
+      this.scene.boomerangCaught?.(this);
       this.destroy();
       return;
     }

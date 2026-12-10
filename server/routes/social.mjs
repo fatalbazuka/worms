@@ -4,12 +4,14 @@
  *   GET  /api/friends                       → {friends, place, total, known}  топ друзей (server/friends.mjs)
  *   POST /api/friends/challenge {id, room}  → {sent, reason?}  вызов другу через бота; sent=false — звать карточкой
  *   POST /api/room/knock {room}             → {sent, reason?, owner?}  «друг зашёл — заходи» позвавшему · лимит duel
+ *   POST /api/room/own {room}               → {own}  делюсь ссылкой на «Лобби» (ZP…): я её хозяин — новичок по ней
+ *                                              засчитается мне приведённым другом (bot/rooms.mjs claimParty) · лимит tg
  *   POST /api/challenge {room|duel, link}   → {id}   карточка «вызов на бой» для WebApp.shareMessage · лимит tg
  * Комната — только башня (ZW…, lib/rooms.js isTowerCode), как у карточки вызова.
  */
 import { HttpError, readJson } from '../http.mjs';
 import { TOO_OFTEN } from '../router.mjs';
-import { isTowerCode } from '../lib/rooms.js';
+import { isTowerCode, isPartyCode } from '../lib/rooms.js';
 
 export function socialRoutes({ auth, limits, friends, duels, bot }) {
   const towerCode = (room) => {
@@ -32,6 +34,13 @@ export function socialRoutes({ auth, limits, friends, duels, bot }) {
       limits.check('duel', me.id, TOO_OFTEN);
       const code = towerCode((await readJson(req)).room);
       return bot.knockRoom(me, code);
+    } },
+    { method: 'POST', path: '/api/room/own', run: async ({ req }) => {
+      const me = auth.me(req);
+      limits.check('tg', me.id, TOO_OFTEN);
+      const code = String((await readJson(req)).room ?? '').toUpperCase();
+      if (!isPartyCode(code)) throw new HttpError(400, 'не та комната');
+      return { own: me.tg_id ? Boolean(bot.claimParty(code, me.tg_id, me.name)) : false };
     } },
     { method: 'POST', path: '/api/challenge', run: async ({ req }) => {
       const me = auth.me(req);
