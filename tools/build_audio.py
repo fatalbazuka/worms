@@ -21,7 +21,7 @@
   трогаем): темы menu, battle, battle_b, tense — оба дубля как варианты
   (assets/audio/music/<тема>_1.mp3 и _2.mp3; игра берёт один на запуск),
   заставки victory и defeat — один дубль по замерам. Стерео 44.1 кГц,
-  96 кбит/с, тишина по краям срезана, громкость — к одной отметке (LUFS).
+  64 кбит/с, моно, тишина по краям срезана, громкость — к одной отметке (LUFS).
 
   Рядом пишется assets/audio/manifest.json: какой дубль взят, почему, замеры,
   длина и размер каждого файла. Игра этот файл не читает — он для людей.
@@ -68,7 +68,7 @@ SAMPLES_JS = ROOT / 'src/audio/samples.js'
 
 SFX_RATE = 44100
 SFX_BITRATE = '64k'
-MUSIC_BITRATE = '96k'
+MUSIC_BITRATE = '64k'
 SFX_PEAK = -1.0        # потолок пика эффекта, дБ
 SFX_MEAN = -14.0       # потолок среднего уровня эффекта, дБ
 MUSIC_LUFS = -16.0
@@ -239,7 +239,7 @@ def build_music(dry):
     def encode(src, dst, m):
         gain = min(MUSIC_LUFS - m['lufs'], MUSIC_TP - m['tp'])
         ffmpeg('-i', src, '-af', f'{trim(m, 0.05)},volume={gain:.2f}dB',
-               '-c:a', 'libmp3lame', '-b:a', MUSIC_BITRATE, '-ac', '2', '-ar', '44100',
+               '-c:a', 'libmp3lame', '-b:a', MUSIC_BITRATE, '-ac', '1', '-ar', '44100',
                '-map_metadata', '-1', '-id3v2_version', '0', dst)
         return gain
 
