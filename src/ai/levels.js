@@ -1,7 +1,8 @@
 import {
   InstantWeapon, BatWeapon, PlacedWeapon, MineWeapon, AirstrikeWeapon, TeleportWeapon,
-  PlungerWeapon, SwapWeapon, TwisterWeapon, BubbleWeapon, QuakeWeapon,
+  PlungerWeapon, SwapWeapon, TwisterWeapon, BubbleWeapon, QuakeWeapon, LaserWeapon, GuardWeapon,
 } from '../weapons/Weapon.js';
+import { ChainWeapon, VoodooWeapon, GhostWeapon, EarthWeapon } from '../weapons/novel.js';
 
 /**
  * Уровни бота и его справочник стволов — данные без логики хода.
@@ -16,13 +17,30 @@ import {
  *   • name — ключ перевода (en.js: «Новичок», «Против бота: Новичок»).
  *   • BOT_LEVELS — изменяемый объект: tools/sim/agent.js дописывает в него
  *     sim_all. Не замораживать и не копировать при реэкспорте.
- *   • Бот стреляет только стволами из level.weapons: гости арсенала боя
- *     (пчёлы, бур, магнит, овца, лазер, газ, вихрь, пузырь, вантуз,
- *     рокировка, трясучка) ботам не достаются. Из оружия COMPAT 5 бот
- *     знает перчик (полёт как у ракеты, огонь — в оценке), истукана
- *     (решатель авиаудара, первым касанием) и апперкот (решатель биты).
- *     Из COMPAT 8 — вампир и снежный ком: обычный полёт снаряда; урон кома
- *     в оценке берётся по полному взрыву (бот слегка переоценивает навес).
+ *   • Бот стреляет только стволами из level.weapons, и только теми, чей
+ *     исход умеет просчитать (kindOf ≠ null). Что он знает сверх классики:
+ *       COMPAT 5 — перчик (полёт как у ракеты, огонь — в оценке), истукан
+ *         (решатель авиаудара, первым касанием), апперкот (решатель биты);
+ *       COMPAT 8 — вампир и снежный ком (обычный полёт; урон кома в оценке —
+ *         по полному взрыву, бот слегка переоценивает навес), призрак (полёт
+ *         сквозь землю, тап у цели), цепная молния (вся цепь), кукла вуду
+ *         (разница здоровья), ледышка (цена пропущенного хода), маяк (удар
+ *         через ход — в треть цены);
+ *       гости арсенала — бур (пролом трёх перекрытий, тап), пчёлы (полёт
+ *         каждой пчелы), овца (бег по рельефу, тап у цели), магнит (кого
+ *         дотянет поле; над водой — топит), лазер (путь луча с прожигом и
+ *         рикошетами), газ (куда стечёт облако).
+ *     Подробности оценок — ai/special.js.
+ *   • Не для бота (kindOf → null), потому что исход не сводится к урону,
+ *     который можно посчитать заранее: ком земли (урона нет — насыпь, её
+ *     польза в будущих ходах), «Окопаться» (не оружие: польза зависит от
+ *     чужого выстрела, а два бота, которым не достать друг друга, стояли бы
+ *     окопавшись без конца), батут (запускает самого бойца), вантуз,
+ *     рокировка, вихрь, пузырь, трясучка (куда унесёт, где лопнет, кто
+ *     съедет — решает рельеф после толчка).
+ *   • Новичок остаётся с базукой и гранатой; «Боец» берёт то новое, где
+ *     достаточно попасть (бур, пчёлы, цепная молния, призрак, ледышка, маяк);
+ *     «Снайпер» — всё, что бот умеет.
  */
 
 /**
@@ -55,7 +73,8 @@ export const BOT_LEVELS = {
     angleErr: 0.045, powerErr: 0.06, coarse: 11, refine: 1,
     weapons: ['bazooka', 'grenade', 'cluster', 'shotgun', 'bat', 'banana', 'sticky', 'mortar',
       'mine', 'dynamite', 'homing', 'boomerang', 'airstrike', 'weight', 'teleport',
-      'pepper', 'statue', 'uppercut', 'vampire', 'snowroll'],
+      'pepper', 'statue', 'uppercut', 'vampire', 'snowroll',
+      'drill', 'bees', 'chain', 'ghost', 'icicle', 'beacon'],
     selfRisk: 70, moves: true, sense: 0.75, pickNoise: 9,
   },
   sniper: {
@@ -63,7 +82,9 @@ export const BOT_LEVELS = {
     angleErr: 0.015, powerErr: 0.02, coarse: 15, refine: 2,
     weapons: ['bazooka', 'grenade', 'cluster', 'mole', 'shotgun', 'bat', 'banana', 'holy', 'sticky',
       'mortar', 'mine', 'dynamite', 'homing', 'boomerang', 'airstrike', 'weight', 'teleport',
-      'pepper', 'statue', 'uppercut', 'vampire', 'snowroll'],
+      'pepper', 'statue', 'uppercut', 'vampire', 'snowroll',
+      'drill', 'bees', 'chain', 'ghost', 'icicle', 'beacon',
+      'voodoo', 'laser', 'magnet', 'sheep', 'gas'],
     selfRisk: 55, moves: true, sense: 1, pickNoise: 0,
   },
 };
@@ -74,19 +95,25 @@ export const AMMO_COST = { common: 4, rare: 8, epic: 12, legendary: 18 };
 export const MOVE_WEAPONS = ['bazooka'];
 
 /**
- * Как бот обращается с этим стволом; null — никак.
- * Порядок проверок важен: BatWeapon (и апперкот), LaserWeapon и GuardWeapon — наследники
- * InstantWeapon, поэтому бита проверяется раньше луча, а лазер и «Окопаться»
- * вышли бы лучом дробовика (лазер — без отражений). Их нет ни в одном
- * level.weapons, так что на деле это не важно. Батут (retreat > 0, не
- * PlacedWeapon) боту не даётся.
- * @returns {'bat'|'beam'|'air'|'teleport'|'placed'|'mine'|'ballistic'|null}
+ * Как бот обращается с этим стволом; null — никак (почему — в шапке).
+ * Порядок проверок важен: бита (и апперкот), лазер, цепная молния, вуду и
+ * «Окопаться» — наследники InstantWeapon, поэтому проверяются раньше луча
+ * дробовика. Батут (retreat > 0, не PlacedWeapon) боту не даётся.
+ * Вид → решатель: solvers.solve; призрак летит общим перебором solveFlight,
+ * но своим полётом (сквозь землю).
+ * @returns {'bat'|'beam'|'chain'|'voodoo'|'laser'|'ghost'|'air'|'teleport'|'placed'|'mine'|'ballistic'|null}
  */
 export function kindOf(w) {
-  // Исход не просчитывается (куда унесёт, где лопнет, кто съедет) — не для бота
+  // Исход не просчитывается (куда унесёт, где лопнет, кто съедет; насыпь и
+  // «Окопаться» — не урон) — не для бота
   if (w instanceof PlungerWeapon || w instanceof SwapWeapon || w instanceof TwisterWeapon
-    || w instanceof BubbleWeapon || w instanceof QuakeWeapon) return null;
+    || w instanceof BubbleWeapon || w instanceof QuakeWeapon
+    || w instanceof EarthWeapon || w instanceof GuardWeapon) return null;
   if (w instanceof BatWeapon) return 'bat';
+  if (w instanceof ChainWeapon) return 'chain';
+  if (w instanceof VoodooWeapon) return 'voodoo';
+  if (w instanceof LaserWeapon) return 'laser';
+  if (w instanceof GhostWeapon) return 'ghost';
   if (w instanceof InstantWeapon) return 'beam';
   if (w instanceof AirstrikeWeapon) return 'air';
   if (w instanceof TeleportWeapon) return 'teleport';

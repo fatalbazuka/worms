@@ -12,8 +12,10 @@
  *   QuakeWeapon   — трясучка: толчки по всей карте, бойцы съезжают по склонам.
  *
  * Своё у вихря, пузыря и трясучки — в ProjectileMotion (_twisterStep,
- * _quakeStep) и Worm (пузырь: trapBubble, _bubbleStep). Бот из новых берёт
- * только перчик (ai/levels.js): исход остальных он не просчитывает.
+ * _quakeStep) и Worm (пузырь: trapBubble, _bubbleStep). Бот (ai/levels.js,
+ * ai/special.js) берёт кассету, пчёл, овцу, газ, святую, магнит и перчик;
+ * вихрь, пузырь и трясучку — нет: их исход он не просчитывает. Оценки бота
+ * повторяют правила отсюда (веер пчёл, осадка газа, поле магнита).
  */
 import { CFG } from '../config.js';
 import { Projectile } from '../entities/Projectile.js';

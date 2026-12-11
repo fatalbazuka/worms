@@ -5,6 +5,7 @@ import { BOT_LEVELS, MOVE_WEAPONS, kindOf } from './levels.js';
 import { positionMethods } from './position.js';
 import { solverMethods } from './solvers.js';
 import { scoringMethods } from './scoring.js';
+import { specialMethods } from './special.js';
 import { mixin } from '../core/mixin.js';
 
 export { BOT_LEVELS };
@@ -35,6 +36,11 @@ export { BOT_LEVELS };
  * кассета — за бугор и в яму, дробовик и бита — вплотную, самонаводка и
  * бумеранг — за угол, авиаудар — по открытому сверху, мина и динамит — к
  * кучке врагов. Каждый ствол просчитывается своей физикой (simulateFlight).
+ * Оружие «со своим лицом» — тоже по делу, а не подряд: призрак и бур — когда
+ * цель за землёй или под перекрытием, цепная молния — по кучке, кукла вуду —
+ * когда свой боец слаб, а враг здоров, ледышка — когда своим грозит
+ * добивание, магнит — у глубокой воды, лазер — через тонкую стенку или
+ * рикошетом (оценки — special.js; что бот не берёт вовсе и почему — levels.js).
  * Слабые уровни видят не все стволы и выбирают с шумом: новичок знает
  * только базуку и гранату и о гранате вспоминает от случая к случаю —
  * дробовик бьёт лучом без всякой баллистики, и с ним «Пристрелка» стала бы
@@ -60,7 +66,9 @@ export { BOT_LEVELS };
  *   levels.js    — BOT_LEVELS, цена патрона, kindOf (как обращаться со стволом);
  *   position.js  — куда дойти ногами и подтянуться тросом;
  *   solvers.js   — лучший выстрел одним стволом по одной цели (solve*);
- *   scoring.js   — оценка исхода полёта (score*), шкала SCORE.
+ *   scoring.js   — оценка исхода полёта (score*), шкала SCORE;
+ *   special.js   — оружие со своим лицом: лучи цепной молнии, вуду и лазера,
+ *                  оценки пчёл, магнита, газа, ледышки и маяка.
  *
  * КТО ЗОВЁТ. GameScene создаёт Bot(scene, level) на команду бота и каждый
  * кадр его хода зовёт update(realDt, dt); в начале хода — reset().
@@ -476,7 +484,9 @@ export class Bot {
 
   /**
    * Что известно о цели до перебора: далеко ли, видно ли её по прямой,
-   * открыта ли сверху, есть ли враги рядом с ней. По этому решается, какие
+   * открыта ли сверху, есть ли враги рядом с ней, стоит ли она у воды,
+   * насколько она здоровее стрелка (hpGap), слаб ли сам стрелок (weak),
+   * заморожена ли уже цель (iced). По этому решается, какие
    * стволы вообще стоит считать.
    */
   situation(worm, target) {
@@ -489,7 +499,19 @@ export class Bot {
     for (const w of this.scene.worms) {
       if (w.alive && w !== target && !this.isOwn(w, worm) && Math.hypot(w.x - target.x, w.y - target.y) < 140) crowd++;
     }
-    return { dist, los, openSky, crowd };
+    // Цель у воды — магнит стоит прикинуть и при чистом выстреле: поле утопит
+    let nearWater = false;
+    if (this.level.weapons.includes('magnet')) {
+      for (const off of [-170, -130, -90, -60, 60, 90, 130, 170]) {
+        const x = target.x + off;
+        if (x > 10 && x < t.width - 10 && this.deepWater(x, target.centerY - 30)) { nearWater = true; break; }
+      }
+    }
+    return {
+      dist, los, openSky, crowd, nearWater,
+      hpGap: (target.health ?? 0) - (worm.health ?? 0),
+      weak: (worm.health ?? 100) <= 45, iced: Boolean(target.iced),
+    };
   }
 
   /**
@@ -508,10 +530,19 @@ export class Bot {
       case 'air': return ctx.openSky && (!clean || ctx.crowd > 0);
       case 'mine': return !clean && (ctx.crowd > 0 || !ctx.los);
       case 'teleport': return false;
+      // Лучи со своим правилом: цепь — к кучке или когда базука не достаёт;
+      // вуду — когда у цели здоровья заметно больше; лазер и призрак —
+      // когда чистого выстрела нет (за стенкой, за горой)
+      case 'chain': return ctx.los && ctx.dist < w.range && (!clean || ctx.crowd > 0);
+      case 'voodoo': return ctx.los && ctx.dist < w.range && ctx.hpGap >= 20;
+      case 'laser': case 'ghost': return !clean;
       default:
         if (w.projectile.homing || w.projectile.boomerang) {
           return !clean && (!ctx.los || Math.abs(this.scene.wind) > 150 || ctx.dist > 600);
         }
+        if (w.fieldWeapon && ctx.nearWater) return true;
+        // Стрелок на волоске — заморозить того, кто добьёт, стоит и при чистом выстреле
+        if (w.freeze && ctx.weak && !ctx.iced) return true;
         return !clean || (ctx.crowd > 0 && (w instanceof ClusterWeapon || w.explosion.damage >= 60));
     }
   }
@@ -593,4 +624,4 @@ export class Bot {
 // Группы методов — на Bot.prototype, как если бы они были в теле класса:
 // this, переопределения в наследниках (SimBot) и подмены на прототипе
 // (tools/sim/agent.js оборачивает decide) работают как прежде (core/mixin.js)
-mixin(Bot, positionMethods, solverMethods, scoringMethods);
+mixin(Bot, positionMethods, solverMethods, scoringMethods, specialMethods);

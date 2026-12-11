@@ -1,4 +1,5 @@
-import { ClusterWeapon } from '../weapons/Weapon.js';
+import { ClusterWeapon, MagnetWeapon, GasWeapon } from '../weapons/Weapon.js';
+import { BeaconWeapon, IceWeapon } from '../weapons/novel.js';
 import { ARM_DIST } from '../entities/Projectile.js';
 
 /**
@@ -6,7 +7,8 @@ import { ARM_DIST } from '../entities/Projectile.js';
  *
  * Экспорты: SCORE (шкала), scoringMethods — методы, которые Bot.js кладёт
  * на Bot.prototype (scoreShot, foesWith, scoreImpacts, scoreBoomerang,
- * scoreMine). this — экземпляр Bot: нужны this.scene и this.level.
+ * scoreMine). Оценки магнита, маяка, газа, пчёл и ледышки — в special.js,
+ * scoreShot только разводит по ним. this — экземпляр Bot: нужны this.scene и this.level.
  *
  * Шкала (на неё рассчитаны пороги в Bot.decide/bestShot/secondShot/
  * worthTrying — 12, 14, 30, 40, 60, 110, 150 — и в teleportShot):
@@ -35,7 +37,25 @@ export const scoringMethods = {
     if (res.kind === 'split') return this.scoreImpacts(res.parts, target, self, weapon.projectile.split.explosion);
     if (res.kind === 'boomerang') return this.scoreBoomerang(res, target, self, weapon);
     if (res.kind === 'mine') return this.scoreMine(res, target, self, weapon);
+    // Оружие, у которого главное — не взрыв в точке (ai/special.js)
+    if (weapon instanceof MagnetWeapon) return this.scoreMagnet(res, target, self, weapon);
+    if (weapon instanceof BeaconWeapon) return this.scoreBeacon(res, target, self, weapon);
+    if (weapon instanceof GasWeapon) return this.scoreGas(res, target, self, weapon);
+    if (weapon instanceof ClusterWeapon && weapon.bombletWeapon.projectile.homing) return this.scoreBees(res, target, self, weapon);
     let score = this.scoreImpacts([res], target, self, weapon.explosion);
+    // Ледышка: к щелчку взрыва — цена пропущенного хода замёрзших
+    if (weapon instanceof IceWeapon) {
+      const ice = this.scoreFreeze(res, self, weapon);
+      return ice < 0 ? Math.min(score, SCORE.BASE) + ice : score + ice;
+    }
+    // Бур прошивает и свой пол: взрыв под своим бойцом — значит, яма у него
+    // под ногами и падение (по замеру боёв бот-бот — до 55 себе за выстрел)
+    if (weapon.projectile.pierceTimes > 1) {
+      for (const w of this.scene.worms) {
+        if (!w.alive || !this.isOwn(w, self)) continue;
+        if (Math.abs(res.x - w.x) < 34 && res.y > w.y - 6) score += this.level.selfRisk * 3;
+      }
+    }
     // Перчик: вокруг взрыва горит земля — ожог стоящим рядом (раз за ход;
     // в полторы цены: жжёт и следующий ход, если не уйдёт)
     if (weapon.flames) {

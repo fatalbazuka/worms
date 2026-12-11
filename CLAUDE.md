@@ -56,7 +56,7 @@
 | `GameScene` | src/scenes/GameScene.js | src/scenes/game/*.js (объекты с методами) |
 | `Hud`, `AimController` | src/ui/Hud.js, src/ui/AimController.js | src/ui/hud/*.js, src/ui/aimDraw.js |
 | `Worm`, `Projectile`, `Terrain` | src/entities/Worm.js, Projectile.js, src/core/Terrain.js | WormView, ProjectileMotion, ProjectileView, terrainPaint |
-| `Bot` | src/ai/Bot.js | src/ai/position.js, solvers.js, scoring.js |
+| `Bot` | src/ai/Bot.js | src/ai/position.js, solvers.js, scoring.js, special.js |
 
 Новый метод — в ту часть, к которой он относится по смыслу; новая часть — добавить в вызов
 `mixin(...)` в конце ядра. Части не импортируют друг друга, видят друг друга через `this`.
