@@ -244,10 +244,18 @@ export class StoryPart {
     const right = x + w - pad;
     const objs = [];
     const keep = (o) => { objs.push(o); this.items.push(o); return o; };
-    // Медаль с номером главы
-    keep(this.add.circle(mx, my, medR + 4, 0x3a1d00));
-    keep(this.add.circle(mx, my, medR, cleared ? 0x5cc46a : open ? GOLD : 0x8a7a64).setStrokeStyle(3, 0xfff1a8, open ? 0.9 : 0.3));
-    keep(this.add.text(mx, my, ROMAN[ci] ?? String(ci + 1), font(this.fz(wide ? 26 : 30), 900, '#3a1d00')).setOrigin(0.5));
+    // Обложка главы; пока не догрузилась — медаль с номером
+    const cover = `story_ch_${ch.id}`;
+    if (this.textures.exists(cover)) {
+      const side = medR * 2 + 6;
+      keep(this.add.rectangle(mx, my, side + 8, side + 8, 0x3a1d00));
+      const img = keep(this.add.image(mx, my, cover).setDisplaySize(side, side));
+      if (!open) img.setTint(0x6a6f80);
+    } else {
+      keep(this.add.circle(mx, my, medR + 4, 0x3a1d00));
+      keep(this.add.circle(mx, my, medR, cleared ? 0x5cc46a : open ? GOLD : 0x8a7a64).setStrokeStyle(3, 0xfff1a8, open ? 0.9 : 0.3));
+      keep(this.add.text(mx, my, ROMAN[ci] ?? String(ci + 1), font(this.fz(wide ? 26 : 30), 900, '#3a1d00')).setOrigin(0.5));
+    }
     // Название; счёт — справа в той же строке (в ландшафте — строкой ниже)
     // В ландшафте печати нет места — пройденная глава отмечена в счёте
     const tally = cleared && wide ? `✓ пройдена · ★ ${st} из ${list.length * 3}` : `${got} из ${list.length} · ★ ${st} из ${list.length * 3}`;
@@ -367,6 +375,13 @@ export class StoryPart {
       if (this.textures.exists('emoji_crown')) {
         this.items.push(this.add.image(x, y - r - 4, 'emoji_crown').setScale((r * 0.85) / 128).setAlpha(open ? 1 : 0.55));
       }
+    } else if (this.textures.exists(`story_badge_${STORY.indexOf(m) + 1}`)) {
+      // Значок боя; запертый — тёмный, под замком
+      const img = this.add.image(x, y, `story_badge_${STORY.indexOf(m) + 1}`);
+      img.setScale((r * 2.1) / img.height);
+      if (!open) img.setTint(0x3a3f52);
+      this.items.push(img);
+      if (!open) this._storyLock(x, y, r * 0.5);
     } else if (open) {
       this.items.push(this.add.text(x, y, String(STORY.indexOf(m) + 1), font(this.fz(wide ? 30 : 34), 900, '#2a1c06')).setOrigin(0.5));
     } else {
@@ -377,6 +392,11 @@ export class StoryPart {
     if (won) {
       const st = stars[m.id] ?? 0;
       for (let k = 0; k < 3; k++) {
+        const sk = k < st ? 'story_star' : 'story_star_off';
+        if (this.textures.exists(sk)) {
+          this.items.push(this.add.image(x + (k - 1) * 24, ly, sk).setDisplaySize(24, 24));
+          continue;
+        }
         this.items.push(this.add.text(x + (k - 1) * 24, ly, '★', font(this.fz(24), 900, k < st ? '#ffd23f' : '#4a4f60'))
           .setOrigin(0.5).setStroke('#1a1206', 4));
       }
@@ -403,6 +423,11 @@ export class StoryPart {
 
   /** Замок на запертом узле: дужка и корпус (эмодзи 🔒 есть не везде). */
   _storyLock(x, y, s) {
+    if (this.textures.exists('story_lock')) {
+      const img = this.add.image(x, y, 'story_lock');
+      this.items.push(img.setScale((s * 1.9) / img.height));
+      return;
+    }
     const g = this.add.graphics();
     g.lineStyle(s * 0.28, 0x8a93ad, 1).beginPath();
     g.arc(x, y - s * 0.15, s * 0.42, Math.PI, 0, false).strokePath();
