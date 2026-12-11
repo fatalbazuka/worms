@@ -124,6 +124,7 @@ export class RootPart {
     if (tutorial) {
       // Иконка на экран Домой нужна и новичку — плашкой под шапкой
       y = this._homePlate(y + 14) - 14;
+      y = this._storyHome('story-card', y, Math.min(this.W - PAD * 2 - 16, this.portrait ? 660 : 720));
       const { playY, playH } = this._rootTutorial(tabH);
       const areaBottom = this._rootStrips(playY - playH / 2 - 22, true);
       this._rootHero(y, areaBottom);
@@ -141,6 +142,25 @@ export class RootPart {
   }
 
   /**
+   * Карточка «Кампании» на главной: в портрете — под шапкой (top — её низ),
+   * в ландшафте — в шапке справа от имени (по высоте там места нет).
+   * @returns {number} верх свободного места под карточкой
+   */
+  _storyHome(key, top, w) {
+    if (this.portrait) {
+      const h = 104, y = top + 10;
+      this._storyBanner(key, this.W / 2, y + h / 2, w, h);
+      return y + h + 12;
+    }
+    const coins = this.buttons['coins-shop'];
+    const left = PAD + 100 + 16 + 440 + 24;   // за пределом имени (_rootHeader)
+    const right = coins.x - coins.w / 2 - 20;
+    const bw = Math.min(640, right - left);
+    this._storyBanner(key, right - bw / 2, this.topY(0) + 62, bw, 100);
+    return top + 10;
+  }
+
+  /**
    * Простая главная (по умолчанию): шапка (боец, имя, «рейтинг · лига»,
    * монеты), крупный боец, над вкладками — три переключателя режима
    * «Дуэль · Бот · Лобби» и огромная жёлтая «ИГРАТЬ» (ключ play) с красным
@@ -154,7 +174,9 @@ export class RootPart {
     const top = this._rootHeader(tutorial, true);
     if (tutorial) {
       const { playY, playH } = this._rootTutorial(tabH);
-      this._rootHero(top, this._rootStrips(playY - playH / 2 - 22, true));
+      // «Кампания» видна и новичку: это тоже вход в игру, а не «лишнее окно»
+      const heroTop = this._storyHome('simple-story', top, Math.min(W - PAD * 2 - 16, portrait ? 660 : 720));
+      this._rootHero(heroTop, this._rootStrips(playY - playH / 2 - 22, true));
       return;
     }
     const { mode } = menuPrefs();
@@ -201,20 +223,7 @@ export class RootPart {
         () => { forgetSession(pending.room); this.showRoot(); }, { w: 64, h: 64 });
       areaBottom = y - h / 2 - 12;
     }
-    // «Кампания» — в портрете карточкой под шапкой, в ландшафте — в шапке
-    // справа от имени (по высоте там места нет: столбец уже полный)
-    let y = top + 10;
-    if (portrait) {
-      const h = 104;
-      this._storyBanner('simple-story', cx, y + h / 2, w, h);
-      y += h + 12;
-    } else {
-      const coins = this.buttons['coins-shop'];
-      const left = PAD + 100 + 16 + 440 + 24;   // за пределом имени (_rootHeader)
-      const right = coins.x - coins.w / 2 - 20;
-      const bw = Math.min(640, right - left);
-      this._storyBanner('simple-story', right - bw / 2, this.topY(0) + 62, bw, 100);
-    }
+    const y = this._storyHome('simple-story', top, w);
     // Ежедневное — строкой плиток под шапкой, «Путь новичка» и «Все режимы ›»
     const dailyBottom = this._simpleDaily(y, w);
     this._rootHero(dailyBottom, areaBottom, 3.6);
