@@ -343,7 +343,7 @@ export class ProgressPart {
       if (done && !t.claimed) {
         this._button(`task-${t.id}`, rx, y + ch / 2, `+${def.coins}`, 'забрать', () => {
           const got = claimDailyTask(t.id);
-          if (got) { haptic('win'); sfx.play('pickup'); this._coinBurst(rx, y + ch / 2); }
+          if (got) { haptic('win'); sfx.play('coin'); this._coinBurst(rx, y + ch / 2); }
           this.showTasks();
         }, { w: 140, h: 84, variant: 'primary', titleSize: 26, hintSize: 16, depth: 2 });
       } else {

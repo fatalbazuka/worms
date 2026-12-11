@@ -191,5 +191,6 @@ export const COMPAT8 = [
     explosion: { radius: 30, damageRadius: 62, damage: 32, knockback: 260, shake: 0.007 },
     hint: 'летит сквозь землю; тапни — взорвётся, бойца рвёт сам',
     tapHint: 'тапни по экрану — призрак взорвётся',
+    sound: 'ghost',
   }),
 ];

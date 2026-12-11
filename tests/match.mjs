@@ -647,6 +647,20 @@ check('срок из инлайн-запроса бота: 10м, 1ч, 3d — д�
     && empty[1] === -1 && empty[0] === 0 && empty[2] === 1);
 }
 
+// Записанный звук: каждой строке таблиц src/audio/samples.js отвечает файл в
+// assets/audio. Строку легко добавить, не пересобрав файлы
+// (tools/build_audio.py), — игра тогда молча останется на синтезе
+{
+  const { existsSync } = await import('node:fs');
+  const { SFX_SAMPLES, MUSIC_FILES, STING_FILES } = await import('../src/audio/samples.js');
+  const lost = [
+    ...Object.values(SFX_SAMPLES).flatMap((s) => [s.file, s.vary?.({ radius: 10 })?.file])
+      .filter(Boolean).map((f) => `sfx/${f}`),
+    ...[...Object.values(MUSIC_FILES).flat(), ...Object.values(STING_FILES)].map((f) => `music/${f}`),
+  ].filter((f) => !existsSync(new URL(`../assets/audio/${f}.mp3`, import.meta.url)));
+  check('записанный звук: у каждой строки samples.js есть файл в assets/audio', lost.length === 0, lost.join(', '));
+}
+
 console.log(failures.length
   ? `\nне прошло: ${failures.length}`
   : '\nпроверки подбора пройдены');

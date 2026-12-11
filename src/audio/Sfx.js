@@ -1,35 +1,48 @@
 /**
- * Звук без единого аудиофайла: всё синтезируется в WebAudio на лету.
+ * Эффекты: записанный звук там, где он есть, и синтез WebAudio — везде, где
+ * записи нет или она ещё не доехала.
  *
- * Так сделано намеренно. Готовые сэмплы — это ещё сотни килобайт загрузки,
- * лицензии и папка, которую надо держать в порядке; для прототипа с десятком
- * коротких эффектов проще собрать их из осцилляторов и шума. Заодно у звука
- * появляются параметры: взрыв мелкого бомблета и взрыв крота — одна и та же
- * функция с разным радиусом, а не два разных файла.
+ * Сначала всё синтезировалось на лету (рецепты SOUNDS ниже): ни одного
+ * файла, а у звука есть параметры — взрыв бомблета и взрыв крота одна и та
+ * же функция с разным радиусом. Потом появились записанные эффекты
+ * (assets/audio/sfx, собирает tools/build_audio.py): какой файл на какой
+ * звук ложится — таблица SFX_SAMPLES в samples.js. Синтез остался запасным
+ * путём: записи догружаются фоном уже при показанном меню, и пока буфера
+ * нет (или файл не загрузился, не разобрался) — звучит рецепт.
  *
  * Пользоваться так:
  *
  *   import { sfx } from '../audio/Sfx.js';
  *   sfx.play('explosion', { radius: 40 });
  *
+ * Имя звука — ключ SOUNDS или SFX_SAMPLES. У имён только из SFX_SAMPLES
+ * (звук своего ствола: 'drill', 'sheep'…) рецепт на замену назван там же
+ * полем synth.
+ *
  * Контекст создаётся при первом касании экрана или нажатии клавиши: до
  * жеста пользователя браузеры звук не пускают, и созданный раньше контекст
  * так и остался бы в состоянии suspended.
  *
  * sfx — владелец единственного AudioContext и общего регулятора (master):
- * Music.js и Voice.js берут контекст отсюда (sfx.ctx), голоса идут через
- * sfx.master, музыка — своей шиной мимо него, но с той же громкостью.
+ * Music.js и Voice.js берут контекст отсюда (sfx.ctx), записи разбираются
+ * им же (samples.attach), голоса и эффекты идут через sfx.master, музыка —
+ * своей шиной мимо него, но с той же громкостью.
  * Громкость и «звук выкл» — в worms.sound.v1; кто хочет знать об их смене,
  * подписывается sfx.watch (так делает музыка).
  *
+ * sfx.last — что сыграло последним: { name, via: 'sample' | 'synth', file }.
+ * Для отладки и проверок («звучит запись или синтез?»), игра его не читает.
+ *
  * Подводные камни:
- *   — случайность (разброс шагов, место в буфере шума) — только
- *     Math.random. Зерновой ГПСЧ симуляции (src/core/rng.js) звук не трогает
- *     никогда: у клиентов разные «звук выкл» и частота повторов, и звук,
- *     тянущий числа из общего ГПСЧ, развёл бы партии;
+ *   — случайность (разброс шагов, место в буфере шума, высота записи) —
+ *     только Math.random. Зерновой ГПСЧ симуляции (src/core/rng.js) звук не
+ *     трогает никогда: у клиентов разные «звук выкл», частота повторов и
+ *     набор догруженных записей, и звук, тянущий числа из общего ГПСЧ,
+ *     развёл бы партии;
  *   — SOUNDS ниже — рецепты эффектов. «Голоса» в Voice.js — записанная
  *     речь смайликов, INSTRUMENTS в instruments.js — инструменты музыки.
  */
+import { SFX_SAMPLES, samples } from './samples.js';
 
 const STORE_KEY = 'worms.sound.v1';
 
@@ -430,6 +443,8 @@ class Sfx {
     this.master = this.ctx.createGain();
     this.master.gain.value = this._muted ? 0 : this._volume;
     this.master.connect(this.ctx.destination);
+    // Скачанные записи ждали контекста — теперь их есть чем разобрать
+    samples.attach(this.ctx);
     return this.ctx;
   }
 
@@ -481,15 +496,17 @@ class Sfx {
    * Сыграть звук по имени. Неизвестное имя молча игнорируется: звук —
    * украшение, из-за опечатки в нём партия падать не должна.
    *
+   * Есть разобранная запись (samples.js) — звучит она, иначе рецепт SOUNDS.
    * opts.radius — для взрыва, opts.gain — разовый множитель громкости.
    */
   play(name, opts = {}) {
     if (this._muted) return false;
-    const recipe = SOUNDS[name];
-    if (!recipe) return false;
+    const sample = SFX_SAMPLES[name];
+    const recipe = SOUNDS[sample && 'synth' in sample ? sample.synth : name];
+    if (!recipe && !sample) return false;
 
     const now = (typeof performance !== 'undefined' ? performance.now() : Date.now());
-    if (now - (this._last.get(name) ?? -Infinity) < THROTTLE_MS) return false;
+    if (now - (this._last.get(name) ?? -Infinity) < (sample?.gap ?? THROTTLE_MS)) return false;
 
     const ctx = this._context();
     if (!ctx) return false;
@@ -497,22 +514,46 @@ class Sfx {
     // накопленные события потом сыграли бы залпом.
     if (ctx.state !== 'running') { this.resume(); return false; }
 
+    // Запись: поправки по параметрам вызова (радиус взрыва меняет файл и высоту)
+    const rec = sample && { ...sample, ...sample.vary?.(opts) };
+    const buf = rec && samples.get(rec.file);
+    if (!buf && !recipe) return false;          // запись ещё не доехала, а рецепта у звука нет
+
     this._last.set(name, now);
 
-    let out = this.master;
     const gain = Number(opts.gain);
-    if (Number.isFinite(gain) && gain !== 1) {
-      out = ctx.createGain();
-      out.gain.value = clamp(gain, 0, 4);
-      out.connect(this.master);
-    }
-
+    const mul = Number.isFinite(gain) ? clamp(gain, 0, 4) : 1;
+    const t = ctx.currentTime + SCHEDULE_LEAD;
     try {
-      recipe(ctx, out, ctx.currentTime + SCHEDULE_LEAD, opts);
+      if (buf) {
+        this._sample(ctx, buf, rec, mul, t);
+        this.last = { name, via: 'sample', file: rec.file };
+        return true;
+      }
+      let out = this.master;
+      if (mul !== 1) {
+        out = ctx.createGain();
+        out.gain.value = mul;
+        out.connect(this.master);
+      }
+      recipe(ctx, out, t, opts);
+      this.last = { name, via: 'synth', file: null };
     } catch {
       return false;
     }
     return true;
+  }
+
+  /** Запись в общий регулятор: своя громкость и высота с лёгким разбросом. */
+  _sample(ctx, buf, rec, mul, t) {
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const jitter = rec.jitter ? 1 + (Math.random() * 2 - 1) * rec.jitter : 1;
+    src.playbackRate.value = (rec.rate ?? 1) * jitter;
+    const g = ctx.createGain();
+    g.gain.value = (rec.gain ?? 1) * mul;
+    src.connect(g).connect(this.master);
+    src.start(t);
   }
 }
 

@@ -1,29 +1,38 @@
 /**
- * Фоновая музыка — тоже без единого файла: ноты синтезируются в WebAudio,
- * как и эффекты (Sfx.js), и звучат в том же аудиоконтексте.
- *
- * Тема — это данные: темп, лад, аккорды по тактам, мелодия цифрами ступеней
- * и рисунки баса, аккомпанемента и барабанов. Одна тема у меню и по одной на
- * каждое место боя: обычная башня, ледяная, лавовая и космос. Форма темы —
- * пять кусков по четыре такта (A, A повыше, B, A, B без мелодии), так что
- * круг длится около минуты и на повторе не надоедает за три хода.
- *
- * Ноты назначаются наперёд по часам контекста: таймер раз в ~0.1 с
- * дописывает то, что должно прозвучать в ближайшие 0.3 с. Покадровой
- * работы нет, а нод на ноту — две-три, это копейки даже на слабом телефоне.
+ * Фоновая музыка: записанные темы (assets/audio/music), а пока они не
+ * доехали или не разобрались — синтез WebAudio, как раньше. Звучит в том же
+ * аудиоконтексте, что и эффекты (Sfx.js).
  *
  *   import { music, battleTheme } from '../audio/Music.js';
  *   music.play('menu');
  *   music.play(battleTheme('ice'));
  *   music.sting('victory');
  *
+ * ЗАПИСЬ. Какой файл на какую тему — MUSIC_FILES и STING_FILES в
+ * samples.js; id тем и точки переключения прежние (меню, бой по месту,
+ * заставка конца боя). Файл темы качается, только когда тему попросили, и
+ * после эффектов (samples.music); разобранный буфер держим один — текущей
+ * темы (минута стерео — десятки мегабайт), сжатые байты остаются в памяти у
+ * samples, так что вернуться к теме — это разбор, а не новая загрузка.
+ * Пока файл первый раз качается, звучит синтез той же темы, и запись
+ * сменяет его перекрёстным переходом; уже скачанную тему ждём молча те
+ * доли секунды, что идёт разбор. Круг записи — RecTrack (recorded.js).
+ *
+ * СИНТЕЗ (запасной путь). Тема — это данные: темп, лад, аккорды по тактам,
+ * мелодия цифрами ступеней и рисунки баса, аккомпанемента и барабанов.
+ * Форма — пять кусков по четыре такта, круг около минуты. Ноты назначаются
+ * наперёд по часам контекста: таймер раз в ~0.1 с дописывает то, что
+ * должно прозвучать в ближайшие 0.3 с (и проходы записи — тем же таймером).
+ *
  * Где что лежит:
- *   musicThemes.js — темы как данные (лад, аккорды, мелодии, рисунки);
- *   instruments.js — инструменты, барабаны и заставки конца боя;
+ *   samples.js     — таблица файлов и их фоновая загрузка;
+ *   recorded.js    — дорожка записи (круг с перекрытием) и заставка;
+ *   musicThemes.js — темы синтеза как данные (лад, аккорды, мелодии);
+ *   instruments.js — инструменты, барабаны и синтезированные заставки;
  *   musicTrack.js  — разбор темы и дорожка, назначающая ноты;
- *   Music.js       — этот файл: плеер (какая тема, громкость, таймер,
- *                    сворачивание страницы) и battleTheme. Публичный путь
- *                    импорта — только он.
+ *   Music.js       — этот файл: плеер (какая тема, запись или синтез,
+ *                    громкость, таймер, сворачивание страницы) и
+ *                    battleTheme. Публичный путь импорта — только он.
  * Вызывают MenuScene, GameScene, Hud и AccountDialog (переключатель «Музыка»).
  *
  * Правила поведения:
@@ -39,12 +48,16 @@
  *     считается вручную: LEVEL × sfx.volume (и 0 при «звук выкл»);
  *   — контекст создаёт sfx, и его слушатель жеста должен быть повешен
  *     раньше нашего: Sfx.js импортируется первым (строка ниже);
+ *   — music.theme — id темы и для записи, и для синтеза; что именно звучит,
+ *     говорит music.source ('recorded' | 'synth' | null);
  *   — случайность только из Math.random: звук не трогает ГПСЧ симуляции.
  */
 import { sfx } from './Sfx.js';
 import { THEMES } from './musicThemes.js';
 import { STINGS } from './instruments.js';
 import { Track, compileTheme } from './musicTrack.js';
+import { samples, STING_FILES } from './samples.js';
+import { RecTrack, playOnce } from './recorded.js';
 
 const STORE_KEY = 'worms.music.v1';
 
@@ -55,6 +68,12 @@ const FADE = 1.2;              // перекрёстный переход меж
 const LOOKAHEAD = 0.3;         // насколько вперёд назначать ноты, с
 const TICK_MS = 90;            // как часто дописывать
 const START_LEAD = 0.08;       // первая нота новой темы — чуть позже «сейчас»
+// Громкость записи на шине музыки. Файлы выровнены скриптом до −16 LUFS и
+// плотнее синтеза: при множителе 1 замер на шине давал −32 дБ RMS против −41
+// у синтезированной темы (пики равные, ~0.1). 0.7 — середина: запись слышнее
+// прежней темы, но её пик остаётся в разы ниже взрыва (~0.5 на master)
+const REC_LEVEL = 0.7;
+const STING_LEVEL = 1;
 
 /**
  * Тема боя по месту: вид башни, а без башни — по земле (снега звучат
@@ -89,6 +108,10 @@ class Music {
     this._hidden = false;
     this._hooked = null;            // контекст, на statechange которого подписаны
     this._compiled = new Map();
+    this._buf = null;               // запись желаемой темы: { file, buffer, failed }
+    this._stings = new Map();       // заставка → разобранный буфер
+    this._stingsAsked = false;
+    this._sting = null;             // звучащая записанная заставка
     // Общий «звук выкл» и громкость живут в sfx — узнаём о них оттуда
     sfx.watch?.(() => this._sync());
     this.arm();
@@ -133,6 +156,13 @@ class Music {
     return t && t.stopAt === Infinity ? t.theme.id : null;
   }
 
+  /** Что звучит: 'recorded' — запись, 'synth' — синтез, null — тишина. Для отладки и проверок. */
+  get source() {
+    const t = this.tracks[this.tracks.length - 1];
+    if (!t || t.stopAt !== Infinity) return null;
+    return t.recorded ? 'recorded' : 'synth';
+  }
+
   /** Тема, которую просили, — даже если её сейчас не слышно (звук выключен). */
   get wanted() { return this._want; }
 
@@ -173,7 +203,9 @@ class Music {
     if (!fn || !this._audible()) return false;
     const root = THEMES[this._last ?? 'battle'].root;
     try {
-      fn(ctx, this.bus, ctx.currentTime + delay, root);
+      const buffer = this._stings.get(kind);
+      if (buffer) this._sting = playOnce(ctx, this.bus, buffer, ctx.currentTime + delay, STING_LEVEL);
+      else fn(ctx, this.bus, ctx.currentTime + delay, root);
     } catch {
       return false;
     }
@@ -217,17 +249,57 @@ class Music {
     const level = this._audible() ? LEVEL * sfx.volume : 0;
     this.bus.gain.setTargetAtTime(level, live.currentTime, 0.08);
     const want = this._audible() ? this._want : null;
-    if (this.theme !== want) this._switch(want, FADE);
+    // Запись желаемой темы: готова — играем её; доехала, пока звучал синтез, — сменяем
+    const buffer = want ? this._request(want) : null;
+    if (!want) this._buf = null;                // тишина — разобранный буфер не держим
+    if (this.theme !== want || (buffer && this.source !== 'recorded')) this._switch(want, FADE);
+  }
+
+  /**
+   * Разобранная запись темы — или null, пока её нет. Первый вызов для темы
+   * запускает загрузку и разбор; по готовности — снова _sync.
+   */
+  _request(id) {
+    const file = samples.musicFile(id);
+    if (!file) return null;
+    if (this._buf?.file === file) return this._buf.buffer;
+    const slot = this._buf = { file, buffer: null, failed: false };
+    samples.music(file).then((buffer) => {
+      if (this._buf !== slot) return;           // пока грузилось, попросили другую тему
+      slot.buffer = buffer;
+      slot.failed = !buffer;
+      if (buffer && id !== 'menu') this._loadStings();
+      this._sync();
+    }, () => { slot.failed = true; });
+    return null;
+  }
+
+  /** Заставки конца боя — заранее, как только заиграла боевая тема: в конце ждать некогда. */
+  _loadStings() {
+    if (this._stingsAsked) return;
+    this._stingsAsked = true;
+    for (const [kind, file] of Object.entries(STING_FILES)) {
+      samples.music(file).then((buffer) => { if (buffer) this._stings.set(kind, buffer); }, () => {});
+    }
   }
 
   _switch(id, fade) {
     const ctx = sfx.ctx;
     for (const t of this.tracks) if (t.stopAt === Infinity) t.fadeOut(fade);
-    if (id) {
+    const slot = id && this._buf?.file === samples.musicFile(id) ? this._buf : null;
+    // Файл уже скачан и вот-вот разберётся — ждём молча, синтез на полсекунды не заводим
+    const waiting = slot && !slot.buffer && !slot.failed && samples.musicCached(slot.file);
+    if (id && !waiting) {
+      // Новая тема — недоигравшая заставка прошлого боя уходит
+      this._sting?.stop(fade);
+      this._sting = null;
       const start = ctx.currentTime + START_LEAD;
       // Первая тема после тишины входит быстрее, при смене — на весь переход
       const busy = this.tracks.some((t) => t.endAt > ctx.currentTime);
-      this.tracks.push(new Track(ctx, this.bus, this._theme(id), start, busy ? fade : 0.6));
+      const fadeIn = busy ? fade : 0.6;
+      this.tracks.push(slot?.buffer
+        ? new RecTrack(ctx, this.bus, id, slot.buffer, start, fadeIn, REC_LEVEL)
+        : new Track(ctx, this.bus, this._theme(id), start, fadeIn));
       this._last = id;
     }
     if (this.tracks.length && !this._timer) {
@@ -262,6 +334,8 @@ class Music {
   _halt() {
     for (const t of this.tracks) t.destroy();
     this.tracks = [];
+    this._sting?.stop(0);
+    this._sting = null;
     this._stopTimer();
   }
 
