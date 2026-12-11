@@ -212,7 +212,7 @@ export class Fx {
    */
   warp(x, y, outward = true) {
     const s = this.scene;
-    sfx.play('pickup');
+    sfx.play('teleport');
     for (let i = 0; i < 2; i++) {
       const ring = s.rig.world(s.add.circle(x, y, outward ? 6 : 34)
         .setStrokeStyle(3, i ? 0xffffff : 0x9fd2ff, 0.95).setDepth(DEPTH.FX));
@@ -348,7 +348,7 @@ export class Fx {
         this.dust(x, y, 4);
         break;
       case 'swap':
-        sfx.play('pickup');
+        sfx.play('teleport');
         ring(34, 4, 0xc58bff, 380);
         ring(6, 40, 0xffffff, 460, 2);
         break;
@@ -379,42 +379,43 @@ export class Fx {
         break;
       // Оружие COMPAT 8 (weapons/novel.js)
       case 'ice':      // Ледышка: боец замёрз / лёд снят пропуском хода
-        sfx.play('pop');
+        sfx.play('iceFreeze');
         ring(8, 38, 0xcff3ff, 360, 4);
         this.burst(x, y, { count: 10, colors: [0xffffff, 0xcff3ff, 0x9fd8ff], speed: [70, 190], angle: [0, 360],
           gravity: 220, life: [300, 600], scale: [0.7, 0.1] });
         break;
       case 'zap':      // Цепная молния: искра на задетом
-        sfx.play('zap');
+        sfx.play('chainZap');
         ring(4, 28, 0x9fe8ff, 220, 3);
         this.burst(x, y, { count: 6, colors: [0xffffff, 0x9fe8ff, 0xfff27a], speed: [120, 260], angle: [0, 360],
           gravity: 0, life: [150, 300], scale: [0.6, 0.1] });
         break;
       case 'leech':    // Пиявка: здоровье течёт к стрелку
-        sfx.play('blub');
+        sfx.play('bite');
         this.healGlow(x, y);
         ring(30, 6, 0xff3a5a, 380, 3);
         this.burst(x, y, { count: 8, colors: [0xff3a5a, 0xb0102a], speed: [40, 120], angle: [240, 300],
           gravity: -80, life: [300, 600], scale: [0.7, 0.2] });
         break;
       case 'voodoo':   // Кукла вуду: здоровье поровну
-        sfx.play('pickup');
+        sfx.play('curse');
         ring(6, 40, 0x7a2ad0, 420, 3);
         ring(40, 6, 0xff9ad8, 420, 2);
         break;
       case 'beacon':   // Маяк: метка поставлена / удар пошёл
-        sfx.play('whistle');
+        sfx.play('beacon');
         ring(6, 46, 0xff4a3a, 520, 3);
         break;
       case 'strike':   // Удар по метке: луч с неба в метку (картинка fx_skybeam)
         ring(10, 50, 0xff7a3a, 420, 3);
         break;
       case 'snow':     // Снежный ком: снег разлетается (картинка fx_snowburst)
+        sfx.play('snow');
         this.burst(x, y, { count: Math.round(6 + 8 * k), colors: [0xffffff, 0xeaf6ff, 0xcfe8ff], speed: [80, 240],
           angle: [0, 360], gravity: 400, life: [300, 650], scale: [0.9, 0.2] });
         break;
       case 'earth':    // Ком земли: насыпь
-        sfx.play('thunk');
+        sfx.play('dirt');
         this.burst(x, y, { count: 10, colors: [0xa0784a, 0x7a5a35, 0xc8b89a], speed: [60, 200], angle: [200, 340],
           gravity: 500, life: [300, 600], scale: [0.9, 0.3] });
         break;

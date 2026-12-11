@@ -125,8 +125,10 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | platform/menu.js | главная простая или расширенная, режим «ИГРАТЬ» (`worms.menu.v1`) |
 | platform/story.js, clip.js | сторис и клипы |
 | platform/{league,onboard,path,nextgoal}.js | лиги, первые шаги, «Путь новичка», ближайшая цель |
-| audio/Sfx.js, Voice.js | звуки (синтез WebAudio), голоса смайликов |
-| audio/Music.js + musicThemes.js, instruments.js, musicTrack.js | фоновая музыка: темы-данные, инструменты, дорожка, плеер |
+| audio/Sfx.js, Voice.js | эффекты (запись, а пока её нет — синтез WebAudio; владелец AudioContext, громкость, «звук выкл»), голоса смайликов |
+| audio/samples.js | записанный звук: таблицы «звук игры → файл» (`SFX_SAMPLES`, `MUSIC_FILES`, `STING_FILES`) и фоновая загрузка `assets/audio` — после меню и боевой графики, эффекты раньше музыки; файлы собирает tools/build_audio.py |
+| audio/Music.js + recorded.js | плеер фоновой музыки и дорожка записи (круг с перекрытием, заставка конца боя); тема качается, когда её попросили |
+| audio/musicThemes.js, instruments.js, musicTrack.js | синтез музыки — запасной путь, пока запись не доехала: темы-данные, инструменты, дорожка |
 | i18n/index.js, en.js | английский поверх русского кода: русская строка → перевод |
 
 ## Сервер: server/
@@ -167,6 +169,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
   (набор «Задач дня»: сборка и проверка решаемости настоящей сценой), `story.mjs` + `storyAgent.js`
   («История»: `--check` — старт и проходимость миссий ботом за игрока, `--shots` — первые кадры), `sim/` (бои ботов, `sim/affixes.mjs` — баланс аффиксов боя, кривая «Подъёма»,
   замеры, общий harness), `build.mjs` (dist/ без Docker), `build_*.py` (сборка ассетов),
+  `build_audio.py` (звук: выбор дубля по замерам ffmpeg, `assets/raw/audio` → `assets/audio`, отчёт — `assets/audio/manifest.json`),
   `ads/`, `record_promo.mjs`, `store_shots.mjs` (материалы для каталогов).
 * **deploy/** — nginx, Caddy, systemd-юнит, `40-worms-env.sh`, `agent-prompt.md` (бриф агенту
   выкладки). Подробно — DEPLOY.md.

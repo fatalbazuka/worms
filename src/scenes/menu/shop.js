@@ -541,7 +541,7 @@ export class ShopPart {
       for (const t of timers) t.remove(false);
       box.destroy();
       haptic('win');
-      sfx.play('pickup');
+      sfx.play('chest');
       sfx.play('explosion', { radius: 24 + rank * 14 });
       this.uiCam.shake(180 + rank * 120, 0.004 + rank * 0.003);
       glow.setFillStyle(color, 0.45);

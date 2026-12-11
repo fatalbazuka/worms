@@ -79,6 +79,7 @@
 | Перевод | src/i18n/en.js (русская строка → английская) |
 | Кампании | src/campaign/{missions,ascent,challenges,objectives}.js |
 | «Задачи дня» | правила и выбор по дню — src/core/puzzles.js (зеркало — server/lib/puzzles.js); набор — только `node tools/puzzles.mjs --gen`, после правок физики/карт — `--check`; сцена — src/scenes/game/puzzle.js, меню — src/scenes/menu/puzzles.js, сервер — server/puzzles.mjs |
+| Звук (эффекты, музыка) | «звук игры → файл» — таблицы в src/audio/samples.js; новый звук — строка там (поле `synth` — что звучит, пока записи нет) и вызов `sfx.play('имя')`; файлы — `python3 tools/build_audio.py` (сырые дубли assets/raw/audio → assets/audio); плеер — src/audio/Sfx.js, Music.js |
 | Картинки оружия | листы 4×4 на зелёном в assets/raw/items → `python3 tools/build_items.py`; имена — в src/core/assets.js (HANDS/SHOTS) |
 
 ## Экономия токенов
