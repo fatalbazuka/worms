@@ -329,6 +329,7 @@ export class Affixes {
     const power = 150 + r() * 90;
     s.fx.banner(dir > 0 ? 'Порыв метели → ' : ' ← Порыв метели', '#cfeaff', 1400);
     s.ambience?.gust(dir);
+    s.fx.sound?.('gust');
     const [cw, ch] = canvasSize();
     const face = this._emojiUi('windface', dir > 0 ? -80 : cw + 80, ch * 0.32, 150);
     if (face) {
@@ -474,7 +475,7 @@ export class Affixes {
       const flash = s.rig.ui(s.add.rectangle(0, 0, cw, ch, 0xdff4ff, 0.4).setOrigin(0).setScrollFactor(0).setDepth(DEPTH.HUD - 3));
       s.tweens.add({ targets: flash, alpha: 0, duration: 200, onComplete: () => flash.destroy() });
       s.rig.shake(320, 0.012);
-      s.fx.sound?.('explosion', { radius: 60 });
+      s.fx.sound?.('thunder', { radius: 60 });
     }
   }
 
@@ -497,7 +498,7 @@ export class Affixes {
     const [cw, ch] = canvasSize();
     const flash = s.rig.ui(s.add.rectangle(0, 0, cw, ch, 0xffffff, 0.55).setOrigin(0).setScrollFactor(0).setDepth(DEPTH.HUD - 3));
     s.tweens.add({ targets: flash, alpha: 0, duration: 260, onComplete: () => flash.destroy() });
-    s.fx.sound?.('explosion', { radius: 60 });
+    s.fx.sound?.('thunder', { radius: 60 });
   }
 
   // ------------------------------------------------------------ гравитация
@@ -506,6 +507,7 @@ export class Affixes {
     if (turn % 3 !== 1 || r() > 0.8 || this.timers.some((t) => t.kind === 'gravity')) return false;
     const s = this.scene;
     s.setGravityMul?.(0.5);
+    s.fx.sound?.('gravity');
     s.fx.banner('Скачок гравитации — на этот ход всё летит выше!', '#c9b8ff', 1800);
     const [cw, ch] = canvasSize();
     const vortex = has(s, 'fx_vortex')

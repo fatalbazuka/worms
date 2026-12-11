@@ -228,7 +228,7 @@ export const solverMethods = {
     // Своих рядом бита тоже задевает
     let self = 0;
     for (const w of this.scene.worms) {
-      if (!w.alive || w === worm || w.team !== worm.team) continue;
+      if (!w.alive || w === worm || !this.isOwn(w, worm)) continue;
       const gx = (w.x - worm.x) * facing;
       if (gx >= -6 && gx <= weapon.range && Math.abs(w.centerY - worm.centerY) <= weapon.range * 0.8) self += this.level.selfRisk * 4;
     }

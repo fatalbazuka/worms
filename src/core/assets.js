@@ -98,6 +98,20 @@ for (const id of ['mon_slime', 'mon_cactus', 'mon_boss', 'mon_boss_throw', 'mon_
   'fx_vent1', 'fx_vent2', 'fx_geyser', 'fx_icicles', 'fx_shatter', 'fx_bolt', 'fx_impact', 'fx_vortex']) {
   IMAGES[id] = `assets/items/${id}.png`;
 }
+// Боссы «Истории» (лист assets/raw/story_bosses.png → tools/build_tower_sheet.py):
+// краб, шаман, робот в позах, тотем, дрон, их снаряды. Нет картинки (не
+// догрузилась) — Monster рисует тролля в цвете босса, тотем и дрон — фигурами
+// (entities/storyBosses.js)
+export const STORY_BOSS_ART = ['mon_crab', 'mon_crab_attack', 'mon_crab_shell', 'mon_crab_down',
+  'mon_shaman', 'mon_shaman_attack', 'mon_shaman_down', 'mon_totem', 'mon_totem_broken',
+  'mon_robot', 'mon_robot_attack', 'mon_robot_rage', 'mon_robot_down', 'mon_drone',
+  'shot_cannonball', 'shot_skull'];
+for (const id of STORY_BOSS_ART) IMAGES[id] = `assets/items/${id}.png`;
+// Экран «Кампании» (tools/build_story.py): обложки глав, значки боёв, замок,
+// звёзды. Грузятся фоном; пока их нет, экран рисует медали и бусины с номерами
+for (const id of ['yard', 'sea', 'fort']) IMAGES[`story_ch_${id}`] = `assets/story/ch_${id}.jpg`;
+for (let i = 1; i <= 12; i++) IMAGES[`story_badge_${i}`] = `assets/story/badge_${i}.png`;
+for (const id of ['lock', 'star', 'star_off']) IMAGES[`story_${id}`] = `assets/story/${id}.png`;
 
 /**
  * Графика COMPAT 8 (tools/build_compat8.py, раскладка — assets/raw/PROMPTS_compat8.md):

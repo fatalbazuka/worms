@@ -140,7 +140,7 @@ await page.evaluate(() => {
 let simpleKeys = await rootKeys();
 check('простая главная: ИГРАТЬ, режимы Дуэль · Бот · Лобби, плитки ежедневного и «Все режимы», без карточек',
   ['play', 'mode-duel', 'mode-bot', 'mode-lobby', 'battle', 'skins', 'top', 'account',
-    'simple-tasks', 'simple-puzzles', 'simple-daily', 'all-modes'].every((k) => simpleKeys.includes(k))
+    'simple-story', 'simple-tasks', 'simple-puzzles', 'simple-daily', 'all-modes'].every((k) => simpleKeys.includes(k))
     && !['company', 'ascent-card', 'tasks', 'duel', 'modes', 'level', 'sound', 'music'].some((k) => simpleKeys.includes(k)),
   simpleKeys.join(', '));
 // Новичок без первой победы (стрелял, но не побеждал): «ИГРАТЬ» — бой с
@@ -202,10 +202,39 @@ check('на главном карточки: Дуэль, Бой с ботом, �
 await menuTap('modes');
 const modeButtons = await page.evaluate(
   () => Object.keys(window.__WORMS__.scene.getScene('Menu').buttons));
-check('в режимах: бой с ботом, бой по сети, Подъём, Башня дня, Испытания',
-  ['tower', 'online', 'ascent', 'daily', 'challenges'].every((k) => modeButtons.includes(k))
+check('в режимах: бой с ботом, бой по сети, Кампания, Подъём, Башня дня, Испытания',
+  ['tower', 'online', 'story', 'ascent', 'daily', 'challenges'].every((k) => modeButtons.includes(k))
     && !modeButtons.includes('social') && !modeButtons.includes('campaign') && !modeButtons.includes('quick'),
   modeButtons.join(', '));
+
+// --- «Кампания»: карточка на главном → главы; запертый бой не открыть,
+// открытый — «В бой» запускает бой кампании (start перехвачен: сам бой —
+// забота ветки боя) ---
+await openSection('showRoot');
+await menuTap('story-card');
+const storyMap = await page.evaluate(() => {
+  const m = window.__WORMS__.scene.getScene('Menu');
+  return { on: m.section === m.showStory, first: m.buttons['story-cm-1']?.enabled, second: m.buttons['story-cm-2']?.enabled };
+});
+check('карточка «Кампания» открывает главы: первый бой открыт, второй заперт',
+  storyMap.on && storyMap.first === true && storyMap.second === false, JSON.stringify(storyMap));
+await menuTap('story-cm-2');
+const lockedCard = await page.evaluate(() => Boolean(window.__WORMS__.scene.getScene('Menu').buttons['story-go']));
+await page.evaluate(() => {
+  const m = window.__WORMS__.scene.getScene('Menu');
+  m.start = (match) => { m.storyPicked = match; };
+});
+await menuTap('story-cm-1');
+await menuTap('story-go');
+const storyPick = await page.evaluate(() => {
+  const m = window.__WORMS__.scene.getScene('Menu');
+  const got = m.storyPicked;
+  delete m.start;
+  delete m.storyPicked;
+  return got ? { mode: got.mode, id: got.storyId } : null;
+});
+check('запертый бой кампании не открывается, открытый — «В бой» даёт бой mode story',
+  !lockedCard && storyPick?.mode === 'story' && storyPick?.id === 'cm-1', `${lockedCard} · ${JSON.stringify(storyPick)}`);
 
 // --- кампания: миссия «Пристрелка» (из списка убрана, экран остался) ---
 await openSection('showCampaign');
@@ -857,6 +886,46 @@ const bossWin = await page.waitForFunction(() => window.__WORMS__.scene.getScene
   }))).catch(() => null);
 check('Великан повален — победа, бой пройден, есть «Дальше»',
   bossWin?.done?.includes('up-5') && bossWin.next, JSON.stringify(bossWin));
+
+// --- «История»: победа в миссии записана, следующая открыта, «Дальше» ведёт в неё ---
+await page.evaluate(async () => {
+  localStorage.removeItem('worms.story.v1');
+  localStorage.removeItem('worms.storystars.v1');
+  const { storyMatch } = await import('/src/core/match.js');
+  const g = window.__WORMS__.scene.getScene('Game');
+  g.registry.set('match', storyMatch('cm-1'));
+  g.registry.set('seed', storyMatch('cm-1').seed);
+  g.scene.restart();
+});
+await gameReady();
+await page.waitForFunction(() => window.__WORMS__.scene.getScene('Game').canPlayerAct(), null, { timeout: 40000 });
+const storyStart = await page.evaluate(async () => {
+  const s = window.__WORMS__.scene.getScene('Game');
+  const { storyOpen } = await import('/src/campaign/story.js');
+  const { storyDone } = await import('/src/platform/storyProgress.js');
+  s.hud.setHelp(false);
+  return {
+    mode: s.match.mode, worms: s.worms.length, line: Boolean(s._storyLine), open2: storyOpen(storyDone(), 'cm-2'),
+    wall: s.terrain.solidAt(1015, 600),
+  };
+});
+await page.evaluate(() => {
+  const s = window.__WORMS__.scene.getScene('Game');
+  for (const w of s.worms) if (w.team !== 0) w.kill('взрыв');
+  s.turn.endTurn();
+});
+const storyWin = await page.waitForFunction(() => window.__WORMS__.scene.getScene('Game').overButtons?.menu, null, { timeout: 20000 })
+  .then(() => page.evaluate(async () => {
+    const s = window.__WORMS__.scene.getScene('Game');
+    const { storyOpen } = await import('/src/campaign/story.js');
+    const { storyDone, storyStars } = await import('/src/platform/storyProgress.js');
+    const next = s._nextAction(true);
+    return { done: [...storyDone()], stars: storyStars()['cm-1'], open2: storyOpen(storyDone(), 'cm-2'), next: next?.match?.storyId, btn: Boolean(s.overButtons?.next) };
+  })).catch(() => null);
+check('«История»: миссия собрана (стена, расстановка, строка миссии), вторая закрыта',
+  storyStart.mode === 'story' && storyStart.worms === 4 && storyStart.line && storyStart.wall && !storyStart.open2, JSON.stringify(storyStart));
+check('«История»: победа записана со звёздами, вторая миссия открыта, «Дальше» ведёт в неё',
+  storyWin?.done?.includes('cm-1') && storyWin.stars === 3 && storyWin.open2 && storyWin.next === 'cm-2' && storyWin.btn, JSON.stringify(storyWin));
 
 // --- выбор прицела в меню: прежние кнопки вместо рогатки ---
 await page.goto(`${BASE}${BASE.includes('?') ? '&' : '?'}aim=buttons`, { waitUntil: 'domcontentloaded' });

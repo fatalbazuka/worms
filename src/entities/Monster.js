@@ -2,6 +2,7 @@ import { CFG, DEPTH } from '../config.js';
 import { has } from '../core/assets.js';
 import { Projectile } from './Projectile.js';
 import { Weapon } from '../weapons/Weapon.js';
+import { BRAINS } from './storyBosses.js';
 
 /**
  * Монстры кампании «Подъём»: слизень, кактус-мина и босс-великан.
@@ -32,9 +33,14 @@ import { Weapon } from '../weapons/Weapon.js';
  *   yeti  — йети (Ледник): снежок замораживает — боец пропускает ход;
  *   golem — лавовый голем (Жерло): огненный шар, взрыв шире;
  *   slimeking — Король слизней (Космос): плюётся слизью, зовёт слизней чаще.
+ *
+ * Боссы «Истории» (brain — решения в entities/storyBosses.js): crab —
+ * Капитан Краб с панцирем, shaman — Шаман с тотемами (totem), robot —
+ * Железный Смайл с фазами и дронами (drone ползёт и взрывается, как
+ * слизень). У боссов «Подъёма» brain нет — их ход прежний.
  */
 const KINDS = {
-  slime: { hp: 30, w: 32, h: 26, image: 'mon_slime', size: 44, name: 'Слизень' },
+  slime: { hp: 30, w: 32, h: 26, image: 'mon_slime', size: 44, name: 'Слизень', crawl: true },
   cactus: { hp: 40, w: 30, h: 52, image: 'mon_cactus', size: 64, name: 'Кактус' },
   boss: {
     boss: true, hp: 400, w: 100, h: 140, image: 'mon_boss', size: 156, name: 'Великан',
@@ -53,6 +59,23 @@ const KINDS = {
   slimeking: {
     boss: true, hp: 460, w: 110, h: 100, image: 'mon_slime', size: 120, name: 'Король слизней',
     shot: 'goo', every: 2, escort: 'slime',
+  },
+  crab: {
+    boss: true, hp: 300, w: 110, h: 110, image: 'mon_crab', size: 130, name: 'Капитан Краб', brain: 'crab',
+    down: 'mon_crab_down', fallback: 'mon_boss', tint: 0xff7a5a,
+  },
+  shaman: {
+    boss: true, hp: 300, w: 90, h: 130, image: 'mon_shaman', size: 150, name: 'Шаман', brain: 'shaman',
+    down: 'mon_shaman_down', fallback: 'mon_boss', tint: 0x7ad06a,
+  },
+  robot: {
+    boss: true, hp: 450, w: 110, h: 140, image: 'mon_robot', size: 160, name: 'Железный Смайл', brain: 'robot',
+    down: 'mon_robot_down', fallback: 'mon_boss', tint: 0xb8c4d8,
+  },
+  totem: { hp: 40, w: 30, h: 70, image: 'mon_totem', size: 80, name: 'Тотем', color: 0x9a6a3a },
+  drone: {
+    hp: 20, w: 30, h: 24, image: 'mon_drone', size: 40, name: 'Дрон', crawl: true, step: 130, color: 0x9aa4b8,
+    burst: { radius: 22, damageRadius: 58, damage: 24, knockback: 260, shake: 0.005 },
   },
 };
 
@@ -125,7 +148,7 @@ export class Monster {
       if (sheet && scene.anims.exists(`${key}_idle`)) this.view.play(`${key}_idle`);
       if (key !== k.image && k.tint) this.view.setTint(k.tint);
     } else {
-      this.view = scene.add.ellipse(x, y - k.h / 2, k.w, k.h, kind === 'cactus' ? 0x4caf50 : 0x8bd34a);
+      this.view = scene.add.ellipse(x, y - k.h / 2, k.w, k.h, k.color ?? (kind === 'cactus' ? 0x4caf50 : 0x8bd34a));
     }
     this.baseScale = this.view.scaleX;
     scene.rig.world(this.view.setDepth(DEPTH.WORM));
@@ -137,6 +160,10 @@ export class Monster {
       this.bar = scene.rig.world(scene.add.rectangle(x - 25, y - k.h - 6, 50, 4, 0xff6b6b)
         .setOrigin(0, 0.5).setDepth(DEPTH.WORM + 2));
     }
+    // Босс «Истории»: свои решения (entities/storyBosses.js)
+    this.baseImage = this.imageKey;
+    this.brain = k.brain ? BRAINS[k.brain] : null;
+    this.brain?.init?.(this);
   }
 
   get top() { return this.y - this.def.h; }
@@ -152,11 +179,12 @@ export class Monster {
   act() {
     if (!this.alive) return false;
     this.acts += 1;
-    if (this.kind === 'slime') {
+    if (this.brain) return this.brain.act(this);
+    if (this.def.crawl) {
       const t = this._nearest();
       if (!t) return false;
       this.facing = t.x >= this.x ? 1 : -1;
-      this.walkLeft = SLIME_STEP;
+      this.walkLeft = this.def.step ?? SLIME_STEP;
       this.busy = true;
       return true;
     }
@@ -222,6 +250,30 @@ export class Monster {
     this.scene.time.delayedCall(ms, () => set(this.imageKey));
   }
 
+  /**
+   * Постоянная поза босса «Истории» (панцирь, ярость): key — картинка
+   * (нет её — прежняя), tint — цвет поверх запасной картинки или null.
+   */
+  showPose(key, tint) {
+    if (!this.view?.setTexture) return;
+    const want = key && has(this.scene, key) ? key : this.baseImage;
+    if (want !== this.imageKey && has(this.scene, want)) {
+      this.imageKey = want;
+      this.view.setTexture(want);
+      this.view.setScale(this.def.size / (this.scene.textures.get(want).getSourceImage().height || this.def.size));
+      this.baseScale = this.view.scaleX;
+    }
+    this._applyTint(tint);
+  }
+
+  _applyTint(tint = this.brain?.tint?.(this) ?? null) {
+    if (!this.view?.setTint) return;
+    this.view.clearTint?.();
+    // Поза своей картинкой — без краски; запасная — цвет босса или состояния
+    if (tint != null && (this.imageKey !== this.def.image || this.brain)) this.view.setTint(tint);
+    else if (this.imageKey !== this.def.image && this.def.tint) this.view.setTint(this.def.tint);
+  }
+
   /** Плевок без отдельной позы: сжался и распрямился. */
   _squish() {
     const s = this.view?.scaleY ?? 1;
@@ -230,11 +282,17 @@ export class Monster {
 
   damage(amount) {
     if (!this.alive || amount <= 0) return;
+    // Панцирь краба, тотемы шамана (storyBosses.js)
+    if (this.brain?.hurt) {
+      amount = this.brain.hurt(this, amount);
+      if (amount <= 0) return;
+    }
     this.hp = Math.max(0, this.hp - amount);
     this.scene.fx.damageNumber(this.x, this.centerY - 10, amount);
     this.view.setTintFill?.(0xffffff);
     this.scene.time.delayedCall(90, () => {
       if (!this.alive) return;
+      if (this.brain) { this._applyTint(); return; }
       this.view.clearTint?.();
       if (this.imageKey !== this.def.image && this.def.tint) this.view.setTint(this.def.tint);
     });
@@ -248,6 +306,9 @@ export class Monster {
     const { x } = this;
     const y = this.centerY;
     this.destroyView();
+    this.brain?.onDie?.(this);
+    // Босс «Истории» узнаёт о гибели своих (тотем сломан)
+    for (const b of this.scene.monsters ?? []) if (b.alive && b.brain?.onChildDied) b.brain.onChildDied(b, this);
     if (this.kind === 'cactus') this.scene.explode(x, y, CACTUS_BURST, null);
     else if (this.kind === 'slime') this.scene.fx.splash?.(x, this.y);
     else if (this.def.boss) {
@@ -281,13 +342,13 @@ export class Monster {
         this.die();
         return;
       }
-    } else if (this.kind === 'slime' && this.walkLeft > 0) {
+    } else if (this.def.crawl && this.walkLeft > 0) {
       this._crawl(dt);
-    } else if (this.busy && this.kind === 'slime') {
+    } else if (this.busy && this.def.crawl) {
       this.busy = false;
     }
 
-    if (this.kind === 'slime') this._checkBurst();
+    if (this.def.crawl) this._checkBurst();
     if (this.kind === 'cactus') this._prick(dt);
     this._sync();
   }
@@ -319,7 +380,7 @@ export class Monster {
         this.alive = false;
         this.busy = false;
         this.destroyView();
-        this.scene.explode(x, y, SLIME_BURST, null);
+        this.scene.explode(x, y, this.def.burst ?? SLIME_BURST, null);
         this.scene.onMonsterDied?.(this);
         return;
       }
@@ -351,10 +412,12 @@ export class Monster {
       this.bar.setPosition(this.x - 25, this.top - 10);
       this.bar.width = 50 * (this.hp / this.maxHp);
     }
+    this.label?.setPosition(Math.round(this.x), Math.round(this.top - 16));
   }
 
   destroyView() {
     this.view?.destroy();
+    this.label?.destroy();
     this.barBg?.destroy();
     this.bar?.destroy();
   }

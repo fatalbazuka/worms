@@ -35,7 +35,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 
 **menu/**: `widgets` (кнопки, вкладки, плашки, кегль `fz`/`tMin` — общие кирпичи), `root` (главная «Играть»: простая — боец, «Дуэль · Бот · Лобби» и «ИГРАТЬ»; расширенная — шапка и карточки режимов),
 `duels` (дуэли по переписке), `online` (лобби и бой вживую), `party` («Лобби» на 3–4), `rating` (топ, турниры),
-`season` (сезон и лента), `progress` (уровень, «Дорога наград», достижения), `shop` (скины,
+`season` (сезон и лента), `story` («Кампания»: карточка на главном, главы с тропами, карточка боя), `progress` (уровень, «Дорога наград», достижения), `shop` (скины,
 коробки, украшения), `modes` (режимы, «Подъём», испытания, «Башня дня»), `puzzles` («Задачи дня»:
 три задачи, таблица дня, вводная), `account` (профиль
 и окна), `legacy` (экраны только для тестов), `format` (склонения и подписи).
@@ -45,7 +45,8 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 `tactics` (трос, «Окопаться»), `crates` (ящики), `input` (клавиши, ходьба), `camera`,
 `net` (онлайн-комната), `track` (запись своего хода и показ чужого по записи), `duelUi` (дуэль на стороне сцены), `result` (конец боя), `rewards`
 (строки наград), `battleStats` (статистика для достижений), `emotes`, `share` (сторис и клипы),
-`puzzle` («Задача дня»: цель, подсказки, показ решения, свой итог).
+`puzzle` («Задача дня»: цель, подсказки, показ решения, свой итог), `story` («История»: союзы
+команд, правка земли миссии, итог по задаче, звёзды).
 
 ### Симуляция боя (детерминированная)
 | Файл | Роль |
@@ -60,6 +61,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | entities/Projectile.js + ProjectileMotion.js + ProjectileView.js | снаряд: подшаги, отскок, фитиль; вид |
 | entities/Mine, Spring, Crate, Gas, Fire, Props, Monster, Affixes | мины, батут, ящики (и двойные), газ, огонь перчика, укрытия, монстры, аффиксы мест |
 | core/battleAffix.js | аффикс обычного боя: список, выбор по зерну (`rules.affix` в core/match.js), без сцены |
+| entities/storyBosses.js | боссы «Истории» (мозги для Monster): Капитан Краб с панцирем, Шаман с тотемами, Железный Смайл с фазами и дронами |
 | entities/BattleAffix.js + entities/affixes/*.js | аффикс боя в сцене: карточка, значок, фаза конца хода, метки, снимок `affix` (net/protocol); у каждого аффикса свой файл |
 | core/terrainIsles.js | острова маски: поиск, сдвиг `moveIsle` по абсолютному смещению (откат — Terrain.checkpoint) |
 | weapons/index.js | реестр `WEAPONS` (индекс = номер в сети, только дописывать): раскладывает группы описаний подряд |
@@ -75,6 +77,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | core/assets.js, sprite-meta.js | манифест картинок; sprite-meta генерирует tools/build_assets.py |
 | campaign/missions.js | «Компостная куча» (широкие карты) |
 | campaign/ascent.js | «Подъём»: 20 боёв на башне, 4 главы, боссы |
+| campaign/story.js | «История»: 12 миссий в 3 главах — постановки под оружие, аффиксы, союзы, боссы (матч — core/match.js storyMatch, прогресс — platform/storyProgress.js) |
 | campaign/challenges.js, objectives.js | испытания на три звезды; цели миссий |
 | ai/Bot.js + position.js, solvers.js, scoring.js | бот: фазы хода, решатель выстрела, оценка |
 | ai/ballistics.js, levels.js | симулятор траектории для бота; уровни бота `BOT_LEVELS` |
@@ -117,13 +120,15 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | platform/player.js | кто играет: личность из initData или аккаунт сайта |
 | platform/store.js | общий шаблон хранилищ: прочитать, записать, свести с облаком |
 | platform/cloud.js, sync.js | облако Telegram и копия на сервере; свод всех хранилищ |
-| platform/{achievements,ascent,challenges,cosmetics,daily,dailytower,levels,puzzles,skins}.js | хранилища прогресса `worms.*.vN` |
+| platform/{achievements,ascent,challenges,cosmetics,daily,dailytower,levels,puzzles,skins,storyProgress}.js | хранилища прогресса `worms.*.vN` |
 | platform/device.js | интерфейс для мыши или для пальцев |
 | platform/menu.js | главная простая или расширенная, режим «ИГРАТЬ» (`worms.menu.v1`) |
 | platform/story.js, clip.js | сторис и клипы |
 | platform/{league,onboard,path,nextgoal}.js | лиги, первые шаги, «Путь новичка», ближайшая цель |
-| audio/Sfx.js, Voice.js | звуки (синтез WebAudio), голоса смайликов |
-| audio/Music.js + musicThemes.js, instruments.js, musicTrack.js | фоновая музыка: темы-данные, инструменты, дорожка, плеер |
+| audio/Sfx.js, Voice.js | эффекты (запись, а пока её нет — синтез WebAudio; владелец AudioContext, громкость, «звук выкл»), голоса смайликов |
+| audio/samples.js | записанный звук: таблицы «звук игры → файл» (`SFX_SAMPLES`, `MUSIC_FILES`, `STING_FILES`) и фоновая загрузка `assets/audio` — после меню и боевой графики, эффекты раньше музыки; файлы собирает tools/build_audio.py |
+| audio/Music.js + recorded.js | плеер фоновой музыки и дорожка записи (круг с перекрытием, заставка конца боя); тема качается, когда её попросили |
+| audio/musicThemes.js, instruments.js, musicTrack.js | синтез музыки — запасной путь, пока запись не доехала: темы-данные, инструменты, дорожка |
 | i18n/index.js, en.js | английский поверх русского кода: русская строка → перевод |
 
 ## Сервер: server/
@@ -161,8 +166,10 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
   грузят tests/api/*.mjs и tests/weapons/*.mjs в одном процессе (части делят сервер, базу,
   браузер и порядок; общее окружение — `env.mjs` в каждой папке).
 * **tools/** — `passability.mjs` (проходимость башен и «Островков»), `puzzles.mjs` + `puzzleAgent.js`
-  (набор «Задач дня»: сборка и проверка решаемости настоящей сценой), `sim/` (бои ботов, `sim/affixes.mjs` — баланс аффиксов боя, кривая «Подъёма»,
+  (набор «Задач дня»: сборка и проверка решаемости настоящей сценой), `story.mjs` + `storyAgent.js`
+  («История»: `--check` — старт и проходимость миссий ботом за игрока, `--shots` — первые кадры), `sim/` (бои ботов, `sim/affixes.mjs` — баланс аффиксов боя, кривая «Подъёма»,
   замеры, общий harness), `build.mjs` (dist/ без Docker), `build_*.py` (сборка ассетов),
+  `build_audio.py` (звук: выбор дубля по замерам ffmpeg, `assets/raw/audio` → `assets/audio`, отчёт — `assets/audio/manifest.json`),
   `ads/`, `record_promo.mjs`, `store_shots.mjs` (материалы для каталогов).
 * **deploy/** — nginx, Caddy, systemd-юнит, `40-worms-env.sh`, `agent-prompt.md` (бриф агенту
   выкладки). Подробно — DEPLOY.md.

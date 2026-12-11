@@ -5,7 +5,9 @@
   assets/raw/bosses_sheet.png — 4×2: йети и лавовый голем в трёх позах и
       их снаряды (снежок, огненный шар);
   assets/raw/affixes_sheet.png — 4×2: эффекты аффиксов (жерло в трёх
-      стадиях, сосульки и их осколки, молния и её удар, гравитационная воронка).
+      стадиях, сосульки и их осколки, молния и её удар, гравитационная воронка);
+  assets/raw/story_bosses.png — 4×4: боссы «Истории» (краб, шаман, робот),
+      их снаряды, сломанный тотем и дрон. Нет листа — пропускается.
 
     python3 tools/build_tower_sheet.py
 
@@ -15,6 +17,7 @@
 from pathlib import Path
 from PIL import Image
 from png_opt import save_png   # tools/png_opt.py: PNG покомпактнее, размеры те же
+from build_items import key_out  # зелёный фон → прозрачный (для листов на зелёном)
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / 'assets' / 'items'
@@ -35,10 +38,43 @@ SHEETS = [
         ('fx_vent1', 70), ('fx_vent2', 110), ('fx_geyser', 300), ('fx_icicles', 120),
         ('fx_shatter', 100), ('fx_bolt', 320), ('fx_impact', 110), ('fx_vortex', 220),
     ]),
+    # Боссы «Истории» (src/entities/storyBosses.js; промт — assets/raw/PROMPTS_story.md)
+    ('story_bosses.png', 4, 4, [
+        ('mon_crab', 200), ('mon_crab_attack', 200), ('mon_crab_shell', 160), ('mon_crab_down', 160),
+        ('mon_shaman', 240), ('mon_shaman_attack', 240), ('mon_shaman_down', 200), ('mon_totem', 120),
+        ('mon_robot', 260), ('mon_robot_attack', 260), ('mon_robot_rage', 260), ('mon_robot_down', 220),
+        ('shot_cannonball', 70), ('shot_skull', 76), ('mon_totem_broken', 80), ('mon_drone', 84),
+    ], 'strays'),
 ]
 
-for file, cols, rows, cells in SHEETS:
-    sheet = Image.open(ROOT / 'assets' / 'raw' / file).convert('RGBA')
+
+def drop_strays(cell, alpha):
+    """Убрать залезшие из соседней клетки обрезки: узкие столбцы непрозрачного,
+    отделённые пустой полосой от самого рисунка (дым пушки краба заходит в
+    соседнюю клетку). Возвращает маску без них."""
+    w = cell.width
+    cols = [alpha.crop((x, 0, x + 1, cell.height)).getbbox() is not None for x in range(w)]
+    runs, start = [], None
+    for x, on in enumerate(cols + [False]):
+        if on and start is None:
+            start = x
+        elif not on and start is not None:
+            runs.append((start, x))
+            start = None
+    for a, b in runs:
+        edge = a == 0 or b == w
+        if (b - a) < w * (0.12 if edge else 0.06) and len(runs) > 1:
+            alpha.paste(0, (a, 0, b, cell.height))
+    return alpha
+
+for file, cols, rows, cells, *opts in SHEETS:
+    src = ROOT / 'assets' / 'raw' / file
+    if not src.exists():
+        print('нет листа, пропускаю', file)
+        continue
+    # Лист на зелёном (без прозрачности) — сперва снять фон
+    sheet = Image.open(src)
+    sheet = key_out(sheet) if sheet.mode != 'RGBA' or sheet.getpixel((0, 0))[3] == 255 else sheet.convert('RGBA')
     W, H = sheet.size
     cw, ch = W / cols, H / rows
     for i, (name, height) in enumerate(cells):
@@ -46,6 +82,9 @@ for file, cols, rows, cells in SHEETS:
         cell = sheet.crop((round(c * cw), round(r * ch), round((c + 1) * cw), round((r + 1) * ch)))
         # Почти прозрачную кайму не считаем: её даёт сглаживание генератора
         alpha = cell.getchannel('A').point(lambda a: 255 if a > 24 else 0)
+        if 'strays' in opts:
+            alpha = drop_strays(cell, alpha)
+            cell.putalpha(Image.composite(cell.getchannel('A'), alpha, alpha))
         box = alpha.getbbox()
         if not box:
             print('пусто', name)

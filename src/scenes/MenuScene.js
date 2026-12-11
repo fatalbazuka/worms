@@ -13,6 +13,7 @@
  *   shop.js     магазин, скины, украшения, промокод, коробка
  *   modes.js    «Режимы»: бот на башне, вечеринка, башня дня, Подъём, испытания
  *   puzzles.js  «Задачи дня»: три задачи, таблица дня, вводная задачи
+ *   story.js    «Кампания»: карточка на главном, главы с тропами, карточка боя
  *   legacy.js   «Свои правила» и «Классика» — только для тестов
  *   rating.js   топ, друзья, знакомые, вызов из рейтинга
  *   season.js   сезон, лента событий, праздник лиги, итог сезона
@@ -88,6 +89,7 @@ import { PartyPart } from './menu/party.js';
 import { DuelsPart } from './menu/duels.js';
 import { AccountPart } from './menu/account.js';
 import { PuzzlesPart } from './menu/puzzles.js';
+import { StoryPart } from './menu/story.js';
 
 /**
  * Куда вернуться из боя: registry 'returnTo' (GameScene.toMenu) → раздел.
@@ -95,7 +97,7 @@ import { PuzzlesPart } from './menu/puzzles.js';
  */
 const RETURN_TO = {
   challenges: 'showChallenges', daily: 'showDailyTower', ascent: 'showAscent', duels: 'showDuels',
-  puzzles: 'showPuzzles',
+  puzzles: 'showPuzzles', story: 'showStory',
   // Живой бой не начался — стол занят (game/net.js onTableBusy)
   online: 'showOnline',
   // Из итога «Лобби» — обратно в комнату ожидания
@@ -423,4 +425,4 @@ export default class MenuScene extends Phaser.Scene {
 }
 
 mixin(MenuScene, WidgetsPart, RootPart, ProgressPart, ShopPart, ModesPart, LegacyPart,
-  RatingPart, SeasonPart, OnlinePart, DuelsPart, AccountPart, PartyPart, PuzzlesPart);
+  RatingPart, SeasonPart, OnlinePart, DuelsPart, AccountPart, PartyPart, PuzzlesPart, StoryPart);

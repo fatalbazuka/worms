@@ -31,7 +31,7 @@ export const scoringMethods = {
    */
   scoreShot(res, target, self, weapon) {
     if (res.kind === 'out') return SCORE.OUT;
-    if (res.kind === 'worm' && res.worm.team === self.team) return SCORE.OWN_HIT;
+    if (res.kind === 'worm' && this.isOwn(res.worm, self)) return SCORE.OWN_HIT;
     if (res.kind === 'split') return this.scoreImpacts(res.parts, target, self, weapon.projectile.split.explosion);
     if (res.kind === 'boomerang') return this.scoreBoomerang(res, target, self, weapon);
     if (res.kind === 'mine') return this.scoreMine(res, target, self, weapon);
@@ -45,7 +45,7 @@ export const scoringMethods = {
         if (Math.abs(res.x - w.x) < reach && Math.abs(res.y - w.y) < 50) score -= f.damage * 1.5;
       }
       for (const w of this.scene.worms) {
-        if (!w.alive || w.team !== self.team) continue;
+        if (!w.alive || !this.isOwn(w, self)) continue;
         if (Math.abs(res.x - w.x) < reach && Math.abs(res.y - w.y) < 50) score += this.level.selfRisk * 2;
       }
     }
@@ -57,7 +57,7 @@ export const scoringMethods = {
         score -= Math.min(w.health ?? 100, weapon.clusterCount * b.damage * 0.3) * Math.max(0, 1 - d / 120);
       }
       for (const w of this.scene.worms) {
-        if (!w.alive || w.team !== self.team) continue;
+        if (!w.alive || !this.isOwn(w, self)) continue;
         const d = Math.hypot(res.x - w.x, res.y - w.centerY);
         if (d < 120) score += (1 - d / 120) * this.level.selfRisk * 4;
       }
@@ -67,7 +67,7 @@ export const scoringMethods = {
 
   /** Враги плюс сама цель, если она не боец (монстр в бою с боссом — SimBot). */
   foesWith(self, target) {
-    const out = this.scene.worms.filter((w) => w.alive && (!self || w.team !== self.team));
+    const out = this.scene.worms.filter((w) => w.alive && (!self || !this.isOwn(w, self)));
     if (target && !out.includes(target)) out.push(target);
     return out;
   },
@@ -116,7 +116,7 @@ export const scoringMethods = {
     const R = ex.damageRadius;
     const k = this.level.selfRisk * 10 * Math.max(0.5, ex.damage / 45);
     for (const w of this.scene.worms) {
-      if (!w.alive || !me || w.team !== me.team || w === placer) continue;
+      if (!w.alive || !me || !this.isOwn(w, me) || w === placer) continue;
       for (const r of impacts) {
         if (!r || r.kind === 'out') continue;
         const d = Math.hypot(r.x - w.x, r.y - w.centerY);
@@ -138,7 +138,7 @@ export const scoringMethods = {
     const struck = new Set();
     let selfPen = 0;
     for (const h of res.hits) {
-      if (h.worm.team === self.team) { selfPen += this.level.selfRisk * 4; continue; }
+      if (this.isOwn(h.worm, self)) { selfPen += this.level.selfRisk * 4; continue; }
       // Обратный путь бьёт сильнее (backMul); второй удар по тому же — в треть цены:
       // первый его отбросил, и обратно бумеранг может пройти мимо
       const d0 = h.back ? dmg * (wp.backMul ?? 1) : dmg;
@@ -172,7 +172,7 @@ export const scoringMethods = {
     let score = SCORE.BASE - gain;
     if (!gain) score += Math.max(0, miss - 60);
     for (const w of this.scene.worms) {
-      if (!w.alive || w.team !== self.team) continue;
+      if (!w.alive || !this.isOwn(w, self)) continue;
       const d = Math.hypot(res.x - w.x, res.y - w.y);
       if (d < 200) score += (1 - d / 200) * this.level.selfRisk * 6;
     }

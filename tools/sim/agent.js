@@ -5,7 +5,7 @@
  *
  * window.__sim:
  *   start(cfg)            — (async) собрать бой {kind: tower|islands|classic|ascent|challenge|
- *                           campaign|daily, id, level0, level1, variant, shape,
+ *                           campaign|daily|story, id, level0, level1, variant, shape,
  *                           seed, rand} и обвесить сцену счётчиками;
  *   run(кадров, {fps})    — прокрутить кадры виртуального времени; ответ
  *                           {done, over, stuck, limit, lost, …};
@@ -432,6 +432,7 @@ function buildMatch(cfg) {
   else if (cfg.kind === 'challenge') m = M.challengeMatch(cfg.id);
   else if (cfg.kind === 'campaign') m = M.campaignMatch(cfg.id);
   else if (cfg.kind === 'daily') m = M.dailyMatch(cfg.day);
+  else if (cfg.kind === 'story') m = M.storyMatch(cfg.id);
   if (cfg.variant) m.variant = cfg.variant;
   if (cfg.seed != null && m.seed == null) m.seed = cfg.seed;
   // Аффикс боя (core/battleAffix.js): 'id' — этот, 'none' — без (tools/sim/affixes.mjs)

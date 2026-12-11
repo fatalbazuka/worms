@@ -235,7 +235,7 @@ export const CLASSIC = [
     category: 'ближний бой',
     startAmmo: 1,
     range: 60,
-    sound: 'swing',
+    sound: 'batHit',
     explosion: { radius: 0, damageRadius: 46, damage: 24, knockback: 700, shake: 0.004 },
     hint: 'сносит соседа далеко — в воду или с обрыва',
   }),

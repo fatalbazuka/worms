@@ -101,7 +101,9 @@ export { BOT_LEVELS };
  *     ящики. При повторе хода бота в дуэли из команд (бота там нет) бомблеты
  *     ложатся иначе, пока снимок не выровняет. Исправление — свой поток
  *     бота (subRng от зерна и номера хода).
- *   • Монстров бот не видит: foes() — только бойцы (SimBot добавляет их сам).
+ *   • Монстров бот не видит: foes() — только бойцы (SimBot добавляет их сам);
+ *     исключение — «История»: бот на стороне игрока видит и монстров
+ *     (scene.storyMonsterFoes). Союзы команд (scene.allied) — там же, isOwn.
  */
 
 export class Bot {
@@ -406,11 +408,30 @@ export class Bot {
     return (this.scene.floodLevel ?? 0) > 0 || turn >= flood.after - 1;
   }
 
-  /** Живые враги, ближние и раненые первыми. */
+  /**
+   * Живые враги, ближние и раненые первыми. В «Истории» (match.mode 'story')
+   * бот на стороне игрока бьёт ещё и монстров: там у союзника других
+   * врагов может не быть вовсе (game/story.js storyMonsterFoes). Босс —
+   * первым: победа — когда он упал, а слизни подходят без конца.
+   */
   foes(worm) {
-    return this.scene.worms
-      .filter((w) => w.alive && w.team !== worm.team)
-      .sort((a, b) => this.targetScore(worm, a) - this.targetScore(worm, b));
+    const list = this.scene.worms.filter((w) => w.alive && !this.isOwn(w, worm));
+    const mons = this.scene.storyMonsterFoes?.(worm);
+    if (mons?.length) {
+      list.push(...mons);
+      return list.sort((a, b) => (Number(Boolean(b.boss)) - Number(Boolean(a.boss)))
+        || this.targetScore(worm, a) - this.targetScore(worm, b));
+    }
+    return list.sort((a, b) => this.targetScore(worm, a) - this.targetScore(worm, b));
+  }
+
+  /**
+   * Свой ли боец w для бойца self: та же команда или союзная (rules.allies
+   * «Истории», scene.allied — game/story.js). Без союзов — ровно прежнее
+   * сравнение команд: остальные режимы считают бой как раньше.
+   */
+  isOwn(w, self) {
+    return w.team === self.team || Boolean(this.scene.allied?.(w.team, self.team));
   }
 
   /**
@@ -466,7 +487,7 @@ export class Bot {
     const openSky = top === null || top >= target.y - 8;
     let crowd = 0;
     for (const w of this.scene.worms) {
-      if (w.alive && w !== target && w.team !== worm.team && Math.hypot(w.x - target.x, w.y - target.y) < 140) crowd++;
+      if (w.alive && w !== target && !this.isOwn(w, worm) && Math.hypot(w.x - target.x, w.y - target.y) < 140) crowd++;
     }
     return { dist, los, openSky, crowd };
   }

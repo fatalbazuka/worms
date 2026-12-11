@@ -139,8 +139,10 @@ export const Setup = {
     // Вид башни (ледяная, лавовая, ветреная) — от зерна, у обоих в сети один.
     // Его правило ложится поверх правил партии; миссия может задать свой.
     // У «Островков» — свой набор видов (ISLAND_VARIANTS), тоже от зерна
-    this.variant = shapeVariant(this.shape, this.seed,
-      this.match.variant ?? new URLSearchParams(location.search).get('variant'));
+    // У «Островков» ?variant= из адреса не действует (как и было): явный вид
+    // там задаёт только описание партии («История»)
+    this.variant = shapeVariant(this.shape, this.seed, this.match.variant
+      ?? (this.shape.id === 'islands' ? null : new URLSearchParams(location.search).get('variant')));
     // Раскладка «Островков» (мелкие, крупные, смешанные, лестница) — тоже от
     // зерна; World._buildTerrain отдаёт её земле (terrain.layout)
     this.isleLayout = this.shape.id === 'islands'
@@ -342,6 +344,8 @@ export const Setup = {
     this._introPending = 0;
     // «Задача дня»: вместо плашки места — цель задачи и подсказки (game/puzzle.js)
     if (this.match.puzzle) { this._puzzleIntro(); return; }
+    // «История»: строка миссии и плашка с её особенностью (game/story.js)
+    if (this.match.mode === 'story') this._storyIntro();
     const later = (ms, text) => {
       this._introPending++;
       this.time.delayedCall(ms, () => {
@@ -354,7 +358,8 @@ export const Setup = {
     // потом не новость. Плашка вида башни — как была, всегда
     const fresh = !(this.match.mode === 'duel' && (this.registry.get('duel')?.turns?.length ?? 0) >= 2);
     const intro = this.isleLayout ? (fresh ? islandsIntro(this.variant, this.isleLayout) : null) : this.variant?.intro;
-    if (intro) later(this.match.fallback ? 3200 : 500, intro);
+    // «История»: вместо плашки места — особенность миссии (game/story.js)
+    if (intro && this.match.mode !== 'story') later(this.match.fallback ? 3200 : 500, intro);
     if (this.match.fallback) later(400, 'Соперник не нашёлся — бой с ботом, без рейтинга');
   },
 

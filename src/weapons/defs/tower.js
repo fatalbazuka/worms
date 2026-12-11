@@ -75,7 +75,7 @@ export const TOWER = [
     rarity: 'epic',
     startAmmo: 0,
     crateAmmo: 2,
-    sound: 'swing',
+    sound: 'boomerang',
     projectile: {
       radius: 6, windScale: 0.15, gravityScale: 0, boomerang: 900, hitDamage: 22, backMul: 2, hitRadius: 28, trailStyle: 'ribbon',
     },
