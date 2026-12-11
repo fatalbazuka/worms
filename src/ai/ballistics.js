@@ -11,15 +11,19 @@ import { CFG } from '../config.js';
  * simulateShot — только прямой полёт до первого касания (им пользуются и
  * тесты). simulateFlight — полёт с повадками ствола: отскоки и фитиль
  * гранаты, попрыгунчик, липучка, пролом гири, бурение крота, доворот
- * самонаводки, возврат бумеранга, мина, сплит-ракета. По нему бот и
- * выбирает ствол: граната за бугор, кассета в яму, самонаводка за угол.
+ * самонаводки (и пчёл: homeSpeed), возврат бумеранга, мина, сплит-ракета,
+ * бег овцы (walkerFlight). По нему бот и выбирает ствол: граната за бугор,
+ * кассета в яму, самонаводка за угол. ghostFlight — полёт призрака: сквозь
+ * землю, до бойца, тапа или фитиля (его зовёт решатель напрямую: призрак
+ * отличается классом снаряда, а не полем projectile).
  *
- * Экспорты: simulateShot, simulateFlight, muzzle. Зовут: ai/solvers.js
+ * Экспорты: simulateShot, simulateFlight, ghostFlight, muzzle. Зовут: ai/solvers.js
  * (бот), ui/coachAim.js (подсказка прицела), tests/single.mjs и
  * tests/duel.mjs (simulateShot + muzzle).
  *
- * Результат: { kind, x, y, worm, time, parts?, hits? } — kind 'terrain' |
+ * Результат: { kind, x, y, worm, time, parts?, hits?, tapAt? } — kind 'terrain' |
  * 'worm' | 'water' | 'out' | 'fuse' | 'mine' | 'boomerang' | 'split'.
+ * tapAt (овца) — когда её лучше подорвать тапом: она в этот миг ближе всего к opts.near.
  *
  * Инварианты:
  *   • шаг — как у entities/Projectile.js: DT 1/60, до первого касания
@@ -142,7 +146,9 @@ export function muzzle(scene, worm, dx, dy) {
  */
 export function simulateFlight(scene, x0, y0, vx, vy, weapon, owner = null, opts = null) {
   const p = weapon.projectile;
-  if (isPlainProjectile(p)) return simulateShot(scene, x0, y0, vx, vy, weapon, owner);
+  if (p.walker) return walkerFlight(scene, x0, y0, vx, vy, p, owner, opts);
+  // С тапом (opts: магнит без повадок тоже зависает по тапу) — общим путём
+  if (!opts && isPlainProjectile(p)) return simulateShot(scene, x0, y0, vx, vy, weapon, owner);
   if (p.boomerang) return boomerangFlight(scene, x0, y0, vx, vy, p, owner);
 
   const terrain = scene.terrain;
@@ -209,7 +215,7 @@ export function simulateFlight(scene, x0, y0, vx, vy, weapon, owner = null, opts
           while (d > Math.PI) d -= Math.PI * 2;
           while (d < -Math.PI) d += Math.PI * 2;
           const turn = Math.max(-p.homing * sub, Math.min(p.homing * sub, d));
-          const speed = Math.max(380, Math.hypot(vx, vy));
+          const speed = Math.max(p.homeSpeed ?? 380, Math.hypot(vx, vy));
           vx = Math.cos(cur + turn) * speed;
           vy = Math.sin(cur + turn) * speed;
         }
@@ -365,6 +371,168 @@ function restAfterBounce(boxes, x, y, speed, fuse, age) {
     if (!near) return { kind: 'fuse', x, y, worm: null, time: age + fuse };
   }
   return null;
+}
+
+/**
+ * Призрак (weapons/novel.js GhostProjectile): земли для него нет — только
+ * тяжесть (gravityScale) и ветер (windScale, у призрака 0). Рвётся о бойца
+ * или монстра на пути (своего стрелка — после 0.12 с), по тапу (opts.splitAt)
+ * или по фитилю — там, где летит. opts.near — как у simulateFlight: nearT,
+ * nearPX, nearPY — где он ближе всего к точке (бот тапнет там).
+ */
+export function ghostFlight(scene, x0, y0, vx, vy, weapon, owner = null, opts = null) {
+  const p = weapon.projectile;
+  const W = scene.terrain.width, H = scene.terrain.height;
+  const gravity = CFG.GRAVITY * (p.gravityScale ?? 1);
+  const windA = scene.wind * (p.windScale ?? 1);
+  const sub = DT / SUBSTEPS;
+  const fuse = p.fuse || 4;
+  const splitAt = opts?.splitAt ?? null;
+  const nearX = opts?.near?.x, nearY = opts?.near?.y;
+  let nearD = Infinity;
+  const boxes = wormBoxes(scene, null);
+  const monsters = (scene.monsters ?? []).filter((m) => m.alive);
+  let x = x0, y = y0;
+  for (let t = 0; t < fuse; t += DT) {
+    for (let s = 0; s < SUBSTEPS; s++) {
+      const age = t + s * sub;
+      if (splitAt !== null && age >= splitAt) return { kind: 'terrain', x, y, worm: null, time: age };
+      if (nearX !== undefined) {
+        const d = (x - nearX) * (x - nearX) + (y - nearY) * (y - nearY);
+        if (d < nearD) { nearD = d; opts.nearT = age; opts.nearPX = x; opts.nearPY = y; }
+      }
+      vx += windA * sub;
+      vy += gravity * sub;
+      const nx = x + vx * sub, ny = y + vy * sub;
+      if (nx < -80 || nx > W + 80 || ny > H + 120 || ny < -3000) return { kind: 'out', x: nx, y: ny, worm: null, time: age };
+      const segSteps = Math.max(1, Math.ceil(Math.hypot(nx - x, ny - y) / 4));
+      for (let k = 1; k <= segSteps; k++) {
+        const wx = x + ((nx - x) * k) / segSteps, wy = y + ((ny - y) * k) / segSteps;
+        for (let i = 0; i < boxes.length; i += 5) {
+          if (boxes[i] === owner && age < 0.12) continue;
+          if (wx >= boxes[i + 1] && wx <= boxes[i + 2] && wy >= boxes[i + 3] && wy <= boxes[i + 4]) {
+            return { kind: 'worm', x: wx, y: wy, worm: boxes[i], time: age };
+          }
+        }
+        for (const m of monsters) if (m.containsPoint(wx, wy)) return { kind: 'worm', x: wx, y: wy, worm: m, time: age };
+      }
+      x = nx; y = ny;
+    }
+  }
+  return { kind: 'fuse', x, y, worm: null, time: fuse };
+}
+
+/**
+ * Овца (projectile.walker): летит как снаряд, села на пол — бежит туда, куда
+ * летела (ProjectileMotion._landWalker, _walkStep — шаги повторены здесь:
+ * ступенька CLIMB 7 px, прыжок на стену, разворот после двух неудач, обрыв —
+ * падает и бежит дальше). Рвётся о бойца (своего стрелка — после 2 с), по
+ * тапу (opts.splitAt) или по фитилю. opts.near {x, y} — куда нужно: в ответе
+ * tapAt — миг, когда овца была ближе всего к этой точке (тап бота), и взрыв
+ * считается там; без near — бежит до бойца или фитиля.
+ */
+function walkerFlight(scene, x0, y0, vx, vy, p, owner, opts) {
+  const t = scene.terrain;
+  const W = t.width, H = t.height;
+  const gravity = CFG.GRAVITY * (p.gravityScale ?? 1);
+  const windA = scene.wind * (p.windScale ?? 1);
+  const dt = DT / CFG.SUBSTEPS;
+  const fuse = p.fuse || 7;
+  const speed = p.walkSpeed ?? 70;
+  const CLIMB = 7;
+  const HW = CFG.WORM_W / 2 + 4, HH = CFG.WORM_H / 2 + 6;
+  const splitAt = opts?.splitAt ?? null;
+  const near = opts?.near ?? null;
+  const worms = scene.worms.filter((w) => w.alive);
+  const boxes = wormBoxes(scene, null);
+  let x = x0, y = y0;
+  let walking = false, air = false, dir = 0, hopX = null, fails = 0;
+  let bestD = Infinity, bestT = 0, bestX = x, bestY = y;
+  const end = (kind, ex, ey, worm, time) => {
+    // Тапом у цели лучше, чем там, где овца кончила сама: бот подорвёт её там
+    if (near && kind !== 'worm' && bestD < Infinity && bestT < time) {
+      return { kind: 'terrain', x: bestX, y: bestY, worm: null, time: bestT, tapAt: bestT };
+    }
+    return { kind, x: ex, y: ey, worm, time };
+  };
+  for (let age = 0; age < fuse; age += dt) {
+    if (splitAt !== null && age >= splitAt) return { kind: 'terrain', x, y, worm: null, time: age };
+    if (near && age > 0.15) {
+      const d = Math.hypot(x - near.x, y - 6 - near.y);
+      if (d < bestD) { bestD = d; bestT = age; bestX = x; bestY = y - 4; }
+    }
+    if (walking) {
+      for (const w of worms) {
+        if (w === owner && age < 2) continue;
+        if (Math.abs(w.x - x) < HW && Math.abs(w.centerY - (y - 6)) < HH) return end('worm', x, y - 4, w, age);
+      }
+      if (air) {
+        vy += CFG.GRAVITY * dt;
+        const nx = x + vx * dt, ny = y + vy * dt;
+        if (nx < -80 || nx > W + 80 || ny > H + 120) return end(ny > CFG.WATER_Y ? 'water' : 'out', nx, ny, null, age);
+        const ray = t.raycast(x, y, nx, ny);
+        if (!ray.hit) { x = nx; y = ny; continue; }
+        const n = t.normalAt(ray.x, ray.y, 5);
+        x = ray.freeX; y = ray.freeY;
+        if (n.y < -0.45 && vy >= 0) {
+          air = false; vx = 0; vy = 0;
+          if (hopX != null && Math.abs(x - hopX) < 6) {
+            if (++fails >= 2) { dir = -dir; fails = 0; }
+          } else fails = 0;
+        } else {
+          vx = -vx * 0.2;
+          vy = Math.max(0, vy);
+          x += n.x * 1.5; y += n.y * 1.5;
+        }
+        continue;
+      }
+      if (y > CFG.WATER_Y) return end('water', x, y, null, age);
+      const nx = x + dir * speed * dt;
+      if (nx < 2 || nx > W - 2) { dir = -dir; continue; }
+      if (t.solidAt(nx, y - CLIMB) || t.solidAt(nx, y - CLIMB - 6)) {
+        air = true; hopX = x; vx = dir * speed * 1.3; vy = -400; y -= 1;
+        continue;
+      }
+      let stepped = false;
+      for (let yy = Math.floor(y - CLIMB); yy <= y + CLIMB; yy++) {
+        if (t.solidAt(nx, yy + 1)) { x = nx; y = yy; stepped = true; break; }
+      }
+      if (stepped) continue;
+      air = true; hopX = null; x = nx; vx = dir * speed; vy = 0;
+      continue;
+    }
+    // Полёт до пола — как у обычного снаряда
+    vx += windA * dt;
+    vy += gravity * dt;
+    const nx = x + vx * dt, ny = y + vy * dt;
+    if (nx < -80 || nx > W + 80 || ny > H + 120) return end(ny > CFG.WATER_Y && nx > 0 && nx < W ? 'water' : 'out', nx, ny, null, age);
+    const segSteps = Math.max(1, Math.ceil(Math.hypot(nx - x, ny - y) / 4));
+    for (let i = 0; i < boxes.length; i += 5) {
+      if (boxes[i] === owner && age < 0.12) continue;
+      const bl = boxes[i + 1], br = boxes[i + 2], bt = boxes[i + 3], bb = boxes[i + 4];
+      if (Math.max(x, nx) < bl || Math.min(x, nx) > br || Math.max(y, ny) < bt || Math.min(y, ny) > bb) continue;
+      for (let k = 1; k <= segSteps; k++) {
+        const wx = x + ((nx - x) * k) / segSteps, wy = y + ((ny - y) * k) / segSteps;
+        if (wx >= bl && wx <= br && wy >= bt && wy <= bb) return { kind: 'worm', x: wx, y: wy, worm: boxes[i], time: age };
+      }
+    }
+    const ray = t.raycast(x, y, nx, ny);
+    if (!ray.hit) { x = nx; y = ny; continue; }
+    if (ray.y >= CFG.WATER_Y) return end('water', ray.x, ray.y, null, age);
+    const n = t.normalAt(ray.x, ray.y, 5);
+    x = ray.freeX; y = ray.freeY;
+    if (n.y < -0.45) {
+      walking = true; air = false;
+      dir = dir || (vx ? Math.sign(vx) : (owner?.facing ?? 1));
+      vx = 0; vy = 0;
+    } else {
+      dir = -(Math.sign(vx) || 1);
+      vx = dir * Math.min(Math.abs(vx) * 0.3, 80);
+      vy = Math.max(vy * 0.3, 0);
+      x += n.x * 1.5; y += n.y * 1.5;
+    }
+  }
+  return end('fuse', x, walking ? y - 4 : y, null, fuse);
 }
 
 /** Живые бойцы плоско: [боец, left, right, top, низ] — геттеры дороги в горячем цикле. */

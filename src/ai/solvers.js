@@ -1,7 +1,7 @@
 import { CFG } from '../config.js';
 import { WEAPONS } from '../weapons/index.js';
 import { TeleportWeapon } from '../weapons/Weapon.js';
-import { simulateFlight, muzzle } from './ballistics.js';
+import { simulateFlight, ghostFlight, muzzle } from './ballistics.js';
 import { AMMO_COST, kindOf } from './levels.js';
 import { SCORE } from './scoring.js';
 
@@ -11,7 +11,9 @@ import { SCORE } from './scoring.js';
  *
  * Экспорт: solverMethods — методы, которые Bot.js кладёт на Bot.prototype:
  * solve (развилка по kindOf), solveFlight, solveBeam, beamHit, solveBat,
- * solveAir, solvePlaced, teleportShot, ammoCost. Зовут их Bot.bestAgainst,
+ * solveAir, solvePlaced, teleportShot, ammoCost. Лучи со своим правилом
+ * (цепная молния, вуду, лазер) решает special.js; призрак, бур, овца, магнит
+ * и остальное летящее — solveFlight (тап в полёте — splitAt). Зовут их Bot.bestAgainst,
  * secondShot, decide, а снаружи — tests/single.mjs и tools/ads/* (solve) и
  * tools/sim/agent.js (SimBot.bestShot → solve).
  *
@@ -40,7 +42,10 @@ export const solverMethods = {
       case 'bat': return this.solveBat(worm, target, weaponIndex);
       case 'air': return this.solveAir(worm, target, weaponIndex);
       case 'placed': return this.solvePlaced(worm, target, weaponIndex);
-      case 'ballistic': case 'mine': return this.solveFlight(worm, target, weaponIndex);
+      case 'chain': return this.solveChain(worm, target, weaponIndex);
+      case 'voodoo': return this.solveVoodoo(worm, target, weaponIndex);
+      case 'laser': return this.solveLaser(worm, target, weaponIndex);
+      case 'ballistic': case 'mine': case 'ghost': return this.solveFlight(worm, target, weaponIndex);
       default: return null;
     }
   },
@@ -68,7 +73,11 @@ export const solverMethods = {
 
     let best = null;
     const wp = weapon.projectile;
-    const plain = !wp.bounciness && !wp.fuse;
+    // Призрак земли не видит: свой полёт (ballistics.ghostFlight); фитиль у
+    // него — только срок жизни, сетка полная
+    const ghost = kindOf(weapon) === 'ghost';
+    const flight = ghost ? ghostFlight : simulateFlight;
+    const plain = ghost || (!wp.bounciness && !wp.fuse);
     // Граната рвётся от тапа (tapBoom): бот «тапает» в миг, когда она ближе
     // всего к цели, — взрыв в воздухе над головой. Овца и магнит — нет:
     // у овцы тап на бегу, у магнита — поле, а не взрыв
@@ -80,11 +89,14 @@ export const solverMethods = {
       const m = muzzle(this.scene, worm, dx, dy);
       const speed = power * CFG.AIM_MAX_POWER;
       const opts = splitAt != null ? { splitAt } : near ? { near } : undefined;
-      const res = simulateFlight(this.scene, m.x, m.y, dx * speed, dy * speed, weapon, worm, opts);
+      const res = flight(this.scene, m.x, m.y, dx * speed, dy * speed, weapon, worm, opts);
       if (near && opts.nearT != null) res.burst = { kind: 'terrain', x: opts.nearPX, y: opts.nearPY, worm: null, time: opts.nearT };
       return res;
     };
-    const aimAt = airburst ? { x: target.x, y: target.centerY } : null;
+    // Магнит тапом вешают не в цель, а рядом над водой (special.magnetSpot);
+    // овца сама сообщает, когда она ближе всего к цели (res.tapAt)
+    const aimAt = weapon.fieldWeapon ? this.magnetSpot(worm, target, weapon)
+      : airburst || wp.walker ? { x: target.x, y: target.centerY } : null;
     const keep = (shot) => {
       if (!best || shot.score < best.score) best = shot;
       top.push(shot);
@@ -93,7 +105,9 @@ export const solverMethods = {
     const tryShot = (angle, power) => {
       const res = fly(angle, power, null, aimAt);
       const score = this.scoreShot(res, target, worm, weapon) + cost;
-      keep({ angle, power, facing, weapon: weaponIndex, score, time: res.time });
+      const shot = { angle, power, facing, weapon: weaponIndex, score, time: res.time };
+      if (res.tapAt != null) shot.splitAt = res.tapAt;
+      keep(shot);
       // Тот же бросок, но подорванный тапом над целью
       if (res.burst && res.burst.time > 0.15) {
         const bs = this.scoreShot(res.burst, target, worm, weapon) + cost;

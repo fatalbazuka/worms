@@ -30,7 +30,8 @@
  *     icon_<id> из эмодзи), острая ракета — projectile.pointed/tilt;
  *   • startAmmo (null — бесконечно, 0 — только из ящиков и арсенала),
  *     crateAmmo, rarity — шансы ящика и состав арсенала;
- *   • бот: ai/Bot.js (вид по instanceof, kindOf) и ai/ballistics.js
+ *   • бот: ai/levels.js (вид по instanceof — kindOf, списки уровней),
+ *     ai/special.js (своя оценка, если дело не во взрыве) и ai/ballistics.js
  *     (simulateFlight должен знать новые повадки projectile);
  *   • core/loadout.js NOT_IN_LOADOUT, если в арсенал боя не годится;
  *   • tests/weapons/*.mjs — проверка по смыслу оружия.

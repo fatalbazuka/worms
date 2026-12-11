@@ -6,7 +6,7 @@
  *   Hud        ← src/ui/hud/*.js, AimController ← src/ui/aimDraw.js
  *   Worm       ← entities/WormView.js, Projectile ← entities/ProjectileMotion.js
  *                и ProjectileView.js, Terrain ← core/terrainPaint.js
- *   Bot        ← ai/position.js, ai/solvers.js, ai/scoring.js
+ *   Bot        ← ai/position.js, ai/solvers.js, ai/scoring.js, ai/special.js
  *
  *   mixin(GameScene, Setup, World, Spawn, …)
  *
