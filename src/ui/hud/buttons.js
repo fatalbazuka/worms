@@ -92,6 +92,8 @@ export const buttons = {
     const jumpCx = withButtons ? Math.round(fireCx - dj) : W - 24 - JR;
     const jumpCy = withButtons ? Math.round(fireCy - dj) : H - 24 - JR;
     if (!still) this._holdRound(jumpCx, jumpCy, JR, 'jump', 'jumpQueued');
+    // Где прыжок — обучение (ui/Coach.js) прикрывает его тенью
+    this.jumpPad = still ? null : { x: jumpCx, y: jumpCy, r: JR };
     this.serviceEnd = lx2 + B;
     if (!withButtons) this._buildSlingPad(W, jumpCy - JR);
 
