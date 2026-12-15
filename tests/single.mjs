@@ -986,8 +986,8 @@ check('прицел «кнопки»: на башне ▲▼ и «Огонь», 
   check('новичок: первая «Играть» — обучение «Первый выстрел»',
     tut.mode === 'challenge' && tut.id === 'first' && tut.tutorial, JSON.stringify(tut));
   await p2.waitForFunction(() => window.__WORMS__.scene.getScene('Game').canPlayerAct(), null, { timeout: 40000 });
-  // Тренировка: сначала выстрел гранатой (она уже в руке), потом ходьба,
-  // прыжок, трос — рычаг на них заперт — и «добей»; ход не сгорает
+  // Тренировка: выстрел базукой (уже в руке, «палец» сразу показывает жест),
+  // потом ходьба к флажку — рычаг на ней заперт — и «добей»; ход не сгорает
   const coach = await p2.evaluate(async () => {
     const s = window.__WORMS__.scene.getScene('Game');
     const c = s.coach;
@@ -997,13 +997,13 @@ check('прицел «кнопки»: на башне ▲▼ и «Огонь», 
     const lockedFirst = c.lockShot;
     await wait(400);
     const weapon = s.turn.weapon.id;
+    const gesture = Boolean(c.aimSolution);
     const me = s.turn.activeWorm;
     const foe = s.worms.find((w) => w.team !== me.team);
     const t0 = s.turn.turnNumber;
     s.fireActiveWorm(Math.sign(foe.x - me.x) * 160, -260);
     seen.push(c.current?.id);
     for (let i = 0; i < 600 && !(s.turn.turnNumber > t0 + 1 && s.canPlayerAct()); i++) await wait(50);
-    seen.push(c.current?.id);
     const lockedWalk = c.lockShot;
     // Ход: идти к флажку
     await wait(500);
@@ -1011,24 +1011,10 @@ check('прицел «кнопки»: на башне ▲▼ и «Огонь», 
     for (let i = 0; i < 80 && c.current?.id === 'walk'; i++) { s.moveInput[dir > 0 ? 'right' : 'left'] = true; await wait(50); }
     s.moveInput.left = s.moveInput.right = false;
     seen.push(c.current?.id);
-    await wait(1200);
-    for (let i = 0; i < 40 && c.current?.id === 'hook'; i++) {
-      const p = s.aim._hints?.[0];
-      if (p && !s.turn.activeWorm.zip) s.tryHook(p.x, p.y);
-      await wait(100);
-    }
-    seen.push(c.current?.id);
-    // Окоп: тот же двойной тап по 🛡 — digIn; ход уходит мишени и возвращается
-    const t1 = s.turn.turnNumber;
-    // Долетел по тросу и встал — тогда окапываемся
-    for (let i = 0; i < 100 && (s.turn.activeWorm.zip || !s.canAct()); i++) await wait(50);
-    const dug = s.digIn();
-    for (let i = 0; i < 600 && !(s.turn.turnNumber > t1 + 1 && s.canPlayerAct()); i++) await wait(50);
-    seen.push(c.current?.id);
-    return { coach: true, seen, weapon, lockedFirst, lockedWalk, dug, lockedAfter: c.lockShot, time: s.turn.timeLeft };
+    return { coach: true, seen, weapon, gesture, lockedFirst, lockedWalk, lockedAfter: c.lockShot, time: s.turn.timeLeft };
   });
-  check('тренировка новичка: выстрел базукой → отход → шаги → трос → окоп → добей, рычаг заперт только на середине',
-    coach.coach && coach.seen.join() === 'shoot,retreat,walk,hook,guard,finish' && coach.weapon === 'bazooka'
+  check('тренировка новичка: выстрел базукой с жестом → ходьба → добей, рычаг заперт только на ходьбе',
+    coach.coach && coach.seen.join() === 'shoot,walk,finish' && coach.weapon === 'bazooka' && coach.gesture
       && coach.lockedFirst === false && coach.lockedWalk === true && coach.lockedAfter === false && coach.time > 5,
     JSON.stringify(coach));
   await p2.evaluate(() => {

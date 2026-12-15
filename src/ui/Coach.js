@@ -4,12 +4,16 @@
  * compact у Hud). Сначала самое весёлое — взрыв, потом остальное, по одному
  * приёму за раз. Правила — те же, что в бою на башне (тактика: GameScene.tactics):
  *
- *   1. shoot   — базука в руке (взрыв сразу, без запала): потянуть рычаг от мишени и отпустить;
- *   2. retreat — три секунды отхода после выстрела: увести бойца стиком;
- *   3. walk    — дойти до флажка; шаги на ход кончаются (полоска под бойцом);
- *   4. hook    — коснуться светящейся точки: трос подтянет туда, он один за ход;
- *   5. guard   — дважды тапнуть 🛡 на ленте: окопаться до своего хода;
- *   6. finish  — добить мишень; после промаха «палец» показывает точный жест.
+ *   1. shoot  — базука в руке (взрыв сразу, без запала); «палец» сразу
+ *               показывает точный жест — первый выстрел почти всегда в цель;
+ *   2. walk   — джойстиком дойти до флажка;
+ *   3. finish — добить мишень; после промаха «палец» снова показывает жест.
+ *
+ * Отход, трос и окоп в обучении не учим: новички жаловались, что ничего не
+ * понятно, — шесть уроков подряд и полный экран кнопок. Им учат подсказки
+ * в следующих боях (Tips: tac_retreat, tac_guard, трос). Всё, что на шаге
+ * не нужно (верхняя полоса с ветром, таймером и оружием, плашка тросов,
+ * стик до шага ходьбы, прыжок), закрыто плотной тенью.
  *
  * Мишень живучая: первый выстрел базукой (до 45 урона) её почти никогда не
  * добивает, а если добьёт — тоже хорошо: урок короче, ходьбе и тросу научат
@@ -42,11 +46,8 @@ import { markTipsSeen } from './Tips.js';
 import { ARM_DIST } from '../entities/Projectile.js';
 
 const STEPS = [
-  { id: 'shoot', title: 'Выстрел', text: 'Тяни жёлтый рычаг ОТ мишени и отпусти. Бей издалека: вплотную ракета не взводится' },
-  { id: 'retreat', title: 'Отход', text: 'После выстрела — 3 секунды уйти в укрытие. Веди стик!' },
-  { id: 'walk', title: 'Шаги', text: 'Дойди до флажка. Шаги на ход кончаются — смотри полоску под бойцом' },
-  { id: 'hook', title: 'Трос', text: 'Коснись светящейся точки — трос подтянет. Он один за ход' },
-  { id: 'guard', title: 'Окоп', text: 'Тапни 🛡 вверху два раза — окопаешься: до твоего хода урон вдвое меньше' },
+  { id: 'shoot', title: 'Выстрел', text: 'Повтори за пальцем: тяни жёлтый кружок и отпусти' },
+  { id: 'walk', title: 'Ходьба', text: 'Двигай джойстик слева — дойди до флажка' },
   { id: 'finish', title: 'Добей', text: 'Мишень ещё стоит — тяни рычаг и добей её!' },
 ];
 const SHOOTS = new Set(['shoot', 'finish']);
@@ -85,14 +86,18 @@ export class Coach {
       .setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(L.w - L.pad * 2), DEPTH.HUD + 7);
     this.arrow = fix(s.add.graphics(), DEPTH.HUD + 8);
     this.cheer = fix(s.add.text(L.cx, L.cheerY, '', font(40, 800, '#8ef0a0')).setOrigin(0.5).setStroke('#10131a', 6).setAlpha(0), DEPTH.HUD + 8);
-    // Лишнее на первой минуте — приглушить: верхняя полоса (ветер, команды,
-    // лента оружия) и плашка троса, пока до неё не дошли. Касания проходят
-    // насквозь: это только тень
-    this.dimTop = fix(s.add.rectangle(0, -400, W, topH + 400, 0x0b1021, 0.6).setOrigin(0, 0), DEPTH.HUD + 5);
+    // Лишнее на первой минуте — закрыть плотной тенью: верхняя полоса (ветер,
+    // таймер, команды, лента оружия), плашка тросов, прыжок, а стик — пока
+    // до ходьбы не дошли. Касания проходят насквозь: это только тень
+    const DIM = 0.85;
+    this.dimTop = fix(s.add.rectangle(0, -400, W, topH + 400, 0x0b1021, DIM).setOrigin(0, 0), DEPTH.HUD + 5);
     const hp = hud.hookPlate;
     this.dimHook = hp
-      ? fix(s.add.rectangle(hp.x, hp.y, hp.displayWidth + 8, hp.displayHeight + 8, 0x0b1021, 0.6), DEPTH.HUD + 5)
+      ? fix(s.add.rectangle(hp.x, hp.y, hp.displayWidth + 8, hp.displayHeight + 8, 0x0b1021, DIM), DEPTH.HUD + 5)
       : null;
+    const st = hud.stick, jp = hud.jumpPad;
+    this.dimStick = st ? fix(s.add.circle(st.cx, st.cy, st.R + 12, 0x0b1021, DIM), DEPTH.HUD + 5) : null;
+    this.dimJump = jp ? fix(s.add.circle(jp.x, jp.y, jp.r + 8, 0x0b1021, DIM), DEPTH.HUD + 5) : null;
     this.flagGfx = s.rig.world(s.add.graphics().setDepth(DEPTH.WORM - 2));
     this.items.push(this.flagGfx);
     this.layout = L;
@@ -140,11 +145,13 @@ export class Coach {
   }
 
   /**
-   * Точный жест для «Добей» — после первого промаха. Считается раз на ход
+   * Точный жест: на первом выстреле — сразу, на «Добей» — после промаха
+   * (сначала пусть попробует сам). Считается раз на ход
    * и место бойца: перебор баллистики каждый кадр был бы лишним.
    */
   get aimSolution() {
-    if (this.current?.id !== 'finish' || this.misses < 1) return null;
+    const id = this.current?.id;
+    if (!SHOOTS.has(id) || (id === 'finish' && this.misses < 1)) return null;
     const s = this.scene, w = s.turn.activeWorm;
     if (!w || !s.canPlayerAct()) return null;
     const key = `${s.turn.turnNumber}:${Math.round(w.x / 8)}:${Math.round(w.y / 8)}:${s.turn.weaponIndex}`;
@@ -177,7 +184,8 @@ export class Coach {
     this.armed = false;          // к шагу выстрела — снова базука в руке
     if (this.finished) {
       // Новые правила здесь уже показаны — в бою подсказки о них не нужны
-      markTipsSeen(['tac_move', 'tac_arm', 'tac_guard', 'tac_retreat']);
+      // (отход, окоп и взведение ракеты — нет: о них расскажут подсказки в бою)
+      markTipsSeen(['tac_move']);
       this.destroy();
       return;
     }
@@ -222,20 +230,10 @@ export class Coach {
       const foe = s.worms.find((f) => f.alive && f.team !== w.team);
       placeTarget(s, w, foe, WEAPONS.find((x) => x.id === 'bazooka'));
     }
-    this.dimHook?.setVisible(this.current?.id !== 'hook');
-    // На шаге «Окоп» лента наверху нужна: там 🛡
-    this.dimTop.setVisible(this.current?.id !== 'guard');
+    // Стик нужен с ходьбы (и на «Добей» — отойти, если подошёл вплотную)
+    this.dimStick?.setVisible(this.current?.id === 'shoot');
     this.arrow.clear();
     this.flagGfx.clear();
-    // Отход и окоп кончают ход — засчитываем и тогда, когда ход уже не наш
-    if (this.current?.id === 'retreat' && s.time.now - this.doneAt > 350) {
-      if (s.turn.retreating) this.sawRetreat = true;
-      else if (this.sawRetreat || s.turn.currentTeam !== 0) { this._next('Ушёл!'); return; }
-    }
-    if (this.current?.id === 'guard' && s.worms.some((x) => x.team === 0 && x.alive && x.guard)) {
-      this._next('Окопался!');
-      return;
-    }
     if (!mine) return;
     // Свежий шаг — дать полсекунды, чтобы «Отлично!» не съел следующее действие
     if (s.time.now - this.doneAt < 350) return;
@@ -249,29 +247,6 @@ export class Coach {
         this._drawArrow(fx, fy, 'down');
         if (hud.stick) this._drawArrow(hud.stick.cx + hud.stick.R + 14, hud.stick.cy, 'left');
         if (Math.abs(w.x - this.flag.x) < 18 && w.grounded) this._next();
-        break;
-      }
-      case 'retreat': {
-        if (hud.stick) this._drawArrow(hud.stick.cx + hud.stick.R + 14, hud.stick.cy, 'left');
-        break;
-      }
-      case 'guard': {
-        const chip = hud.strip?.chips.find((c) => WEAPONS[c.index]?.id === 'guard');
-        if (chip) this._drawArrow(chip.cx, hud.strip.y + hud.strip.r + 6, 'up');
-        break;
-      }
-      case 'hook': {
-        const spots = s.aim?._hints ?? [];
-        if (spots[0]) {
-          const [hx, hy] = this._ui(spots[0].x, spots[0].y - 40);
-          this._drawArrow(hx, hy, 'down');
-          this.noSpotSince = null;
-        } else {
-          // Тросу отсюда не за что зацепиться — шаг не застревает
-          this.noSpotSince ??= s.time.now;
-          if (s.time.now - this.noSpotSince > 2000) { this._next('Трос — в бою!'); break; }
-        }
-        if (w.zip) this._next();
         break;
       }
       case 'shoot':
