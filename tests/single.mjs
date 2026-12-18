@@ -138,38 +138,22 @@ await page.evaluate(() => {
   window.__WORMS__.scene.getScene('Menu').showRoot();
 });
 let simpleKeys = await rootKeys();
-check('простая главная: ИГРАТЬ, режимы Дуэль · Бот · Лобби, плитки ежедневного и «Все режимы», без карточек',
-  ['play', 'mode-duel', 'mode-bot', 'mode-lobby', 'battle', 'skins', 'top', 'account',
+check('простая главная: три кнопки ДУЭЛЬ · С БОТОМ · С ДРУЗЬЯМИ, плитки ежедневного и «Все режимы», без карточек и без «ИГРАТЬ»',
+  ['mode-duel', 'mode-bot', 'mode-lobby', 'battle', 'skins', 'top', 'account',
     'simple-story', 'simple-tasks', 'simple-puzzles', 'simple-daily', 'all-modes'].every((k) => simpleKeys.includes(k))
-    && !['company', 'ascent-card', 'tasks', 'duel', 'modes', 'level', 'sound', 'music'].some((k) => simpleKeys.includes(k)),
+    && !['play', 'company', 'ascent-card', 'tasks', 'duel', 'modes', 'level', 'sound', 'music'].some((k) => simpleKeys.includes(k)),
   simpleKeys.join(', '));
-// Новичок без первой победы (стрелял, но не побеждал): «ИГРАТЬ» — бой с
-// «Новичком», а не дуэль на рейтинг
-const rookiePlay = await page.evaluate(() => {
-  const saved = localStorage.getItem('worms.play.v1');
-  const slings = localStorage.getItem('worms.slingUses');
-  localStorage.removeItem('worms.play.v1');
-  localStorage.setItem('worms.slingUses', '2');
-  const m = window.__WORMS__.scene.getScene('Menu');
-  m.showRoot();
-  const out = { hint: m.buttonTexts.play?.sub?.text, rookie: m._rookiePlay('duel') };
-  localStorage.setItem('worms.play.v1', saved);
-  if (slings === null) localStorage.removeItem('worms.slingUses'); else localStorage.setItem('worms.slingUses', slings);
-  m.showRoot();
-  return out;
-});
-check('новичок без победы: ИГРАТЬ простой главной — бой с «Новичком»',
-  rookiePlay.rookie === true && /Новичок/.test(rookiePlay.hint ?? ''), JSON.stringify(rookiePlay));
+// Кнопки сами бой не запускают: «С БОТОМ» — выбор силы бота, назад — на главную
 await menuTap('mode-bot');
-const simpleMode = await page.evaluate(() => ({
-  saved: JSON.parse(localStorage.getItem('worms.menu.v1') ?? '{}').mode,
-  hint: window.__WORMS__.scene.getScene('Menu').buttonTexts.play?.sub?.text,
-}));
-await page.evaluate(() => window.__WORMS__.scene.getScene('Menu').showRoot());
-const botStill = await page.evaluate(() => window.__WORMS__.scene.getScene('Menu').buttonTexts.play?.sub?.text);
-check('режим «Бот» запоминается (worms.menu.v1), подпись ИГРАТЬ — про бота',
-  simpleMode.saved === 'bot' && /бот/.test(simpleMode.hint ?? '') && botStill === simpleMode.hint,
-  `${simpleMode.saved} · ${simpleMode.hint} · ${botStill}`);
+const botPick = await page.evaluate(() => {
+  const m = window.__WORMS__.scene.getScene('Menu');
+  const out = { keys: Object.keys(m.buttons), game: window.__WORMS__.scene.getScene('Game')?.sys.isActive() };
+  m.buttonHandlers.back?.();
+  return { ...out, home: Boolean(m.buttons['mode-bot']) };
+});
+check('«С БОТОМ» открывает выбор силы бота, бой сам не стартует; «назад» — на главную',
+  ['tower-rookie', 'tower-fighter', 'tower-sniper'].every((k) => botPick.keys.includes(k)) && !botPick.game && botPick.home,
+  JSON.stringify(botPick));
 // «Расширенный интерфейс» — переключатель в профиле: главная под окном
 // перерисовывается сразу, с карточками
 await menuTap('account');
@@ -185,8 +169,8 @@ await page.click('.acc-close');
 await page.waitForSelector('.acc-shade', { state: 'detached', timeout: 5000 });
 await page.waitForTimeout(200);
 simpleKeys = await rootKeys();
-check('в профиле «Расширенный интерфейс» включает карточки (режим не теряется)',
-  /выкл/.test(advLabel) && /вкл$/.test(advAfter.label ?? '') && advAfter.saved.advanced === true && advAfter.saved.mode === 'bot'
+check('в профиле «Расширенный интерфейс» включает карточки',
+  /выкл/.test(advLabel) && /вкл$/.test(advAfter.label ?? '') && advAfter.saved.advanced === true
     && ['duel', 'company', 'ascent-card', 'tasks'].every((k) => simpleKeys.includes(k)) && !simpleKeys.includes('mode-bot'),
   `${advLabel} → ${advAfter.label}; ${simpleKeys.join(', ')}`);
 
@@ -986,9 +970,23 @@ check('прицел «кнопки»: на башне ▲▼ и «Огонь», 
   check('новичок: первая «Играть» — обучение «Первый выстрел»',
     tut.mode === 'challenge' && tut.id === 'first' && tut.tutorial, JSON.stringify(tut));
   await p2.waitForFunction(() => window.__WORMS__.scene.getScene('Game').canPlayerAct(), null, { timeout: 40000 });
-  // Тренировка: выстрел базукой (уже в руке, «палец» сразу показывает жест),
-  // потом ходьба к флажку — рычаг на ней заперт — и «добей»; ход не сгорает
-  const coach = await p2.evaluate(async () => {
+  // Три коротких урока: 1) выстрел базукой с жестом и карточка «Дальше»,
+  // 2) ходьба к флажку и прыжок (рычаг заперт), 3) смена оружия и «добей»
+  const nextLesson = async (n) => {
+    await p2.waitForFunction(() => window.__WORMS__.scene.getScene('Game').coach?.card, null, { timeout: 60000 });
+    const at = await p2.evaluate(() => {
+      const g = window.__WORMS__; const c = g.canvas.getBoundingClientRect();
+      const b = g.scene.getScene('Game').coach.card;
+      return { x: c.left + (b.x * c.width) / g.scale.width, y: c.top + (b.y * c.height) / g.scale.height };
+    });
+    await p2.waitForTimeout(300);
+    await p2.touchscreen.tap(at.x, at.y);
+    await p2.waitForFunction((k) => {
+      const s = window.__WORMS__.scene.getScene('Game');
+      return s.match?.lesson === k && s.coach?.lesson === k && s.canPlayerAct();
+    }, n, { timeout: 40000 });
+  };
+  const l1 = await p2.evaluate(async () => {
     const s = window.__WORMS__.scene.getScene('Game');
     const c = s.coach;
     if (!c) return { coach: false };
@@ -1000,23 +998,46 @@ check('прицел «кнопки»: на башне ▲▼ и «Огонь», 
     const gesture = Boolean(c.aimSolution);
     const me = s.turn.activeWorm;
     const foe = s.worms.find((w) => w.team !== me.team);
-    const t0 = s.turn.turnNumber;
     s.fireActiveWorm(Math.sign(foe.x - me.x) * 160, -260);
     seen.push(c.current?.id);
-    for (let i = 0; i < 600 && !(s.turn.turnNumber > t0 + 1 && s.canPlayerAct()); i++) await wait(50);
-    const lockedWalk = c.lockShot;
-    // Ход: идти к флажку
-    await wait(500);
+    return { coach: true, lesson: c.lesson, seen, weapon, gesture, lockedFirst, lockedBoom: c.lockShot };
+  });
+  check('урок 1: выстрел базукой с жестом, потом смотрим взрыв (рычаг заперт)',
+    l1.coach && l1.lesson === 1 && l1.seen.join() === 'shoot,boom' && l1.weapon === 'bazooka' && l1.gesture
+      && l1.lockedFirst === false && l1.lockedBoom === true, JSON.stringify(l1));
+  await nextLesson(2);
+  const l2 = await p2.evaluate(async () => {
+    const s = window.__WORMS__.scene.getScene('Game');
+    const c = s.coach;
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    await wait(600);
+    const seen = [c.current?.id];
+    const locked = c.lockShot;
     const dir = Math.sign(c.flag?.x - s.turn.activeWorm.x) || 1;
     for (let i = 0; i < 80 && c.current?.id === 'walk'; i++) { s.moveInput[dir > 0 ? 'right' : 'left'] = true; await wait(50); }
     s.moveInput.left = s.moveInput.right = false;
     seen.push(c.current?.id);
-    return { coach: true, seen, weapon, gesture, lockedFirst, lockedWalk, lockedAfter: c.lockShot, time: s.turn.timeLeft };
+    await wait(500);
+    for (let i = 0; i < 40 && c.current?.id === 'jump'; i++) { s.moveInput.jumpQueued = true; await wait(50); }
+    return { seen, locked, done: !c.current, time: s.turn.timeLeft, saved: JSON.parse(localStorage.getItem('worms.onboard.v1') ?? '{}').lesson };
   });
-  check('тренировка новичка: выстрел базукой с жестом → ходьба → добей, рычаг заперт только на ходьбе',
-    coach.coach && coach.seen.join() === 'shoot,walk,finish' && coach.weapon === 'bazooka' && coach.gesture
-      && coach.lockedFirst === false && coach.lockedWalk === true && coach.lockedAfter === false && coach.time > 5,
-    JSON.stringify(coach));
+  check('урок 2: ходьба к флажку → прыжок, рычаг заперт, ход не сгорает, урок 3 запомнен',
+    l2.seen.join() === 'walk,jump' && l2.locked === true && l2.done && l2.time > 5 && l2.saved === 3, JSON.stringify(l2));
+  await nextLesson(3);
+  const l3 = await p2.evaluate(async () => {
+    const s = window.__WORMS__.scene.getScene('Game');
+    const c = s.coach;
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    await wait(600);
+    const seen = [c.current?.id];
+    const locked = c.lockShot;
+    s.turn.setWeaponIndex(s.turn.weaponIndex === 1 ? 2 : 1);
+    await wait(300);
+    seen.push(c.current?.id);
+    return { seen, locked, lockedAfter: c.lockShot, weapon: s.turn.weapon.id };
+  });
+  check('урок 3: сменить оружие → добей, рычаг открыт на добивании, оружие не возвращается к базуке',
+    l3.seen.join() === 'pick,finish' && l3.locked === true && l3.lockedAfter === false && l3.weapon !== 'bazooka', JSON.stringify(l3));
   await p2.evaluate(() => {
     const s = window.__WORMS__.scene.getScene('Game');
     s.hud.setHelp(false);

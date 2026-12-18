@@ -37,8 +37,28 @@ function hasPlayChoice() {
 /** @returns {'tutorial'|'rookie'|'free'} */
 export function onboardStage() {
   if (hasPlayChoice() || read().won) return 'free';
-  const shot = (challengeStars().first ?? 0) > 0 || num('worms.slingUses') >= 2;
+  const st = read();
+  // Уроки пройдены до третьего или пропущены — обучение больше не предлагаем
+  const shot = (challengeStars().first ?? 0) > 0 || st.skip || (st.lesson ?? 1) < 2 && num('worms.slingUses') >= 2;
   return shot ? 'rookie' : 'tutorial';
+}
+
+/** Какой урок обучения следующий: 1…3 (src/ui/Coach.js). */
+export function tutorialLesson() {
+  const n = Number(read().lesson) || 1;
+  return Math.min(3, Math.max(1, n));
+}
+
+/** Урок пройден — следующий раз начинать с n (назад не откатывается). */
+export function markLesson(n) {
+  const st = read();
+  if ((st.lesson ?? 1) >= n) return;
+  try { localStorage.setItem(KEY, JSON.stringify({ ...st, lesson: Math.min(3, n) })); } catch { /* инкогнито */ }
+}
+
+/** «Пропустить» в обучении: больше его не предлагать. */
+export function skipTutorial() {
+  try { localStorage.setItem(KEY, JSON.stringify({ ...read(), skip: 1 })); } catch { /* инкогнито */ }
 }
 
 /** Первая победа над ботом или человеком — дальше обычный выбор. */

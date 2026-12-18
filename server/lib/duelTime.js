@@ -6,8 +6,8 @@
  * Здесь — всё, что от срока зависит на сервере: TURN_TIMES (ms — сам срок;
  * text/textEn — как бот пишет «на ход …»; remind/remindText/remindEn — за сколько до конца
  * хода напоминание «⏳ осталось …»; think — сколько минут «думает» бот-игрок
- * над ходом: на 10 минут — минуты, на 3 дня — часы, чтобы выглядело как
- * человек), turnTime(ms) — запись по сроку, turnMsOf(x) — срок из запроса,
+ * над ходом: минуты, чтобы выглядело как человек, — но не часы: бот,
+ * который полдня «думал», выглядел так, будто не играет вовсе), turnTime(ms) — запись по сроку, turnMsOf(x) — срок из запроса,
  * parseTurnTime(text) — срок из текста инлайн-запроса («@бот 1ч»).
  *
  * Зовут: server/duels.mjs (сроки, напоминания, ход бота), server/bot/inline.mjs
@@ -23,10 +23,10 @@ export const DAY_MS = 86_400_000;
 export const DEFAULT_TURN_MS = DAY_MS;
 
 export const TURN_TIMES = Object.freeze([
-  { ms: 10 * 60_000, text: '10 минут', textEn: '10 minutes', remind: 3 * 60_000, remindText: '3 минуты', remindEn: '3 minutes', think: [1, 4] },
-  { ms: 3600_000, text: '1 час', textEn: '1 hour', remind: 15 * 60_000, remindText: '15 минут', remindEn: '15 minutes', think: [3, 15] },
-  { ms: DAY_MS, text: '24 часа', textEn: '24 hours', remind: 2 * 3600_000, remindText: '2 часа', remindEn: '2 hours', think: [10, 20] },
-  { ms: 3 * DAY_MS, text: '3 дня', textEn: '3 days', remind: 6 * 3600_000, remindText: '6 часов', remindEn: '6 hours', think: [40, 180] },
+  { ms: 10 * 60_000, text: '10 минут', textEn: '10 minutes', remind: 3 * 60_000, remindText: '3 минуты', remindEn: '3 minutes', think: [1, 3] },
+  { ms: 3600_000, text: '1 час', textEn: '1 hour', remind: 15 * 60_000, remindText: '15 минут', remindEn: '15 minutes', think: [2, 6] },
+  { ms: DAY_MS, text: '24 часа', textEn: '24 hours', remind: 2 * 3600_000, remindText: '2 часа', remindEn: '2 hours', think: [3, 10] },
+  { ms: 3 * DAY_MS, text: '3 дня', textEn: '3 days', remind: 6 * 3600_000, remindText: '6 часов', remindEn: '6 hours', think: [5, 20] },
 ].map(Object.freeze));
 
 const BY_MS = new Map(TURN_TIMES.map((t) => [t.ms, t]));

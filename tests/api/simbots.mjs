@@ -80,19 +80,28 @@ import { check, fakeTg, BOT, ADMIN, clock, setClock, mediaDir, callAt, calls } f
   // Бот «думает» по сроку: на 10 минут — минуты, не 10–20 минут, как на сутки
   await call('POST', `/api/duels/${rnd.data.duel.id}/turn`, turn(1), H.token);
   const quickBot = sdb.prepare('select bot_due, deadline, turn_ms from duel where id = ?').get(rnd.data.duel.id);
-  check('дуэль с ботом на 10 минут: бот отвечает за 1–4 минуты, его срок — те же 10 минут',
-    quickBot.turn_ms === 600_000 && quickBot.bot_due >= clock + 60_000 && quickBot.bot_due <= clock + 4 * 60_000
+  check('дуэль с ботом на 10 минут: бот отвечает за 1–3 минуты, его срок — те же 10 минут',
+    quickBot.turn_ms === 600_000 && quickBot.bot_due >= clock + 60_000 && quickBot.bot_due <= clock + 3 * 60_000
       && quickBot.deadline === quickBot.bot_due + 600_000, JSON.stringify({ ...quickBot, clock }));
-  // Слоты: с ботами у человека не больше 2 дуэлей, и они не мешают вызвать друга
+  // Слоты: с ботами у человека не больше MAX_BOT_DUELS (5) дуэлей, и они не мешают вызвать друга
   const F = (await call('POST', '/api/telegram', { initData: await signInitData({
     query_id: 'q', user: { id: 9102, first_name: 'Друг' }, auth_date: String(Math.floor(clock / 1000)) }, BOT) })).data;
-  const freeBot = bots.find((b) => !sdb.prepare(`select 1 from duel where status in ('open', 'active') and (p1 = ? or p2 = ?)`).get(b.id, b.id));
+  const busyWith = (b) => sdb.prepare(`select 1 from duel where status in ('open', 'active') and (p1 = ? or p2 = ?)`).get(b.id, b.id);
+  const humanBots = () => sdb.prepare(`select count(*) as n from duel d join player o on o.id = case when d.p1 = ? then d.p2 else d.p1 end
+                                       where (d.p1 = ? or d.p2 = ?) and d.status in ('open', 'active') and o.sim is not null`).get(H.player.id, H.player.id, H.player.id).n;
   const toFriend = await call('POST', '/api/duels', { opponent: F.player.id }, H.token);
-  const toBot = await call('POST', '/api/duels', { opponent: freeBot.pub_id }, H.token);
+  // Вызывать свободных ботов, пока не откажут: отказ — ровно на шестой
+  let toBot = null;
+  for (const b of bots) {
+    if (busyWith(b)) continue;
+    toBot = await call('POST', '/api/duels', { opponent: b.pub_id }, H.token);
+    if (toBot.status !== 200) break;
+  }
+  const filled = humanBots();
   const rnd3 = await call('POST', '/api/duels', { random: true }, H.token);
-  check('слоты: третьей дуэли с ботом нет (бот «занят»), а друга вызвать можно',
-    rnd3.status === 404 && toBot.status === 409 && /уже 5 дуэлей/.test(toBot.data.error) && toFriend.status === 200,
-    `${rnd3.status} ${toBot.status} ${toBot.data?.error} ${toFriend.status}`);
+  check('слоты: дуэлей с ботами до пяти, шестой нет (бот «занят»), а друга вызвать можно',
+    filled === 5 && rnd3.status === 404 && toBot?.status === 409 && /уже 5 дуэлей/.test(toBot.data.error) && toFriend.status === 200,
+    `${filled} ${rnd3.status} ${toBot?.status} ${toBot?.data?.error} ${toFriend.status}`);
   // Потолок: задранный рейтинг бота опускается до потолка уровня
   const strong = bots.find((b) => b.sim === 'strong');
   sdb.prepare('update player set rating = 1600 where id = ?').run(strong.id);
