@@ -270,6 +270,8 @@ export const Setup = {
     this.tips = new Tips(this);
     // Новичок: пошаговая тренировка поверх «Первого выстрела»
     this.coach = this.match.tutorial && this.slingAim && !isDesktop() ? new Coach(this) : null;
+    // Обучение идёт уроками (итог боя ведёт к следующему) — только с тренером
+    this.coachLessons = Boolean(this.coach);
   },
 
   /**

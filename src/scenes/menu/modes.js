@@ -24,7 +24,8 @@
  */
 import { UI, font } from '../../ui/theme.js';
 import { TEAM_COLORS, TEAM_NAMES } from '../../config.js';
-import { towerMatch, challengeMatch, ascentMatch, dailyMatch, partyMatch, rangeMatch } from '../../core/match.js';
+import { towerMatch, rookieMatch, challengeMatch, ascentMatch, dailyMatch, partyMatch, rangeMatch } from '../../core/match.js';
+import { onboardStage } from '../../platform/onboard.js';
 import { CHALLENGES, challengeOpen, totalStars, STAR_COINS } from '../../campaign/challenges.js';
 import { STORY } from '../../campaign/story.js';
 import { ASCENT, CHAPTERS, ascentOpen, bossName, chapterOf } from '../../campaign/ascent.js';
@@ -51,6 +52,7 @@ export class ModesPart {
    */
   showModes() {
     this.section = this.showModes;
+    this.towerBack = null;
     this._clear();
     const title = this._title('Режимы');
     // Секрет: пять тапов по заголовку — «Вечеринка» на 3–4 команды
@@ -149,7 +151,11 @@ export class ModesPart {
     const y0 = 196, step = 106;
     const big = this.rowStyle;
     // Выбор запоминается: «Быстрый бой» на главном запускает его же
-    const go = (level) => { this.playChoice = { level }; this.start(towerMatch(level)); };
+    // Новичку без первой победы «Новичок» — бережный бой (rookieMatch), как в итоге боя
+    const go = (level) => {
+      this.playChoice = { level };
+      this.start(level === 'rookie' && onboardStage() === 'rookie' ? rookieMatch() : towerMatch(level));
+    };
     this._button('tower-fighter', cx, y0, 'Против бота: Боец', 'считает выстрел и пользуется тросом',
       () => go('fighter'), { ...big, variant: 'primary' });
     this._button('tower-rookie', cx, y0 + step, 'Против бота: Новичок', 'стоит на месте, целится грубо',
@@ -161,7 +167,8 @@ export class ModesPart {
     // С другом — всегда шахматная партия: каждый со своего телефона, когда удобно
     this._button('tower-friend', cx, y0 + step * 4, '⚔️ С другом', 'дуэль · каждый со своего телефона',
       () => this._inviteFriend(), big);
-    this._back(() => this.showModes());
+    // С простой главной («С БОТОМ») назад — на неё же, а не в «Все режимы»
+    this._back(() => { if (this.towerBack === 'root') { this.towerBack = null; this.showRoot(); } else this.showModes(); });
   }
 
   /** Башня дня: таблица дня, моё место, «В бой». Без сервера — просто бой. */

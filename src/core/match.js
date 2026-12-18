@@ -216,11 +216,15 @@ export function rookieMatch() {
   return { ...m, variant: 'classic', rules: { ...m.rules, flood: { after: 14, step: 85 }, windRange: [-60, 60], affix: false } };
 }
 
-/** Обучение: «Первый выстрел» без потопа — мишень не должна утонуть сама. */
-export function tutorialMatch() {
+/**
+ * Обучение: «Первый выстрел» без потопа — мишень не должна утонуть сама.
+ * lesson — номер короткого урока 1…3 (src/ui/Coach.js; без тренера — на
+ * компьютере — это просто весь бой целиком).
+ */
+export function tutorialMatch(lesson = 1) {
   const m = challengeMatch('first');
   // Правила — как в бою на башне (тактика): тренировка учит тому, во что потом играть
-  return { ...m, tutorial: true, rules: { ...m.rules, flood: null, tactics: true, hook: 1, walk: 260 } };
+  return { ...m, tutorial: true, lesson, rules: { ...m.rules, flood: null, tactics: true, hook: 1, walk: 260 } };
 }
 
 /**

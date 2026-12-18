@@ -1,27 +1,30 @@
 /**
- * Пошаговая тренировка новичка — в испытании «Первый выстрел» (match.tutorial).
+ * Тренировка новичка — три коротких урока в испытании «Первый выстрел»
+ * (match.tutorial, номер урока — match.lesson, core/match.js tutorialMatch).
  * Создаёт GameScene только на телефоне с рогаткой (slingAim, раскладка
- * compact у Hud). Сначала самое весёлое — взрыв, потом остальное, по одному
- * приёму за раз. Правила — те же, что в бою на башне (тактика: GameScene.tactics):
+ * compact у Hud). Каждый урок — свой короткий бой, по одному приёму:
  *
- *   1. shoot  — базука в руке (взрыв сразу, без запала); «палец» сразу
- *               показывает точный жест — первый выстрел почти всегда в цель;
- *   2. walk   — джойстиком дойти до флажка;
- *   3. finish — добить мишень; после промаха «палец» снова показывает жест.
+ *   урок 1 «Выстрел»  — shoot: базука в руке, «палец» показывает точный
+ *                       жест; boom: посмотреть взрыв;
+ *   урок 2 «Движение» — walk: джойстиком до флажка; jump: кнопка прыжка;
+ *   урок 3 «Оружие»   — pick: сменить оружие в ленте сверху; finish: добить
+ *                       мишень (после промаха «палец» снова показывает жест).
  *
- * Отход, трос и окоп в обучении не учим: новички жаловались, что ничего не
- * понятно, — шесть уроков подряд и полный экран кнопок. Им учат подсказки
- * в следующих боях (Tips: tac_retreat, tac_guard, трос). Всё, что на шаге
- * не нужно (верхняя полоса с ветром, таймером и оружием, плашка тросов,
- * стик до шага ходьбы, прыжок), закрыто плотной тенью.
+ * После уроков 1 и 2 — карточка «Урок пройден» с кнопкой «Дальше» (новый
+ * бой — следующий урок; номер запоминает platform/onboard.js markLesson).
+ * Урок 3 кончается победой — обычный итог боя и «В бой!». Под панелью
+ * всегда «Пропустить ›» (skipTutorial — обучение больше не предлагается).
+ * Одним боем из шести шагов это уже было: новички жаловались, что ничего
+ * не понятно. Отходу, тросу и окопу учат подсказки в следующих боях.
+ * Всё, что уроку не нужно (верхняя полоса — кроме урока оружия, плашка
+ * тросов, стик и прыжок — пока до них не дошли), закрыто плотной тенью.
  *
  * Мишень живучая: первый выстрел базукой (до 45 урона) её почти никогда не
- * добивает, а если добьёт — тоже хорошо: урок короче, ходьбе и тросу научат
- * подсказки в следующих боях.
+ * добивает; добил — итог боя сам предложит «Дальше» (result.js _nextAction).
  *
  * Шаг засчитывается сам, как только игрок это сделал. Над шагом — панель с
  * номером и одной строкой, к нужному месту прыгает стрелка. Пока целишься,
- * ход не сгорает; на шагах без выстрела (отход, ходьба, трос, окоп) рычаг
+ * ход не сгорает; на шагах без выстрела (взрыв, ходьба, прыжок, выбор оружия) рычаг
  * заперт — случайно выстрелить посреди урока значит пропустить его. Звезда
  * за испытание и всё, что дальше, — как у обычного «Первого выстрела».
  *
@@ -43,13 +46,25 @@ import { font, drawHintCard, UI } from './theme.js';
 import { haptic } from '../platform/telegram.js';
 import { solveShot, placeTarget } from './coachAim.js';
 import { markTipsSeen } from './Tips.js';
+import { markLesson, skipTutorial } from '../platform/onboard.js';
+import { tutorialMatch } from '../core/match.js';
 import { ARM_DIST } from '../entities/Projectile.js';
 
-const STEPS = [
-  { id: 'shoot', title: 'Выстрел', text: 'Повтори за пальцем: тяни жёлтый кружок и отпусти' },
-  { id: 'walk', title: 'Ходьба', text: 'Двигай джойстик слева — дойди до флажка' },
-  { id: 'finish', title: 'Добей', text: 'Мишень ещё стоит — тяни рычаг и добей её!' },
-];
+const LESSONS = {
+  1: { title: 'Выстрел', next: 'Дальше — движение: ходьба и прыжок', steps: [
+    { id: 'shoot', text: 'Повтори за пальцем: тяни жёлтый кружок и отпусти' },
+    { id: 'boom', text: 'Смотри, куда прилетит!' },
+  ] },
+  2: { title: 'Движение', next: 'Дальше — оружие: выбери и добей мишень', steps: [
+    { id: 'walk', text: 'Двигай джойстик слева — дойди до флажка' },
+    { id: 'jump', text: 'Теперь прыгни — кнопка справа' },
+  ] },
+  3: { title: 'Оружие', next: '', steps: [
+    { id: 'pick', text: 'Нажми на кружок оружия вверху — выбери любое другое' },
+    { id: 'finish', text: 'Теперь добей мишень — тяни рычаг и отпусти!' },
+  ] },
+};
+const LESSON_COUNT = 3;
 const SHOOTS = new Set(['shoot', 'finish']);
 
 export class Coach {
@@ -60,14 +75,19 @@ export class Coach {
     this.flag = null;
     this.doneAt = 0;
     this.misses = 0;
+    this.lesson = LESSONS[scene.match?.lesson] ? scene.match.lesson : 1;
+    this.steps = LESSONS[this.lesson].steps;
+    this.card = null;       // карточка «Урок пройден»
+    this.closed = false;
     this._build();
   }
 
-  get current() { return STEPS[this.step] ?? null; }
-  get finished() { return this.step >= STEPS.length; }
+  get current() { return this.steps[this.step] ?? null; }
+  /** Тренер больше не нужен (GameScene его снимает): только после destroy. */
+  get finished() { return this.closed; }
 
   /** Рычаг и натяжка с бойца — только на шагах выстрела. */
-  get lockShot() { return !this.finished && !SHOOTS.has(this.current?.id); }
+  get lockShot() { return !this.finished && (Boolean(this.cardDue) || !SHOOTS.has(this.current?.id)); }
   /** Подсказки игры — только к своему шагу, иначе две вещи сразу. */
   get wantsSlingHint() { return SHOOTS.has(this.current?.id); }
   get wantsHookHint() { return this.current?.id === 'hook'; }
@@ -90,7 +110,9 @@ export class Coach {
     // таймер, команды, лента оружия), плашка тросов, прыжок, а стик — пока
     // до ходьбы не дошли. Касания проходят насквозь: это только тень
     const DIM = 0.85;
-    this.dimTop = fix(s.add.rectangle(0, -400, W, topH + 400, 0x0b1021, DIM).setOrigin(0, 0), DEPTH.HUD + 5);
+    // В уроке оружия лента сверху нужна — её не закрываем
+    this.dimTop = this.lesson === 3 ? null
+      : fix(s.add.rectangle(0, -400, W, topH + 400, 0x0b1021, DIM).setOrigin(0, 0), DEPTH.HUD + 5);
     const hp = hud.hookPlate;
     this.dimHook = hp
       ? fix(s.add.rectangle(hp.x, hp.y, hp.displayWidth + 8, hp.displayHeight + 8, 0x0b1021, DIM), DEPTH.HUD + 5)
@@ -102,6 +124,13 @@ export class Coach {
     this.items.push(this.flagGfx);
     this.layout = L;
     this.panelY = y;
+    // «Пропустить ›» — под панелью справа, всегда под рукой
+    this.skip = fix(s.add.text(L.x + L.w - 4, y, 'Пропустить ›', font(L.title + 1, 800, '#ffffff'))
+      .setOrigin(1, 0).setStroke('#10131a', 5).setAlpha(0.9).setPadding(14, 10, 4, 12), DEPTH.HUD + 7);
+    this.skip.setInteractive({ useHandCursor: true });
+    this.skip.on('pointerup', () => { skipTutorial(); this.destroy(); s.toMenu(); });
+    this.skipRect = { x: 0, y: 0, w: 0, h: 0 };
+    hud.uiRects.push(this.skipRect);
     this._show();
     // Низ панели нужен сразу: плашка первого хода встаёт под неё
     this.panelBottom = y + this._panelH();
@@ -140,7 +169,7 @@ export class Coach {
   _show() {
     const st = this.current;
     if (!st) return;
-    this.titleText.setText(`Шаг ${this.step + 1} из ${STEPS.length} · ${st.title}`);
+    this.titleText.setText(`Урок ${this.lesson} из ${LESSON_COUNT} · ${LESSONS[this.lesson].title}`);
     this.bodyText.setText(st.text);
   }
 
@@ -167,7 +196,7 @@ export class Coach {
   onShot() {
     // Шаг «Добей» не закрывается выстрелом: он длится до конца боя, а после
     // промаха панель подсказывает, как поправиться
-    if (this.current?.id === 'shoot') this._next('Бабах!');
+    if (this.current?.id === 'shoot') { this.boomTurn = this.scene.turn.turnNumber; this._next('Бабах!'); }
   }
 
   /** Шаг сделан: «Отлично!», звук, вибрация — и к следующему. */
@@ -181,14 +210,7 @@ export class Coach {
     this.step++;
     this.doneAt = s.time.now;
     this.shotTurn = undefined;   // промах считаем от хода, в который начался шаг
-    this.armed = false;          // к шагу выстрела — снова базука в руке
-    if (this.finished) {
-      // Новые правила здесь уже показаны — в бою подсказки о них не нужны
-      // (отход, окоп и взведение ракеты — нет: о них расскажут подсказки в бою)
-      markTipsSeen(['tac_move']);
-      this.destroy();
-      return;
-    }
+    if (!this.current) { this._lessonDone(); return; }
     this._show();
   }
 
@@ -219,6 +241,7 @@ export class Coach {
   update() {
     const s = this.scene;
     if (this.finished || !this.items.length) return;
+    if (this.cardDue) { this._cardTick(); return; }
     const w = s.turn.activeWorm;
     const mine = w && w.team === 0 && s.canPlayerAct();
     // Пока учимся и целимся, ход не сгорает (отход после выстрела — по часам)
@@ -230,8 +253,10 @@ export class Coach {
       const foe = s.worms.find((f) => f.alive && f.team !== w.team);
       placeTarget(s, w, foe, WEAPONS.find((x) => x.id === 'bazooka'));
     }
-    // Стик нужен с ходьбы (и на «Добей» — отойти, если подошёл вплотную)
-    this.dimStick?.setVisible(this.current?.id === 'shoot');
+    // Стик нужен с ходьбы (и на «Добей» — отойти, если подошёл вплотную),
+    // прыжок — со своего шага
+    this.dimStick?.setVisible(this.lesson === 1);
+    this.dimJump?.setVisible(this.lesson === 1 || this.current?.id === 'walk');
     this.arrow.clear();
     this.flagGfx.clear();
     if (!mine) return;
@@ -249,11 +274,36 @@ export class Coach {
         if (Math.abs(w.x - this.flag.x) < 18 && w.grounded) this._next();
         break;
       }
+      case 'jump': {
+        const jp = hud.jumpPad;
+        if (jp) this._drawArrow(jp.x, jp.y - jp.r - 22, 'down');
+        // Засчитать, когда оторвался от пола после того, как стоял на шаге
+        if (w.grounded) this.jumpReady = true;
+        else if (this.jumpReady) this._next('Прыжок!');
+        break;
+      }
+      case 'boom': {
+        // Ход ушёл к мишени и вернулся — взрыв посмотрели
+        if (s.turn.turnNumber > (this.boomTurn ?? s.turn.turnNumber)) this._next();
+        break;
+      }
+      case 'pick': {
+        const gi = WEAPONS.findIndex((x) => x.id === 'bazooka');
+        if (!this.armed) {
+          if (gi >= 0 && s.turn.weaponIndex !== gi) s.turn.setWeaponIndex(gi);
+          this.armed = true;
+          break;
+        }
+        const ar = hud.strip?.chips?.[1]?.cx != null ? { x: hud.strip.chips[1].cx, y: hud.strip.y } : hud.buttons?.arsenal;
+        if (ar) this._drawArrow(ar.x, ar.y + (hud.strip?.r ?? 30) + 22, 'up');
+        if (s.turn.weaponIndex !== gi) this._next('Есть!');
+        break;
+      }
       case 'shoot':
       case 'finish': {
         // Базука — сразу в руке: рвётся при ударе, взрыв виден сразу. Граната
         // с запалом лежала три секунды, и новички решали, что выстрела не было
-        if (!this.armed) {
+        if (!this.armed && this.current.id === 'shoot') {
           const gi = WEAPONS.findIndex((x) => x.id === 'bazooka');
           if (gi >= 0 && s.turn.weaponIndex !== gi) s.turn.setWeaponIndex(gi);
           this.armed = true;
@@ -298,10 +348,16 @@ export class Coach {
     // Кружки шагов
     const right = L.x + L.w - (L.title < 20 ? 18 : 28);
     const dy = L.title < 20 ? 15 : 24;
-    STEPS.forEach((_, i) => {
-      g.fillStyle(i < this.step ? 0x3fa45b : i === this.step ? 0x1a1408 : 0x1a1408, i <= this.step ? 1 : 0.25)
-        .fillCircle(right - (STEPS.length - 1 - i) * (L.title < 20 ? 15 : 18), y + dy, L.title < 20 ? 5 : 6);
-    });
+    // Кружки уроков: пройденные — зелёные, текущий — тёмный
+    const cur = this.lesson - 1;
+    for (let i = 0; i < LESSON_COUNT; i++) {
+      g.fillStyle(i < cur ? 0x3fa45b : 0x1a1408, i <= cur ? 1 : 0.25)
+        .fillCircle(right - (LESSON_COUNT - 1 - i) * (L.title < 20 ? 15 : 18), y + dy, L.title < 20 ? 5 : 6);
+    }
+    if (this.skip) {
+      this.skip.setY(y + h + 2);
+      Object.assign(this.skipRect, { x: this.skip.x - this.skip.width, y: y + h + 2, w: this.skip.width, h: this.skip.height });
+    }
     this.titleText.setAlpha(mine ? 1 : 0.6);
     this.bodyText.setAlpha(mine ? 1 : 0.6);
   }
@@ -334,8 +390,54 @@ export class Coach {
     g.fillStyle(0xffffff, 0.35).fillEllipse(x, y + 2, 34, 8);
   }
 
+  /**
+   * Урок сделан (уроки 1 и 2): запомнить следующий, убрать панель и через
+   * мгновение показать карточку «Урок пройден» — чтобы «Отлично!» дочиталось.
+   */
+  _lessonDone() {
+    const s = this.scene;
+    markLesson(this.lesson + 1);
+    // Ходьба показана — подсказка о ней в бою не нужна
+    if (this.lesson === 2) markTipsSeen(['tac_move']);
+    this.arrow.clear();
+    this.flagGfx.clear();
+    for (const o of [this.panel, this.titleText, this.bodyText, this.skip]) o?.setVisible(false);
+    this.cardDue = s.time.now + 900;
+  }
+
+  /** Пока карточка на экране: ход не сгорает; сама карточка — по сроку. */
+  _cardTick() {
+    const s = this.scene;
+    if (s.turn.state === 'aim' && !s.turn.retreating) s.turn.timeLeft = Math.max(s.turn.timeLeft, 25);
+    if (this.card || s.time.now < this.cardDue) return;
+    const W = CFG.VIEW_W, H = CFG.VIEW_H;
+    const fix = (o, d) => { s.rig.ui(o.setScrollFactor(0).setDepth(d)); this.items.push(o); return o; };
+    const D = DEPTH.HUD + 20;
+    // Тень на весь экран: поле и кнопки под карточкой касаний не получают
+    const shade = fix(s.add.rectangle(0, -400, W, H + 800, 0x0b1021, 0.72).setOrigin(0, 0), D);
+    shade.setInteractive();
+    s.hud.uiRects.push({ x: 0, y: -400, w: W, h: H + 800 });
+    const cw = Math.min(W - 56, 560), ch = 330;
+    const cx = W / 2, top = Math.round(H / 2 - ch / 2);
+    const g = fix(s.add.graphics(), D + 1);
+    drawHintCard(g, cx - cw / 2, top, cw, ch, 22, 1);
+    fix(s.add.text(cx, top + 30, `Урок ${this.lesson} из ${LESSON_COUNT} пройден!`, font(34, 800, UI.ink)).setOrigin(0.5, 0), D + 2);
+    fix(s.add.text(cx, top + 92, LESSONS[this.lesson].next, font(26, 800, '#5a4413'))
+      .setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(cw - 56), D + 2);
+    const bw = cw - 80, bh = 92, by = top + ch - 34 - bh / 2;
+    g.fillStyle(0x1a1408, 1).fillRoundedRect(cx - bw / 2 - 4, by - bh / 2 - 4, bw + 8, bh + 12, 22);
+    g.fillStyle(0x3fa45b, 1).fillRoundedRect(cx - bw / 2, by - bh / 2, bw, bh, 18);
+    fix(s.add.text(cx, by, 'Дальше ▶', font(40, 800, '#ffffff')).setOrigin(0.5).setStroke('#14421f', 6), D + 2);
+    const zone = fix(s.add.zone(cx, by, bw, bh + 12), D + 3);
+    zone.setInteractive({ useHandCursor: true });
+    zone.on('pointerup', () => { haptic('tap'); s._startNext(tutorialMatch(this.lesson + 1)); });
+    this.card = { zone, x: cx, y: by };
+    s.fx?.sound('pickup');
+  }
+
   destroy() {
     for (const o of this.items) o?.destroy?.();
     this.items = [];
+    this.closed = true;
   }
 }

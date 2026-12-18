@@ -3,9 +3,10 @@
  * интерфейс» в профиле (src/platform/menu.js, worms.menu.v1):
  *
  *   простой (по умолчанию, _rootSimple) — шапка (боец, имя, «рейтинг ·
- *     лига», монеты), крупный боец, над вкладками три переключателя режима
- *     «Дуэль · Бот · Лобби» (выбор запоминается) и огромная жёлтая
- *     «ИГРАТЬ» с красным числом дуэлей, где твой ход; оборвалась партия —
+ *     лига», монеты), крупный боец, над вкладками три большие кнопки
+ *     «ДУЭЛЬ · С БОТОМ · С ДРУЗЬЯМИ» — каждая ведёт на экран выбора
+ *     (соперник, сила бота, комната), сама бой не запускает; на «ДУЭЛИ» —
+ *     красное число дуэлей, где твой ход; оборвалась партия —
  *     плашка «Вернуться в бой». Под шапкой — карточка «Кампании» (в
  *     ландшафте — в шапке справа от имени), строка плиток «Задания ·
  *     Задачи дня · Башня дня», плашка «Путь новичка» (пока не пройден) и
@@ -33,8 +34,8 @@
  *     (_refreshDuelBadge). Поэтому окна поверх главного (бонус серии, итог
  *     сезона) переживают перерисовку только потому, что умеют открыться
  *     снова; разовые действия сюда не класть.
- *   - Ключи кнопок — контракт с тестами. Простой: play («ИГРАТЬ»),
- *     mode-duel, mode-bot, mode-lobby, rating, hero (крупный боец), resume,
+ *   - Ключи кнопок — контракт с тестами. Простой: play (только у новичка —
+ *     «ИГРАТЬ» с обучением), mode-duel, mode-bot, mode-lobby, rating, hero (крупный боец), resume,
  *     simple-story, simple-tasks, simple-puzzles, simple-daily, path, all-modes.
  *     Расширенный: story-card, duel (карточка «Дуэль»), play
  *     («Бой с ботом», у новичка — «ИГРАТЬ»), company, ascent-card, tasks,
@@ -50,7 +51,7 @@
  */
 import { UI, font, hasArt, ensureArt, ensureButton } from '../../ui/theme.js';
 import { towerMatch, rookieMatch, tutorialMatch } from '../../core/match.js';
-import { onboardStage } from '../../platform/onboard.js';
+import { onboardStage, tutorialLesson } from '../../platform/onboard.js';
 import { pathState, claimPath } from '../../platform/path.js';
 import { pendingSession, forgetSession } from '../../net/session.js';
 import { loggedIn } from '../../net/server.js';
@@ -68,7 +69,7 @@ import { PUZZLES } from '../../campaign/puzzleSet.js';
 import { puzzleDay } from '../../platform/puzzles.js';
 import { ascentDone } from '../../platform/ascent.js';
 import { fitScale } from '../../core/assets.js';
-import { menuPrefs, setMenuPrefs } from '../../platform/menu.js';
+import { menuPrefs } from '../../platform/menu.js';
 
 /** Поля главного экрана от краёв. */
 const PAD = 20;
@@ -162,10 +163,10 @@ export class RootPart {
 
   /**
    * Простая главная (по умолчанию): шапка (боец, имя, «рейтинг · лига»,
-   * монеты), крупный боец, над вкладками — три переключателя режима
-   * «Дуэль · Бот · Лобби» и огромная жёлтая «ИГРАТЬ» (ключ play) с красным
-   * числом дуэлей, где твой ход. Оборвалась партия — плашка «Вернуться в
-   * бой» над переключателями. Новичок до первого выстрела — как в
+   * монеты), крупный боец, над вкладками — три большие кнопки «ДУЭЛЬ ·
+   * С БОТОМ · С ДРУЗЬЯМИ» (ключи mode-duel, mode-bot, mode-lobby; каждая
+   * ведёт на свой экран выбора, _simplePlay) с красным числом дуэлей, где
+   * твой ход. Оборвалась партия — плашка «Вернуться в бой» над кнопками. Новичок до первого выстрела — как в
    * расширенной: одна «ИГРАТЬ» с обучением.
    */
   _rootSimple(tabH, tutorial) {
@@ -179,39 +180,31 @@ export class RootPart {
       this._rootHero(heroTop, this._rootStrips(playY - playH / 2 - 22, true));
       return;
     }
-    const { mode } = menuPrefs();
     const dn = this.duelsTurn ?? 0;
     const w = Math.min(W - PAD * 2 - 16, portrait ? 660 : 720);
-    const playH = portrait ? 156 : 124;
-    const playY = this.bottomY(0) - tabH - (portrait ? 30 : 14) - playH / 2;
-    this._button('play', cx, playY, 'ИГРАТЬ', this._simpleHint(mode), () => this._simplePlay(),
-      { w, h: playH, variant: 'yellow', big: true, titleSize: portrait ? 72 : 60, hintSize: 28 });
-    // На жёлтой доске — тёмные буквы, как на нарисованной кнопке
-    const { title, sub } = this.buttonTexts.play;
-    title.setColor('#3d1f00').setStroke('#ffe27a', 4);
-    sub?.setColor('#6b3a00').setStroke('#ffe27a', 3);
-    // Число дуэлей, где твой ход: на «ИГРАТЬ», когда она ведёт в дуэль,
-    // иначе — на переключателе «Дуэль» (тап по «ИГРАТЬ» запустит другое)
-    if (dn > 0 && mode === 'duel') this._dot(cx + w / 2 - 10, playY - playH / 2 + 8, String(dn));
-
-    const chipH = portrait ? 84 : 70, gap = 14;
-    const chipY = playY - playH / 2 - 20 - chipH / 2;
-    const cw = Math.floor((w - gap * 2) / 3);
-    const chips = [
-      ['mode-duel', 'duel', 'ui_ic_duel', 'Дуэль'],
-      ['mode-bot', 'bot', 'ui_ic_quick', 'Бот'],
-      ['mode-lobby', 'lobby', 'ui_ic_friend', 'Лобби'],
+    // Три кнопки — три способа играть; каждая ведёт на свой экран выбора,
+    // сам бой отсюда не запускается. Портрет — столбцом, ландшафт — в ряд.
+    const rows = [
+      ['mode-duel', 'orange', 'ui_ic_duel', 'ДУЭЛЬ', this._simpleHint('duel', !portrait), () => this._simplePlay('duel')],
+      ['mode-bot', 'blue', 'ui_ic_quick', 'С БОТОМ', this._simpleHint('bot', !portrait), () => this._simplePlay('bot')],
+      ['mode-lobby', 'green', 'ui_ic_friend', 'С ДРУЗЬЯМИ', this._simpleHint('lobby', !portrait), () => this._simplePlay('lobby')],
     ];
-    chips.forEach(([key, m, icon, label], i) => {
-      const x = cx - w / 2 + cw / 2 + i * (cw + gap) + (w - cw * 3 - gap * 2) / 2;
-      this._button(key, x, chipY, label, '', () => {
-        if (menuPrefs().mode === m) return;
-        setMenuPrefs({ mode: m });
-        this.showRoot();
-      }, { w: cw, h: chipH, variant: m === mode ? 'blue' : 'wood', titleSize: portrait ? 32 : 28, icon });
-      if (m === 'duel' && m !== mode && dn > 0) this._dot(x + cw / 2 - 8, chipY - chipH / 2 + 6, String(dn));
+    const gap = 14;
+    const bh = portrait ? 116 : 104;
+    const bw = portrait ? w : Math.floor((w - gap * 2) / 3);
+    const lastY = this.bottomY(0) - tabH - (portrait ? 26 : 14) - bh / 2;
+    let topEdge = lastY - bh / 2;
+    rows.forEach(([key, variant, icon, label, hint, onTap], i) => {
+      const x = portrait ? cx : cx - w / 2 + bw / 2 + i * (bw + gap);
+      const y = portrait ? lastY - (rows.length - 1 - i) * (bh + gap) : lastY;
+      this._button(key, x, y, label, hint, onTap,
+        { w: bw, h: bh, variant, big: true, icon, titleSize: portrait ? 44 : 26, hintSize: portrait ? 26 : 20 });
+      const sub = this.buttonTexts[key]?.sub;
+      if (sub) this._fit(sub, bw - (portrait ? 150 : 16));
+      if (key === 'mode-duel' && dn > 0) this._dot(x + bw / 2 - 10, y - bh / 2 + 8, String(dn));
+      topEdge = Math.min(topEdge, y - bh / 2);
     });
-    let areaBottom = chipY - chipH / 2 - 18;
+    let areaBottom = topEdge - 18;
 
     // Партия оборвалась — вернуться, пока соперник ждёт (спасение партии)
     const pending = pendingSession();
@@ -298,46 +291,32 @@ export class RootPart {
     return img;
   }
 
-  /**
-   * Новичок без первой победы (onboardStage 'rookie'): «ИГРАТЬ» простой
-   * главной ведёт в бой с ботом «Новичок», а не в дуэль на рейтинг. Лобби
-   * выбрано руками — его и уважаем; дуэль, где ждут его хода, — тоже.
-   */
-  _rookiePlay(mode) {
-    if (onboardStage() !== 'rookie' || mode === 'lobby') return false;
-    return !(mode === 'duel' && (this.duelsTurn ?? 0) > 0);
-  }
-
-  /** Подпись под «ИГРАТЬ» простой главной: что запустится в этом режиме. */
-  _simpleHint(mode) {
-    if (this._rookiePlay(mode)) return 'бой с ботом «Новичок»';
-    if (mode === 'bot') {
-      const { level } = this.playChoice;
-      return level === null ? 'вдвоём на одном телефоне' : `с ботом: ${BOT_LEVELS[level]?.name ?? 'Боец'}`;
-    }
-    if (mode === 'lobby') return 'комната по коду для друзей';
+  /** Подпись под кнопкой простой главной: куда она ведёт. short — узкая кнопка (ландшафт). */
+  _simpleHint(mode, short = false) {
+    if (mode === 'bot') return short ? 'выбери силу' : onboardStage() === 'rookie' ? 'начни с «Новичка» · выбери силу' : 'выбери силу бота';
+    if (mode === 'lobby') return short ? 'по коду' : 'комната по коду · 2–4 игрока';
     const dn = this.duelsTurn ?? 0;
-    if (dn === 1 && this.duelsNext) return `Твой ход против ${this.duelsNext.name}`;
-    if (dn > 1) return `Твой ход в дуэлях: ${dn}`;
-    return loggedIn() ? 'соперник по силе' : 'друг или соперник по силе';
+    if (dn === 1 && this.duelsNext && !short) return `Твой ход против ${this.duelsNext.name}`;
+    if (dn > 0) return short ? `твой ход: ${dn}` : `Твой ход в дуэлях: ${dn}`;
+    if (short) return 'с человеком';
+    return loggedIn() ? 'выбери соперника' : 'друг или соперник по силе';
   }
 
   /**
-   * «ИГРАТЬ» простой главной. Дуэль: твой ход в одной — открыть её, в
-   * нескольких — список дуэлей; иначе соперник по силе (без входа — экран
-   * дуэлей, как карточка «Дуэль»). Бот — быстрый бой с последним ботом.
-   * Лобби — комната по коду. Новичок без победы — бой с «Новичком» (_rookiePlay).
+   * Кнопки простой главной. Дуэль: твой ход в одной — открыть её, в
+   * нескольких — список дуэлей; иначе экран «Кого вызвать» (без входа — экран
+   * дуэлей, как карточка «Дуэль»). Бот — выбор силы бота (showTower).
+   * Друзья — комната по коду. Соперника и бота выбирает игрок: само ничего
+   * не подбирается и не запускается.
    */
-  _simplePlay() {
-    const { mode } = menuPrefs();
-    if (this._rookiePlay(mode)) { this.start(rookieMatch()); return; }
-    if (mode === 'bot') { this._quickBot(); return; }
+  _simplePlay(mode) {
+    if (mode === 'bot') { this.towerBack = 'root'; this.showTower(); return; }
     if (mode === 'lobby') { this.showCompany(); return; }
     const dn = this.duelsTurn ?? 0;
     if (dn === 1 && this.duelsNext) { this.openDuel(this.duelsNext.id); return; }
     this.duelsFrom = 'tab';
     if (dn > 0 || !loggedIn()) { this.showDuels(); return; }
-    this.randomDuel();
+    this.showDuelPick('rating');
   }
 
   /** Быстрый бой с ботом из playChoice («Бой с ботом», «ИГРАТЬ» в режиме Бот). */
@@ -470,7 +449,7 @@ export class RootPart {
     const portrait = this.portrait;
     const playH = portrait ? 128 : 104;
     const playY = this.bottomY(0) - tabH - (portrait ? 168 : 124);
-    this._button('play', cx, playY, 'ИГРАТЬ', 'первый бой · научим стрелять', () => this.start(tutorialMatch()),
+    this._button('play', cx, playY, 'ИГРАТЬ', 'три коротких урока · 1 минута', () => this.start(tutorialMatch(tutorialLesson())),
       { w: Math.min(W - 72, 560), h: playH, variant: 'orange', big: true, icon: 'ui_tab_battle', hintSize: 28 });
     return { playY, playH };
   }

@@ -18,7 +18,7 @@ import { CHALLENGES } from '../../campaign/challenges.js';
 import { loadProgress, markDone } from '../../campaign/missions.js';
 import { COMBO_CAP, FIRST_CLEAR_COINS, TASK_BY_ID } from '../../core/daily.js';
 import { battleXp } from '../../core/levels.js';
-import { ascentMatch, challengeMatch, rangeMatch, rookieMatch, towerMatch } from '../../core/match.js';
+import { ascentMatch, challengeMatch, rangeMatch, rookieMatch, towerMatch, tutorialMatch } from '../../core/match.js';
 import { BOT_LEVELS } from '../../ai/Bot.js';
 import { tr } from '../../i18n/index.js';
 import { inviteToChess } from '../../net/invite.js';
@@ -406,6 +406,10 @@ export const Result = {
    */
   _nextAction(won) {
     if (!won) return null;
+    // Мишень добита раньше третьего урока (тренер на телефоне) — к следующему уроку
+    if (this.match.tutorial && this.coachLessons && (this.match.lesson ?? 1) < 3) {
+      return { label: 'Дальше', match: tutorialMatch((this.match.lesson ?? 1) + 1) };
+    }
     if (this.match.tutorial) return { label: 'В бой!', match: rookieMatch() };
     if (this._botLadder()?.level === 'rookie') return this._botStep(1);
     if (this.match.mode === 'challenge') {
