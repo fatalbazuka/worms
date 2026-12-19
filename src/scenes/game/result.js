@@ -408,9 +408,10 @@ export const Result = {
     if (!won) return null;
     // Мишень добита раньше третьего урока (тренер на телефоне) — к следующему уроку
     if (this.match.tutorial && this.coachLessons && (this.match.lesson ?? 1) < 3) {
-      return { label: 'Дальше', match: tutorialMatch((this.match.lesson ?? 1) + 1) };
+      return { label: `Урок ${(this.match.lesson ?? 1) + 1} из 3`, match: tutorialMatch((this.match.lesson ?? 1) + 1) };
     }
-    if (this.match.tutorial) return { label: 'В бой!', match: rookieMatch() };
+    // Куда ведёт кнопка — на ней же: первый бой, башня, бот «Новичок»
+    if (this.match.tutorial) return { label: 'В бой с «Новичком»', match: rookieMatch() };
     if (this._botLadder()?.level === 'rookie') return this._botStep(1);
     if (this.match.mode === 'challenge') {
       const i = CHALLENGES.findIndex((c) => c.id === this.match.challengeId);

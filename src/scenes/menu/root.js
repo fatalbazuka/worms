@@ -51,7 +51,7 @@
  */
 import { UI, font, hasArt, ensureArt, ensureButton } from '../../ui/theme.js';
 import { towerMatch, rookieMatch, tutorialMatch } from '../../core/match.js';
-import { onboardStage, tutorialLesson } from '../../platform/onboard.js';
+import { onboardStage, tutorialLesson, tutorialSkipped } from '../../platform/onboard.js';
 import { pathState, claimPath } from '../../platform/path.js';
 import { pendingSession, forgetSession } from '../../net/session.js';
 import { loggedIn } from '../../net/server.js';
@@ -244,7 +244,7 @@ export class RootPart {
       this._miniTile(key, cx - w / 2 + tw / 2 + i * (tw + gap), y + h / 2, tw, h, icon, label, onTap, dot);
     });
     y += h + 10;
-    const path = pathState({ duelsLive: this.duelsLive ?? 0, pastTutorial: true });
+    const path = pathState({ duelsLive: this.duelsLive ?? 0, pastTutorial: !tutorialSkipped() });
     if (path) y = this._pathRow(cx, y + 100, w, path) + 100 + 8;
     // «Все режимы ›» — тихой ссылкой справа: выбор бота, Подъём, испытания…
     const link = this.add.text(cx + w / 2 - 6, y + 22, 'Все режимы ›', font(this.fz(26), 800, UI.textDim))
@@ -449,7 +449,9 @@ export class RootPart {
     const portrait = this.portrait;
     const playH = portrait ? 128 : 104;
     const playY = this.bottomY(0) - tabH - (portrait ? 168 : 124);
-    this._button('play', cx, playY, 'ИГРАТЬ', 'три коротких урока · 1 минута', () => this.start(tutorialMatch(tutorialLesson())),
+    const lesson = tutorialLesson();
+    this._button('play', cx, playY, lesson > 1 ? 'ПРОДОЛЖИТЬ' : 'ИГРАТЬ',
+      lesson > 1 ? `урок ${lesson} из 3` : 'три коротких урока · 1 минута', () => this.start(tutorialMatch(lesson)),
       { w: Math.min(W - 72, 560), h: playH, variant: 'orange', big: true, icon: 'ui_tab_battle', hintSize: 28 });
     return { playY, playH };
   }
@@ -468,7 +470,7 @@ export class RootPart {
       y += h + 10;
     }
     // «Путь новичка» — пока не пройден: дуэль, рейтинг, скины
-    const path = pathState({ duelsLive: this.duelsLive ?? 0, pastTutorial: true });
+    const path = pathState({ duelsLive: this.duelsLive ?? 0, pastTutorial: !tutorialSkipped() });
     if (path) y = this._pathRow(cx, y + 100, w, path) + 100 + 12;
     // Партия оборвалась (Telegram перезапустился, погас экран), а мы
     // открылись без ссылки: предлагаем вернуться, пока соперник ждёт
@@ -748,7 +750,7 @@ export class RootPart {
       if (this._dragging) return;
       haptic('tap');
       if (ready) {
-        const got = claimPath(cur.id, { duelsLive: this.duelsLive ?? 0, pastTutorial: true });
+        const got = claimPath(cur.id, { duelsLive: this.duelsLive ?? 0, pastTutorial: !tutorialSkipped() });
         this.showRoot();
         if (got) {
           haptic('win');
@@ -761,6 +763,7 @@ export class RootPart {
         return;
       }
       const go = {
+        tutorial: () => this.start(tutorialMatch(tutorialLesson())),
         skins: () => this.showSkins(),
         invite: () => this._inviteFriend(),
         rated: () => ((this.duelsLive ?? 0) > 0 ? this.showDuels() : this._inviteFriend()),

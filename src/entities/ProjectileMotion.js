@@ -17,6 +17,7 @@
  * соперника считаются по тем же числам.
  */
 import { CFG } from '../config.js';
+import { storyHomingTarget } from '../core/storyTargets.js';
 
 export const ProjectileMotion = {
   /**
@@ -454,7 +455,8 @@ export const ProjectileMotion = {
    * быстрее homing рад/с; скорость не меньше homeSpeed (380 px/с).
    */
   _steer(dt, p) {
-    const foe = this._nearestFoe(700);
+    const foe = this._nearestFoe(700)
+      ?? storyHomingTarget(this.scene, this.weapon, this.owner, this.x, this.y, 700);
     if (!foe) return;
     const want = Math.atan2(foe.centerY - this.y, foe.x - this.x);
     const cur = Math.atan2(this.vy, this.vx);

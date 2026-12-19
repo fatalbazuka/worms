@@ -115,7 +115,8 @@ export class ShopPart {
       this.tweens.add({ targets: box, y: by - 10, angle: { from: -4, to: 4 }, duration: 1100, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
       box.setInteractive({ useHandCursor: true }).on('pointerup', () => {
         if (this._dragging) return;
-        if (st.boxes > 0) this._openBox(() => this.showShop()); else this._buyBox();
+        // Картинка только открывает уже купленное: монеты списывает лишь кнопка с ценой
+        if (st.boxes > 0) this._openBox(() => this.showShop());
       });
       this.items.push(box);
       if (st.boxes > 0) {

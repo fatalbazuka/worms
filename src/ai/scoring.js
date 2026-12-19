@@ -1,6 +1,7 @@
 import { ClusterWeapon, MagnetWeapon, GasWeapon } from '../weapons/Weapon.js';
 import { BeaconWeapon, IceWeapon } from '../weapons/novel.js';
 import { ARM_DIST } from '../entities/Projectile.js';
+import { storyTargets } from '../core/storyTargets.js';
 
 /**
  * Оценка выстрела ботом: во что обходится исход полёта. Меньше — лучше.
@@ -101,6 +102,7 @@ export const scoringMethods = {
   scoreImpacts(impacts, target, self, ex, placer = null) {
     const me = self ?? placer;
     const foes = this.foesWith(me, target);
+    const story = storyTargets(this.scene);
     const got = new Map();
     let miss = Infinity;
     let any = false;
@@ -108,6 +110,14 @@ export const scoringMethods = {
       if (!r || r.kind === 'out') continue;
       any = true;
       for (const w of foes) {
+        if (w.monster && story.includes(w.monster)) {
+          // В бою урон монстру берётся с учётом его размера, но без
+          // бонуса прямого попадания по бойцу и без штрафа за взведение.
+          const d = Math.max(0, Math.hypot(r.x - w.x, r.y - w.centerY) - w.monster.def.w / 4);
+          if (w === target) miss = Math.min(miss, d + (r.kind === 'water' ? 300 : 0));
+          if (d < ex.damageRadius) got.set(w, (got.get(w) ?? 0) + Math.round(ex.damage * (1 - d / ex.damageRadius)));
+          continue;
+        }
         const direct = r.kind === 'worm' && r.worm === w;
         const d = direct ? 0 : Math.hypot(r.x - w.x, r.y - w.centerY);
         if (w === target) miss = Math.min(miss, d + (r.kind === 'water' ? 300 : 0));
@@ -125,7 +135,7 @@ export const scoringMethods = {
     if (!any) return SCORE.OUT;
     let gain = 0;
     for (const [w, dmg] of got) {
-      const hp = Math.max(1, w.health ?? 100);
+      const hp = Math.max(1, (w.monster && story.includes(w.monster) ? w.monster.hp : w.health) ?? 100);
       gain += Math.min(dmg, hp) + (dmg >= hp ? SCORE.KILL : 0);
     }
     let score = SCORE.BASE - gain;

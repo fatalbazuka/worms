@@ -105,8 +105,13 @@ for (const id of ['mon_slime', 'mon_cactus', 'mon_boss', 'mon_boss_throw', 'mon_
 export const STORY_BOSS_ART = ['mon_crab', 'mon_crab_attack', 'mon_crab_shell', 'mon_crab_down',
   'mon_shaman', 'mon_shaman_attack', 'mon_shaman_down', 'mon_totem', 'mon_totem_broken',
   'mon_robot', 'mon_robot_attack', 'mon_robot_rage', 'mon_robot_down', 'mon_drone',
-  'shot_cannonball', 'shot_skull'];
-for (const id of STORY_BOSS_ART) IMAGES[id] = `assets/items/${id}.png`;
+  'shot_cannonball', 'shot_skull',
+  ...['heat', 'bell', 'magnet', 'frost', 'eclipse', 'bug'].map((id) => `mon_foundry_${id}`)];
+export const FOUNDRY_BOSSES = ['heat', 'bell', 'magnet', 'frost', 'eclipse'].map((id) => `mon_foundry_${id}`);
+for (const id of STORY_BOSS_ART) IMAGES[id] = `assets/items/${id}.${id.startsWith('mon_foundry_') ? 'webp' : 'png'}`;
+for (const id of FOUNDRY_BOSSES) {
+  for (const pose of ['charge', 'strike', 'hurt', 'down']) IMAGES[`${id}_${pose}`] = `assets/items/${id}_${pose}.webp`;
+}
 // Экран «Кампании» (tools/build_story.py): обложки глав, значки боёв, замок,
 // звёзды. Грузятся фоном; пока их нет, экран рисует медали и бусины с номерами
 for (const id of ['yard', 'sea', 'fort']) IMAGES[`story_ch_${id}`] = `assets/story/ch_${id}.jpg`;
@@ -288,7 +293,8 @@ const MENU_KEYS = new Set(['bg_classic', 'mon_boss', 'mon_yeti', 'mon_golem', 'm
  * начнётся, пока не загружено всё.
  */
 export function forMenu(key) {
-  return key.startsWith('ui_') || key.startsWith('emoji_') || MENU_KEYS.has(key);
+  return key.startsWith('ui_') || key.startsWith('emoji_')
+    || FOUNDRY_BOSSES.includes(key) || MENU_KEYS.has(key);
 }
 
 /**
