@@ -42,7 +42,9 @@ export class WidgetsPart {
    * могло их сдвинуть (коробка, покупка, серия дней).
    */
   _clear() {
-    for (const o of this.items) o.destroy();
+    // Сначала анимации: твин по убранному объекту ронял кадр (у круга сеттер
+    // radius бросает на уничтоженном) — и игра замирала насовсем
+    for (const o of this.items) { this.tweens.killTweensOf(o); o.destroy(); }
     // Новый раздел — снова сверху и без прокрутки, пока он сам не попросит
     this.scrollMax = 0;
     this.footH = null;
@@ -361,7 +363,7 @@ export class WidgetsPart {
     const add = (o, d = depth) => { o.setDepth(d); layer.push(o); this.items.push(o); return o; };
     const shade = add(this.add.rectangle(0, this.topY(0), this.W, this.H, 0x05070c, shadeAlpha).setOrigin(0, 0));
     shade.setInteractive();
-    return { add, layer, shade, close: () => { for (const o of layer) o.destroy(); } };
+    return { add, layer, shade, close: () => { for (const o of layer) { this.tweens.killTweensOf(o); o.destroy(); } } };
   }
 
   /**

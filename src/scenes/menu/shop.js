@@ -551,9 +551,10 @@ export class ShopPart {
 
       // Вспышка цвета редкости и белая середина
       const flash = add(this.add.circle(cx, cy, 40, color, 0.9));
-      this.tweens.add({ targets: flash, radius: 520, alpha: 0, duration: 600, ease: 'Cubic.easeOut' });
+      // scale, не radius: сеттер радиуса бросает на уничтоженном круге
+      this.tweens.add({ targets: flash, scale: 13, alpha: 0, duration: 600, ease: 'Cubic.easeOut' });
       const core = add(this.add.circle(cx, cy, 30, 0xffffff, 1));
-      this.tweens.add({ targets: core, radius: 220, alpha: 0, duration: 380, ease: 'Cubic.easeOut' });
+      this.tweens.add({ targets: core, scale: 7.3, alpha: 0, duration: 380, ease: 'Cubic.easeOut' });
       const ring = add(this.add.circle(cx, cy, 60).setStrokeStyle(10, color, 1));
       this.tweens.add({ targets: ring, scale: 6, alpha: 0, duration: 700, ease: 'Cubic.easeOut' });
 
