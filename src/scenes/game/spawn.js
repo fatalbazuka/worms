@@ -62,6 +62,9 @@ export const Spawn = {
         const worm = new Worm(this, p.x, p.y, team, idx);
         worm.snapToGround();
         worm.fallStartY = worm.y;
+        if (this.coachLessons && this.match.lesson === 3 && team !== this.myTeamIndex) {
+          worm.health = worm.shownHealth = 25;
+        }
         this.worms.push(worm);
       });
       return;

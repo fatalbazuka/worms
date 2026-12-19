@@ -1,3 +1,4 @@
+import { rangeBalance } from '../../core/rangeBalance.js';
 /**
  * Ход: кто может действовать, случайность и ветер хода, начало и конец
  * хода, патроны по правилам и «Арсенал боя», победа (с задачей миссии и
@@ -22,7 +23,7 @@ import { CFG, DEPTH } from '../../config.js';
 import { subRng } from '../../core/rng.js';
 import { STATE } from '../../core/TurnManager.js';
 import { weaponIcon, fitScale } from '../../core/assets.js';
-import { arsenalOf, battleLoadout, loadoutApplies, loadoutAmmo } from '../../core/loadout.js';
+import { arsenalOf, battleLoadout, loadoutApplies, loadoutAmmo, WORKSHOP_WEAPON_COUNT } from '../../core/loadout.js';
 import { WEAPONS } from '../../weapons/index.js';
 import { MISSION_BY_ID } from '../../campaign/missions.js';
 import { checkObjective, snapshot } from '../../campaign/objectives.js';
@@ -167,9 +168,15 @@ export const Turn = {
     this.match.teams.forEach((t, team) => {
       // «Полигон»: у человека всё оружие без счёта (кроме «Окопаться» без тактики)
       if (this.rules.unlimited && t.control !== 'bot') {
-        WEAPONS.forEach((w, i) => { if (i !== gi || this.tactics) this.turn.ammo[team][i] = null; });
+        WEAPONS.forEach((w, i) => { if ((i < WORKSHOP_WEAPON_COUNT || rangeBalance(this)) && (i !== gi || this.tactics)) this.turn.ammo[team][i] = null; });
       }
       set(team, t.control === 'bot' ? this.rules.enemyAmmo : this.rules.ammo);
+      // На уроке 3 оставляем только дальнобойные варианты, которыми можно
+      // добить мишень. Обычное испытание и обучение с клавиатуры те же.
+      if (this.coachLessons && this.match.lesson === 3 && t.control === 'human') {
+        const lessonAmmo = { bazooka: null, grenade: null, shotgun: null };
+        WEAPONS.forEach((w, i) => { this.turn.ammo[team][i] = w.id in lessonAmmo ? lessonAmmo[w.id] : 0; });
+      }
       // rules.only: у игрока остаётся только это оружие (испытание «Только граната»)
       if (t.control !== 'bot' && Array.isArray(this.rules.only)) {
         WEAPONS.forEach((w, i) => { if (!this.rules.only.includes(w.id)) this.turn.ammo[team][i] = 0; });

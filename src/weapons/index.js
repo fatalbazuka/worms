@@ -51,6 +51,8 @@ import { TOWER } from './defs/tower.js';
 import { EXTRA } from './defs/extra.js';
 import { COMPAT5 } from './defs/compat5.js';
 import { COMPAT8 } from './defs/compat8.js';
+import { WORKSHOP } from './defs/workshop.js';
+import { BAZAAR } from './defs/bazaar.js';
 import { BOMBLET, AIR_MISSILE, SPLITLET, MAGNET_FIELD, STATUE } from './defs/subshots.js';
 
 // ---------------------------------------------------------------- реестр
@@ -60,7 +62,9 @@ export const WEAPONS = [
   ...TOWER, // 13–17: оружие башни
   ...EXTRA, // 18–24: после LEGACY_WEAPONS = 18
   ...COMPAT5, // 25–32: COMPAT 5, свои механики
-  ...COMPAT8, // 33–: COMPAT 8, свои механики (weapons/novel.js)
+  ...COMPAT8, // 33–40: COMPAT 8, свои механики (weapons/novel.js)
+  ...WORKSHOP, // 41–50: локальный Полигон, не в сетевых пулах
+  ...BAZAAR, // 51–54: только пробный ребаланс на Полигоне
   // Новое — только в конец последней группы (defs/compat8.js) или новой группой сюда, в конец
 ];
 

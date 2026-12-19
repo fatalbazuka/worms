@@ -1,3 +1,4 @@
+import { localWeaponRules } from '../core/localWeaponRules.js';
 import { CFG } from '../config.js';
 import { WEAPONS } from '../weapons/index.js';
 import { ClusterWeapon } from '../weapons/Weapon.js';
@@ -102,9 +103,8 @@ export { BOT_LEVELS };
  *
  * ИЗВЕСТНЫЕ ПРОБЛЕМЫ (оставлены нарочно — исправление меняет выбор бота и
  * замеры docs/ascent-curve.md):
- *   • decide: точки троса и «ближе к цели» считаются от последней точки
- *     ходьбы, а не от места бойца (позиция возвращается только после блока
- *     троса). Исправление — вернуть worm.x/y сразу после цикла ходьбы.
+ *   • Для старых сетевых повторов decide сохраняет историческую оценку
+ *     троса от последней примеренной точки ходьбы. Офлайн — от позиции бойца.
  *   • Бот тянет из scene.turnRng — того же потока, что разлёт кассеты и
  *     ящики. При повторе хода бота в дуэли из команд (бота там нет) бомблеты
  *     ложатся иначе, пока снимок не выровняет. Исправление — свой поток
@@ -148,7 +148,9 @@ export class Bot {
   update(dt, walkDt = dt) {
     const worm = this.scene.turn.activeWorm;
     if (!worm || !worm.alive) return;
+    if (localWeaponRules(this.scene) && this.scene.canAct?.() === false) return;
 
+    this.frameDt = dt;
     this.timer += dt;
 
     switch (this.phase) {
@@ -240,6 +242,12 @@ export class Bot {
   /** Заряд копится видимо, как у игрока на удержании кнопки. */
   _charge(worm) {
     const scene = this.scene;
+    if (localWeaponRules(scene) && this.plan.power >= 1 && scene.charging
+      && scene.charge + Math.min(this.frameDt, CFG.CHARGE_MAX_DT) / CFG.CHARGE_TIME >= 1) {
+      // _tickCharge срабатывает после Bot.update; иначе он выпустит
+      // полный заряд сам, и бот не поставит рассчитанный тап снаряду.
+      scene.charge = 1;
+    }
     if (!scene.charging) scene.beginCharge();
     if (scene.charge >= this.plan.power) {
       scene.releaseCharge();
@@ -359,14 +367,18 @@ export class Bot {
     const quick = { weapons: MOVE_WEAPONS };
     let move = null;
     const x0 = worm.x, y0 = worm.y;
-    for (const spot of this.noWalk ? [] : this.walkableSpots(worm)) {
+    const local = localWeaponRules(this.scene);
+    const walkBudget = local && Number.isFinite(this.scene.walkLeft) ? this.scene.walkLeft : 120;
+    for (const spot of this.noWalk || walkBudget < 45 ? [] : this.walkableSpots(worm, Math.min(120, walkBudget))) {
       worm.x = spot.x; worm.y = spot.y;
       const shot = this.bestShot(worm, 1, quick);
       const sc = shot ? shot.score + risk(spot.x, spot.y) : Infinity;
       if (shot && (!move || sc < move.s)) move = { x: spot.x, shot, s: sc };
     }
-    // И точки, куда подтянет трос. Известная проблема: боец всё ещё стоит
-    // в последней точке ходьбы — оттуда и считаются цель и лучи (см. шапку)
+    // В локальном бою считаем трос от настоящего положения бойца.
+    // Старый сетевой повтор оставляем без изменения.
+    if (local) { worm.x = x0; worm.y = y0; }
+    // И точки, куда подтянет трос.
     let hook = null;
     let closer = null;      // точка, откуда до цели просто ближе
     if (!this.noHook && this.scene.hooksLeft > 0 && this.scene.canHook?.()) {
@@ -555,7 +567,8 @@ export class Bot {
   withError(best) {
     if (!best) return null;
     const rng = this.scene.turnRng;
-    const angle = best.angle + (rng() * 2 - 1) * this.level.angleErr;
+    let angle = best.angle + (rng() * 2 - 1) * this.level.angleErr;
+    if (localWeaponRules(this.scene)) angle = Math.max(-CFG.AIM_ANGLE_LIMIT, Math.min(CFG.AIM_ANGLE_LIMIT, angle));
     const power = Math.min(1, Math.max(CFG.CHARGE_MIN + 0.05,
       best.power * (1 + (rng() * 2 - 1) * this.level.powerErr)));
     const out = { angle, power, facing: best.facing, weapon: best.weapon };

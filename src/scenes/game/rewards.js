@@ -162,7 +162,9 @@ export const Rewards = {
     const hpLost = mine.reduce((a, w) => a + (CFG.MAX_HEALTH - (w.alive ? w.health : 0)), 0);
     const stars = starsFor(c, { won, myTurns: this.myTurns, hpLost });
     const res = saveChallenge(c.id, stars);
-    if (c.id === 'first' && stars > 0) trackStep('tutorial_done', { once: true });
+    if (c.id === 'first' && stars > 0 && (!this.match.tutorial || !this.coachLessons || this.match.lesson >= 3)) {
+      trackStep('tutorial_done', { once: true });
+    }
     if (res.coins) grantCoins(res.coins);
     // Выше строки монет за бой (она на -96), чтобы не наезжали
     const y = CFG.VIEW_H / 2 - 210;
@@ -184,12 +186,13 @@ export const Rewards = {
     this.gameOverUi?.push(t);
     // Уроки: добил раньше третьего — продолжить со следующего; третий (или
     // обучение одним боем, без тренера) — обучение пройдено
+    const moreLessons = this.coachLessons && (this.match.lesson ?? 1) < 3;
     if (won && this.match.tutorial) {
-      if (this.coachLessons && (this.match.lesson ?? 1) < 3) markLesson((this.match.lesson ?? 1) + 1);
+      if (moreLessons) markLesson((this.match.lesson ?? 1) + 1);
       else markTutorialDone();
     }
     // Обучение пройдено — подарок: коробка со скином, её ждут в меню
-    if (won && this.match.tutorial && claimTutorialBox()) {
+    if (won && this.match.tutorial && !moreLessons && claimTutorialBox()) {
       grantBoxes(1);
       // Между строкой про звёзды (y + 52) и монетами за бой (на -96) — не внахлёст
       const gift = this.rig.ui(this.add.text(CFG.VIEW_W / 2, y + 84, '🎁 Подарок за обучение: коробка со скином',

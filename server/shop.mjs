@@ -48,6 +48,7 @@ export const SKIN_RARITY = {
 const FRIEND_RARITIES = ['rare', 'epic', 'legendary'];
 /** Скины за главы «Подъёма»: не продаются, но их надевают — показывать другим. */
 export const CHAPTER_SKIN_IDS = ['frostdandy', 'hothead', 'rocketeer'];
+export const STORY_SKIN_IDS = ['foundry_furnace', 'foundry_bell', 'foundry_magnet', 'foundry_ice_crown', 'foundry_eclipse'];
 /** Скины только по промокоду (server/promo.mjs): не продаются, но их надевают — показывать другим. */
 export const PROMO_SKIN_NAMES = { penguin: 'Шкипер' };
 export const PROMO_SKIN_IDS = Object.keys(PROMO_SKIN_NAMES);
@@ -56,7 +57,7 @@ export const PROMO_SKIN_IDS = Object.keys(PROMO_SKIN_NAMES);
  * Скин для показа другим (топ, друзья, дуэли): только из известных, иначе
  * 'classic'. Надетый скин сервер берёт из копии прогресса, а её пишет клиент.
  */
-export const safeSkin = (id) => (SKIN_IDS.includes(id) || CHAPTER_SKIN_IDS.includes(id) || PROMO_SKIN_IDS.includes(id) ? id : 'classic');
+export const safeSkin = (id) => (SKIN_IDS.includes(id) || CHAPTER_SKIN_IDS.includes(id) || STORY_SKIN_IDS.includes(id) || PROMO_SKIN_IDS.includes(id) ? id : 'classic');
 
 export const SHOP = [
   { id: 'box1', title: 'Коробка со скином', stars: 25, boxes: 1 },

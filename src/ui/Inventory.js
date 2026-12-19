@@ -32,6 +32,8 @@
  *   оружие той команды, чей сейчас ход.
  */
 import { CFG, DEPTH } from '../config.js';
+import { rangeBalance } from '../core/rangeBalance.js';
+import { STANDARD_WEAPON_COUNT, WORKSHOP_WEAPON_COUNT } from '../core/loadout.js';
 import { WEAPONS, WEAPON_RARITY } from '../weapons/index.js';
 import { weaponIcon, fitScale } from '../core/assets.js';
 import { UI, font, ensureButton, ensureRoundButton } from './theme.js';
@@ -139,6 +141,8 @@ export class Inventory {
     const byName = new Map();
     const empty = [];
     WEAPONS.forEach((w, index) => {
+      if (index >= STANDARD_WEAPON_COUNT && this.scene.match?.mode !== 'range') return;
+      if (index >= WORKSHOP_WEAPON_COUNT && !rangeBalance(this.scene)) return;
       // Пустое — не в своей категории, а в общей строке «нет патронов» внизу
       if (!all && this._ammoOf(index) <= 0) { empty.push({ weapon: w, index }); return; }
       const cat = w.category;

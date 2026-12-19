@@ -78,9 +78,10 @@ export function openSkinBox() {
 
 /**
  * Купить скин за монеты.
- * @returns {'ok'|'poor'|'owned'}
+ * @returns {'ok'|'poor'|'owned'|'locked'}
  */
 export function buySkin(id) {
+  if (!BOX_SKINS.some((s) => s.id === id)) return 'locked';
   const st = load();
   if (st.owned.includes(id)) return 'owned';
   if (!payCoins(skinPrice(id))) return 'poor';
@@ -124,5 +125,13 @@ export function grantChapterSkins() {
   const st = load();
   const fresh = SKINS.filter((s) => s.chapter && !st.owned.includes(s.id) && chapterCleared(s.chapter, done)).map((s) => s.id);
   if (fresh.length) save(equip(fresh.reduce(addSkin, st), fresh[fresh.length - 1]));
+  return fresh;
+}
+
+/** Награды «Истории» из уже пройденных миссий. Текущий скин не меняется. */
+export function grantStorySkins(done) {
+  const st = load();
+  const fresh = SKINS.filter((s) => s.storyMission && done.has(s.storyMission) && !st.owned.includes(s.id)).map((s) => s.id);
+  if (fresh.length) save(fresh.reduce(addSkin, st));
   return fresh;
 }

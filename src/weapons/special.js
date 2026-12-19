@@ -1,3 +1,4 @@
+import { rangeBlast, rangeProjectile, rangeBalance } from '../core/rangeBalance.js';
 /**
  * Оружие со своей механикой подрыва или полёта:
  *
@@ -35,7 +36,7 @@ export class ClusterWeapon extends Weapon {
   }
 
   onDetonate(scene, projectile, x, y) {
-    scene.explode(x, y, this.explosion, projectile.owner);
+    scene.explode(x, y, rangeBlast(scene, this.explosion, this), projectile.owner);
     const out = [];
     const spread = Math.PI * 0.62;
     // Разброс бомблетов — из ГПСЧ хода (scene.turnRng), а не Math.random.
@@ -84,7 +85,7 @@ export class GasWeapon extends Weapon {
   }
 
   onDetonate(scene, projectile, x, y) {
-    scene.explode(x, y, this.explosion, projectile.owner);
+    scene.explode(x, y, rangeBlast(scene, this.explosion, this), projectile.owner);
     scene.addGas(x, y - 12, this.gas, projectile.owner);
     return null;
   }
@@ -104,7 +105,7 @@ export class HolyWeapon extends Weapon {
   }
 
   onDetonate(scene, projectile, x, y) {
-    scene.explode(x, y, this.explosion, projectile.owner);
+    scene.explode(x, y, rangeBlast(scene, this.explosion, this), projectile.owner);
     const team = projectile.owner?.team;
     if (team == null) return null;
     for (const w of scene.worms) {
@@ -166,9 +167,9 @@ export class FireWeapon extends Weapon {
   }
 
   onDetonate(scene, projectile, x, y) {
-    scene.explode(x, y, this.explosion, projectile.owner);
+    scene.explode(x, y, rangeBlast(scene, this.explosion, this), projectile.owner);
     if (y > CFG.WATER_Y) return null;
-    const f = this.flames;
+    const f = rangeBalance(scene) ? { ...this.flames, patches: 7, r: 17 } : this.flames;
     const half = (f.patches - 1) / 2;
     const t = scene.terrain;
     for (let i = 0; i < f.patches; i++) {
@@ -239,8 +240,8 @@ export class TwisterWeapon extends Weapon {
 export class BubbleWeapon extends Weapon {
   onDetonate(scene, projectile, x, y) {
     const w = projectile.hitWorm;
-    if (w && w.alive && !w.down) {
-      w.trapBubble(this.projectile.bubble, projectile.owner);
+    if (w?.alive && !w.down && typeof w.trapBubble === 'function') {
+      w.trapBubble(rangeProjectile(scene, this).bubble, projectile.owner);
       scene.tagHit?.(w, projectile.owner);
       return null;
     }

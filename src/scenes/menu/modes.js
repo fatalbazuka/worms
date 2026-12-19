@@ -74,7 +74,9 @@ export class ModesPart {
       ['daily', 'Башня дня', 'одна башня на всех', () => this.showDailyTower()],
       ['puzzles', 'Задачи дня', 'три позиции · один выстрел', () => this.showPuzzles()],
       ['challenges', 'Испытания', `★ ${stars} из ${CHALLENGES.length * 3}`, () => this.showChallenges()],
-      ['range', 'Полигон', 'всё оружие · мишени', () => this.start(rangeMatch())],
+      ['range', 'Полигон', 'всё оружие · 10 новинок · мишени', () => this.start(rangeMatch())],
+      ['balance', 'Ребаланс · башня', 'пробные параметры оружия · офлайн', () => this.start(rangeMatch({ balance: true, shape: 'tower' }))],
+      ['balance-islands', 'Ребаланс · островки', 'провалы, вода и укрытия · офлайн', () => this.start(rangeMatch({ balance: true }))],
       ['party', 'Вечеринка', '3–4 команды · один телефон', () => this.showParty()],
     ];
     // «Классика» и «Свои правила» убраны из списка: старые широкие карты
@@ -88,7 +90,7 @@ export class ModesPart {
       const x = cols === 1 ? cx : cx + ((i % 2) ? 1 : -1) * (w / 2 + 12);
       const y = y0 + Math.floor(i / cols) * step;
       const look = { story: ['red', this._storyEmblem()], tower: ['green', 'ui_ic_quick'], online: ['blue', 'ui_ic_duel'], ascent: ['wood', 'ui_ic_modes'],
-        daily: ['wood', 'ui_ic_tours'], puzzles: ['orange', 'ui_ic_tasks'], challenges: ['wood', 'ui_ic_tasks'], range: ['green', 'ui_ic_modes'], party: ['purple', 'ui_ic_friend'] }[key];
+        daily: ['wood', 'ui_ic_tours'], puzzles: ['orange', 'ui_ic_tasks'], challenges: ['wood', 'ui_ic_tasks'], range: ['green', 'ui_ic_modes'], balance: ['orange', 'ui_ic_modes'], 'balance-islands': ['orange', 'ui_ic_modes'], party: ['purple', 'ui_ic_friend'] }[key];
       this._button(key, x, y, title, hint, go,
         { w, h, titleSize: 30, hintSize: 26, variant: look[0], icon: look[1] });
     });
@@ -162,9 +164,9 @@ export class ModesPart {
       this.start(match);
     };
     // Выделен тот, с кого стоит начать: новичку — «Новичок», остальным — «Боец»
-    this._button('tower-fighter', cx, y0, 'Против бота: Боец', 'считает выстрел и пользуется тросом',
+    this._button('tower-fighter', cx, newbie ? y0 + step : y0, 'Против бота: Боец', 'считает выстрел и пользуется тросом',
       () => go('fighter'), newbie ? big : { ...big, variant: 'primary' });
-    this._button('tower-rookie', cx, y0 + step, 'Против бота: Новичок', newbie ? 'начни с него · стоит на месте, целится грубо' : 'стоит на месте, целится грубо',
+    this._button('tower-rookie', cx, newbie ? y0 : y0 + step, 'Против бота: Новичок', newbie ? 'начни с него · стоит на месте, целится грубо' : 'стоит на месте, целится грубо',
       () => go('rookie'), newbie ? { ...big, variant: 'primary' } : big);
     this._button('tower-sniper', cx, y0 + step * 2, 'Против бота: Снайпер', 'промахивается редко',
       () => go('sniper'), big);

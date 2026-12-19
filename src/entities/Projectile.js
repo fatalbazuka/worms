@@ -1,3 +1,5 @@
+import { rangeProjectile } from '../core/rangeBalance.js';
+import { localWeaponRules } from '../core/localWeaponRules.js';
 /**
  * Снаряд с самописной физикой: жизнь, кадр и порядок правил подшага.
  *
@@ -51,6 +53,7 @@ export class Projectile {
     this.scene = scene;
     this.terrain = scene.terrain;
     this.weapon = weapon;
+    this.flightCfg = rangeProjectile(scene, weapon);
     this.owner = owner;
 
     this.x = x; this.y = y;
@@ -103,7 +106,7 @@ export class Projectile {
    * авиаракеты, боец на отрезке, земля на отрезке, касание земли.
    */
   _substep(dt) {
-    const p = this.weapon.projectile;
+    const p = this.flightCfg ?? this.weapon.projectile;
 
     // Поле магнита стоит на месте и тянет (ProjectileMotion._fieldStep)
     if (p.field) { this._fieldStep(dt, p); return; }
@@ -173,7 +176,8 @@ export class Projectile {
     // точкой: на большой скорости подшаг длиннее бойца, и снаряд проходил
     // сквозь него насквозь. Крот на полной силе улетал за цель на треть
     // экрана и рвался там.
-    const wormHit = this._wormOnSegment(this.x, this.y, nx, ny);
+    const wormHit = this.weapon.id === 'dynamite' && localWeaponRules(this.scene)
+      ? null : this._wormOnSegment(this.x, this.y, nx, ny);
     if (wormHit) {
       // Истукан бойца не замечает: бьёт и падает дальше (_smash)
       if (p.smash > 0 && (this.smashed ?? 0) < p.smash) { this._smashAt(wormHit.x, wormHit.y, p, wormHit.w); return; }

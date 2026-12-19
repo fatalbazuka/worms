@@ -45,7 +45,6 @@ import { WEAPONS } from '../weapons/index.js';
 import { font, drawHintCard, UI } from './theme.js';
 import { haptic } from '../platform/telegram.js';
 import { solveShot, placeTarget } from './coachAim.js';
-import { markTipsSeen } from './Tips.js';
 import { markLesson, skipTutorial } from '../platform/onboard.js';
 import { tutorialMatch } from '../core/match.js';
 import { ARM_DIST } from '../entities/Projectile.js';
@@ -60,8 +59,8 @@ const LESSONS = {
     { id: 'jump', text: 'Теперь прыгни — кнопка справа' },
   ] },
   3: { title: 'Оружие', next: '', steps: [
-    { id: 'pick', text: 'Нажми на кружок оружия вверху — выбери любое другое' },
-    { id: 'finish', text: 'Мишень еле держится — попади в неё: тяни рычаг и отпусти!' },
+    { id: 'pick', text: 'Выбери гранату или дробовик в верхней полосе' },
+    { id: 'finish', text: 'Мишень с 25 здоровья. Потяни рычаг и отпусти, чтобы добить её.' },
   ] },
 };
 const LESSON_COUNT = 3;
@@ -127,8 +126,7 @@ export class Coach {
     // «Пропустить ›» — под панелью справа, всегда под рукой
     this.skip = fix(s.add.text(L.x + L.w - 4, y, 'Пропустить ›', font(L.title + 1, 800, '#ffffff'))
       .setOrigin(1, 0).setStroke('#10131a', 5).setAlpha(0.9).setPadding(14, 10, 4, 12), DEPTH.HUD + 7);
-    this.skip.setInteractive({ useHandCursor: true });
-    this.skip.on('pointerup', () => { skipTutorial(); this.destroy(); s.toMenu(); });
+    s._tapButton(this.skip, () => { skipTutorial(); this.destroy(); s.toMenu(); });
     this.skipRect = { x: 0, y: 0, w: 0, h: 0 };
     hud.uiRects.push(this.skipRect);
     this._show();
@@ -252,9 +250,6 @@ export class Coach {
       this.targetPlaced = true;
       const foe = s.worms.find((f) => f.alive && f.team !== w.team);
       placeTarget(s, w, foe, WEAPONS.find((x) => x.id === 'bazooka'));
-      // Урок оружия кончается первым же попаданием: мишень почти добита заранее.
-      // Требовать полного добивания незнакомым оружием — три-четыре хода впустую
-      if (this.lesson === 3 && foe && foe.health > 25) foe.damage(foe.health - 25);
     }
     // Стик нужен с ходьбы (и на «Добей» — отойти, если подошёл вплотную),
     // прыжок — со своего шага
@@ -402,8 +397,6 @@ export class Coach {
   _lessonDone() {
     const s = this.scene;
     markLesson(this.lesson + 1);
-    // Ходьба показана — подсказка о ней в бою не нужна
-    if (this.lesson === 2) markTipsSeen(['tac_move']);
     this.arrow.clear();
     this.flagGfx.clear();
     for (const o of [this.panel, this.titleText, this.bodyText, this.skip]) o?.setVisible(false);
@@ -434,8 +427,7 @@ export class Coach {
     g.fillStyle(0x3fa45b, 1).fillRoundedRect(cx - bw / 2, by - bh / 2, bw, bh, 18);
     fix(s.add.text(cx, by, 'Дальше ▶', font(40, 800, '#ffffff')).setOrigin(0.5).setStroke('#14421f', 6), D + 2);
     const zone = fix(s.add.zone(cx, by, bw, bh + 12), D + 3);
-    zone.setInteractive({ useHandCursor: true });
-    zone.on('pointerup', () => { haptic('tap'); s._startNext(tutorialMatch(this.lesson + 1)); });
+    s._tapButton(zone, () => { haptic('tap'); s._startNext(tutorialMatch(this.lesson + 1)); });
     this.card = { zone, x: cx, y: by };
     s.fx?.sound('pickup');
   }

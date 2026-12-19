@@ -1,3 +1,4 @@
+import { rangeBlast, rangeBalance } from '../core/rangeBalance.js';
 /**
  * Оружие COMPAT 8 — своя механика у каждого (описания — defs/compat8.js):
  *
@@ -97,11 +98,11 @@ export class IceWeapon extends Weapon {
   }
 
   onDetonate(scene, projectile, x, y) {
-    scene.explode(x, y, this.explosion, projectile.owner);
+    scene.explode(x, y, rangeBlast(scene, this.explosion, this), projectile.owner);
     if (y > CFG.WATER_Y) return null;
     for (const w of scene.worms) {
       if (!live(w) || w.y >= CFG.DROWN_Y) continue;
-      if (Math.hypot(w.x - x, w.centerY - y) > this.freeze) continue;
+      if (Math.hypot(w.x - x, w.centerY - y) > (rangeBalance(scene) ? 52 : this.freeze)) continue;
       w.iced = true;
       scene.fx?.flare(w.x, w.centerY, 'ice', 1);
     }
@@ -146,7 +147,7 @@ export class VampireWeapon extends Weapon {
     const owner = projectile.owner;
     const foes = scene.worms.filter((w) => live(w) && owner && w.team !== owner.team);
     const before = foes.map((w) => w.health);
-    scene.explode(x, y, this.explosion, owner);
+    scene.explode(x, y, rangeBlast(scene, this.explosion, this), owner);
     const lost = foes.reduce((a, w, i) => a + Math.max(0, before[i] - (w.alive ? w.health : 0)), 0);
     const gain = Math.round(lost * this.drain);
     if (gain > 0 && live(owner)) {
@@ -179,14 +180,15 @@ export class VoodooWeapon extends InstantWeapon {
     scene.drawBeam(x, y, h.x, h.y, this.color, 520);
     const w = h.worm;
     if (!live(w) || !live(owner)) { scene.fx.dust(h.x, h.y, 4); scene.fx.sound('thunk'); return []; }
-    const sum = owner.health + w.health;
+    const targetBefore = w.health;
+    const sum = owner.health + targetBefore;
     const mine = Math.ceil(sum / 2), theirs = sum - mine;
     VoodooWeapon.setHealth(scene, owner, mine);
     VoodooWeapon.setHealth(scene, w, theirs);
     scene.tagHit?.(w, owner);
     scene.fx.flare(owner.x, owner.centerY, 'voodoo', 1);
     scene.fx.flare(w.x, w.centerY, 'voodoo', 1);
-    if (scene._turnShot && w.team !== owner.team && theirs < sum - theirs) scene._turnShot.hits++;
+    if (scene._turnShot && w.team !== owner.team && w.health < targetBefore) scene._turnShot.hits++;
     return [];
   }
 
@@ -292,7 +294,13 @@ export class SnowballWeapon extends Weapon {
   }
 
   onDetonate(scene, projectile, x, y) {
-    scene.explode(x, y, this.blastAt(projectile.age), projectile.owner);
+    const blast = this.blastAt(projectile.age);
+    if (rangeBalance(scene)) {
+      const k = this.growth(projectile.age);
+      blast.damage += Math.round(k * 6);
+      blast.damageRadius += Math.round(k * 8);
+    }
+    scene.explode(x, y, blast, projectile.owner);
     // Только вид: снег разлетается, чем больше ком — тем шире
     scene.fx?.flare?.(Math.round(x), Math.round(y), 'snow', this.growth(projectile.age));
     return null;

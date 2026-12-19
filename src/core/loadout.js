@@ -42,6 +42,9 @@ export const PVP_LOADOUT_SIZE = 12;
 export const ARSENAL_V = 3;
 /** Сколько стволов было в реестре до COMPAT 5: пул арсенала и ящиков правил 1. */
 export const LEGACY_WEAPON_COUNT = 25;
+/** Не расширять исторические правила 2/3 и их сетевые ящики. */
+export const STANDARD_WEAPON_COUNT = 41;
+export const WORKSHOP_WEAPON_COUNT = 51;
 
 /**
  * Шансы редкостей в ящике с правил арсенала 2, %: обычное и так есть на
@@ -63,8 +66,8 @@ export function arsenalOf(rules) {
   }
   const v = rules?.arsenal ?? ARSENAL_V;
   // Ящики у правил 2 и 3 одни; разница — только число гостей на старте
-  if (v < 3) return { v: 2, size: 5, pvp: 8, count: Infinity, double: 0.25, odds: CRATE_ODDS };
-  return { v: 3, size: LOADOUT_SIZE, pvp: PVP_LOADOUT_SIZE, count: Infinity, double: 0.25, odds: CRATE_ODDS };
+  if (v < 3) return { v: 2, size: 5, pvp: 8, count: STANDARD_WEAPON_COUNT, double: 0.25, odds: CRATE_ODDS };
+  return { v: 3, size: LOADOUT_SIZE, pvp: PVP_LOADOUT_SIZE, count: STANDARD_WEAPON_COUNT, double: 0.25, odds: CRATE_ODDS };
 }
 
 /** Соль генератора: арсенал не должен зависеть от того, сколько случайностей взяла карта. */
