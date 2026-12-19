@@ -3,6 +3,7 @@ import { has } from '../core/assets.js';
 import { Projectile } from './Projectile.js';
 import { Weapon } from '../weapons/Weapon.js';
 import { BRAINS } from './storyBosses.js';
+import { createFoundryView, foundryDown } from './foundryBossView.js';
 
 /**
  * Монстры кампании «Подъём»: слизень, кактус-мина и босс-великан.
@@ -176,6 +177,7 @@ export class Monster {
     this.baseImage = this.imageKey;
     this.brain = k.brain ? BRAINS[k.brain] : null;
     this.brain?.init?.(this);
+    this.foundryView = k.brain?.startsWith('foundry_') ? createFoundryView(this) : null;
   }
 
   get top() { return this.y - this.def.h; }
@@ -281,6 +283,7 @@ export class Monster {
   _applyTint(tint = this.brain?.tint?.(this) ?? null) {
     if (!this.view?.setTint) return;
     this.view.clearTint?.();
+    if (this.foundryView && !this.scene.fastForward && this.view.texture?.key !== this.baseImage) return;
     // Поза своей картинкой — без краски; запасная — цвет босса или состояния
     if (tint != null && (this.imageKey !== this.def.image || this.brain)) this.view.setTint(tint);
     else if (this.imageKey !== this.def.image && this.def.tint) this.view.setTint(this.def.tint);
@@ -301,6 +304,7 @@ export class Monster {
     }
     this.hp = Math.max(0, this.hp - amount);
     this.scene.fx.damageNumber(this.x, this.centerY - 10, amount);
+    this.foundryView?.play('hurt', 210);
     this.view.setTintFill?.(0xffffff);
     this.scene.time.delayedCall(90, () => {
       if (!this.alive) return;
@@ -326,13 +330,19 @@ export class Monster {
     else if (this.def.boss) {
       this.scene.fx.banner(`${this.def.name} повержен!`, '#ffe27a', 2000);
       // Сидит, оглушённый, со звёздочками — и тает
-      const k = this.def.down && (has(this.scene, this.def.down) ? this.def.down
+      const ownDown = this.foundryView ? foundryDown(this.def.image) : this.def.down;
+      const k = ownDown && (has(this.scene, ownDown) ? ownDown
         : this.imageKey === 'mon_boss' ? 'mon_boss_down' : null);
       if (k && has(this.scene, k)) {
         const down = this.scene.rig.world(this.scene.add.image(x, this.y, k).setOrigin(0.5, 1)
-          .setScale((this.def.size * 0.82) / (this.scene.textures.get(k).getSourceImage().height || 1))
+          .setScale((this.def.size * (this.foundryView ? 1 : 0.82)) / (this.scene.textures.get(k).getSourceImage().height || 1))
           .setDepth(DEPTH.WORM).setFlipX(this.facing > 0));
-        if (k !== this.def.down && this.def.tint) down.setTint(this.def.tint);
+        if (k !== ownDown && this.def.tint) down.setTint(this.def.tint);
+        if (this.foundryView) {
+          const scale = down.scaleY;
+          this.scene.tweens.add({ targets: down, scaleY: { from: scale * 1.14, to: scale },
+            duration: 290, ease: 'Back.easeOut' });
+        }
         this.scene.tweens.add({ targets: down, alpha: 0, delay: 2600, duration: 900, onComplete: () => down.destroy() });
       }
       this.scene.explode(x, y, { radius: 50, damageRadius: 0, damage: 0, knockback: 0, shake: 0.014 }, null);
@@ -417,6 +427,7 @@ export class Monster {
 
   _sync() {
     if (!this.view?.active) return;
+    this.foundryView?.update();
     this.view.setPosition(Math.round(this.x), Math.round(this.y));
     if (this.view.setFlipX) this.view.setFlipX(this.facing > 0);
     if (this.bar) {

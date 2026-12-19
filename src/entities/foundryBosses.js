@@ -70,6 +70,7 @@ export function makeFoundryBrains({ nearest, lob, label, roundEnds, cannon, rock
         m.foundryRound += 1;
         if (m.foundryMarks.length) {
           strike(m, spec);
+          m.foundryView?.play('strike');
           if (type === 'eclipse' && m.hp * 2 <= m.maxHp && m.foundryRound % 4 === 0
             && s.monsters.filter((n) => n.alive && n.kind === 'foundry_bug').length < 2) {
             const x = Math.round(m.x + (m.facing > 0 ? 68 : -68));
@@ -89,9 +90,11 @@ export function makeFoundryBrains({ nearest, lob, label, roundEnds, cannon, rock
           }
           label(m, spec.tell, '#' + shades[type].toString(16).padStart(6, '0'));
           // Только поздние боссы требуют следить и за меткой, и за полётом.
-          if (type === 'frost') lob(m, target, cannon);
-          else if (type === 'eclipse') lob(m, target, rocket);
-          else m._squish();
+          if (type === 'frost') lob(m, target, cannon, `${m.def.image}_strike`, Boolean(m.foundryView));
+          else if (type === 'eclipse') lob(m, target, rocket, `${m.def.image}_strike`, Boolean(m.foundryView));
+          else if (!m.foundryView) m._squish();
+          if (type === 'frost' || type === 'eclipse') m.foundryView?.play('strike', 290);
+          else m.foundryView?.update();
         }
         return true;
       },

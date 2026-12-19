@@ -88,7 +88,7 @@ function nearest(m, skip = null) {
  * Навесной выстрел в цель (та же баллистика, что у камня Великана:
  * 55°, скорость — долететь без учёта земли и ветра).
  */
-function lob(m, t, weapon, pose) {
+function lob(m, t, weapon, pose, skipPose = false) {
   const dx = t.x - m.x - Math.sign(t.x - m.x) * (m.def.w / 2 + 14);
   const dy = t.centerY - (m.top - 14);
   const ang = (55 * Math.PI) / 180;
@@ -101,7 +101,9 @@ function lob(m, t, weapon, pose) {
   const p = new Projectile(m.scene, m.x + dir * (m.def.w / 2 + 14), m.top - 14,
     dir * v * cos, -v * Math.sin(ang), weapon, null);
   m.scene.projectiles.push(p);
-  if (pose && has(m.scene, pose)) m._pose(pose, 650); else m._squish();
+  if (!skipPose) {
+    if (pose && has(m.scene, pose)) m._pose(pose, 650); else m._squish();
+  }
   m.scene.fx.sound('shot');
 }
 
