@@ -36,7 +36,7 @@ export const WORKSHOP = [
     category: 'стрелковое', range: 520, color: 0xb886f1, sound: 'thunk',
   }),
   item(Popcorn, 'work_popcorn', 'Попкорн', 'при ударе рассыпается на три подпрыгивающих зёрнышка с коротким фитилём', {
-    category: 'взрывное', color: 0xf78268,
+    category: 'взрывное', rarity: 'epic', color: 0xf78268,
   }),
   item(FirstAid, 'work_firstaid', 'Грелка', 'лечит и размораживает союзников рядом с точкой падения', {
     color: 0xff90af,

@@ -32,6 +32,7 @@
 import { CFG, TEAM_COLORS, TEAM_NAMES } from '../config.js';
 import { WEAPONS } from '../weapons/index.js';
 import { STANDARD_WEAPON_COUNT } from './loadout.js';
+import { localWeaponRules } from './localWeaponRules.js';
 
 /** Тактика: секунд на отход после выстрела. */
 export const RETREAT_AFTER_SHOT = 3;
@@ -368,7 +369,8 @@ export class TurnManager {
           // под ответным огнём дольше хода, а людям ждать его незачем
           // (down — стрелок выбыл в показе чужого хода: у ходившего отхода нет)
           if (scene.tactics && !this.retreated && !this.weapon.noRetreat && this.activeWorm?.alive && !this.activeWorm.down
-            && !scene.isBotTurn?.() && !scene.fastForward) {
+            && !scene.isBotTurn?.() && !scene.fastForward
+            && !(localWeaponRules(scene) && scene.botFor?.(this.currentTeam))) {
             this.retreated = true;
             this.state = STATE.AIM;
             this.retreating = true;

@@ -1,3 +1,4 @@
+import { STORY_BY_ID } from '../../campaign/story.js';
 /**
  * Всё, на что тратятся монеты: магазин (вкладка «Скины»), скины поштучно,
  * украшения и заморозка серии, промокод, покупка и открытие коробки.
@@ -310,10 +311,11 @@ export class ShopPart {
       const rar = RARITY[skin.rarity] ?? RARITY.common;
       // Закрытый: цена в монетах цветом редкости; тап — окно покупки
       const chapter = skin.chapter && CHAPTERS.find((c) => c.id === skin.chapter);
+      const mission = skin.storyMission && STORY_BY_ID[skin.storyMission];
       // Подпись ячейки — коротко: «за главу …» целиком в узкую ячейку не
       // влезала крупным кеглем; что за глава — скажет тап
       this.items.push(this._fit(this.add.text(x, y + ch / 2 - 18,
-        owned ? (on ? 'надет' : skin.name) : chapter ? `🏔 ${chapter.title}` : skin.promo ? '🎟 код' : `${skinPrice(skin.id)} 🪙`,
+        owned ? (on ? 'надет' : skin.name) : chapter ? `🏔 ${chapter.title}` : mission ? 'За босса' : skin.promo ? '🎟 код' : `${skinPrice(skin.id)} 🪙`,
         font(this.fz(17), 800, on ? '#2a1c06' : rar.color)).setOrigin(0.5), cw - 20));
       plate.setInteractive({ useHandCursor: true });
       if (owned) plate.on('pointerup', () => { if (this._dragging) return; haptic('select'); equipSkin(skin.id); this.showSkins(); });
@@ -322,6 +324,11 @@ export class ShopPart {
           if (this._dragging) return;
           haptic('select');
           this._toast(`Пройди главу «${chapter.title}» в «Подъёме» — скин твой`, { color: '#ffd166', hold: 2200 });
+        });
+      } else if (mission) {
+        plate.on('pointerup', () => {
+          if (this._dragging) return;
+          this._toast(`Победи босса в бою «${mission.title}» кампании`, { color: '#ffd166', hold: 2500 });
         });
       } else if (skin.promo) {
         // Только по промокоду — тап открывает ввод кода

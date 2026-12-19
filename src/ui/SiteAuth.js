@@ -104,16 +104,16 @@ export function mountSiteAuth(root, { guest = null, done = () => location.reload
     } catch (ex) { fail(ex); busy(reg, false); }
   });
 
-  root.append(
-    tg,
-    el('div', { class: 'sa-or' }, 'или по почте'),
-    el('div', { class: 'sa-tabs' }, tabLogin, tabReg),
-    login, reg, err,
-  );
   if (guest) {
     root.append(el('button', { type: 'button', class: 'sa-guest', onclick: guest }, 'Играть без входа'),
       el('div', { class: 'sa-note' }, 'Без входа — бои с ботом и кампания. Дуэли, рейтинг и покупки — после входа; сыгранное перенесётся.'));
   }
+  root.append(
+    tg,
+    el('div', { class: 'sa-or' }, guest ? 'Войти, чтобы играть по сети' : 'или по почте'),
+    el('div', { class: 'sa-tabs' }, tabLogin, tabReg),
+    login, reg, err,
+  );
   return root;
 }
 

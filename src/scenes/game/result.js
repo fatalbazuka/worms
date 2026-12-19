@@ -26,14 +26,14 @@ import { turnTimeLabel } from '../../net/duelTime.js';
 import { isCasualRoom, isTournamentRoom } from '../../net/rooms.js';
 import { createDuel, loggedIn, track, trackStep } from '../../net/server.js';
 import { claimChapterBoxes, markAscentDone } from '../../platform/ascent.js';
-import { claimStoryChapterBoxes, markStory } from '../../platform/storyProgress.js';
+import { claimStoryChapterBoxes, markStory, storyDone } from '../../platform/storyProgress.js';
 import { grantCoins } from '../../platform/daily.js';
 import { isDesktop } from '../../platform/device.js';
 import { leagueOf, nextLeague, toNextLeague } from '../../platform/league.js';
 import { gainXp } from '../../platform/levels.js';
 import { markWon, onboardStage } from '../../platform/onboard.js';
 import { eloDelta, player, recordResult, START_RATING } from '../../platform/player.js';
-import { grantBoxes, syncCampaignBoxes, grantChapterSkins } from '../../platform/skins.js';
+import { grantBoxes, syncCampaignBoxes, grantChapterSkins, grantStorySkins } from '../../platform/skins.js';
 import { SKIN_BY_ID } from '../../core/skins.js';
 import { canStory } from '../../platform/story.js';
 import { backToChat, forgetStartRoom, haptic, inTelegram, openedFromGroup, refLink, shareLink } from '../../platform/telegram.js';
@@ -87,6 +87,7 @@ export const Result = {
 
     let box = 0;
     let chapterSkin = '';
+    let storySkin = '';
     // Первое прохождение — монеты сверх обычных за бой (и опыт: 1 — бой, 2 — босс)
     let firstCoins = 0;
     let firstClear = 0;
@@ -114,6 +115,10 @@ export const Result = {
     if (this.match.mode === 'story') {
       story = this._storyScore(winner >= 0 && winner === mine);
       const res = markStory(this.match.storyId, story.stars);
+      if (story.stars > 0) {
+        const fresh = grantStorySkins(storyDone());
+        storySkin = fresh.map((id) => SKIN_BY_ID[id]).find((s) => s?.storyMission === this.match.storyId)?.name ?? '';
+      }
       story.coins = res.coins;
       story.gained = res.gained;
       if (res.first) {
@@ -342,13 +347,13 @@ export const Result = {
     title.setScale(0.3);
     this.tweens.add({ targets: title, scale: 1, duration: 420, ease: 'Back.easeOut' });
     const lostToBot = winner >= 0 && winner !== mine && Boolean(this._botLadder());
-    sub.setText(chapterSkin
+    sub.setText(storySkin ? (box ? `Получены скин «${storySkin}» и коробка!` : `Получен скин «${storySkin}»!`) : chapterSkin
       ? `Глава пройдена — скин «${chapterSkin}» твой и уже надет!`
       : box
         ? 'Получена коробка со скином! Открой её в меню'
         // Проиграл боту — вместо числа ходов одна строка совета
         : lostToBot ? BOT_TIPS[this.turn.turnNumber % BOT_TIPS.length] : `бой занял ходов: ${this.turn.turnNumber}`);
-    if (box || chapterSkin) sub.setColor(UI.accent);
+    if (box || chapterSkin || storySkin) sub.setColor(UI.accent);
     this.time.delayedCall(500, () => {
       if (!this.gameOverUi) return;
       const next = this._nextAction(winner >= 0 && winner === mine);
@@ -466,7 +471,7 @@ export const Result = {
     if (alive) this.fx.confetti();
     this.time.delayedCall(350, () => {
       if (!this.gameOverUi) return;
-      this._overButton(-140, 'Ещё раз', () => this._startNext(rangeMatch()), 'again');
+      this._overButton(-140, 'Ещё раз', () => this._startNext(rangeMatch({ balance: this.match.rangeBalance, shape: this.match.shape })), 'again');
       this._overButton(140, 'В меню', () => this.toMenu(), 'menu');
     });
   },
