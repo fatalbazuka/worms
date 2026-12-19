@@ -74,7 +74,7 @@ export class ModesPart {
       ['daily', 'Башня дня', 'одна башня на всех', () => this.showDailyTower()],
       ['puzzles', 'Задачи дня', 'три позиции · один выстрел', () => this.showPuzzles()],
       ['challenges', 'Испытания', `★ ${stars} из ${CHALLENGES.length * 3}`, () => this.showChallenges()],
-      ['range', 'Полигон', 'всё оружие · мишени', () => this.start(rangeMatch())],
+      ['range', 'Полигон', 'всё оружие · 10 новинок · мишени', () => this.start(rangeMatch())],
       ['party', 'Вечеринка', '3–4 команды · один телефон', () => this.showParty()],
     ];
     // «Классика» и «Свои правила» убраны из списка: старые широкие карты

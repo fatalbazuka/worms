@@ -134,6 +134,12 @@ for (const id of ['fx_iceblock', 'fx_bubble', 'fx_arrow_r', 'fx_arrow_l', 'fx_bo
   IMAGES[id] = `assets/items/${id}.png`;
 }
 
+// Мастерская: один лёгкий силуэт для руки, инвентаря и снаряда.
+for (const id of ['seedpod', 'stamp', 'airbell', 'bounceseed', 'coldfoam', 'fizzlift',
+  'tuningfork', 'popcorn', 'firstaid', 'prism']) {
+  IMAGES[`shot_work_${id}`] = IMAGES[`hand_work_${id}`] = `assets/items/work_${id}.webp`;
+}
+
 /**
  * Рисованный интерфейс (docs/ui-art-prompts.md): дощечки-кнопки, панели,
  * значки вкладок и разделов, щиты лиг. Лист нарезан по зелёному фону.

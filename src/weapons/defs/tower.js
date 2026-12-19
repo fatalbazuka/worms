@@ -43,7 +43,7 @@ export const TOWER = [
     projectile: { radius: 6, windScale: 0.5, sticky: true, stickFuse: 3, trailStyle: 'goo' },
     // Урон 46 → 50 по замеру баланса: фитиль даёт цели время, взрыв должен быть весомее базуки
     explosion: { radius: 42, damageRadius: 76, damage: 50, knockback: 320, shake: 0.007, fx: 'goo' },
-    hint: 'липнет к стене или потолку, взрыв через 3 с',
+    hint: 'липнет к стене или потолку на 3 с; попадание в бойца взрывает сразу',
   }),
 
   // 15. Батут: пружина на полу. Свой — лифт на этаж выше, чужой — ловушка.

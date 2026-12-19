@@ -54,7 +54,7 @@ export const CLASSIC = [
       radius: 5, windScale: 0.35, bounciness: 0.45, friction: 0.72, fuse: 3, tapBoom: true, trailStyle: 'dots',
     },
     explosion: { radius: 46, damageRadius: 80, damage: 50, knockback: 340, shake: 0.007 },
-    hint: 'отскакивает, взрыв через 3 с — или тапни, и рванёт сразу',
+    hint: 'отскакивает; взрыв через 3 с, при попадании в бойца или по тапу',
     tapHint: 'тапни по экрану — граната взорвётся',
   }),
 
@@ -118,7 +118,7 @@ export const CLASSIC = [
     },
     sound: 'boing',
     explosion: { radius: 46, damageRadius: 84, damage: 55, knockback: 420, shake: 0.009 },
-    hint: 'скачет от стен, рвётся о бойца или на пятом отскоке',
+    hint: 'скачет от стен, рвётся о бойца или после серии отскоков',
   }),
 
   // 5. Святая граната: три секунды ожидания и очень большая воронка.
@@ -141,7 +141,7 @@ export const CLASSIC = [
     sound: 'choir',
     explosion: { radius: 88, damageRadius: 150, damage: 95, knockback: 620, shake: 0.02, spareOwn: true, fx: 'holy' },
     heal: 20,
-    hint: 'огромный взрыв; своих не ранит, а лечит на 20',
+    hint: 'взрыв по фитилю или при попадании в бойца; своих лечит на 20',
   }),
 
   // 6. Динамит кладётся под ноги: сила заряда не важна, важно успеть отойти.
@@ -221,7 +221,7 @@ export const CLASSIC = [
     sound: 'toss',
     projectile: { radius: 6, windScale: 0.4, deploy: 'mine' },
     explosion: { radius: 46, damageRadius: 84, damage: 50, knockback: 380, shake: 0.008 },
-    hint: 'ложится миной и ползёт к врагу рядом',
+    hint: 'на земле становится миной и ползёт к врагу; прямое попадание взрывает её',
   }),
 
   // 10. Бита: земля цела, зато сосед летит. Дешёвый способ утопить.

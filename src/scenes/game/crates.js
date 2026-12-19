@@ -14,6 +14,7 @@
 import { CFG } from '../../config.js';
 import { Crate } from '../../entities/Crate.js';
 import { WEAPONS, WEAPON_RARITY } from '../../weapons/index.js';
+import { localWeaponRules } from '../../core/localWeaponRules.js';
 import { arsenalOf } from '../../core/loadout.js';
 
 export const Crates = {
@@ -35,6 +36,9 @@ export const Crates = {
     }
     if (!spots.length) return;
     const drop = (kind) => {
+      if (kind === 'weapon' && localWeaponRules(this) && Array.isArray(this.rules.only)
+        && !WEAPONS.some((w, i) => i < arsenalOf(this.rules).count && w.startAmmo !== null
+          && this.rules.only.includes(w.id) && (this.tactics || w.id !== 'guard'))) kind = 'health';
       const pick = kind === 'weapon' ? this._crateWeapon() : null;
       const crate = new Crate(this, this.turnRng.pick(spots), kind, pick?.index ?? null, pick?.rarity ?? null, pick?.extra ?? null);
       this.crates.push(crate);
@@ -65,7 +69,8 @@ export const Crates = {
     const rng = this.turnRng;
     const ars = arsenalOf(this.rules);
     const allowed = (w, i) => i < ars.count && w.startAmmo !== null
-      && (!this.rules.only || this.rules.only.includes(w.id));
+      && (!this.rules.only || this.rules.only.includes(w.id))
+      && (!localWeaponRules(this) || this.tactics || w.id !== 'guard');
     const pool = (rar) => WEAPONS.map((w, i) => ({ w, i }))
       .filter(({ w, i }) => allowed(w, i) && w.rarity === rar);
     // Шансы редкостей: свои у правил арсенала 2 (обычное и так есть на
@@ -79,6 +84,13 @@ export const Crates = {
     }
     let list = pool(rarity);
     if (!list.length) { list = pool('common'); rarity = 'common'; }
+    if (!list.length && localWeaponRules(this)) {
+      list = WEAPONS.map((w, i) => ({ w, i })).filter(({ w, i }) => allowed(w, i));
+      if (list.length) {
+        const item = list[rng.int(0, list.length - 1)];
+        return { index: item.i, rarity: item.w.rarity };
+      }
+    }
     if (!list.length) return { index: this.turn.randomCrateWeapon(rng), rarity: 'common' };
     const pick = { index: list[rng.int(0, list.length - 1)].i, rarity };
     if (ars.double > 0 && rng() < ars.double) {

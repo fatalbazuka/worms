@@ -1,3 +1,4 @@
+import { localWeaponRules } from '../core/localWeaponRules.js';
 import { CFG } from '../config.js';
 
 /**
@@ -281,7 +282,9 @@ export function simulateFlight(scene, x0, y0, vx, vy, weapon, owner = null, opts
         const v = bounceOff(vx, vy, n.nX, n.nY, bounce, friction);
         vx = v.vx; vy = v.vy;
         touched = true;
-        if (p.maxBounces > 0 && ++bounces >= p.maxBounces) return { kind: 'terrain', x: fx, y: fy, worm: null, time: age };
+        if (p.maxBounces > 0 && (++bounces >= p.maxBounces || (localWeaponRules(scene) && Math.hypot(vx, vy) < 42))) {
+          return { kind: 'terrain', x: fx, y: fy, worm: null, time: age };
+        }
         x = fx + n.nX * 1.5;
         y = fy + n.nY * 1.5;
         const rest = restAfterBounce(boxes, x, y, Math.hypot(vx, vy), fuse, age);

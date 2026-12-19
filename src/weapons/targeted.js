@@ -10,6 +10,7 @@
  * и бот (ai/Bot.js), и тесты (tests/match.mjs — с поддельной землёй), так
  * что от земли им можно брать только width/height/solidAt/surfaceYAt.
  */
+import { localWeaponRules } from '../core/localWeaponRules.js';
 import { Projectile } from '../entities/Projectile.js';
 import { CFG } from '../config.js';
 import { Weapon } from './base.js';
@@ -111,6 +112,14 @@ export class AirstrikeWeapon extends TargetedWeapon {
     const missiles = [];
     for (let i = 0; i < this.missiles; i++) {
       const landX = t.x + (i - half) * this.spacing;
+      if (!t.tall && localWeaponRules(scene)) {
+        const y = -40 - i * 26;
+        const time = (-420 + Math.sqrt(420 * 420 + 2 * g * Math.max(0, t.y - y))) / g;
+        const wind = (Number(scene.wind) || 0) * (this.missileWeapon.projectile.windScale ?? 1);
+        const lead = side * 60 * time + 0.5 * wind * time * time;
+        missiles.push({ x: landX - lead, y, vx: side * 60, vy: 420, armY: null, landX });
+        continue;
+      }
       if (!t.tall) {
         // Ракеты идут лесенкой по высоте: падают не залпом, а одна за другой
         missiles.push({ x: landX - side * 40, y: -40 - i * 26, vx: side * 60, vy: 420, armY: null, landX });
