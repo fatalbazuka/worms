@@ -1,16 +1,16 @@
 {
- "at": "2026-12-19T07:15:02.291Z",
- "runs": 2,
+ "at": "2026-12-19T07:31:33.701Z",
+ "runs": 6,
  "missions": {
   "cm-12": {
-   "runs": 2,
-   "played": 2,
-   "wins": 0,
-   "rate": 0,
-   "medianTurns": null,
+   "runs": 6,
+   "played": 6,
+   "wins": 5,
+   "rate": 0.8333333333333334,
+   "medianTurns": 15,
    "stars": [
-    0,
-    0,
+    4,
+    1,
     0
    ],
    "bad": []

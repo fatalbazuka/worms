@@ -194,13 +194,11 @@ export const STORY = [
     id: 'cm-12', chapter: 'fort', title: 'Железный Смайл', boss: 'robot',
     twist: 'У Смайла три фазы: ракеты, потом удары по меткам ⚠️, потом дроны. Острова плывут.',
     brief: 'Финал. Железный Смайл злеет с каждой третью здоровья: уходи с меток, сбивай дронов, догоняй его по островам.',
-    // Самонаводки тут нет: она ищет цель только среди бойцов, а врагов-бойцов
-    // в этой миссии нет — на Смайла и дронов она не наводится
-    foes: 'Железный Смайл и его дроны', weapons: ['shotgun', 'weight'], stars: { turns: 14 },
+    foes: 'Железный Смайл и его дроны', weapons: ['homing', 'weight'], stars: { turns: 14 },
     seed: 1212, shape: 'islands', layout: 'small', variant: 'classic',
     teams: [human(3)],
     monsters: {}, bossHp: 300, affixes: [],
-    rules: { ...isles, affix: 'isles', ammo: { shotgun: 3, weight: 2, sticky: 2 } },
+    rules: { ...isles, affix: 'isles', ammo: { homing: 2, weight: 2, sticky: 2 } },
   },
   // --- Ржавый цех: у каждого босса один новый тактический паттерн ---
   {
