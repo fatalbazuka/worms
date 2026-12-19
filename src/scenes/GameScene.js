@@ -213,6 +213,24 @@ export default class GameScene extends Phaser.Scene {
 
   /** Кадр боя. Порядок шагов — как есть: от него зависит, что видят оба игрока в сети. */
   update(time, delta) {
+    // Перемотка хода, который считается вживую (ход соперника в дуэли,
+    // net/duel.js skipShow): тот же ход, только шагов за кадр больше
+    const n = this._turbo || 1;
+    for (let i = 0; i < n; i++) {
+      this._frameStep(delta, n > 1);
+      if (!this._turbo) break;
+    }
+  }
+
+  /** Перемотка: во сколько раз быстрее идёт всё, включая таймеры и твины сцены. */
+  setTurbo(n) {
+    this._turbo = n > 1 ? n : 0;
+    this.time.timeScale = n > 1 ? n : 1;
+    this.tweens.timeScale = n > 1 ? n : 1;
+  }
+
+  /** Один шаг кадра. turbo — системные часы заменены шагом физики. */
+  _frameStep(delta, turbo) {
     // Физика идёт по dt самого Phaser, зажатому сверху: редкий тяжёлый кадр
     // не должен телепортировать тела сквозь землю, а замедление под нагрузкой
     // для физики безопаснее пропущенных столкновений.
@@ -221,7 +239,8 @@ export default class GameScene extends Phaser.Scene {
     // Замедление на добивании: мир на полсекунды вязнет, интерфейс и часы
     // хода идут как шли
     // Стоп-кадр попадания — короче и сильнее замедления
-    if (this._stop && performance.now() < this._stop) dt *= 0.04;
+    if (turbo) { /* перемотка — без стоп-кадров и замедлений */ }
+    else if (this._stop && performance.now() < this._stop) dt *= 0.04;
     else if (this._slow && performance.now() < this._slow.until) dt *= this._slow.k;
 
     // Набор силы и поворот прицела считаются по системным часам: дельта
@@ -230,7 +249,7 @@ export default class GameScene extends Phaser.Scene {
     // прошло. Часы хода — по игровому времени, но с пределом (_turnClock),
     // страховки полёта и разбора хода — по игровому (TurnManager.update).
     const now = performance.now();
-    const realDt = this._lastNow ? Math.min((now - this._lastNow) / 1000, 0.25) : 0;
+    const realDt = turbo ? physDt : this._lastNow ? Math.min((now - this._lastNow) / 1000, 0.25) : 0;
     this._lastNow = now;
 
     // Свой ход в сети и дуэли — в запись (кадр — до физики этого кадра)

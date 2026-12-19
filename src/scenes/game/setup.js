@@ -194,6 +194,7 @@ export const Setup = {
     this._turnShot = null;
     this._moveTrack = null;
     this._stop = 0;
+    this.setTurbo(0);
     this._slow = null;
     this._jumpAt = 0;
     this.rewatchBtn = null;

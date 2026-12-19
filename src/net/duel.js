@@ -148,6 +148,8 @@ export { flushPendingTurns } from './duelStore.js';
 export { movesBudget, thin } from './duelRecord.js';
 
 /** Пустая запись хода n: шаги со временем от t0 (begin() его сдвигает). */
+/** «Пропустить повтор» на ходе, который считается вживую: шагов за кадр. */
+const TURBO = 10;
 const newRec = (n) => ({ n, t0: performance.now(), cmds: [], lastMove: 0 });
 
 /** Ход в своей копии истории — в том же виде, в каком его отдаёт сервер. */
@@ -250,6 +252,8 @@ export class DuelSession {
   skipShow() {
     if (!this.showing || this.skip) return;
     this.skip = true;
+    // Ход считается вживую — записи, чтобы прыгнуть к итогу, нет: перемотка
+    if (this.phase === 'botplay') { this.scene.setTurbo(TURBO); return; }
     this._skipNow?.();
   }
 
@@ -274,6 +278,10 @@ export class DuelSession {
     s.turn.timeLeft = s.turnTime;
     s.fx.banner('Повтор хода соперника', '#ffd166', 1800);
     s.followTarget = s.turn.activeWorm;
+    // Кнопка «Пропустить повтор» — как на любом ходе соперника
+    this.skip = false;
+    this.showing = true;
+    this.showEnd = null;
     this._setPhase('botplay');
   }
 
@@ -281,6 +289,8 @@ export class DuelSession {
   _botDone() {
     const s = this.scene;
     const payload = this._turnPayload();
+    s.setTurbo(0);
+    this.showing = false;
     if (s.bots) s.bots[this.botTeam] = null;
     this.duel = { ...this.duel, turn: payload.turn + 1, relay: null,
       turns: [...(this.duel.turns ?? []), historyEntry(payload, this.botTeam)] };
