@@ -158,6 +158,6 @@ export const EXTRA = [
     startAmmo: null,
     sound: '',
     explosion: { radius: 0, damageRadius: 0, damage: 0, knockback: 0 },
-    hint: 'урон вдвое меньше до твоего хода',
+    hint: 'вдвое уменьшает обычный урон до твоего хода',
   }),
 ];

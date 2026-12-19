@@ -178,6 +178,7 @@ export const Tactics = {
     const w = this.turn.activeWorm;
     if (i < 0 || !w || !this.canAct() || this.turn.ammoOf(i) <= 0) return false;
     if (this.turn.weaponIndex !== i) this.turn.setWeaponIndex(i);
+    if (this.turn.weaponIndex !== i) return false;
     this.fireActiveWorm(w.facing * 10, -10);
     return true;
   },

@@ -1,3 +1,4 @@
+import { localWeaponRules } from '../core/localWeaponRules.js';
 /**
  * Боец: состояние, геометрия корпуса и своя пиксельная физика.
  *
@@ -659,7 +660,7 @@ export class Worm {
     // нельзя — «Поражение» на первой минуте игры закрывало вкладку
     if (this.scene.match?.tutorial && this.team === this.scene.myTeamIndex) return;
     // Окопался — вдвое меньше (вода топит мимо урона, через kill)
-    if (this.guard) amount = Math.ceil(amount / 2);
+    if (this.guard && !(cause === 'вуду' && localWeaponRules(this.scene))) amount = Math.ceil(amount / 2);
     this.health = Math.max(0, this.health - amount);
     // Показ чужого хода: урон по-настоящему, но гибель — только по снимку
     // (kill необратим, а снимок мёртвого не воскрешает): _downInShow ниже
