@@ -72,7 +72,7 @@ export const CLASSIC = [
     // Тап в полёте — раскрывается в воздухе (tapBoom: тот же сетевой тап, что у
     // гранаты): бомблеты сыплются сверху на того, кто спрятался за бугром
     projectile: { radius: 6, windScale: 0.8, tapBoom: true, trailStyle: 'dots' },
-    explosion: { radius: 26, damageRadius: 46, damage: 22, knockback: 180, shake: 0.004 },
+    explosion: { radius: 26, damageRadius: 50, damage: 26, knockback: 180, shake: 0.004 },
     clusterCount: 5,
     clusterSpeed: 250,
     bombletWeapon: BOMBLET,
@@ -179,7 +179,7 @@ export const CLASSIC = [
     crateAmmo: 2,
     sound: 'launch',
     projectile: { radius: 5, windScale: 0.8, gravityScale: 1, split: SPLITLET, pointed: true, trailStyle: 'smoke' },
-    explosion: { radius: 36, damageRadius: 64, damage: 40, knockback: 280, shake: 0.006 },
+    explosion: { radius: 36, damageRadius: 64, damage: 46, knockback: 280, shake: 0.006 },
     hint: 'тапни в полёте — разделится на три',
     tapHint: 'тапни по экрану — ракета разделится на три',
   }),
@@ -202,7 +202,7 @@ export const CLASSIC = [
     spread: 0.07,
     // Одна дробина; попавшие в одного бойца складываются (InstantWeapon.fire).
     // Урон 8 → 11 по замеру баланса: 3 × 2 дробины давали меньше одной базуки
-    explosion: { radius: 7, damageRadius: 26, damage: 11, knockback: 80, shake: 0.003 },
+    explosion: { radius: 7, damageRadius: 28, damage: 16, knockback: 110, shake: 0.003 },
     hint: 'дробь веером, два выстрела: вплотную бьёт втрое сильнее',
   }),
 
@@ -220,7 +220,7 @@ export const CLASSIC = [
     crateAmmo: 2,
     sound: 'toss',
     projectile: { radius: 6, windScale: 0.4, deploy: 'mine' },
-    explosion: { radius: 46, damageRadius: 84, damage: 50, knockback: 380, shake: 0.008 },
+    explosion: { radius: 46, damageRadius: 84, damage: 60, knockback: 380, shake: 0.008 },
     hint: 'на земле становится миной и ползёт к врагу; прямое попадание взрывает её',
   }),
 
@@ -273,7 +273,7 @@ export const CLASSIC = [
     iconKey: 'icon_teleport',
     category: 'снаряжение',
     startAmmo: 0,
-    crateAmmo: 1,
+    crateAmmo: 2,
     reach: 900,
     sound: '',
     explosion: { radius: 0, damageRadius: 0, damage: 0, knockback: 0, shake: 0 },

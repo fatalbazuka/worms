@@ -24,7 +24,7 @@ export const TOWER = [
     crateAmmo: 1,
     sound: 'toss',
     projectile: { radius: 7, windScale: 0, gravityScale: 1.5, pierce: 64, trail: false },
-    explosion: { radius: 36, damageRadius: 66, damage: 50, knockback: 280, shake: 0.009, fx: 'stone' },
+    explosion: { radius: 36, damageRadius: 74, damage: 62, knockback: 280, shake: 0.009, fx: 'stone' },
     hint: 'проламывает пол и рвётся этажом ниже',
   }),
 
@@ -42,7 +42,7 @@ export const TOWER = [
     sound: 'toss',
     projectile: { radius: 6, windScale: 0.5, sticky: true, stickFuse: 3, trailStyle: 'goo' },
     // Урон 46 → 50 по замеру баланса: фитиль даёт цели время, взрыв должен быть весомее базуки
-    explosion: { radius: 42, damageRadius: 76, damage: 50, knockback: 320, shake: 0.007, fx: 'goo' },
+    explosion: { radius: 44, damageRadius: 82, damage: 60, knockback: 320, shake: 0.007, fx: 'goo' },
     hint: 'липнет к стене или потолку на 3 с; попадание в бойца взрывает сразу',
   }),
 
@@ -55,7 +55,7 @@ export const TOWER = [
     color: 0xec4848,
     category: 'снаряжение',
     startAmmo: 0,
-    crateAmmo: 1,
+    crateAmmo: 2,
     retreat: CFG.RETREAT_TIME,
     sound: 'twang',
     explosion: { radius: 0, damageRadius: 0, damage: 0, knockback: 0, shake: 0 },
@@ -77,7 +77,7 @@ export const TOWER = [
     crateAmmo: 2,
     sound: 'boomerang',
     projectile: {
-      radius: 6, windScale: 0.15, gravityScale: 0, boomerang: 900, hitDamage: 22, backMul: 2, hitRadius: 28, trailStyle: 'ribbon',
+      radius: 6, windScale: 0.15, gravityScale: 0, boomerang: 900, hitDamage: 28, backMul: 2, hitRadius: 34, trailStyle: 'ribbon',
     },
     explosion: { radius: 0, damageRadius: 0, damage: 0, knockback: 0, shake: 0 },
     hint: 'на обратном пути бьёт вдвое; поймал — патрон цел',

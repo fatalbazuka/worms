@@ -322,6 +322,9 @@ await fresh(777);
     r.snap?.gone && r.snap.back && r.track && r.edge, JSON.stringify(r));
 }
 
+// Воронка маяка съедает площадки — вампиру свежая карта
+await fresh(777);
+
 // --- Вампир: лечит на половину урона по врагам; по своим — не лечит
 {
   const r = await np.evaluate(async () => {
@@ -348,7 +351,7 @@ await fresh(777);
     out.cap = shooter.health;
     return out;
   });
-  check('вампир: урон по врагу и лечение стрелка на половину урона',
+  check('вампир: урон по врагу и лечение стрелка на долю урона',
     r.hit && r.hit.dmg >= 15 && Math.abs(r.hit.healed - Math.round(r.hit.dmg / 2)) <= 1, JSON.stringify(r.hit));
   check('вампир: по своим не лечит; лечение не выше 100', r.own && r.own.mateDmg > 0 && r.own.healed === 0 && r.cap === 100, JSON.stringify(r));
 }
@@ -451,8 +454,8 @@ await fresh(4242);
     }
     return out;
   });
-  check('снежный ком: взрыв растёт с временем полёта (10 → 48)',
-    r.scale?.[0] === 10 && r.scale[1] > r.scale[0] && r.scale[2] === 48, JSON.stringify(r.scale));
+  check('снежный ком: взрыв растёт с временем полёта (20 → 58)',
+    r.scale?.[0] === 20 && r.scale[1] > r.scale[0] && r.scale[2] === 58, JSON.stringify(r.scale));
   check('снежный ком: в упор — щелчок, навесом издалека — больно; ком в полёте раздувается',
     r.close >= 0 && r.close <= 22 && r.lob?.dmg >= 20 && r.lob.dmg > r.close && r.lob.grew > 1.5, JSON.stringify(r));
 }

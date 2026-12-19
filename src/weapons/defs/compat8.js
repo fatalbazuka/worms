@@ -23,7 +23,7 @@ import { NO_BLAST } from './subshots.js';
  * combat._noteHit и tools/sim узнают, чей это удар (Маяк), хотя бьёт он в
  * чужой ход.
  */
-const BEACON_BLAST = { radius: 44, damageRadius: 80, damage: 45, knockback: 330, shake: 0.011, fx: 'fire' };
+const BEACON_BLAST = { radius: 56, damageRadius: 104, damage: 62, knockback: 380, shake: 0.011, fx: 'fire' };
 
 /** Снаряд по метке маяка: падает отвесно, ветра не знает (BeaconWeapon.strike). */
 export const BEACON_SHELL = new Weapon({
@@ -71,9 +71,9 @@ export const COMPAT8 = [
     startAmmo: 0,
     crateAmmo: 1,
     sound: 'toss',
-    freeze: 40,
+    freeze: 54,
     projectile: { radius: 6, windScale: 0.5, trailStyle: 'sparkle' },
-    explosion: { radius: 8, damageRadius: 40, damage: 12, knockback: 60, shake: 0.003 },
+    explosion: { radius: 8, damageRadius: 54, damage: 22, knockback: 60, shake: 0.003 },
     hint: 'замораживает: задетый пропустит свой следующий ход',
   }),
 
@@ -89,7 +89,7 @@ export const COMPAT8 = [
     color: 0xa0784a,
     category: 'снаряжение',
     startAmmo: 0,
-    crateAmmo: 2,
+    crateAmmo: 3,
     sound: 'toss',
     build: 30,
     projectile: { radius: 8, windScale: 0.4, tapBoom: true, armless: true, trailStyle: 'dust' },
@@ -112,7 +112,7 @@ export const COMPAT8 = [
     crateAmmo: 2,
     drain: 0.5,
     projectile: { radius: 6, windScale: 0.8, trailStyle: 'goo' },
-    explosion: { radius: 30, damageRadius: 62, damage: 32, knockback: 240, shake: 0.006, fx: 'goo' },
+    explosion: { radius: 36, damageRadius: 72, damage: 42, knockback: 240, shake: 0.006, fx: 'goo' },
     hint: 'взрыв лечит тебя на половину урона по врагам',
   }),
 
@@ -127,9 +127,9 @@ export const COMPAT8 = [
     color: 0xb05ae0,
     category: 'стрелковое',
     startAmmo: 0,
-    crateAmmo: 1,
+    crateAmmo: 2,
     sound: '',
-    range: 700,
+    range: 1000,
     explosion: NO_BLAST,
     hint: 'луч: у тебя и у задетого здоровье становится поровну',
   }),
@@ -147,11 +147,11 @@ export const COMPAT8 = [
     startAmmo: 0,
     crateAmmo: 2,
     sound: '',
-    range: 520,
+    range: 760,
     jumps: 3,
-    jump: 170,
-    decay: 0.7,
-    explosion: { radius: 0, damageRadius: 0, damage: 22, knockback: 120, shake: 0.003 },
+    jump: 220,
+    decay: 0.8,
+    explosion: { radius: 0, damageRadius: 0, damage: 34, knockback: 160, shake: 0.003 },
     hint: 'луч до бойца, дальше прыгает на ближайших — и на своих',
   }),
 
@@ -168,10 +168,10 @@ export const COMPAT8 = [
     startAmmo: 0,
     crateAmmo: 2,
     sound: 'toss',
-    grow: 2.4,
+    grow: 1.5,
     projectile: { radius: 7, windScale: 0.7, trailStyle: 'sparkle' },
-    min: { radius: 12, damageRadius: 34, damage: 10, knockback: 140 },
-    explosion: { radius: 42, damageRadius: 84, damage: 48, knockback: 360, shake: 0.008, fx: 'stone' },
+    min: { radius: 12, damageRadius: 44, damage: 20, knockback: 180 },
+    explosion: { radius: 42, damageRadius: 88, damage: 58, knockback: 360, shake: 0.008, fx: 'stone' },
     hint: 'растёт в полёте: чем дольше летит, тем сильнее взрыв',
   }),
 
@@ -188,7 +188,7 @@ export const COMPAT8 = [
     startAmmo: 0,
     crateAmmo: 1,
     projectile: { radius: 7, windScale: 0, gravityScale: 0.5, fuse: 4, tapBoom: true, trailStyle: 'ribbon' },
-    explosion: { radius: 30, damageRadius: 62, damage: 32, knockback: 260, shake: 0.007 },
+    explosion: { radius: 34, damageRadius: 72, damage: 46, knockback: 260, shake: 0.007 },
     hint: 'летит сквозь землю; тапни — взорвётся, бойца рвёт сам',
     tapHint: 'тапни по экрану — призрак взорвётся',
     sound: 'ghost',
