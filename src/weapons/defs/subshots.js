@@ -20,7 +20,7 @@ export const BOMBLET = new Weapon({
   color: 0xffc36b,
   spriteKey: 'proj_bomblet',
   projectile: { radius: 3, windScale: 0.6, trail: false },
-  explosion: { radius: 22, damageRadius: 40, damage: 18, knockback: 190, shake: 0.003 },
+  explosion: { radius: 22, damageRadius: 42, damage: 21, knockback: 190, shake: 0.003 },
 });
 
 /** Осколок сплит-ракеты: одна из трёх после тапа в полёте. */
@@ -32,7 +32,7 @@ export const SPLITLET = new Weapon({
   spriteKey: 'proj_mortar',
   projectile: { radius: 4, windScale: 0.6, trail: true, pointed: true },
   // Урон 26 → 30 по замеру баланса: сплит-ракета была вдвое хуже базуки
-  explosion: { radius: 28, damageRadius: 52, damage: 30, knockback: 220, shake: 0.004 },
+  explosion: { radius: 30, damageRadius: 58, damage: 36, knockback: 220, shake: 0.004 },
 });
 
 /** Ракета авиаудара: падает почти отвесно, ветер её едва сносит. */
@@ -59,7 +59,7 @@ export const BEE = new Weapon({
   shotKey: 'emoji_bee',
   color: 0xffd23f,
   projectile: { radius: 3, windScale: 0.15, gravityScale: 0.35, homing: 4.2, homeDelay: 0.25, homeSpeed: 240, trail: false },
-  explosion: { radius: 7, damageRadius: 26, damage: 9, knockback: 70, shake: 0.002 },
+  explosion: { radius: 7, damageRadius: 28, damage: 12, knockback: 70, shake: 0.002 },
 });
 
 /**

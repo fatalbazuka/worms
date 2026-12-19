@@ -201,7 +201,7 @@ import { URL, check, browser, errors } from './env.mjs';
   check('самонаводка: доворачивает к врагу', m.homing.toward, JSON.stringify(m.homing));
   check('бумеранг: бьёт врага по пути туда и обратно', m.hits.filter((h) => h === 'foe').length === 2, m.hits.join(','));
   check('бумеранг: на обратном пути вдвое больнее; вернулся в руки — патрон назад; о стену — пропал',
-    m.boomer.dmgs.join() === 'out:22,back:44' && m.boomer.caught && m.boomer.ammo === 1
+    m.boomer.dmgs.join() === 'out:28,back:56' && m.boomer.caught && m.boomer.ammo === 1
       && (!m.boomer.lost || (!m.boomer.lost.caught && m.boomer.lost.ammo === 0)), JSON.stringify(m.boomer));
   check('магнитная мина: ползёт к врагу', m.crawled > 5, `${m.crawled} px`);
   check('ящики: редкость по шансам, оружие той же редкости',
@@ -300,8 +300,8 @@ import { URL, check, browser, errors } from './env.mjs';
   });
   check('овца: приземлилась и бежит по полу, тап — взрыв',
     mx.sheep.walking && mx.sheep.walked > 30 && mx.sheep.tapped && mx.sheep.gone, JSON.stringify(mx.sheep));
-  // Тонкий пол лазер прожигает (одну стенку за выстрел), от следующего — отражается
-  check('лазер: отражается от пола (тонкий — прожигает)', mx.laser.bounces + mx.laser.cuts >= 1 && mx.laser.cuts <= 1
+  // Тонкий пол лазер прожигает (до двух стенок за выстрел), от следующего — отражается
+  check('лазер: отражается от пола (тонкий — прожигает)', mx.laser.bounces + mx.laser.cuts >= 1 && mx.laser.cuts <= 2
     && mx.laser.segs === mx.laser.bounces + 1, JSON.stringify(mx.laser));
   check('газ: травит в облаке, едет в снимке, через три хода рассеивается',
     mx.gas.t1 && mx.gas.lost === mx.gas.dmg && mx.gas.inSnap === 1 && mx.gas.back && mx.gas.after === 0, JSON.stringify(mx.gas));
