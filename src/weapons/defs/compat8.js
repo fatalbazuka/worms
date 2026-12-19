@@ -110,7 +110,7 @@ export const COMPAT8 = [
     color: 0xc0103a,
     startAmmo: 0,
     crateAmmo: 2,
-    drain: 0.6,
+    drain: 0.5,
     projectile: { radius: 6, windScale: 0.8, trailStyle: 'goo' },
     explosion: { radius: 36, damageRadius: 72, damage: 42, knockback: 240, shake: 0.006, fx: 'goo' },
     hint: 'взрыв лечит тебя на половину урона по врагам',

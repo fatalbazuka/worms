@@ -325,7 +325,7 @@ await fresh(777);
 // Воронка маяка съедает площадки — вампиру свежая карта
 await fresh(777);
 
-// --- Вампир: лечит на долю drain (0.6) урона по врагам; по своим — не лечит
+// --- Вампир: лечит на половину урона по врагам; по своим — не лечит
 {
   const r = await np.evaluate(async () => {
     const nv = window.__nv;
@@ -352,7 +352,7 @@ await fresh(777);
     return out;
   });
   check('вампир: урон по врагу и лечение стрелка на долю урона',
-    r.hit && r.hit.dmg >= 15 && Math.abs(r.hit.healed - Math.round(r.hit.dmg * 0.6)) <= 1, JSON.stringify(r.hit));
+    r.hit && r.hit.dmg >= 15 && Math.abs(r.hit.healed - Math.round(r.hit.dmg / 2)) <= 1, JSON.stringify(r.hit));
   check('вампир: по своим не лечит; лечение не выше 100', r.own && r.own.mateDmg > 0 && r.own.healed === 0 && r.cap === 100, JSON.stringify(r));
 }
 
