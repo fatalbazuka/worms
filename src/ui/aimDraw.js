@@ -306,6 +306,13 @@ export const aimDraw = {
       }
       return;
     }
+    if (weapon.cutWidth) {
+      const color = t.valid ? c : 0xff6b6b;
+      g.lineStyle(3, color, 0.92);
+      g.lineBetween(t.x - weapon.cutWidth, t.y + 1, t.x + weapon.cutWidth, t.y + 1);
+      g.strokeCircle(t.x, t.y - 5, 10);
+      return;
+    }
     // Авиаудар: пунктир сверху до земли и полоса накрытия
     // На башне ракеты идут с высоты drop над этажом — оттуда и пунктир
     const top = Math.max(0, this.scene.rig.viewTop, t.tall ? t.y - (weapon.drop ?? 520) : 0);

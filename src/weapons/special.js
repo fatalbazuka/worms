@@ -239,7 +239,7 @@ export class TwisterWeapon extends Weapon {
 export class BubbleWeapon extends Weapon {
   onDetonate(scene, projectile, x, y) {
     const w = projectile.hitWorm;
-    if (w && w.alive && !w.down) {
+    if (w?.alive && !w.down && typeof w.trapBubble === 'function') {
       w.trapBubble(this.projectile.bubble, projectile.owner);
       scene.tagHit?.(w, projectile.owner);
       return null;

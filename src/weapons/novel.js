@@ -179,14 +179,15 @@ export class VoodooWeapon extends InstantWeapon {
     scene.drawBeam(x, y, h.x, h.y, this.color, 520);
     const w = h.worm;
     if (!live(w) || !live(owner)) { scene.fx.dust(h.x, h.y, 4); scene.fx.sound('thunk'); return []; }
-    const sum = owner.health + w.health;
+    const targetBefore = w.health;
+    const sum = owner.health + targetBefore;
     const mine = Math.ceil(sum / 2), theirs = sum - mine;
     VoodooWeapon.setHealth(scene, owner, mine);
     VoodooWeapon.setHealth(scene, w, theirs);
     scene.tagHit?.(w, owner);
     scene.fx.flare(owner.x, owner.centerY, 'voodoo', 1);
     scene.fx.flare(w.x, w.centerY, 'voodoo', 1);
-    if (scene._turnShot && w.team !== owner.team && theirs < sum - theirs) scene._turnShot.hits++;
+    if (scene._turnShot && w.team !== owner.team && w.health < targetBefore) scene._turnShot.hits++;
     return [];
   }
 

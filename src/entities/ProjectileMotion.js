@@ -1,3 +1,4 @@
+import { localWeaponRules } from '../core/localWeaponRules.js';
 /**
  * Правила движения снаряда — методы Projectile, примешанные к
  * Projectile.prototype (Projectile.js, там же порядок их вызова в _substep).
@@ -268,6 +269,11 @@ export const ProjectileMotion = {
     // рвётся от касания земли
     if (this.fuseLeft > 0) { this._restOnFuse(ray); return; }
 
+    if (p.freeImpact) {
+      this.x = ray.freeX; this.y = ray.freeY;
+      this.detonate(this.x, this.y);
+      return;
+    }
     this.x = ray.x; this.y = ray.y;
     this.detonate(ray.x, ray.y);
   },
@@ -366,7 +372,7 @@ export const ProjectileMotion = {
     if (p.maxBounces > 0) {
       this.bounces = (this.bounces ?? 0) + 1;
       this.scene.fx?.sound('jump');
-      if (this.bounces >= p.maxBounces) {
+      if (this.bounces >= p.maxBounces || (localWeaponRules(this.scene) && Math.hypot(rx, ry) < 42)) {
         this.x = ray.freeX; this.y = ray.freeY;
         this.detonate(this.x, this.y);
         return;

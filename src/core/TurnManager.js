@@ -31,6 +31,7 @@
  */
 import { CFG, TEAM_COLORS, TEAM_NAMES } from '../config.js';
 import { WEAPONS } from '../weapons/index.js';
+import { STANDARD_WEAPON_COUNT } from './loadout.js';
 
 /** Тактика: секунд на отход после выстрела. */
 export const RETREAT_AFTER_SHOT = 3;
@@ -78,7 +79,7 @@ export class TurnManager {
 
   /** Индекс случайного оружия с конечным запасом — для ящика (старые ящики без weaponIndex). */
   randomCrateWeapon(rng) {
-    const limited = WEAPONS.map((w, i) => (w.startAmmo === null ? -1 : i))
+    const limited = WEAPONS.slice(0, STANDARD_WEAPON_COUNT).map((w, i) => (w.startAmmo === null ? -1 : i))
       .filter((i) => i >= 0);
     return limited[rng.int(0, limited.length - 1)];
   }
