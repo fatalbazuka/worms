@@ -38,8 +38,14 @@ function hasPlayChoice() {
 export function onboardStage() {
   if (hasPlayChoice() || read().won) return 'free';
   const st = read();
-  // Уроки пройдены до третьего или пропущены — обучение больше не предлагаем
-  const shot = (challengeStars().first ?? 0) > 0 || st.skip || (st.lesson ?? 1) < 2 && num('worms.slingUses') >= 2;
+  if (st.skip) return 'rookie';
+  // Уроки начаты, но не закончены (lesson 2–3 без done) — обучение
+  // продолжается, даже если звезда «Первого выстрела» уже есть: мишень
+  // можно добить и на первом уроке
+  // (до поля done третий урок считался пройденным по звезде — так и читаем старые записи)
+  const first = (challengeStars().first ?? 0) > 0;
+  if ((st.lesson ?? 1) >= 2) return st.done || (st.lesson >= 3 && first) ? 'rookie' : 'tutorial';
+  const shot = first || num('worms.slingUses') >= 2;
   return shot ? 'rookie' : 'tutorial';
 }
 
@@ -54,6 +60,22 @@ export function markLesson(n) {
   const st = read();
   if ((st.lesson ?? 1) >= n) return;
   try { localStorage.setItem(KEY, JSON.stringify({ ...st, lesson: Math.min(3, n) })); } catch { /* инкогнито */ }
+}
+
+/** Последний урок пройден (или обучение без уроков — на компьютере). */
+export function markTutorialDone() {
+  const st = read();
+  if (st.done) return;
+  try { localStorage.setItem(KEY, JSON.stringify({ ...st, done: 1 })); } catch { /* инкогнито */ }
+}
+
+/**
+ * Обучение пропущено и так и не пройдено: «Путь новичка» зовёт пройти его
+ * (за него коробка), а не открыть коробку, которой нет.
+ */
+export function tutorialSkipped() {
+  const st = read();
+  return Boolean(st.skip) && !st.done && !(challengeStars().first > 0);
 }
 
 /** «Пропустить» в обучении: больше его не предлагать. */

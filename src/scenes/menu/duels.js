@@ -125,7 +125,7 @@ export class DuelsPart {
       }
       const shared = await shareChessInvite(d.code, d.turnMs);
       this.showDuels();
-      this._duelNote(shared ? 'Вызов отправлен · ждать не надо: бот напишет, когда твой ход' : 'ссылка на вызов скопирована', 6000);
+      this._duelNote(shared ? 'Выбери чат — вызов уйдёт туда · бот напишет, когда твой ход' : 'ссылка на вызов скопирована', 6000);
       // После окна выбора чата: два окна Telegram разом не открываются
       this._askDuelWrite();
     } catch (e) {
@@ -444,7 +444,9 @@ export class DuelsPart {
     this.duelNoteText = this.add.text(this.W / 2, this.topY(18), text, font(this.fz(this.fs(14)), 800, '#ffd166'))
       .setOrigin(0.5, 0).setDepth(60).setPadding(10, 4, 10, 4).setBackgroundColor('#10131a');
     this.items.push(this.duelNoteText);
-    this.time.delayedCall(ms, () => this.duelNoteText?.destroy());
+    // Таймер гасит свою подсказку, а не ту, что успела её сменить
+    const note = this.duelNoteText;
+    this.time.delayedCall(ms, () => { note.destroy(); if (this.duelNoteText === note) this.duelNoteText = null; });
   }
 
   /**

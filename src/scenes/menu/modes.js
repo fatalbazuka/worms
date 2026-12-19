@@ -28,7 +28,7 @@ import { towerMatch, rookieMatch, challengeMatch, ascentMatch, dailyMatch, party
 import { onboardStage } from '../../platform/onboard.js';
 import { CHALLENGES, challengeOpen, totalStars, STAR_COINS } from '../../campaign/challenges.js';
 import { STORY } from '../../campaign/story.js';
-import { ASCENT, CHAPTERS, ascentOpen, bossName, chapterOf } from '../../campaign/ascent.js';
+import { ASCENT, CHAPTERS, ascentOpen, ascentStarTurns, bossName, chapterOf } from '../../campaign/ascent.js';
 import { AFFIXES, DEFAULT_AFFIXES } from '../../entities/Affixes.js';
 import { ascentDone, ascentStars, claimChapterBoxes } from '../../platform/ascent.js';
 import { challengeStars } from '../../platform/challenges.js';
@@ -146,20 +146,26 @@ export class ModesPart {
   showTower() {
     this.section = this.showTower;
     this._clear();
-    this._title('Башня', 'по два бойца · ход 25 с · три троса за ход');
+    const base = towerMatch('fighter').rules;
+    const hooks = base.hook ?? 0;
+    this._title('Башня', `по два бойца · ход ${base.turnTime} с · тросов за ход: ${hooks}`);
     const cx = this.W / 2;
     const y0 = 196, step = 106;
     const big = this.rowStyle;
     // Выбор запоминается: «Быстрый бой» на главном запускает его же
     // Новичку без первой победы «Новичок» — бережный бой (rookieMatch), как в итоге боя
+    // Стадию читаем ДО записи выбора: запись сама переводит игрока в «free»
+    const newbie = onboardStage() === 'rookie';
     const go = (level) => {
+      const match = level === 'rookie' && newbie ? rookieMatch() : towerMatch(level);
       this.playChoice = { level };
-      this.start(level === 'rookie' && onboardStage() === 'rookie' ? rookieMatch() : towerMatch(level));
+      this.start(match);
     };
+    // Выделен тот, с кого стоит начать: новичку — «Новичок», остальным — «Боец»
     this._button('tower-fighter', cx, y0, 'Против бота: Боец', 'считает выстрел и пользуется тросом',
-      () => go('fighter'), { ...big, variant: 'primary' });
-    this._button('tower-rookie', cx, y0 + step, 'Против бота: Новичок', 'стоит на месте, целится грубо',
-      () => go('rookie'), big);
+      () => go('fighter'), newbie ? big : { ...big, variant: 'primary' });
+    this._button('tower-rookie', cx, y0 + step, 'Против бота: Новичок', newbie ? 'начни с него · стоит на месте, целится грубо' : 'стоит на месте, целится грубо',
+      () => go('rookie'), newbie ? { ...big, variant: 'primary' } : big);
     this._button('tower-sniper', cx, y0 + step * 2, 'Против бота: Снайпер', 'промахивается редко',
       () => go('sniper'), big);
     this._button('tower-hotseat', cx, y0 + step * 3, 'Вдвоём на одном телефоне', 'ходы по очереди',
@@ -409,7 +415,10 @@ export class ModesPart {
     // Аффиксы уровня — что здесь особенного
     const affixes = (m.affixes ?? DEFAULT_AFFIXES[chapterOf(m).variant] ?? []).map((id) => AFFIXES[id]).filter(Boolean);
     const affixLines = affixes.length ? ['', ...affixes.map((a) => `◆ ${a.name}: ${a.desc}`)] : [];
-    const t = this.add.text(cx, 176, [m.brief, '', sides, parts.join(' · '), ...affixLines].join('\n'), font(this.fz(this.fs(16)), 700))
+    // Условия звёзд — до боя, а не только после
+    const st = ascentStarTurns(m);
+    const starLines = ['', `★★ — победить за ${st} своих ходов`, '★★★ — и никого не потерять'];
+    const t = this.add.text(cx, 176, [m.brief, '', sides, parts.join(' · '), ...affixLines, ...starLines].join('\n'), font(this.fz(this.fs(16)), 700))
       .setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(w - 40).setLineSpacing(6);
     this.items.push(t);
     this._button('start', cx, 176 + t.height + 90, 'В бой', '', () => this.start(ascentMatch(m.id)),

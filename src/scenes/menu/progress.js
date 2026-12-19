@@ -369,8 +369,8 @@ export class ProgressPart {
 
   /**
    * Бонус серии дней: окно поверх главного экрана. Дни серии кружками,
-   * сегодняшний подсвечен; на седьмом — коробка. Закрывается только
-   * «Забрать»; планирует его showRoot (_rootLater).
+   * сегодняшний подсвечен; на седьмом — коробка. Закрывается «Забрать»
+   * или «Позже» (до следующего запуска); планирует его showRoot (_rootLater).
    */
   _streakPopup() {
     const W = this.W, H = this.H, cx = W / 2;
@@ -413,5 +413,12 @@ export class ProgressPart {
       if (res) this._coinBurst(cx, cy);
       this.showRoot();
     }, { w: 300, h: 80, variant: 'primary', titleSize: 30, depth: 51 });
+    // «Позже» — окно не держит игрока: бонус никуда не денется, предложим
+    // при следующем запуске игры в этот же день
+    this._button('streak-later', cx, cy + ph / 2 + 44, 'Позже', '', () => {
+      this.streakShown = true;
+      close();
+      this.showRoot();
+    }, { w: 200, h: 56, titleSize: 22, depth: 51 });
   }
 }

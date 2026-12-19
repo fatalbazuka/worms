@@ -19,7 +19,7 @@ import { saveChallenge } from '../../platform/challenges.js';
 import { grantCoins } from '../../platform/daily.js';
 import { recordDailyTower } from '../../platform/dailytower.js';
 import { currentGoal } from '../../platform/nextgoal.js';
-import { claimTutorialBox } from '../../platform/onboard.js';
+import { claimTutorialBox, markLesson, markTutorialDone } from '../../platform/onboard.js';
 import { grantBoxes } from '../../platform/skins.js';
 import { haptic } from '../../platform/telegram.js';
 import { TOP_H } from '../../ui/Hud.js';
@@ -182,11 +182,18 @@ export const Rewards = {
       .setOrigin(0.5).setScrollFactor(0).setDepth(DEPTH.HUD + 11).setStroke('#10131a', 5)
       .setWordWrapWidth(CFG.VIEW_W - 40).setAlign('center'));
     this.gameOverUi?.push(t);
+    // Уроки: добил раньше третьего — продолжить со следующего; третий (или
+    // обучение одним боем, без тренера) — обучение пройдено
+    if (won && this.match.tutorial) {
+      if (this.coachLessons && (this.match.lesson ?? 1) < 3) markLesson((this.match.lesson ?? 1) + 1);
+      else markTutorialDone();
+    }
     // Обучение пройдено — подарок: коробка со скином, её ждут в меню
     if (won && this.match.tutorial && claimTutorialBox()) {
       grantBoxes(1);
-      const gift = this.rig.ui(this.add.text(CFG.VIEW_W / 2, y + 96, '🎁 Подарок за обучение: коробка со скином',
-        font(22, 900, '#8ef0a0')).setOrigin(0.5).setScrollFactor(0).setDepth(DEPTH.HUD + 11).setStroke('#10131a', 5)
+      // Между строкой про звёзды (y + 52) и монетами за бой (на -96) — не внахлёст
+      const gift = this.rig.ui(this.add.text(CFG.VIEW_W / 2, y + 84, '🎁 Подарок за обучение: коробка со скином',
+        font(19, 900, '#8ef0a0')).setOrigin(0.5).setScrollFactor(0).setDepth(DEPTH.HUD + 11).setStroke('#10131a', 5)
         .setScale(0.3));
       this.tweens.add({ targets: gift, scale: 1, duration: 380, delay: 1100, ease: 'Back.easeOut' });
       this.gameOverUi?.push(gift);

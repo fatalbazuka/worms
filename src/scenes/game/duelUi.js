@@ -17,7 +17,7 @@
  * registry 'duel'.
  */
 import { CFG, DEPTH } from '../../config.js';
-import { DAY_MS } from '../../net/duelTime.js';
+import { DAY_MS, turnTimeLabel } from '../../net/duelTime.js';
 import { syncMe, fetchDuels, fetchDuel } from '../../net/server.js';
 import { DuelSession, duelMatch } from '../../net/duel.js';
 import { PUZZLES } from '../../campaign/puzzleSet.js';
@@ -112,7 +112,7 @@ export const DuelUi = {
     this.tips?.cancel(TURN_TIPS);
     if (ok) this.tips?.show('duel_sent', '📨 Ход отправлен! Бот напишет в Telegram, когда друг сходит. Дуэлей может идти несколько сразу');
     this._duelPanel(ok ? 'Ход отправлен' : 'Ход не отправлен',
-      ok ? `${this.net.opponent.name} получит сообщение в Telegram · на ход у него 24 часа`
+      ok ? `${this.net.opponent.name} получит сообщение в Telegram · на ход у него — ${turnTimeLabel(this.net.duel.turnMs ?? DAY_MS)}`
         : (error || 'попробуй позже'), ok ? '#8ef0a0' : '#ff9a9a', ok);
     if (ok) this._duelNextStep();
   },

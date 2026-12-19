@@ -135,10 +135,16 @@ export function openAccountDialog({ onTop = null, onTours = null, onAch = null, 
     const showHistory = () => {
       if (!ov.isOpen()) return;
       if (!view) { render(); return; }
-      [view.history] = swapNodes([view.history], [historyBlock(history)]);
+      [view.history] = swapNodes([view.history], [historyBlock(history, loadHistory)]);
+    };
+    const loadHistory = () => {
+      history = null;
+      showHistory();
+      fetchHistory().then((items) => { history = items; showHistory(); })
+        .catch(() => { history = 'error'; showHistory(); });
     };
     fetchHistory().then((items) => { history = items; showHistory(); })
-      .catch(() => { history = []; showHistory(); });
+      .catch(() => { history = 'error'; showHistory(); });
   }
 }
 
@@ -251,9 +257,14 @@ function medalsRow(medals) {
 }
 
 /** Последние бои одним узлом; history === null — ещё грузится. */
-function historyBlock(history) {
+function historyBlock(history, onRetry = null) {
   if (history === null) return el('div', { class: 'ov-empty' }, 'загружаю…');
-  if (!history.length) return el('div', { class: 'ov-empty' }, 'Пока пусто — позови друга на дуэль.');
+  // Ошибка загрузки — не «пусто»: так и сказать, с повтором
+  if (history === 'error') {
+    return el('div', { class: 'ov-empty' }, 'Не удалось загрузить бои. ',
+      el('button', { class: 'acc-btn', type: 'button', onclick: () => onRetry?.() }, 'Повторить'));
+  }
+  if (!history.length) return el('div', { class: 'ov-empty' }, 'Дуэлей на рейтинг и турнирных боёв пока нет — позови друга на дуэль.');
   return el('div', { class: 'ov-list' }, ...history.slice(0, 12).map((h) => {
     const pill = h.won === true ? el('span', { class: 'ov-pill ok' }, h.delta != null ? `+${h.delta}` : 'победа')
       : h.won === false ? el('span', { class: 'ov-pill bad' }, h.delta != null ? `${h.delta}` : 'поражение')
@@ -273,7 +284,7 @@ function profileView(box, { onTop, onTours, onAch, history }) {
   const p = player();
   const summary = profileSummary(p);
   const hist = historyBlock(history);
-  box.append(...summary, el('div', { class: 'ov-sec' }, 'Последние бои'), hist);
+  box.append(...summary, el('div', { class: 'ov-sec' }, 'Последние бои на рейтинг'), hist);
 
   const err = el('div', { class: 'acc-err', role: 'alert' });
   const row = el('div', { class: 'acc-row' });

@@ -56,12 +56,12 @@ const LESSONS = {
     { id: 'boom', text: 'Смотри, куда прилетит!' },
   ] },
   2: { title: 'Движение', next: 'Дальше — оружие: выбери и добей мишень', steps: [
-    { id: 'walk', text: 'Двигай джойстик слева — дойди до флажка' },
+    { id: 'walk', text: 'Потяни джойстик к флажку и держи — боец идёт, пока держишь' },
     { id: 'jump', text: 'Теперь прыгни — кнопка справа' },
   ] },
   3: { title: 'Оружие', next: '', steps: [
     { id: 'pick', text: 'Нажми на кружок оружия вверху — выбери любое другое' },
-    { id: 'finish', text: 'Теперь добей мишень — тяни рычаг и отпусти!' },
+    { id: 'finish', text: 'Мишень еле держится — попади в неё: тяни рычаг и отпусти!' },
   ] },
 };
 const LESSON_COUNT = 3;
@@ -252,6 +252,9 @@ export class Coach {
       this.targetPlaced = true;
       const foe = s.worms.find((f) => f.alive && f.team !== w.team);
       placeTarget(s, w, foe, WEAPONS.find((x) => x.id === 'bazooka'));
+      // Урок оружия кончается первым же попаданием: мишень почти добита заранее.
+      // Требовать полного добивания незнакомым оружием — три-четыре хода впустую
+      if (this.lesson === 3 && foe && foe.health > 25) foe.damage(foe.health - 25);
     }
     // Стик нужен с ходьбы (и на «Добей» — отойти, если подошёл вплотную),
     // прыжок — со своего шага
@@ -270,7 +273,9 @@ export class Coach {
         this._drawFlag(this.flag);
         const [fx, fy] = this._ui(this.flag.x, this.flag.y - 70);
         this._drawArrow(fx, fy, 'down');
-        if (hud.stick) this._drawArrow(hud.stick.cx + hud.stick.R + 14, hud.stick.cy, 'left');
+        // Стрелка над стиком смотрит туда же, куда идти, — к флажку
+        const dir = this.flag.x >= w.x ? 1 : -1;
+        if (hud.stick) this._drawArrow(hud.stick.cx + dir * 44, hud.stick.cy - hud.stick.R - 30, dir > 0 ? 'right' : 'left');
         if (Math.abs(w.x - this.flag.x) < 18 && w.grounded) this._next();
         break;
       }

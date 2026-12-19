@@ -25,7 +25,7 @@ import { DEFAULT_SKIN } from '../core/skins.js';
 const KEY = 'worms.path.v1';
 
 export const PATH_STEPS = [
-  { id: 'tutorial', icon: '🎯', text: 'Пройди обучение', reward: null },
+  { id: 'tutorial', icon: '🎯', text: 'Пройди обучение — в подарок коробка', reward: null, action: 'tutorial' },
   { id: 'skin', icon: '👕', text: 'Открой коробку и надень скин', reward: { coins: 50 }, action: 'skins' },
   { id: 'duel', icon: '⚔️', text: 'Позови друга на дуэль', reward: { coins: 100 }, action: 'invite' },
   { id: 'rated', icon: '🏆', text: 'Победи в дуэли — получи рейтинг', reward: { boxes: 1 }, action: 'rated' },
