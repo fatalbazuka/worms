@@ -1,3 +1,4 @@
+import { storyHomingTarget, storyTargets } from '../core/storyTargets.js';
 import { CFG } from '../config.js';
 
 /**
@@ -64,6 +65,7 @@ export function simulateShot(scene, x0, y0, vx, vy, weapon, ignoreWorm = null) {
   // Бойцы за время полёта не двигаются: их прямоугольники считаем один
   // раз (как Worm.containsPoint), а не через геттеры на каждом подшаге
   const boxes = wormBoxes(scene, ignoreWorm);
+  const monsters = storyTargets(scene);
 
   let x = x0, y = y0;
   const sub = DT / SUBSTEPS;
@@ -91,6 +93,11 @@ export function simulateShot(scene, x0, y0, vx, vy, weapon, ignoreWorm = null) {
         if (nx >= boxes[i + 1] && nx <= boxes[i + 2] && ny >= boxes[i + 3] && ny <= boxes[i + 4]) {
           return { kind: 'worm', x: nx, y: ny, worm: boxes[i], time: t };
         }
+      }
+
+      if (monsters.length) {
+        const hit = monsterImpact(monsters, x, y, nx, ny, t);
+        if (hit) return hit;
       }
 
       // Та же попиксельная трассировка, что Terrain.raycast, только без
@@ -176,6 +183,7 @@ export function simulateFlight(scene, x0, y0, vx, vy, weapon, owner = null, opts
   let nearD = Infinity;
 
   const boxes = wormBoxes(scene, null);
+  const monsters = storyTargets(scene);
   let tubeX = -1e9, tubeY0 = 0, tubeY1 = -1;   // пролом гири: тут земли уже нет
 
   let x = x0, y = y0;
@@ -209,6 +217,7 @@ export function simulateFlight(scene, x0, y0, vx, vy, weapon, owner = null, opts
           const d = Math.hypot(w.x - x, w.centerY - y);
           if (d < bd) { bd = d; foe = w; }
         }
+        foe ??= storyHomingTarget(scene, weapon, owner, x, y, 700);
         if (foe) {
           const cur = Math.atan2(vy, vx);
           let d = Math.atan2(foe.centerY - y, foe.x - x) - cur;
@@ -246,6 +255,11 @@ export function simulateFlight(scene, x0, y0, vx, vy, weapon, owner = null, opts
           const wx = x + ((nx - x) * k) / segSteps, wy = y + ((ny - y) * k) / segSteps;
           if (wx >= bl && wx <= br && wy >= bt && wy <= bb) return { kind: 'worm', x: wx, y: wy, worm: boxes[i], time: age };
         }
+      }
+
+      if (monsters.length) {
+        const hit = monsterImpact(monsters, x, y, nx, ny, age);
+        if (hit) return hit;
       }
 
       // Попиксельно по маске; hx, hy — первая твердь, fx, fy — последняя свободная
@@ -533,6 +547,19 @@ function walkerFlight(scene, x0, y0, vx, vy, p, owner, opts) {
     }
   }
   return end('fuse', x, walking ? y - 4 : y, null, fuse);
+}
+
+/** Первый контакт с живым монстром, по той же форме и шагу, что в игре. */
+function monsterImpact(monsters, x, y, nx, ny, time) {
+  const dx = nx - x, dy = ny - y;
+  const n = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 4));
+  for (let i = 1; i <= n; i++) {
+    const t = i / n, wx = x + dx * t, wy = y + dy * t;
+    for (const m of monsters) {
+      if (m.alive && m.containsPoint(wx, wy)) return { kind: 'worm', x: wx, y: wy, worm: m, time };
+    }
+  }
+  return null;
 }
 
 /** Живые бойцы плоско: [боец, left, right, top, низ] — геттеры дороги в горячем цикле. */

@@ -47,7 +47,8 @@ import { weaponIcon, fitScale } from '../../core/assets.js';
 import { haptic } from '../../platform/telegram.js';
 
 /** Портреты боссов (как на карте «Подъёма»); неизвестный — Великан. */
-const BOSS_ART = { crab: 'mon_crab', shaman: 'mon_shaman', robot: 'mon_robot' };
+const BOSS_ART = { crab: 'mon_crab', shaman: 'mon_shaman', robot: 'mon_robot',
+  ...Object.fromEntries(['heat', 'bell', 'magnet', 'frost', 'eclipse'].map((id) => [`foundry_${id}`, `mon_foundry_${id}`])) };
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI'];
 
 /** Цвета узлов: пройден, открыт, заперт. */
@@ -310,8 +311,12 @@ export class StoryPart {
   _storyTrail(list, x, y, w, done, stars, next, rowH = null) {
     const wide = !this.portrait;
     const n = list.length;
+    if (!wide && n === 5) {
+      const first = this._storyTrail(list.slice(0, 3), x, y, w, done, stars, next);
+      return this._storyTrail(list.slice(3), x + w * 0.13, first + 12, w * 0.74, done, stars, next);
+    }
     const cell = w / n;
-    const r0 = wide ? 32 : 38, rb = wide ? 44 : 52;
+    const r0 = wide ? 32 : 38, rb = Math.min(wide ? 44 : 52, cell * 0.39);
     const wave = [6, -10, 8, -4];
     const midY = wide ? y + rowH * 0.36 : y + rb + 18;
     const pts = list.map((m, i) => ({ m, x: x + cell * (i + 0.5), y: midY + wave[i % wave.length], r: m.boss ? rb : r0 }));

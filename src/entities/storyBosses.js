@@ -4,6 +4,7 @@ import { font } from '../ui/theme.js';
 import { Projectile } from './Projectile.js';
 import { Weapon } from '../weapons/Weapon.js';
 import { skyDrop } from './Affixes.js';
+import { makeFoundryBrains } from './foundryBosses.js';
 
 /**
  * Боссы «Истории» (campaign/story.js): у каждого своя механика. Monster
@@ -133,6 +134,7 @@ function warnMark(s, x, y) {
 }
 
 export const BRAINS = {
+  ...makeFoundryBrains({ nearest, lob, label, roundEnds, cannon: CANNONBALL, rocket: ROBO_ROCKET }),
   // ------------------------------------------------------------ Капитан Краб
   crab: {
     init(m) { m.round = 0; m.shell = false; this.sync(m); },

@@ -40,6 +40,18 @@ import { BRAINS } from './storyBosses.js';
  * слизень). У боссов «Подъёма» brain нет — их ход прежний.
  */
 const KINDS = {
+  foundry_heat: { boss: true, hp: 165, w: 100, h: 110, image: 'mon_foundry_heat', size: 133,
+    name: 'Печь', brain: 'foundry_heat', fallback: 'mon_boss', tint: 0xca6a43 },
+  foundry_bell: { boss: true, hp: 190, w: 110, h: 105, image: 'mon_foundry_bell', size: 132,
+    name: 'Глухой Колокол', brain: 'foundry_bell', fallback: 'mon_boss', tint: 0xccad64 },
+  foundry_magnet: { boss: true, hp: 215, w: 112, h: 120, image: 'mon_foundry_magnet', size: 143,
+    name: 'Магнитный Дирижёр', brain: 'foundry_magnet', fallback: 'mon_boss', tint: 0x9b70d8 },
+  foundry_frost: { boss: true, hp: 240, w: 95, h: 128, image: 'mon_foundry_frost', size: 151,
+    name: 'Ледяная Королева', brain: 'foundry_frost', fallback: 'mon_boss', tint: 0x86c8df },
+  foundry_eclipse: { boss: true, hp: 270, w: 118, h: 132, image: 'mon_foundry_eclipse', size: 155,
+    name: 'Король Затмения', brain: 'foundry_eclipse', fallback: 'mon_boss', tint: 0xd7ae55 },
+  foundry_bug: { hp: 22, w: 35, h: 25, image: 'mon_foundry_bug', size: 38, name: 'Жук-мина', crawl: true,
+    fallback: 'mon_drone', color: 0x8c5bb2, burst: { radius: 20, damageRadius: 50, damage: 17, knockback: 190 } },
   slime: { hp: 30, w: 32, h: 26, image: 'mon_slime', size: 44, name: 'Слизень', crawl: true },
   cactus: { hp: 40, w: 30, h: 52, image: 'mon_cactus', size: 64, name: 'Кактус' },
   boss: {

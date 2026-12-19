@@ -1,6 +1,6 @@
 /**
- * Кампания «История»: двенадцать миссий в трёх главах по четыре, четвёртая
- * в главе — босс. У каждой миссии ОДНА особенность (twist): стена, которую
+ * Кампания «История»: первые двенадцать миссий в трёх главах, четвёртая
+ * в главе — босс. В четвёртой главе пять отдельных боёв с боссами. У миссий ОДНА особенность (twist): стена, которую
  * берёт только призрак; враги гуськом под цепную молнию; три стороны все
  * против всех; Капитан Краб с панцирем (и союзники); шторм; море под
  * ногами; заморозка; Шаман с тотемами; два фронта; кукла вуду; звездопад;
@@ -60,7 +60,8 @@ const at = (team, x, y, hp = 100) => ({ team, x, y, hp });
 export const STORY_CHAPTERS = [
   { id: 'yard', title: 'Задний двор', blurb: 'Соседи начали первыми. Покажи им, что у тебя тоже есть арсенал.' },
   { id: 'sea', title: 'Море островов', blurb: 'Шторм, вода со всех сторон и лава. Тут думают, чем стрелять.' },
-  { id: 'fort', title: 'Крепость', blurb: 'Враги объединились. Последняя глава — без поблажек.' },
+  { id: 'fort', title: 'Крепость', blurb: 'Враги объединились. Крепость они не отдадут без боя.' },
+  { id: 'foundry', title: 'Ржавый цех', blurb: 'Пять хозяев цеха. Сначала прочитай их сигналы, потом стреляй.' },
 ];
 
 export const STORY = [
@@ -198,6 +199,57 @@ export const STORY = [
     teams: [human(3)],
     monsters: {}, bossHp: 300, affixes: [],
     rules: { ...isles, affix: 'isles', ammo: { homing: 2, weight: 2, sticky: 2 } },
+  },
+  // --- Ржавый цех: у каждого босса один новый тактический паттерн ---
+  {
+    id: 'cm-13', chapter: 'foundry', title: 'Печь', boss: 'foundry_heat',
+    twist: 'Красная зона вспыхивает через ход. Пока горит метка, Печь защищена.',
+    brief: 'Уходи из круга и стреляй, пока Печь остывает.',
+    foes: 'Печь', weapons: ['grenade', 'sticky'], stars: { turns: 8 },
+    seed: 1313, shape: 'islands', layout: 'large', variant: 'lava',
+    teams: [human(3)], placement: [at(0, 490, 1250), at(0, 665, 1250), at(0, 845, 1250)],
+    bossAt: { x: 1210, y: 1311 }, bossHp: 165,
+    rules: { ...isles, turnTime: 40, ammo: { grenade: 5, sticky: 3 } },
+  },
+  {
+    id: 'cm-14', chapter: 'foundry', title: 'Глухой Колокол', boss: 'foundry_bell',
+    twist: 'Удар кольцом от самого Колокола. Опасен край площадки.',
+    brief: 'Оставайся за кольцом и перебрасывай снаряды через пролёт.',
+    foes: 'Глухой Колокол', weapons: ['ghost', 'drill'], stars: { turns: 9 },
+    seed: 1414, shape: 'islands', layout: 'stairs', variant: 'classic',
+    teams: [human(3)], placement: [at(0, 420, 1250), at(0, 630, 1250), at(0, 840, 1250)],
+    bossAt: { x: 1270, y: 1249 }, bossHp: 190,
+    rules: { ...isles, turnTime: 40, ammo: { ghost: 4, drill: 3 } },
+  },
+  {
+    id: 'cm-15', chapter: 'foundry', title: 'Магнитный Дирижёр', boss: 'foundry_magnet',
+    twist: 'Пурпурная полоса тянет к боссу, но не перескакивает на другой ярус.',
+    brief: 'Уходи на другой уровень тросом. На следующем ходу магниты выключатся.',
+    foes: 'Магнитный Дирижёр', weapons: ['weight', 'homing'], stars: { turns: 10 },
+    seed: 1515, shape: 'islands', layout: 'mixed', variant: 'classic',
+    teams: [human(3)], placement: [at(0, 600, 984), at(0, 900, 986), at(0, 1020, 978)],
+    bossAt: { x: 1450, y: 1016 }, bossHp: 215,
+    rules: { ...isles, turnTime: 40, ammo: { weight: 4, homing: 3 } },
+  },
+  {
+    id: 'cm-16', chapter: 'foundry', title: 'Ледяная Королева', boss: 'foundry_frost',
+    twist: 'Метка ломает землю и замораживает, а ядро летит сразу.',
+    brief: 'Не стой на площадке с меткой. Замёрзший пропустит ход.',
+    foes: 'Ледяная Королева', weapons: ['homing', 'beacon'], stars: { turns: 11 },
+    seed: 1616, shape: 'islands', layout: 'large', variant: 'ice',
+    teams: [human(3)], placement: [at(0, 500, 1250), at(0, 810, 1215), at(0, 1030, 955)],
+    bossAt: { x: 1510, y: 965 }, bossHp: 240,
+    rules: { ...isles, turnTime: 40, ammo: { homing: 5, beacon: 3, ghost: 3 } },
+  },
+  {
+    id: 'cm-17', chapter: 'foundry', title: 'Король Затмения', boss: 'foundry_eclipse',
+    twist: 'При половине здоровья босс отмечает две разнесённые цели и выпускает жуков-мин.',
+    brief: 'Держи путь отхода, сбивай жуков и бей между золотыми метками.',
+    foes: 'Король Затмения', weapons: ['homing', 'weight'], stars: { turns: 13 },
+    seed: 1717, shape: 'islands', layout: 'mixed', variant: 'lava',
+    teams: [human(3)], placement: [at(0, 586, 1005), at(0, 925, 1000), at(0, 1030, 997)],
+    bossAt: { x: 1130, y: 798 }, bossHp: 270,
+    rules: { ...isles, turnTime: 40, ammo: { homing: 6, weight: 4, sticky: 4, ghost: 3 } },
   },
 ];
 
