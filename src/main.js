@@ -33,7 +33,7 @@ import GameScene from './scenes/GameScene.js';
 import { initTelegram, startRoom, screenInsets, inTelegram, botLink } from './platform/telegram.js';
 import { apiBase, loggedIn, telegramLogin, syncMe, track, fetchShop, onAccountChange } from './net/server.js';
 import { applyUiClass } from './platform/device.js';
-import { installErrorReports } from './platform/report.js';
+import { installErrorReports, reportProblem } from './platform/report.js';
 import { installUpdateCheck } from './platform/update.js';
 import { mountSiteAuth, siteAuthStyles } from './ui/SiteAuth.js';
 import { prefetchServerSave, serverSaveRead } from './platform/cloud.js';
@@ -198,6 +198,40 @@ const game = new Phaser.Game({
 });
 
 window.__WORMS__ = game;
+
+/*
+ * Страховка от «замёрзшего экрана». Цикл Phaser заказывает следующий кадр
+ * только после того, как отработал текущий: одно исключение в кадре (твин
+ * по уничтоженному объекту, сбой в update) — и рисование останавливается
+ * навсегда, игра выглядит зависшей. Ловим исключение кадра, шлём отчёт
+ * (report.js сам не повторяет одинаковые) и идём дальше: следующий кадр
+ * почти всегда уже цел (твины уничтоженных объектов снимаются). step подменяется на экземпляре: loop.start() и
+ * пробуждение после паузы берут его через this.step.bind(this).
+ */
+{
+  const loop = game.loop;
+  const step = loop.step;
+  loop.step = function guardedStep(time) {
+    try { step.call(this, time); } catch (e) {
+      reportProblem('error', `кадр: ${e?.message || e}`, e?.stack ? String(e.stack).slice(0, 3000) : null);
+      console.error('[кадр]', e);
+      dropDeadTweens();
+    }
+  };
+  // Частая причина — твин по уже уничтоженному объекту: он бросает каждый
+  // кадр и сам не кончится. Снимаем такие твины, иначе страховка ловила бы
+  // одно и то же исключение бесконечно, а экран так и стоял бы.
+  function dropDeadTweens() {
+    try {
+      for (const sc of game.scene.getScenes(true)) {
+        for (const tw of sc.tweens.getTweens()) {
+          if (tw.targets?.some((o) => o && 'scene' in o && !o.scene)) tw.remove();
+        }
+      }
+    } catch { /* страховка не должна ронять кадр сама */ }
+  }
+  if (loop.raf?.callback) loop.raf.callback = loop.step.bind(loop);
+}
 globalThis.__BOOT?.mark('game');
 window.__WORMS_FRAME__ = CFG.FRAME;   // для диагностики экрана (index.html)
 
