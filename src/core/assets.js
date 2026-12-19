@@ -145,6 +145,10 @@ for (const id of ['seedpod', 'stamp', 'airbell', 'bounceseed', 'coldfoam', 'fizz
   IMAGES[`shot_work_${id}`] = IMAGES[`hand_work_${id}`] = `assets/items/work_${id}.webp`;
 }
 
+for (const id of ['gum', 'orbit', 'music', 'confetti']) {
+  IMAGES[`shot_bazaar_${id}`] = IMAGES[`hand_bazaar_${id}`] = `assets/items/bazaar_${id}.webp`;
+}
+
 /**
  * Рисованный интерфейс (docs/ui-art-prompts.md): дощечки-кнопки, панели,
  * значки вкладок и разделов, щиты лиг. Лист нарезан по зелёному фону.

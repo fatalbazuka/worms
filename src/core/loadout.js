@@ -44,6 +44,7 @@ export const ARSENAL_V = 3;
 export const LEGACY_WEAPON_COUNT = 25;
 /** Не расширять исторические правила 2/3 и их сетевые ящики. */
 export const STANDARD_WEAPON_COUNT = 41;
+export const WORKSHOP_WEAPON_COUNT = 51;
 
 /**
  * Шансы редкостей в ящике с правил арсенала 2, %: обычное и так есть на

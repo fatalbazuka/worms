@@ -32,7 +32,7 @@
  * Новое облачное хранилище: свой sync*Cloud сюда, ключ — в SAVE_KEYS
  * (иначе сервер молча ответит 400 на каждую запись).
  */
-import { syncSkinsCloud } from './skins.js';
+import { syncSkinsCloud, grantStorySkins } from './skins.js';
 import { syncDailyCloud } from './daily.js';
 import { syncChallengesCloud } from './challenges.js';
 import { syncAscentCloud, syncAscentStarsCloud } from './ascent.js';
@@ -41,7 +41,7 @@ import { syncLevelCloud } from './levels.js';
 import { syncAchCloud } from './achievements.js';
 import { syncDailyTowerCloud } from './dailytower.js';
 import { syncPuzzlesCloud } from './puzzles.js';
-import { syncStoryCloud, syncStoryStarsCloud } from './storyProgress.js';
+import { storyDone, syncStoryCloud, syncStoryStarsCloud } from './storyProgress.js';
 import { prefetchServerSave, serverSaveRead, serverSaveMerged, markServerSaveMerged } from './cloud.js';
 
 /**
@@ -57,6 +57,7 @@ export async function syncAllClouds() {
     syncLevelCloud(), syncAchCloud(), syncDailyTowerCloud(), syncAscentStarsCloud(), syncPuzzlesCloud(),
     syncStoryCloud(), syncStoryStarsCloud(),
   ]);
+  grantStorySkins(storyDone());
   if (read && serverSaveRead()) markServerSaveMerged();
 }
 

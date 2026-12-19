@@ -67,21 +67,21 @@ if (globalThis.WORMS_TELEGRAM_ONLY && !inTelegram() && !loggedIn() && !guestChos
 
 async function showTelegramGate() {
   globalThis.__BOOT?.cancel();   // экран входа — не зависание
-  let link = botLink();
-  if (!link) {
-    try {
-      const res = await fetch(new URL(`${apiBase()}/config`, document.baseURI));
-      const cfg = await res.json();
-      if (cfg?.bot) link = `https://t.me/${cfg.bot}`;
-    } catch { /* ссылки не будет — останется текст */ }
-  }
   const gate = document.getElementById('gate');
-  // Без разметки экрана входа (index.html поломан) показать вход нечем, а
-  // пускать в игру мимо входа нельзя — запуск так и стоит
   if (!gate) { await new Promise(() => {}); return; }
   gate.style.display = 'flex';
   const a = gate.querySelector('a.gate-tg');
-  if (a) { if (link) a.href = link; else a.remove(); }
+  const link = botLink();
+  if (a && link) a.href = link;
+  else if (a) {
+    a.style.display = 'none';
+    // Ссылка на Telegram необязательна: гость не ждёт ответа сервера.
+    fetch(new URL(`${apiBase()}/config`, document.baseURI)).then((r) => r.json()).then((cfg) => {
+      if (!/^[a-zA-Z0-9_]+$/.test(cfg?.bot ?? '')) return;
+      a.href = `https://t.me/${cfg.bot}`;
+      a.style.display = '';
+    }).catch(() => {});
+  }
   siteAuthStyles();
   // Вошёл — перезагрузка: игра поднимется уже с аккаунтом. Гость — играем дальше
   await new Promise((resolve) => {

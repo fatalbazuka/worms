@@ -234,6 +234,8 @@ export const solverMethods = {
    * добивание, с обрыва — урон от падения.
    */
   solveBat(worm, target, weaponIndex) {
+    // Бита и апперкот обходят только бойцов, не псевдоцели монстров.
+    if (target.monster) return null;
     const weapon = WEAPONS[weaponIndex];
     const facing = target.x >= worm.x ? 1 : -1;
     const gapX = (target.x - worm.x) * facing;

@@ -28,6 +28,7 @@
  * Сцена, которой пользуется оружие: explode, drawBeam, addMine, addSpring,
  * addGas, worms, terrain, turnRng, replaying, fx.*, rig.shake.
  */
+import { rangeBlast } from '../core/rangeBalance.js';
 import { Projectile } from '../entities/Projectile.js';
 
 /**
@@ -191,7 +192,7 @@ export class Weapon {
    * По умолчанию — взрыв. Может вернуть массив новых снарядов.
    */
   onDetonate(scene, projectile, x, y) {
-    scene.explode(x, y, this.explosion, projectile.owner);
+    scene.explode(x, y, rangeBlast(scene, this.explosion, this), projectile.owner);
     return null;
   }
 }

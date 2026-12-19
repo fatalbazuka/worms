@@ -34,7 +34,7 @@ const scene = (worms = []) => ({
 const priorWater = CFG.WATER_Y;
 CFG.WATER_Y = 900;
 try {
-  const extra = WEAPONS.slice(STANDARD_WEAPON_COUNT);
+  const extra = WEAPONS.slice(STANDARD_WEAPON_COUNT, 51);
   assert.equal(extra.length, 10);
   for (const w of WEAPONS) for (const k of [w.name, w.hint, w.tapHint].filter(Boolean)) assert(Object.hasOwn(EN, k), k);
   for (const w of extra) {

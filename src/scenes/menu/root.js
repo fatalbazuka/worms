@@ -450,7 +450,7 @@ export class RootPart {
     const playH = portrait ? 128 : 104;
     const playY = this.bottomY(0) - tabH - (portrait ? 168 : 124);
     const lesson = tutorialLesson();
-    this._button('play', cx, playY, lesson > 1 ? 'ПРОДОЛЖИТЬ' : 'ИГРАТЬ',
+    this._button('play', cx, playY, lesson > 1 ? 'ПРОДОЛЖИТЬ' : 'ОБУЧЕНИЕ',
       lesson > 1 ? `урок ${lesson} из 3` : 'три коротких урока · 1 минута', () => this.start(tutorialMatch(lesson)),
       { w: Math.min(W - 72, 560), h: playH, variant: 'orange', big: true, icon: 'ui_tab_battle', hintSize: 28 });
     return { playY, playH };

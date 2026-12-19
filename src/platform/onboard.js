@@ -44,7 +44,7 @@ export function onboardStage() {
   // можно добить и на первом уроке
   // (до поля done третий урок считался пройденным по звезде — так и читаем старые записи)
   const first = (challengeStars().first ?? 0) > 0;
-  if ((st.lesson ?? 1) >= 2) return st.done || (st.lesson >= 3 && first) ? 'rookie' : 'tutorial';
+  if ((st.lesson ?? 1) >= 2) return st.done || (st.lesson >= 3 && first && !st.guided) ? 'rookie' : 'tutorial';
   const shot = first || num('worms.slingUses') >= 2;
   return shot ? 'rookie' : 'tutorial';
 }
@@ -59,7 +59,7 @@ export function tutorialLesson() {
 export function markLesson(n) {
   const st = read();
   if ((st.lesson ?? 1) >= n) return;
-  try { localStorage.setItem(KEY, JSON.stringify({ ...st, lesson: Math.min(3, n) })); } catch { /* инкогнито */ }
+  try { localStorage.setItem(KEY, JSON.stringify({ ...st, lesson: Math.min(3, n), guided: 1 })); } catch { /* инкогнито */ }
 }
 
 /** Последний урок пройден (или обучение без уроков — на компьютере). */

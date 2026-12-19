@@ -233,10 +233,11 @@ check('срок из инлайн-запроса бота: 10м, 1ч, 3d — д�
 {
   const K = await import('../src/core/skins.js');
   const D = await import('../src/core/daily.js');
-  const { SKIN_IDS, CHAPTER_SKIN_IDS, PROMO_SKIN_IDS, SKIN_RARITY } = await import('../server/shop.mjs');
+  const { SKIN_IDS, CHAPTER_SKIN_IDS, STORY_SKIN_IDS, PROMO_SKIN_IDS, SKIN_RARITY } = await import('../server/shop.mjs');
   check('сервер и игра знают одни и те же скины',
-    SKIN_IDS.join() === K.SKINS.filter((x) => x.id !== K.DEFAULT_SKIN && !x.chapter && !x.promo).map((x) => x.id).join()
+    SKIN_IDS.join() === K.SKINS.filter((x) => x.id !== K.DEFAULT_SKIN && !x.chapter && !x.storyMission && !x.promo).map((x) => x.id).join()
       && CHAPTER_SKIN_IDS.join() === K.SKINS.filter((x) => x.chapter).map((x) => x.id).join()
+      && STORY_SKIN_IDS.join() === K.SKINS.filter((x) => x.storyMission).map((x) => x.id).join()
       && PROMO_SKIN_IDS.join() === K.SKINS.filter((x) => x.promo).map((x) => x.id).join()
       && SKIN_IDS.every((id) => SKIN_RARITY[id] === K.SKIN_BY_ID[id].rarity), SKIN_IDS.join());
 

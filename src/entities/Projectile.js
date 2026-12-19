@@ -1,3 +1,4 @@
+import { rangeProjectile } from '../core/rangeBalance.js';
 import { localWeaponRules } from '../core/localWeaponRules.js';
 /**
  * Снаряд с самописной физикой: жизнь, кадр и порядок правил подшага.
@@ -52,6 +53,7 @@ export class Projectile {
     this.scene = scene;
     this.terrain = scene.terrain;
     this.weapon = weapon;
+    this.flightCfg = rangeProjectile(scene, weapon);
     this.owner = owner;
 
     this.x = x; this.y = y;
@@ -104,7 +106,7 @@ export class Projectile {
    * авиаракеты, боец на отрезке, земля на отрезке, касание земли.
    */
   _substep(dt) {
-    const p = this.weapon.projectile;
+    const p = this.flightCfg ?? this.weapon.projectile;
 
     // Поле магнита стоит на месте и тянет (ProjectileMotion._fieldStep)
     if (p.field) { this._fieldStep(dt, p); return; }

@@ -233,11 +233,11 @@ export function tutorialMatch(lesson = 1) {
  * ни заданий — итог свой (game/result.js → _rangeOver). Арсенал боя
  * (core/loadout.js) сюда не применяется: режим не из его списка.
  */
-export function rangeMatch() {
-  const m = islandsMatch(null);
+export function rangeMatch({ balance = false, shape = 'islands' } = {}) {
+  const m = shape === 'tower' ? towerMatch(null) : islandsMatch(null);
   return {
     ...m,
-    mode: 'range',
+    mode: 'range', rangeBalance: balance,
     teams: [{ worms: 1, control: 'human' }, { worms: 3, control: 'bot', level: 'dummy' }],
     rules: { ...m.rules, flood: null, unlimited: true, turnTime: 90, affix: false },
   };
