@@ -72,7 +72,7 @@ export const CLASSIC = [
     // Тап в полёте — раскрывается в воздухе (tapBoom: тот же сетевой тап, что у
     // гранаты): бомблеты сыплются сверху на того, кто спрятался за бугром
     projectile: { radius: 6, windScale: 0.8, tapBoom: true, trailStyle: 'dots' },
-    explosion: { radius: 26, damageRadius: 50, damage: 26, knockback: 180, shake: 0.004 },
+    explosion: { radius: 26, damageRadius: 46, damage: 22, knockback: 180, shake: 0.004 },
     clusterCount: 5,
     clusterSpeed: 250,
     bombletWeapon: BOMBLET,
@@ -202,7 +202,7 @@ export const CLASSIC = [
     spread: 0.07,
     // Одна дробина; попавшие в одного бойца складываются (InstantWeapon.fire).
     // Урон 8 → 11 по замеру баланса: 3 × 2 дробины давали меньше одной базуки
-    explosion: { radius: 7, damageRadius: 28, damage: 16, knockback: 110, shake: 0.003 },
+    explosion: { radius: 7, damageRadius: 28, damage: 14, knockback: 110, shake: 0.003 },
     hint: 'дробь веером, два выстрела: вплотную бьёт втрое сильнее',
   }),
 

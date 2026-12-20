@@ -180,6 +180,10 @@ const game = new Phaser.Game({
   height: canvasH,
   backgroundColor: '#0b1021',
   disableVisibilityChange: online,
+  // Звук у игры свой (audio/Sfx.js, Music.js). Звук Phaser не нужен, а его
+  // второй AudioContext на iPhone будился без catch и сыпал в отчёты
+  // «Failed to start the audio device» (самая частая ошибка у игроков)
+  audio: { noAudio: true },
   scale: {
     mode: Phaser.Scale.FIT,
     autoCenter: Phaser.Scale.CENTER_BOTH,
