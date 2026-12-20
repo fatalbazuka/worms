@@ -20,7 +20,7 @@ export const BOMBLET = new Weapon({
   color: 0xffc36b,
   spriteKey: 'proj_bomblet',
   projectile: { radius: 3, windScale: 0.6, trail: false },
-  explosion: { radius: 22, damageRadius: 42, damage: 21, knockback: 190, shake: 0.003 },
+  explosion: { radius: 22, damageRadius: 40, damage: 18, knockback: 190, shake: 0.003 },
 });
 
 /** Осколок сплит-ракеты: одна из трёх после тапа в полёте. */
