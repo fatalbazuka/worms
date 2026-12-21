@@ -9,11 +9,13 @@
   assets/raw/story_bosses.png — 4×4: боссы «Истории» (краб, шаман, робот),
       их снаряды, сломанный тотем и дрон. Нет листа — пропускается.
 
-    python3 tools/build_tower_sheet.py
+    python3 tools/build_tower_sheet.py              # все листы
+    python3 tools/build_tower_sheet.py fair_bosses.png fair_extras.png   # только эти
 
 Каждая клетка обрезается по непрозрачному и уменьшается до своей высоты.
 Порядок клеток — как в промте (assets/raw/PROMPTS_tower_items.md).
 """
+import sys
 from pathlib import Path
 from PIL import Image
 from png_opt import save_png   # tools/png_opt.py: PNG покомпактнее, размеры те же
@@ -45,6 +47,19 @@ SHEETS = [
         ('mon_robot', 260), ('mon_robot_attack', 260), ('mon_robot_rage', 260), ('mon_robot_down', 220),
         ('shot_cannonball', 70), ('shot_skull', 76), ('mon_totem_broken', 80), ('mon_drone', 84),
     ], 'strays'),
+    # «Ночная ярмарка» (src/entities/fairBosses.js; промт — assets/raw/PROMPTS_fair.md).
+    # Ряд 3 нарисован Кукловодом — это облик босса fair_spray, ряд 4 — Беглец
+    ('fair_bosses.png', 4, 4, [
+        ('mon_fair_mole', 200), ('mon_fair_mole_attack', 220), ('mon_fair_mole_hide', 90), ('mon_fair_mole_down', 170),
+        ('mon_fair_mirror', 250), ('mon_fair_mirror_attack', 250), ('mon_fair_mirror_shields', 250), ('mon_fair_mirror_down', 200),
+        ('mon_fair_spray', 250), ('mon_fair_spray_attack', 250), ('mon_fair_spray_rage', 260), ('mon_fair_spray_down', 190),
+        ('mon_fair_flyer', 240), ('mon_fair_flyer_attack', 240), ('mon_fair_flyer_fly', 260), ('mon_fair_flyer_down', 190),
+    ], 'strays'),
+    # Клетки 13–16 (значки боёв) режет tools/build_story.py; None — не нужна игре
+    ('fair_extras.png', 4, 4, [
+        None, None, None, ('fx_fair_mound', 70),
+        ('fx_fair_target', 70), ('shot_mirror_shard', 44), ('shot_flyer_bolt', 50), None,
+    ]),
 ]
 
 
@@ -67,7 +82,11 @@ def drop_strays(cell, alpha):
             alpha.paste(0, (a, 0, b, cell.height))
     return alpha
 
+# Можно назвать листы: python3 tools/build_tower_sheet.py fair_bosses.png
+ONLY = set(sys.argv[1:])
 for file, cols, rows, cells, *opts in SHEETS:
+    if ONLY and file not in ONLY:
+        continue
     src = ROOT / 'assets' / 'raw' / file
     if not src.exists():
         print('нет листа, пропускаю', file)
@@ -77,7 +96,10 @@ for file, cols, rows, cells, *opts in SHEETS:
     sheet = key_out(sheet) if sheet.mode != 'RGBA' or sheet.getpixel((0, 0))[3] == 255 else sheet.convert('RGBA')
     W, H = sheet.size
     cw, ch = W / cols, H / rows
-    for i, (name, height) in enumerate(cells):
+    for i, spec in enumerate(cells):
+        if spec is None:
+            continue
+        name, height = spec
         c, r = i % cols, i // cols
         cell = sheet.crop((round(c * cw), round(r * ch), round((c + 1) * cw), round((r + 1) * ch)))
         # Почти прозрачную кайму не считаем: её даёт сглаживание генератора

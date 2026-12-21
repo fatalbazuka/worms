@@ -14,16 +14,18 @@
  *   fair_flyer  — «Беглец»: снизу идёт вода, а он каждый круг улетает на
  *                 ярус выше. Снял за круг FLYER_STUN и больше — оглушён и
  *                 круг не летит. Выше некуда — бьёт двумя снарядами;
- *   fair_spray  — «Метатель»: залп веером в одну сторону, в другую или во
+ *   fair_spray  — «Кукловод» (по рисунку; механика метателя): залп веером в одну сторону, в другую или во
  *                 все — что будет, подписано над ним заранее. Снаряды летят
  *                 почти прямо: закрывайся насыпью («Ком земли») или щитом.
  *
  * ДЕТЕРМИНИЗМ: ГПСЧ не тратится — всё от положения, здоровья и счётчиков
  * (места — Terrain.standSpots по порядку, выбор — по расстоянию). «История»
- * офлайн. Картинок пока нет: Monster рисует тролля в цвете босса.
+ * офлайн. Позы — mon_fair_<id>_attack, особая (_hide, _shields, _fly, _rage) и
+ * _down (core/assets.js FAIR_BOSSES); нет картинки — тролль в цвете босса.
  * Русские строки — ключи src/i18n/en.js.
  */
-import { CFG } from '../config.js';
+import { CFG, DEPTH } from '../config.js';
+import { has } from '../core/assets.js';
 import { Projectile } from './Projectile.js';
 import { Weapon } from '../weapons/Weapon.js';
 
@@ -86,7 +88,20 @@ function mirrorOf(w) {
 }
 
 export function makeFairBrains({ nearest, lob, label, roundEnds, warnMark }) {
-  const dropMark = (m) => { m.moleMark?.view?.destroy(); m.moleMark = null; };
+  const dropMark = (m) => { for (const v of m.moleMark?.views ?? []) v?.destroy(); m.moleMark = null; };
+  /** Метка Землееда: дрожащая кочка и ⚠️ над ней (нет кочки — одна ⚠️). */
+  const moleMark = (s, x, y) => {
+    if (s.fastForward) return [];
+    const views = [];
+    if (has(s, 'fx_fair_mound')) {
+      const mound = s.rig.world(s.add.image(x, y + 6, 'fx_fair_mound').setOrigin(0.5, 0.9)
+        .setScale(0.8).setDepth(DEPTH.FX));
+      s.tweens.add({ targets: mound, angle: { from: -3, to: 3 }, yoyo: true, repeat: -1, duration: 120 });
+      views.push(mound);
+    }
+    views.push(warnMark(s, x, y - (views.length ? 34 : 0)));
+    return views;
+  };
   return {
     // ------------------------------------------------------------ Землеед
     fair_mole: {
@@ -104,12 +119,13 @@ export function makeFairBrains({ nearest, lob, label, roundEnds, warnMark }) {
           if (!m.alive) return true;
           s.fx.puff?.(m.x, m.centerY);
           m.x = mark.x; m.y = mark.y; m.vy = 0;
+          m._pose('mon_fair_mole_attack', 900);
           s.fx.banner('Землеед выкопался!', '#e0b98a', 1100);
         }
         // Следующая метка — под ближайшим бойцом (уже после вылезания)
         const aim = nearest(m) ?? t;
         const p = spotNear(s.terrain, aim.x, aim.y);
-        if (p) m.moleMark = { x: p.x, y: p.y, view: s.fastForward ? null : warnMark(s, p.x, p.y) };
+        if (p) m.moleMark = { x: p.x, y: p.y, views: moleMark(s, p.x, p.y) };
         // Злой — ещё и ком земли в дальнего
         if (m.hp * 2 <= m.maxHp) {
           let far = null, fd = -1;
@@ -118,8 +134,8 @@ export function makeFairBrains({ nearest, lob, label, roundEnds, warnMark }) {
             const d = Math.hypot(w.x - m.x, w.y - m.y);
             if (d > fd) { fd = d; far = w; }
           }
-          if (far) lob(m, far, CLOD, null);
-        } else m._squish();
+          if (far) lob(m, far, CLOD, null, Boolean(mark));
+        } else if (!mark) m._squish();
         label(m, m.hp * 2 <= m.maxHp ? 'Злой: ещё и комья земли' : 'Выкопается под меткой ⚠️', '#e0b98a');
         return true;
       },
@@ -135,6 +151,7 @@ export function makeFairBrains({ nearest, lob, label, roundEnds, warnMark }) {
         // Запоминает самый сильный удар бойца за круг: им и ответит
         if (who && Number.isInteger(who.team) && weapon && amount > (m.mirrorHit?.amount ?? 0)) {
           m.mirrorHit = { amount, weapon, who };
+          m.showPose('mon_fair_mirror_shields', null);   // зарядился ответом — видно
         }
         return amount;
       },
@@ -143,15 +160,16 @@ export function makeFairBrains({ nearest, lob, label, roundEnds, warnMark }) {
         if (!nearest(m) || !roundEnds(m)) return false;
         const hit = m.mirrorHit;
         m.mirrorHit = null;
+        m.showPose(null, null);
         const copy = hit && mirrorOf(hit.weapon);
         if (copy) {
           this.blink(m);
           const t = hit.who.alive ? hit.who : nearest(m);
-          if (t) lob(m, t, copy, null);
+          if (t) lob(m, t, copy, 'mon_fair_mirror_attack');
           s.fx.banner(`Отражатель вернул удар: ${hit.weapon.name}`, '#bfe8ff', 1400);
           label(m, 'Ответит тем же оружием', '#bfe8ff');
         } else {
-          lob(m, nearest(m), SHARD, null);
+          lob(m, nearest(m), SHARD, 'mon_fair_mirror_attack');
           label(m, 'Ответит тем же оружием', '#bfe8ff');
         }
         return true;
@@ -195,25 +213,28 @@ export function makeFairBrains({ nearest, lob, label, roundEnds, warnMark }) {
           if (best) {
             s.fx.puff?.(m.x, m.centerY);
             m.x = best.x; m.y = best.y; m.vy = 0;
+            m._pose('mon_fair_flyer_fly', 700);
             s.fx.banner('Беглец улетел выше!', '#ffc27a', 1100);
           } else {
             m.flyTop = true;
             s.fx.banner('Беглецу выше некуда — бьёт вдвое!', '#ff7a5a', 1500);
           }
         }
-        lob(m, t, FEATHER, null);
+        const flew = !stunned && !m.flyTop;
+        lob(m, t, FEATHER, flew ? null : 'mon_fair_flyer_attack', flew);
         if (m.flyTop) {
           const two = nearest(m, t);
-          if (two) lob(m, two, FEATHER, null);
+          if (two) lob(m, two, FEATHER, null, true);
         }
         label(m, stunned ? 'Оглушён' : m.flyTop ? 'На вершине: два снаряда' : 'Улетает выше · оглуши: 30 урона за круг',
           stunned ? '#ffe27a' : '#ffc27a');
         return true;
       },
-      tint(m) { return m.flyTop ? 0xff7a5a : null; },
+      // Вершина — красным только у запасной картинки: свою красить незачем
+      tint(m) { return m.flyTop && m.imageKey === 'mon_boss' ? 0xff7a5a : null; },
     },
 
-    // ------------------------------------------------------------ Метатель
+    // ------------------------------------------------------------ Кукловод
     fair_spray: {
       init(m) { m.sprayN = 0; this.tell(m); },
       /** Залп круга n: 0 — влево, 1 — вправо, 2 — во все стороны; злой — всегда во все. */
@@ -221,6 +242,8 @@ export function makeFairBrains({ nearest, lob, label, roundEnds, warnMark }) {
       tell(m) {
         const k = this.side(m, m.sprayN);
         label(m, k === 0 ? 'Залп влево ←' : k === 1 ? 'Залп вправо →' : 'Залп во все стороны!', '#ff9ae6');
+        // Злой — своя поза (красные нити) на весь остаток боя
+        if (m.hp * 2 <= m.maxHp) m.showPose('mon_fair_spray_rage', null);
       },
       act(m) {
         const s = m.scene;
@@ -230,7 +253,7 @@ export function makeFairBrains({ nearest, lob, label, roundEnds, warnMark }) {
         const dirs = k === 0 ? [-1] : k === 1 ? [1] : [-1, 1];
         for (const dir of dirs) this.fan(m, dir, angry ? 7 : 5);
         m.sprayN += 1;
-        m._squish();
+        if (has(s, 'mon_fair_spray_attack')) m._pose('mon_fair_spray_attack', 650); else m._squish();
         s.fx.sound('shot');
         this.tell(m);
         return true;

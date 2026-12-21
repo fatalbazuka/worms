@@ -65,3 +65,15 @@ Image 5 (fair_mirror): pale-blue glass smiley with a polished silver rim around 
 Image 6 (fair_flame): orange smiley with a small flaming mohawk, a gold-and-red striped acrobat headband and a few sparks around it.
 Image 7 (fair_juggler): purple-and-gold harlequin smiley with a ruffled collar and a jester hat with two bells.
 ```
+
+## Что пришло и куда легло
+
+Картинки нарисованы по первой версии промта: третий ряд боссов — Кукловод,
+он стал обликом босса `fair_spray` (механика метателя, имя «Кукловод»),
+четвёртый — Беглец (`fair_flyer`). Скин «марионетки» — `fair_puppet`
+(«Ниточка», за cm-21), огненный — `fair_flame` («Огонёк», за cm-20).
+Нарезка: `python3 tools/build_tower_sheet.py fair_bosses.png fair_extras.png`,
+`python3 tools/build_story.py` (обложка ch_fair, значки badge_18…21),
+`python3 tools/build_smiley.py assets/raw/skins/<имя>.png assets/skin_<имя>.png`.
+Из листа fair_extras в игре: кочка и мишень (метка Землееда), осколок
+Отражателя, огонёк Беглеца и значки; остальные клетки пока не нужны.

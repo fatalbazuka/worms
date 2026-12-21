@@ -85,14 +85,14 @@ const KINDS = {
     boss: true, hp: 450, w: 110, h: 140, image: 'mon_robot', size: 160, name: 'Железный Смайл', brain: 'robot',
     down: 'mon_robot_down', fallback: 'mon_boss', tint: 0xb8c4d8,
   },
-  // «Ночная ярмарка» (entities/fairBosses.js); картинок пока нет — тролль в цвете
-  fair_mole: { boss: true, hp: 300, w: 100, h: 110, image: 'mon_fair_mole', size: 135, name: 'Землеед',
+  // «Ночная ярмарка» (entities/fairBosses.js); позы — mon_fair_<id>_attack/_down и своя особая
+  fair_mole: { boss: true, hp: 300, w: 100, h: 110, image: 'mon_fair_mole', down: 'mon_fair_mole_down', size: 135, name: 'Землеед',
     brain: 'fair_mole', fallback: 'mon_boss', tint: 0x9a7a5a },
-  fair_mirror: { boss: true, hp: 260, w: 90, h: 130, image: 'mon_fair_mirror', size: 150, name: 'Отражатель',
+  fair_mirror: { boss: true, hp: 260, w: 90, h: 130, image: 'mon_fair_mirror', down: 'mon_fair_mirror_down', size: 150, name: 'Отражатель',
     brain: 'fair_mirror', fallback: 'mon_boss', tint: 0xa8dcf0 },
-  fair_flyer: { boss: true, hp: 220, w: 90, h: 120, image: 'mon_fair_flyer', size: 140, name: 'Беглец',
+  fair_flyer: { boss: true, hp: 220, w: 90, h: 120, image: 'mon_fair_flyer', down: 'mon_fair_flyer_down', size: 140, name: 'Беглец',
     brain: 'fair_flyer', fallback: 'mon_boss', tint: 0xffa060 },
-  fair_spray: { boss: true, hp: 320, w: 110, h: 130, image: 'mon_fair_spray', size: 150, name: 'Метатель',
+  fair_spray: { boss: true, hp: 320, w: 110, h: 130, image: 'mon_fair_spray', down: 'mon_fair_spray_down', size: 150, name: 'Кукловод',
     brain: 'fair_spray', fallback: 'mon_boss', tint: 0xe080d0 },
   totem: { hp: 40, w: 30, h: 70, image: 'mon_totem', size: 80, name: 'Тотем', color: 0x9a6a3a },
   drone: {
@@ -295,7 +295,8 @@ export class Monster {
     if (this.foundryView && !this.scene.fastForward && this.view.texture?.key !== this.baseImage) return;
     // Поза своей картинкой — без краски; запасная — цвет босса или состояния
     if (tint != null && (this.imageKey !== this.def.image || this.brain)) this.view.setTint(tint);
-    else if (this.imageKey !== this.def.image && this.def.tint) this.view.setTint(this.def.tint);
+    // Цвет босса — только запасной картинке (тролль), не его собственным позам (mon_<id>_…)
+    else if (!this.imageKey.startsWith(this.def.image) && this.def.tint) this.view.setTint(this.def.tint);
   }
 
   /** Плевок без отдельной позы: сжался и распрямился. */
