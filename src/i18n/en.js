@@ -211,6 +211,7 @@ export const EN = {
  "Новичок": "Rookie",
  "Боец": "Fighter",
  "Снайпер": "Sniper",
+  "Ас": "Ace",
  "Ищем соперника без рейтинга…": "Looking for an unranked opponent…",
  "Ищем соперника…": "Looking for an opponent…",
  "Ищем соперника: подойдёт любой": "Looking for an opponent: anyone will do",

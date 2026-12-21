@@ -47,10 +47,10 @@ import { check, fakeTg, BOT, ADMIN, clock, setClock, mediaDir, callAt, calls } f
   check('боты: за такт — партии между собой (рейтинг и счёт побед) и один вызов человеку',
     out.bots >= 4 && out.humans === 1 && sum() > games0 && duel?.p1 === H.player.id
       && toH.length === 1 && /зовёт тебя на дуэль/.test(toH[0].params.text), `${JSON.stringify(out)} ${toH.length}`);
-  // Лимит: 3–4 партии в день на бота — много тактов подряд больше не дают
+  // Лимит: 8–11 партий в день на бота — много тактов подряд больше не дают
   for (let i = 0; i < 20; i++) sapp.simbots.tick();
   const perBot = sdb.prepare('select sim_games as n from player where sim is not null').all().map((r) => r.n);
-  check('боты: не больше 3–4 партий в день на каждого', perBot.every((n) => n >= 1 && n <= 4), perBot.join());
+  check('боты: не больше 8–11 партий в день на каждого', perBot.every((n) => n >= 1 && n <= 11), perBot.join());
   // Человек ходит первым, потом очередь бота: он «думает», потом ход у человека
   const turn = (n) => ({ turn: n, cmds: [{ k: 'shot', at: 900, cmd: { type: 'shot', turn: n, worm: 0, vx: 300, vy: -200 } }],
     state: { turn: n + 1, team: n % 2, worms: [{ x: 1, y: 2, hp: 100, alive: true }] }, hash: `h${n}` });
@@ -68,7 +68,7 @@ import { check, fakeTg, BOT, ADMIN, clock, setClock, mediaDir, callAt, calls } f
   check('дуэль с ботом: ход бота наступает не сразу; потом человеку «твой ход» один раз, и его игра разыгрывает ход бота',
     t1.status === 200 && early.myTurn === false && !early.relay && earlyBot.status === 409
       && pinged.length === 1 && /Твой ход против/.test(pinged[0].params.text)
-      && ready.myTurn === true && ready.relay?.team === 1 && [1, 2, 3].includes(ready.relay.k)
+      && ready.myTurn === true && ready.relay?.team === 1 && [1, 2, 3, 4].includes(ready.relay.k)
       && !/bot|level|weak|mid|strong|sim/i.test(Object.keys(ready).join() + JSON.stringify(ready.relay))
       && bt.status === 200 && bt.data.duel.turn === 3 && bt.data.duel.myTurn === true && row?.player_id === duel.p2,
     `${t1.status} ${early.myTurn} ${earlyBot.status} ${pinged.length} ${JSON.stringify(ready.relay)} ${bt.status}`);
@@ -104,7 +104,7 @@ import { check, fakeTg, BOT, ADMIN, clock, setClock, mediaDir, callAt, calls } f
     `${filled} ${rnd3.status} ${toBot?.status} ${toBot?.data?.error} ${toFriend.status}`);
   // Потолок: задранный рейтинг бота опускается до потолка уровня
   const strong = bots.find((b) => b.sim === 'strong');
-  sdb.prepare('update player set rating = 1600 where id = ?').run(strong.id);
+  sdb.prepare('update player set rating = 1900 where id = ?').run(strong.id);
   // Выключатель у админа: hide — боты не играют и не видны в топе
   await shook({ message: { from: { id: ADMIN }, chat: { id: ADMIN, type: 'private' }, text: '/simbots hide' } });
   const rep = calls('sendMessage').at(-1)?.params.text ?? '';
@@ -116,7 +116,7 @@ import { check, fakeTg, BOT, ADMIN, clock, setClock, mediaDir, callAt, calls } f
     /Боты: hide/.test(rep) && sum() === g1 && !listAfter.some((p) => bots.some((b) => b.id === p.id)), rep.slice(0, 80));
   const caps = sdb.prepare('select sim, max(rating) as r from player where sim is not null group by sim').all();
   check('боты: рейтинг не выше потолка уровня (и при выключенных ботах)',
-    caps.every((c) => c.r <= { weak: 1050, mid: 1200, strong: 1350 }[c.sim]), JSON.stringify(caps));
+    caps.every((c) => c.r <= { weak: 1150, mid: 1350, strong: 1600 }[c.sim]), JSON.stringify(caps));
   setClock(realNow);
   ssrv.close();
   sdb.close();

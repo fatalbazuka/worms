@@ -92,7 +92,7 @@ import { skinSql } from './players.mjs';
 import { safeSkin } from './shop.mjs';
 import { settle } from './lib/elo.js';
 import { CODE_ABC } from './lib/rooms.js';
-import { cappedWin } from './simbots.mjs';
+import { cappedWin, simSweat } from './simbots.mjs';
 import { DAY_MS, TURN_TIMES, turnMsOf, turnTime } from './lib/duelTime.js';
 import { enOf } from './lib/lang.js';
 
@@ -105,8 +105,6 @@ import { enOf } from './lib/lang.js';
  * (src/core/battleAffix.js). Только увеличивать: у идущей дуэли правила те, с которыми
  * она создана (duel.rules).
  */
-/** Сила ИИ хода бота наружу (view.relay.k): уровень бота (simbots SIM_LEVELS) → число. */
-const RELAY_K = { weak: 1, mid: 2, strong: 3 };
 export const RULES = 9; // 9 — арсенал боя 12 гостей (core/loadout.js arsenalOf; COMPAT 9, src/net/duel.js); 8 — аффикс боя от зерна
 export const MAX_ACTIVE = 5;
 /**
@@ -259,6 +257,16 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
   const botReadyFor = (d, meId) => d.status === 'active' && d.bot_due != null && d.bot_due <= now()
     && moverOf(d) !== meId && Boolean(simOf(moverOf(d)));
   const otherOf = (d, id) => (d.p1 === id ? d.p2 : d.p1);
+  /**
+   * Сила ИИ бота в этой дуэли, 1..4: его уровень и рейтинг (simbots.simSweat) —
+   * набрал больше, играет злее. Новичку (меньше 5 партий) — всегда 1.
+   */
+  const sweatOf = (botId, humanId) => {
+    const h = players.byId(humanId);
+    if (h && h.wins + h.losses < 5) return 1;
+    const b = players.byId(botId);
+    return simSweat(b?.sim, b?.rating ?? 1000);
+  };
   const daytime = () => analytics.isDaytime();
   const activeCount = (id) => q.active.get({ p: id }).n;
   const botCount = (id) => q.botActive.get({ p: id }).n;
@@ -312,8 +320,8 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
       // Ход бота наступил — игра соперника разыграет его сама (ai/Bot.js) и
       // покажет повтором, как обычный ход соперника. Поле и его значения —
       // без слов «бот» и «уровень» (ответ виден в инструментах разработчика):
-      // relay.k — сила ИИ, 1..3 (RELAY_K; клиент — RELAY_AI в net/duel.js)
-      ...(botReadyFor(d, meId) ? { relay: { team: mover === d.p1 ? 0 : 1, k: RELAY_K[simOf(mover)] ?? 2 } } : {}),
+      // relay.k — сила ИИ, 1..4 (sweatOf; клиент — RELAY_AI в net/duel.js)
+      ...(botReadyFor(d, meId) ? { relay: { team: mover === d.p1 ? 0 : 1, k: sweatOf(mover, meId) } } : {}),
       ...(invite ? { invite: true } : {}),
       ...(d.chat_id ? { group: safeGroupView(d, meId) } : {}),
       // Итог подтверждён соперником (ok), спорный (disputed) или окончен до
