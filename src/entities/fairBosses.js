@@ -1,0 +1,291 @@
+/**
+ * Боссы пятой главы «Ночная ярмарка» (campaign/story.js, cm-18 – cm-21).
+ * У каждого одна своя механика; тело, физика и урон — Monster.js, решения
+ * — здесь. makeFairBrains зовёт storyBosses.js и кладёт мозги в BRAINS.
+ *
+ *   fair_mole   — «Землеед»: каждый круг выкапывается в новом месте. Метка
+ *                 ⚠️ под ближайшим бойцом ставится за круг; через круг он
+ *                 вылезает ровно там — взрыв снизу, яма. Уйди с метки;
+ *                 мина или липучка на метке встретят его;
+ *   fair_mirror — «Отражатель»: кто его ударил, получает ответ ТЕМ ЖЕ
+ *                 оружием (числа снаряда и взрыва — копия, урон не больше
+ *                 MIRROR_CAP), а сам он перед ответом телепортируется
+ *                 подальше. Не били — пускает слабый осколок;
+ *   fair_flyer  — «Беглец»: снизу идёт вода, а он каждый круг улетает на
+ *                 ярус выше. Снял за круг FLYER_STUN и больше — оглушён и
+ *                 круг не летит. Выше некуда — бьёт двумя снарядами;
+ *   fair_spray  — «Кукловод» (по рисунку; механика метателя): залп веером в одну сторону, в другую или во
+ *                 все — что будет, подписано над ним заранее. Снаряды летят
+ *                 почти прямо: закрывайся насыпью («Ком земли») или щитом.
+ *
+ * ДЕТЕРМИНИЗМ: ГПСЧ не тратится — всё от положения, здоровья и счётчиков
+ * (места — Terrain.standSpots по порядку, выбор — по расстоянию). «История»
+ * офлайн. Позы — mon_fair_<id>_attack, особая (_hide, _shields, _fly, _rage) и
+ * _down (core/assets.js FAIR_BOSSES); нет картинки — тролль в цвете босса.
+ * Русские строки — ключи src/i18n/en.js.
+ */
+import { CFG, DEPTH } from '../config.js';
+import { has } from '../core/assets.js';
+import { Projectile } from './Projectile.js';
+import { Weapon } from '../weapons/Weapon.js';
+
+const MOLE_POP = { radius: 44, damageRadius: 82, damage: 24, knockback: 330, shake: 0.012 };
+const MIRROR_CAP = 45;
+const FLYER_STUN = 30;
+
+const SHARD = new Weapon({
+  id: 'mirror_shard', name: 'Осколок', color: 0xbfe8ff,
+  projectile: { radius: 7, windScale: 0.1, gravityScale: 1, pointed: true },
+  explosion: { radius: 22, damageRadius: 54, damage: 14, knockback: 200, shake: 0.004 },
+});
+const CLOD = new Weapon({
+  id: 'mole_clod', name: 'Ком', color: 0x8a6a4a, shotKey: 'shot_rock',
+  projectile: { radius: 8, windScale: 0.1, gravityScale: 1 },
+  explosion: { radius: 28, damageRadius: 62, damage: 18, knockback: 240, shake: 0.006 },
+});
+const FEATHER = new Weapon({
+  id: 'flyer_bolt', name: 'Огонёк', color: 0xffa040,
+  projectile: { radius: 8, windScale: 0.1, gravityScale: 1, pointed: true },
+  explosion: { radius: 30, damageRadius: 66, damage: 20, knockback: 280, shake: 0.006 },
+});
+/** Залп Метателя: лёгкий (почти прямо), воронка маленькая — стена держит. */
+const SPRAY_GRAVITY = 0.3;
+const SPRAY = new Weapon({
+  id: 'spray_shot', name: 'Шар', color: 0xff6ad5,
+  projectile: { radius: 7, windScale: 0, gravityScale: SPRAY_GRAVITY },
+  explosion: { radius: 16, damageRadius: 46, damage: 15, knockback: 220, shake: 0.004 },
+});
+const SPRAY_SPEED = 620;
+
+/** Место, где боссу хватает простора над головой. */
+function roomySpots(t) {
+  return (t.standSpots?.(10, 40) ?? []).filter((p) => !t.solidInRect(p.x - 46, p.y - 104, p.x + 46, p.y - 6));
+}
+
+/** Ближайшее к точке место для босса (или null). */
+function spotNear(t, x, y) {
+  let best = null, bd = Infinity;
+  for (const p of roomySpots(t)) {
+    const d = Math.hypot(p.x - x, p.y - y);
+    if (d < bd) { bd = d; best = p; }
+  }
+  return best;
+}
+
+/** Копия оружия игрока для ответа: только числа снаряда и взрыва. */
+function mirrorOf(w) {
+  const e = w?.explosion;
+  if (!e || !(e.damage > 0)) return null;
+  const k = Math.min(1, MIRROR_CAP / e.damage);
+  return new Weapon({
+    id: `mirror_${w.id}`, name: w.name, color: w.color ?? 0xbfe8ff, shotKey: w.shotKey,
+    projectile: { radius: w.projectile?.radius ?? 8, windScale: 0.1, gravityScale: 1, pointed: Boolean(w.projectile?.pointed) },
+    explosion: {
+      radius: Math.min(e.radius ?? 30, 50), damageRadius: Math.min(e.damageRadius ?? 60, 100),
+      damage: Math.round(e.damage * k), knockback: Math.min(e.knockback ?? 250, 400), shake: e.shake ?? 0.006,
+    },
+  });
+}
+
+export function makeFairBrains({ nearest, lob, label, roundEnds, warnMark }) {
+  const dropMark = (m) => { for (const v of m.moleMark?.views ?? []) v?.destroy(); m.moleMark = null; };
+  /** Метка Землееда: дрожащая кочка и ⚠️ над ней (нет кочки — одна ⚠️). */
+  const moleMark = (s, x, y) => {
+    if (s.fastForward) return [];
+    const views = [];
+    if (has(s, 'fx_fair_mound')) {
+      const mound = s.rig.world(s.add.image(x, y + 6, 'fx_fair_mound').setOrigin(0.5, 0.9)
+        .setScale(0.8).setDepth(DEPTH.FX));
+      s.tweens.add({ targets: mound, angle: { from: -3, to: 3 }, yoyo: true, repeat: -1, duration: 120 });
+      views.push(mound);
+    }
+    views.push(warnMark(s, x, y - (views.length ? 34 : 0)));
+    return views;
+  };
+  return {
+    // ------------------------------------------------------------ Землеед
+    fair_mole: {
+      init(m) { m.moleMark = null; m.moleN = 0; label(m, 'Выкопается под меткой ⚠️', '#e0b98a'); },
+      act(m) {
+        const s = m.scene, t = nearest(m);
+        if (!t || !roundEnds(m)) return false;
+        m.moleN += 1;
+        const mark = m.moleMark;
+        if (mark) {
+          dropMark(m);
+          // Вылез: сперва взрыв из-под земли (сам он ещё на старом месте —
+          // себя не задевает), потом встал в яму
+          s.explode(mark.x, mark.y + 4, MOLE_POP, null);
+          if (!m.alive) return true;
+          s.fx.puff?.(m.x, m.centerY);
+          m.x = mark.x; m.y = mark.y; m.vy = 0;
+          m._pose('mon_fair_mole_attack', 900);
+          s.fx.banner('Землеед выкопался!', '#e0b98a', 1100);
+        }
+        // Следующая метка — под ближайшим бойцом (уже после вылезания)
+        const aim = nearest(m) ?? t;
+        const p = spotNear(s.terrain, aim.x, aim.y);
+        if (p) m.moleMark = { x: p.x, y: p.y, views: moleMark(s, p.x, p.y) };
+        // Злой — ещё и ком земли в дальнего
+        if (m.hp * 2 <= m.maxHp) {
+          let far = null, fd = -1;
+          for (const w of s.worms) {
+            if (!w.alive) continue;
+            const d = Math.hypot(w.x - m.x, w.y - m.y);
+            if (d > fd) { fd = d; far = w; }
+          }
+          if (far) lob(m, far, CLOD, null, Boolean(mark));
+        } else if (!mark) m._squish();
+        label(m, m.hp * 2 <= m.maxHp ? 'Злой: ещё и комья земли' : 'Выкопается под меткой ⚠️', '#e0b98a');
+        return true;
+      },
+      onDie(m) { dropMark(m); },
+    },
+
+    // ---------------------------------------------------------- Отражатель
+    fair_mirror: {
+      init(m) { m.mirrorHit = null; label(m, 'Ответит тем же оружием', '#bfe8ff'); },
+      hurt(m, amount, src) {
+        const who = src?.owner;
+        const weapon = m.scene.turn?.weapon;
+        // Запоминает самый сильный удар бойца за круг: им и ответит
+        if (who && Number.isInteger(who.team) && weapon && amount > (m.mirrorHit?.amount ?? 0)) {
+          m.mirrorHit = { amount, weapon, who };
+          m.showPose('mon_fair_mirror_shields', null);   // зарядился ответом — видно
+        }
+        return amount;
+      },
+      act(m) {
+        const s = m.scene;
+        if (!nearest(m) || !roundEnds(m)) return false;
+        const hit = m.mirrorHit;
+        m.mirrorHit = null;
+        m.showPose(null, null);
+        const copy = hit && mirrorOf(hit.weapon);
+        if (copy) {
+          this.blink(m);
+          const t = hit.who.alive ? hit.who : nearest(m);
+          if (t) lob(m, t, copy, 'mon_fair_mirror_attack');
+          s.fx.banner(`Отражатель вернул удар: ${hit.weapon.name}`, '#bfe8ff', 1400);
+          label(m, 'Ответит тем же оружием', '#bfe8ff');
+        } else {
+          lob(m, nearest(m), SHARD, 'mon_fair_mirror_attack');
+          label(m, 'Ответит тем же оружием', '#bfe8ff');
+        }
+        return true;
+      },
+      /** Телепорт: подальше от ближайшего бойца, но не дальше 800 px, и не на месте. */
+      blink(m) {
+        const s = m.scene;
+        let best = null, bs = -1;
+        for (const p of roomySpots(s.terrain)) {
+          if (Math.hypot(p.x - m.x, p.y - m.y) < 260) continue;
+          let d = Infinity;
+          for (const w of s.worms) if (w.alive) d = Math.min(d, Math.hypot(w.x - p.x, w.y - p.y));
+          if (d > bs && d < 800) { bs = d; best = p; }
+        }
+        if (!best) return;
+        s.fx.puff?.(m.x, m.centerY);
+        m.x = best.x; m.y = best.y; m.vy = 0;
+        s.fx.puff?.(m.x, m.centerY);
+      },
+    },
+
+    // -------------------------------------------------------------- Беглец
+    fair_flyer: {
+      init(m) { m.flyHurt = 0; m.flyTop = false; label(m, 'Улетает выше · оглуши: 30 урона за круг', '#ffc27a'); },
+      hurt(m, amount) { m.flyHurt += amount; return amount; },
+      act(m) {
+        const s = m.scene, t = nearest(m);
+        if (!t || !roundEnds(m)) return false;
+        const stunned = m.flyHurt >= FLYER_STUN;
+        m.flyHurt = 0;
+        if (stunned) {
+          s.fx.banner('Беглец оглушён — не улетел!', '#ffe27a', 1300);
+        } else if (!m.flyTop) {
+          // Ярус выше: место на 70–330 px выше, ближнее по прямой
+          let best = null, bd = Infinity;
+          for (const p of roomySpots(s.terrain)) {
+            if (p.y > m.y - 70 || p.y < m.y - 330) continue;
+            const d = Math.hypot(p.x - m.x, p.y - m.y);
+            if (d < bd) { bd = d; best = p; }
+          }
+          if (best) {
+            s.fx.puff?.(m.x, m.centerY);
+            m.x = best.x; m.y = best.y; m.vy = 0;
+            m._pose('mon_fair_flyer_fly', 700);
+            s.fx.banner('Беглец улетел выше!', '#ffc27a', 1100);
+          } else {
+            m.flyTop = true;
+            s.fx.banner('Беглецу выше некуда — бьёт вдвое!', '#ff7a5a', 1500);
+          }
+        }
+        const flew = !stunned && !m.flyTop;
+        lob(m, t, FEATHER, flew ? null : 'mon_fair_flyer_attack', flew);
+        if (m.flyTop) {
+          const two = nearest(m, t);
+          if (two) lob(m, two, FEATHER, null, true);
+        }
+        label(m, stunned ? 'Оглушён' : m.flyTop ? 'На вершине: два снаряда' : 'Улетает выше · оглуши: 30 урона за круг',
+          stunned ? '#ffe27a' : '#ffc27a');
+        return true;
+      },
+      // Вершина — красным только у запасной картинки: свою красить незачем
+      tint(m) { return m.flyTop && m.imageKey === 'mon_boss' ? 0xff7a5a : null; },
+    },
+
+    // ------------------------------------------------------------ Кукловод
+    fair_spray: {
+      init(m) { m.sprayN = 0; this.tell(m); },
+      /** Залп круга n: 0 — влево, 1 — вправо, 2 — во все стороны; злой — всегда во все. */
+      side(m, n) { return m.hp * 2 <= m.maxHp ? 2 : n % 3; },
+      tell(m) {
+        const k = this.side(m, m.sprayN);
+        label(m, k === 0 ? 'Залп влево ←' : k === 1 ? 'Залп вправо →' : 'Залп во все стороны!', '#ff9ae6');
+        // Злой — своя поза (красные нити) на весь остаток боя
+        if (m.hp * 2 <= m.maxHp) m.showPose('mon_fair_spray_rage', null);
+      },
+      act(m) {
+        const s = m.scene;
+        if (!nearest(m) || !roundEnds(m)) return false;
+        const k = this.side(m, m.sprayN);
+        const angry = m.hp * 2 <= m.maxHp;
+        const dirs = k === 0 ? [-1] : k === 1 ? [1] : [-1, 1];
+        for (const dir of dirs) this.fan(m, dir, angry ? 7 : 5);
+        m.sprayN += 1;
+        if (has(s, 'mon_fair_spray_attack')) m._pose('mon_fair_spray_attack', 650); else m._squish();
+        s.fx.sound('shot');
+        this.tell(m);
+        return true;
+      },
+      /**
+       * Веер в сторону dir: середина — на ближнего бойца с той стороны (с
+       * поправкой на падение), нет такого — 25° вверх; лучи через 11°.
+       */
+      fan(m, dir, n) {
+        const s = m.scene;
+        const x0 = m.x + dir * (m.def.w / 2 + 12), y0 = m.top + 20;
+        let t = null, bd = Infinity;
+        for (const w of s.worms) {
+          if (!w.alive || Math.sign(w.x - m.x) !== dir) continue;
+          const d = Math.hypot(w.x - x0, w.centerY - y0);
+          if (d < bd) { bd = d; t = w; }
+        }
+        let mid = (-25 * Math.PI) / 180;   // угол над горизонтом (вверх — минус)
+        if (t) {
+          const dx = Math.abs(t.x - x0), dy = t.centerY - y0;
+          const time = Math.hypot(dx, dy) / SPRAY_SPEED;
+          const drop = 0.5 * CFG.GRAVITY * SPRAY_GRAVITY * time * time;
+          mid = Math.atan2(dy - drop, dx);
+        }
+        const step = (11 * Math.PI) / 180;
+        for (let i = 0; i < n; i++) {
+          const a = mid + (i - (n - 1) / 2) * step;
+          const p = new Projectile(s, x0, y0, dir * SPRAY_SPEED * Math.cos(a), SPRAY_SPEED * Math.sin(a), SPRAY, null);
+          s.projectiles.push(p);
+        }
+        m.facing = dir;
+      },
+    },
+  };
+}

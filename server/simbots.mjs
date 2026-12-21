@@ -2,7 +2,7 @@
  * Игроки-боты: временное оживление, пока живых игроков мало.
  *
  * Двенадцать аккаунтов (player.sim = weak | mid | strong, по четыре) — с
- * именами, скинами и рейтингом, как у людей. Каждый играет 3–4 партии в
+ * именами, скинами и рейтингом, как у людей. Каждый играет 8–11 партий в
  * день, днём (с 9 до 23 по поясу бота), равномерно по дню:
  *
  *   — между собой: партия не разыгрывается, считается только итог — по
@@ -18,7 +18,14 @@
  *
  * Потолок рейтинга (SIM_LEVELS[].cap): выше бот своего уровня не поднимается
  * ни в партии с ботом, ни после дуэли с человеком (duels.rateDuel — cappedWin);
- * clampRatings() при запуске и каждый такт опускает уже задранные. Так боты не уходят в топ.
+ * clampRatings() при запуске и каждый такт опускает уже задранные. Потолки высокие
+ * (1150 / 1350 / 1600): боты растут по таблице, но не бесконечно.
+ *
+ * Чем выше рейтинг бота, тем сильнее он играет с человеком: simSweat(sim,
+ * rating) — не ниже своего уровня (weak 1 «Новичок», mid 2 «Боец», strong 3
+ * «Снайпер»), а с рейтингом растёт: от 1100 — 2, от 1250 — 3, от 1400 — 4
+ * («Ас»: рука почти без промаха). duels.mjs отдаёт это число в view.relay.k.
+ * Уровень sim — «талант»: стартовый рейтинг, потолок и сила в партиях бот-бот.
  *
  * Слоты дуэлей с ботами у человека — отдельные (server/duels.mjs, MAX_BOT_DUELS).
  *
@@ -46,10 +53,19 @@ export const SIMBOTS_HIDDEN_SQL = "exists (select 1 from setting where key = 'si
 
 /** Сила уровня для партий бот-бот и уровень ИИ в игре (src/ai/Bot.js). */
 export const SIM_LEVELS = {
-  weak: { strength: 0.6, ai: 'rookie', cap: 1050 },
-  mid: { strength: 1.0, ai: 'fighter', cap: 1200 },
-  strong: { strength: 1.6, ai: 'sniper', cap: 1350 },
+  weak: { strength: 0.6, ai: 'rookie', cap: 1150 },
+  mid: { strength: 1.0, ai: 'fighter', cap: 1350 },
+  strong: { strength: 1.6, ai: 'sniper', cap: 1600 },
 };
+/**
+ * Сила ИИ бота в дуэли с человеком, 1..4: 1 «Новичок», 2 «Боец», 3 «Снайпер»,
+ * 4 «Ас» (клиент — RELAY_AI в src/net/duel.js). Не ниже своего уровня, а с
+ * рейтингом — выше: пороги SWEAT_AT.
+ */
+export const SWEAT_AT = [1100, 1250, 1400];
+const SWEAT_BASE = { weak: 1, mid: 2, strong: 3 };
+export const simSweat = (sim, rating) => Math.max(SWEAT_BASE[sim] ?? 2,
+  1 + SWEAT_AT.filter((r) => rating >= r).length);
 /** Потолок рейтинга бота уровня sim (у человека, sim = null, — нет). */
 export const simCap = (sim) => SIM_LEVELS[sim]?.cap ?? Infinity;
 /** Рейтинг победителя-бота после партии: не выше потолка, но и не ниже, чем был. */
@@ -109,10 +125,10 @@ export function createSimBots({ db, players, duels, analytics, social = null, no
   const mode = () => q.setting.get('simbots')?.value ?? 'on';
   const enabled = () => mode() === 'on';
 
-  /** Сколько партий бот сыграет сегодня: 3 или 4, у каждого своё, от дня. */
+  /** Сколько партий бот сыграет сегодня: 8–11, у каждого своё, от дня. */
   function quota(id, day) {
     const h = createHash('sha1').update(`${id}:${day}`).digest();
-    return 3 + (h[0] % 2);
+    return 8 + (h[0] % 4);
   }
 
   const between = ([a, b]) => Math.round(a + random() * (b - a));
@@ -223,7 +239,8 @@ export function createSimBots({ db, players, duels, analytics, social = null, no
         // Ближайший по рейтингу с разбросом FOE_SPREAD, чтобы пары менялись
         const gap = (b) => Math.abs(b.rating - bot.rating) + random() * FOE_SPREAD;
         const foes = bots.filter((b) => b.id !== bot.id && b.left > 0).map((b) => [gap(b), b]);
-        const foe = foes.length ? foes.reduce((x, y) => (y[0] < x[0] ? y : x))[1] : bots.find((b) => b.id !== bot.id);
+        // Соперник только с запасом партий: иначе он перебирал бы свой дневной лимит
+        const foe = foes.length ? foes.reduce((x, y) => (y[0] < x[0] ? y : x))[1] : null;
         if (!foe) continue;
         const r = playBots(bot, foe);
         // Рейтинг в памяти — для следующих партий этого такта

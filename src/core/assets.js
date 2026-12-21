@@ -114,8 +114,16 @@ for (const id of FOUNDRY_BOSSES) {
 }
 // Экран «Кампании» (tools/build_story.py): обложки глав, значки боёв, замок,
 // звёзды. Грузятся фоном; пока их нет, экран рисует медали и бусины с номерами
-for (const id of ['yard', 'sea', 'fort']) IMAGES[`story_ch_${id}`] = `assets/story/ch_${id}.jpg`;
-for (let i = 1; i <= 12; i++) IMAGES[`story_badge_${i}`] = `assets/story/badge_${i}.png`;
+for (const id of ['yard', 'sea', 'fort', 'fair']) IMAGES[`story_ch_${id}`] = `assets/story/ch_${id}.jpg`;
+for (const i of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 18, 19, 20, 21]) IMAGES[`story_badge_${i}`] = `assets/story/badge_${i}.png`;
+// «Ночная ярмарка» (лист assets/raw/fair_bosses.png и fair_extras.png → tools/build_tower_sheet.py):
+// боссы в четырёх позах, метка Землееда, снаряды Отражателя и Беглеца (entities/fairBosses.js)
+export const FAIR_BOSSES = ['mole', 'mirror', 'spray', 'flyer'].map((id) => `mon_fair_${id}`);
+const FAIR_POSES = { mole: 'hide', mirror: 'shields', spray: 'rage', flyer: 'fly' };
+for (const [id, pose] of Object.entries(FAIR_POSES)) {
+  for (const p of ['', '_attack', `_${pose}`, '_down']) IMAGES[`mon_fair_${id}${p}`] = `assets/items/mon_fair_${id}${p}.png`;
+}
+for (const id of ['fx_fair_mound', 'fx_fair_target', 'shot_mirror_shard', 'shot_flyer_bolt']) IMAGES[id] = `assets/items/${id}.png`;
 for (const id of ['lock', 'star', 'star_off']) IMAGES[`story_${id}`] = `assets/story/${id}.png`;
 
 /**
@@ -304,7 +312,7 @@ const MENU_KEYS = new Set(['bg_classic', 'mon_boss', 'mon_yeti', 'mon_golem', 'm
  */
 export function forMenu(key) {
   return key.startsWith('ui_') || key.startsWith('emoji_')
-    || FOUNDRY_BOSSES.includes(key) || MENU_KEYS.has(key);
+    || FOUNDRY_BOSSES.includes(key) || FAIR_BOSSES.includes(key) || MENU_KEYS.has(key);
 }
 
 /**

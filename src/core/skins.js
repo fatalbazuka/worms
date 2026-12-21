@@ -96,6 +96,10 @@ export const SKINS = [
   { id: 'foundry_magnet', name: 'Полюс', sheet: 'skin_foundry_magnet', rarity: 'legendary', storyMission: 'cm-15' },
   { id: 'foundry_ice_crown', name: 'Иней', sheet: 'skin_foundry_ice_crown', rarity: 'legendary', storyMission: 'cm-16' },
   { id: 'foundry_eclipse', name: 'Лунчик', sheet: 'skin_foundry_eclipse', rarity: 'legendary', storyMission: 'cm-17' },
+  { id: 'fair_mole', name: 'Кротыш', sheet: 'skin_fair_mole', rarity: 'legendary', storyMission: 'cm-18' },
+  { id: 'fair_mirror', name: 'Блик', sheet: 'skin_fair_mirror', rarity: 'legendary', storyMission: 'cm-19' },
+  { id: 'fair_flame', name: 'Огонёк', sheet: 'skin_fair_flame', rarity: 'legendary', storyMission: 'cm-20' },
+  { id: 'fair_puppet', name: 'Ниточка', sheet: 'skin_fair_puppet', rarity: 'legendary', storyMission: 'cm-21' },
 ];
 
 /** Что может выпасть из коробки: все, кроме стартового, скинов за главы и по промокоду. */

@@ -88,6 +88,10 @@ export const BOT_LEVELS = {
     selfRisk: 55, moves: true, sense: 1, pickNoise: 0,
   },
 };
+// «Ас» — тот же расчёт, что у «Снайпера», но рука почти без промаха. Только
+// для соперника в дуэли с высоким рейтингом (net/duel.js RELAY_AI, k = 4);
+// в меню и кампаниях его нет.
+BOT_LEVELS.ace = { ...BOT_LEVELS.sniper, id: 'ace', name: 'Ас', angleErr: 0.006, powerErr: 0.008 };
 
 /** Во что боту обходится патрон: бесконечная базука — даром, остальное по редкости. */
 export const AMMO_COST = { common: 4, rare: 8, epic: 12, legendary: 18 };
