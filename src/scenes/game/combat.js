@@ -144,7 +144,7 @@ export const Combat = {
     } else this._pullFx(x, y, cfg.damageRadius);
     this.rig.shake(220, cfg.shake ?? 0.006);
 
-    this._blastObjects(x, y, cfg);
+    this._blastObjects(x, y, cfg, owner);
     const hit = this._blastWorms(x, y, cfg, owner);
     this.net?.noteBoom?.({ x: ix, y: iy, r: cfg.damageRadius, hits: hit.hits, near: Number.isFinite(hit.near) ? Math.round(hit.near) : null });
     this._impact(x, y, hit.ouchDmg, hit.foesHit);
@@ -179,7 +179,7 @@ export const Combat = {
       this.fx.explosion(x, y, rad, cfg.fx);
     } else this._pullFx(x, y, cfg.damageRadius);
     this.rig.shake(220, cfg.shake ?? 0.006);
-    this._blastObjects(x, y, cfg);
+    this._blastObjects(x, y, cfg, owner);
     const hit = this._blastWorms(x, y, cfg, owner);
     // Попадание чувствуется так же, как в своём бою: стоп-кадр, выкрик,
     // вскрик и вибрация — но без кадра для сторис и клипа (это не наш выстрел)
@@ -199,7 +199,7 @@ export const Combat = {
    * йети), монстры, эмодзи-предметы, батуты, мины. Магнит (pull) задевает
    * только заморозку и монстров. ДЕТЕРМИНИЗМ: порядок проходов не менять.
    */
-  _blastObjects(x, y, cfg) {
+  _blastObjects(x, y, cfg, owner = null) {
     if (!cfg.pull) {
       for (const c of this.crates) {
         if (c.alive && Math.hypot(c.x - x, c.y - c.h / 2 - y) <= cfg.damageRadius) c.destroy();
@@ -220,7 +220,7 @@ export const Combat = {
       if (d > cfg.damageRadius) continue;
       const dmg = Math.round(cfg.damage * (1 - d / cfg.damageRadius));
       if (!m.def.boss && cfg.knockback > 0) m.vy = -Math.min(320, cfg.knockback * 0.6);
-      m.damage(dmg);
+      m.damage(dmg, { x, y, owner });
     }
 
     if (cfg.pull) return;

@@ -3,7 +3,7 @@
  * Экспорты: storyTargets, storyHomingTarget; используют ProjectileMotion и
  * баллистика бота. Обычные противники и сетевые партии идут прежним путём.
  */
-const MISSIONS = new Set(['cm-12', 'cm-13', 'cm-14', 'cm-15', 'cm-16', 'cm-17']);
+const MISSIONS = new Set(['cm-12', 'cm-13', 'cm-14', 'cm-15', 'cm-16', 'cm-17', 'cm-18', 'cm-19', 'cm-20', 'cm-21']);
 const EMPTY = [];
 
 export function storyTargets(scene) {

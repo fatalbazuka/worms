@@ -1,6 +1,7 @@
 /**
  * Кампания «История»: первые двенадцать миссий в трёх главах, четвёртая
- * в главе — босс. В четвёртой главе пять отдельных боёв с боссами. У миссий ОДНА особенность (twist): стена, которую
+ * в главе — босс. В четвёртой главе пять отдельных боёв с боссами, в пятой
+ * («Ночная ярмарка», entities/fairBosses.js) — четыре. У миссий ОДНА особенность (twist): стена, которую
  * берёт только призрак; враги гуськом под цепную молнию; три стороны все
  * против всех; Капитан Краб с панцирем (и союзники); шторм; море под
  * ногами; заморозка; Шаман с тотемами; два фронта; кукла вуду; звездопад;
@@ -62,6 +63,7 @@ export const STORY_CHAPTERS = [
   { id: 'sea', title: 'Море островов', blurb: 'Шторм, вода со всех сторон и лава. Тут думают, чем стрелять.' },
   { id: 'fort', title: 'Крепость', blurb: 'Враги объединились. Крепость они не отдадут без боя.' },
   { id: 'foundry', title: 'Ржавый цех', blurb: 'Пять хозяев цеха. Сначала прочитай их сигналы, потом стреляй.' },
+  { id: 'fair', title: 'Ночная ярмарка', blurb: 'Четыре хозяина ярмарки, у каждого свой фокус. Разгадай его.' },
 ];
 
 export const STORY = [
@@ -250,6 +252,44 @@ export const STORY = [
     teams: [human(3)], placement: [at(0, 586, 1005), at(0, 925, 1000), at(0, 1030, 997)],
     bossAt: { x: 1130, y: 798 }, bossHp: 270,
     rules: { ...isles, turnTime: 40, ammo: { homing: 6, weight: 4, sticky: 4, ghost: 3 } },
+  },
+  // --- Ночная ярмарка: боссы entities/fairBosses.js ---
+  {
+    id: 'cm-18', chapter: 'fair', title: 'Бей крота', boss: 'fair_mole',
+    twist: 'Землеед каждый круг выкапывается в новом месте — там, где метка ⚠️.',
+    brief: 'Уходи с метки, а на неё оставь мину или липучку: вылезет прямо на подарок.',
+    foes: 'Землеед', weapons: ['mine', 'sticky'], stars: { turns: 10 },
+    seed: 1818, shape: 'islands', layout: 'large', variant: 'classic',
+    teams: [human(3)], bossHp: 300, bossAt: { x: 1100, y: 1250 },
+    rules: { ...isles, turnTime: 40, ammo: { mine: 3, sticky: 3, grenade: 4 } },
+  },
+  {
+    id: 'cm-19', chapter: 'fair', title: 'Комната смеха', boss: 'fair_mirror',
+    twist: 'Отражатель отвечает тем же оружием, которым его ударили, и прыгает в другое место.',
+    brief: 'Чем сильнее бьёшь, тем больнее ответ. Ударь и спрячься от своего же снаряда.',
+    foes: 'Отражатель', weapons: ['shotgun', 'grenade'], stars: { turns: 10 },
+    seed: 1919, shape: 'islands', layout: 'mixed', variant: 'classic',
+    teams: [human(3)], bossHp: 260, bossAt: { x: 1350, y: 1250 },
+    rules: { ...isles, turnTime: 40, ammo: { shotgun: 4, grenade: 4, homing: 2 } },
+  },
+  {
+    id: 'cm-20', chapter: 'fair', title: 'Вверх по башне', boss: 'fair_flyer',
+    twist: 'Снизу идёт вода, а Беглец каждый круг улетает выше. 30 урона за круг — оглушён.',
+    brief: 'Гонись за ним тросом и бей сильно: оглушённый не улетит.',
+    foes: 'Беглец', weapons: ['homing', 'sticky'], stars: { turns: 12 },
+    seed: 2020, shape: 'tower', variant: 'classic',
+    teams: [human(3)], bossHp: 220, bossAt: { x: 600, y: 1300 },
+    placement: [at(0, 140, 1300), at(0, 250, 1300), at(0, 360, 1300)],
+    rules: { ...isles, turnTime: 45, hook: 4, flood: { after: 1, step: 55 }, ammo: { homing: 4, sticky: 4, grenade: 4 } },
+  },
+  {
+    id: 'cm-21', chapter: 'fair', title: 'Залпы', boss: 'fair_spray',
+    twist: 'Метатель стреляет веером: влево, вправо, во все стороны. Что дальше — написано над ним.',
+    brief: 'Закрывайся насыпью «Кома земли» или щитом, стреляй между залпами.',
+    foes: 'Метатель', weapons: ['dirtball', 'guard'], stars: { turns: 12 },
+    seed: 2121, shape: 'islands', layout: 'large', variant: 'classic',
+    teams: [human(3)], bossHp: 320, bossAt: { x: 1300, y: 1250 },
+    rules: { ...isles, turnTime: 40, ammo: { dirtball: 6, guard: 2, grenade: 4, sticky: 3 } },
   },
 ];
 
