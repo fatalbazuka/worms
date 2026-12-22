@@ -670,6 +670,14 @@ export const MIGRATIONS = [
   create index if not exists duel_created on duel (created_at);
   create index if not exists duel_finished on duel (finished_at);
   `,
+  // 42: «Осада недели» (siege.mjs): лучший забег игрока за неделю
+  `
+  create table if not exists siege_week (
+    week text not null, player_id text not null references player(id) on delete cascade,
+    waves integer not null, kills integer not null, tries integer not null default 1,
+    created_at integer not null, primary key (week, player_id)
+  ) without rowid;
+  `,
 ];
 
 /**

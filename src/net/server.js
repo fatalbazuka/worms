@@ -24,7 +24,7 @@ import { mustUpdate } from '../platform/update.js';
  *
  * Соглашения об ошибках (переименовывать нельзя — у функций много импортёров):
  *   • то, что нужно экрану и без чего игра живёт (fetchSave, fetchShop,
- *     fetchDailyTower, submitDailyTower, fetchPuzzles, submitPuzzle, uploadMedia, prepare*Challenge,
+ *     fetchDailyTower, submitDailyTower, fetchPuzzles, submitPuzzle, fetchSiege, submitSiege, uploadMedia, prepare*Challenge,
  *     syncMe, knockRoom, fetchDuels, telegramLogin), — null без входа и
  *     при любой ошибке; fetchFriends без входа — пустой список;
  *   • reportResult — null без входа, {status:'error'} при ошибке;
@@ -302,6 +302,18 @@ export async function fetchPuzzles() {
 export async function submitPuzzle(run) {
   if (!token) return null;
   try { return await call('POST', '/puzzles', run); } catch { return null; }
+}
+
+/** «Осада недели»: {week, seed, top, me, players} (server/siege.mjs). */
+export async function fetchSiege() {
+  if (!token) return null;
+  try { return await call('GET', '/siege'); } catch { return null; }
+}
+
+/** Забег «Осады недели»: {week, waves, kills} → то же + accepted. */
+export async function submitSiege(run) {
+  if (!token) return null;
+  try { return await call('POST', '/siege', run); } catch { return null; }
 }
 
 /**

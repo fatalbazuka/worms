@@ -23,7 +23,7 @@ import { siegeMatch } from '../../core/match.js';
 import { battleXp } from '../../core/levels.js';
 import { gainXp } from '../../platform/levels.js';
 import { recordSiege } from '../../platform/siege.js';
-import { track } from '../../net/server.js';
+import { track, submitSiege } from '../../net/server.js';
 import { haptic } from '../../platform/telegram.js';
 import { music } from '../../audio/Music.js';
 import { WEAPONS } from '../../weapons/index.js';
@@ -238,6 +238,13 @@ export const Siege = {
     ui(this.add.rectangle(0, 0, W, H, 0x070b14, 0.55).setOrigin(0, 0), 10);
     ui(this.add.text(cx, H / 2 - 90, res.record ? 'Новый рекорд!' : 'Осада окончена', font(46, 900, res.record ? '#ffe27a' : UI.text)).setOrigin(0.5));
     ui(this.add.text(cx, H / 2 - 32, `отбито волн: ${st.cleared} · чудищ: ${st.kills}`, font(26, 800, UI.text)).setOrigin(0.5));
+    // «Осада недели»: место в общей таблице — строкой, когда ответит сервер
+    if (this.match.siegeWeek) {
+      submitSiege({ week: this.match.siegeWeek, waves: st.cleared, kills: st.kills }).then((r) => {
+        if (!r?.me || !this.gameOverUi || !this.scene.isActive()) return;
+        ui(this.add.text(cx, H / 2 + 42, `место недели: ${r.me.place} из ${r.players}`, font(20, 800, '#8ef0a0')).setOrigin(0.5));
+      });
+    }
     const daily = this._recordDaily(res.record);
     const coins = (daily?.coins ?? 0) + res.coins;
     ui(this.add.text(cx, H / 2 + 8, coins ? `+${coins} монет` : `рекорд: ${res.best}`, font(22, 800, UI.accent)).setOrigin(0.5));
@@ -250,7 +257,7 @@ export const Siege = {
     this._xpResult(this.xpGain);
     this.time.delayedCall(500, () => {
       if (!this.gameOverUi) return;
-      this._overButton(-140, 'Ещё раз', () => this._startNext(siegeMatch()), 'again');
+      this._overButton(-140, 'Ещё раз', () => this._startNext(siegeMatch(this.match.siegeWeek)), 'again');
       this._overButton(140, 'В меню', () => this.toMenu(), 'menu');
     });
   },

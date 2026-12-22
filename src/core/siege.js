@@ -4,13 +4,27 @@
  * Сцена — scenes/game/siege.js, рекорд — platform/siege.js, экран —
  * scenes/menu/siege.js, описание партии — siegeMatch в core/match.js.
  *
- * Экспорт: waveOf, perkChoices, PERK_BY_ID, siegeCoins, BOSS_EVERY.
+ * Экспорт: weekKey, siegeSeed («Осада недели»: одно зерно на всех), waveOf, perkChoices, PERK_BY_ID, siegeCoins, BOSS_EVERY.
  *
  * Состав волны и карточки — функция от зерна и номера волны (subRng):
  * повтор с тем же зерном одинаков. Режим только офлайн.
  * title и hint усилений — ключи перевода (src/i18n/en.js).
  */
 import { subRng, pickWeighted } from './rng.js';
+
+/** Понедельник недели дня YYYY-MM-DD. То же — в server/siege.mjs. */
+export function weekKey(day) {
+  const t = new Date(`${day}T00:00:00Z`);
+  t.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7));
+  return t.toISOString().slice(0, 10);
+}
+
+/** Зерно «Осады недели». То же — в server/siege.mjs. */
+export function siegeSeed(week) {
+  let h = 2166136261;
+  for (const ch of `siege:${week}`) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); }
+  return (h >>> 0) % 900000 + 100000;
+}
 
 export const BOSS_EVERY = 5;
 /** Монет за каждую волну сверх своего рекорда. */

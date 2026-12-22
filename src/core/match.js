@@ -3,6 +3,7 @@ import { CHALLENGE_BY_ID } from '../campaign/challenges.js';
 import { ASCENT_BY_ID, chapterOf } from '../campaign/ascent.js';
 import { PUZZLES } from '../campaign/puzzleSet.js';
 import { STORY_BY_ID } from '../campaign/story.js';
+import { siegeSeed } from '../core/siege.js';
 import { isTowerRoom } from '../net/rooms.js';
 
 /**
@@ -246,12 +247,15 @@ export function rangeMatch({ balance = false, shape = 'islands' } = {}) {
 /**
  * «Осада»: трое против бесконечных волн чудищ на «Островках» без воды.
  * Волны, усиления и итог — scenes/game/siege.js, правила — core/siege.js.
+ * week — «Осада недели»: зерно недели, итог идёт в общую таблицу
+ * (server/siege.mjs); без неё — случайная карта, только свой рекорд.
  */
-export function siegeMatch() {
+export function siegeMatch(week = null) {
   const m = islandsMatch(null);
   return {
     ...m,
     mode: 'siege', layout: 'large',
+    ...(week ? { siegeWeek: week, seed: siegeSeed(week) } : {}),
     teams: [{ worms: 3, control: 'human' }],
     rules: { ...m.rules, turnTime: 40, flood: null, affix: false, crateChance: 0.25,
       ammo: { grenade: 4, shotgun: 3, homing: 1, sticky: 1 } },

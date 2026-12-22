@@ -2189,4 +2189,12 @@ export const EN = {
  "рекорд: {0}": "record: {0}",
  "Чудища разбежались!": "The monsters ran away!",
  "Земля заросла": "The ground grew back",
+ "Осада недели": "Siege of the week",
+ "волны одни на всех": "same waves for everyone",
+ "Случайная карта": "Random map",
+ "на этой неделе ещё никто не играл — будь первым": "nobody has played this week yet — be the first",
+ "таблица недели · в осаде: {0}": "week table · players: {0}",
+ "волн: {0}": "waves: {0}",
+ "ты: место {0} · волн: {1}": "you: place {0} · waves: {1}",
+ "место недели: {0} из {1}": "week place: {0} of {1}",
 };
