@@ -71,6 +71,7 @@ import { CFG } from '../config.js';
 import { onAccountChange } from '../net/server.js';
 import { flushLive, liveDue } from '../net/liveReport.js';
 import { forgetSession } from '../net/session.js';
+import { dressBackdrop } from '../ui/holiday.js';
 import { closeOverlay } from '../ui/Overlay.js';
 import { onHomeScreenChange, startDuelCode, startDuelId, startPartyCode } from '../platform/telegram.js';
 import { music } from '../audio/Music.js';
@@ -151,6 +152,8 @@ export default class MenuScene extends Phaser.Scene {
     const offAch = onAchievement((list) => this.achToasts.push(list));
     this.events.once('shutdown', offAch);
     this._backdrop();
+    this.dressing = null;   // с прошлого захода в меню — уже убрано вместе со сценой
+    this._dress();
     this._initScroll();
     // Коробки за миссии, пройденные раньше, чем появились скины
     syncCampaignBoxes();
@@ -311,6 +314,7 @@ export default class MenuScene extends Phaser.Scene {
     this.backdropImage?.destroy();
     this.textures.remove('menu-bg');
     this._backdrop();
+    this._dress();
     (this.section ?? this.showRoot).call(this);
   }
 
@@ -442,6 +446,14 @@ export default class MenuScene extends Phaser.Scene {
     }
     this._addingBackdrop = true;
     this.backdropImage = this.add.image(0, 0, key).setOrigin(0, 0).setDepth(-10);
+    this._addingBackdrop = false;
+  }
+
+  /** Праздничное поверх задника (ui/holiday.js); после поворота — заново под новый размер. */
+  _dress() {
+    for (const o of this.dressing ?? []) { this.tweens.killTweensOf(o); o.destroy(); }
+    this._addingBackdrop = true;
+    this.dressing = dressBackdrop(this, this.scale.width, this.scale.height);
     this._addingBackdrop = false;
   }
 

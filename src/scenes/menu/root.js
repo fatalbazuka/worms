@@ -69,6 +69,7 @@ import { PUZZLES } from '../../campaign/puzzleSet.js';
 import { puzzleDay } from '../../platform/puzzles.js';
 import { ascentDone } from '../../platform/ascent.js';
 import { fitScale } from '../../core/assets.js';
+import { holidayHat, placeHat } from '../../ui/holiday.js';
 import { menuPrefs } from '../../platform/menu.js';
 
 /** Поля главного экрана от краёв. */
@@ -347,6 +348,7 @@ export class RootPart {
       const hero = this.add.sprite(ax, row1 + av * 0.36, sheet, 0).setOrigin(0.5, 0.92).setScale(0.72).setFlipX(true);
       hero.play(`${sheet}_idle`);
       this.items.push(hero);
+      this._heroHat(hero, sheet);
     }
     const avZone = this.add.zone(ax, row1, av, av).setInteractive({ useHandCursor: true });
     avZone.on('pointerup', () => { if (!this._dragging) { haptic('tap'); this.showSkins(); } });
@@ -680,7 +682,18 @@ export class RootPart {
     hero.setInteractive({ useHandCursor: true });
     hero.on('pointerdown', () => { haptic('tap'); this.showSkins(); });
     this.items.push(hero);
+    this._heroHat(hero, sheet);
     this.buttons.hero = { x: cx, y: fy - 40 * k + this.oy, w: 100 * k, h: 90 * k, enabled: true };
+  }
+
+  /** Праздничный колпак бойцу на главной: садится заново на каждом кадре анимации. */
+  _heroHat(hero, sheet) {
+    const hat = holidayHat(this, sheet);
+    if (!hat) return;
+    this.items.push(hat);
+    const place = () => { if (hat.active) placeHat(this, hat, hero, sheet); };
+    hero.on('animationupdate', place);
+    place();
   }
 
   /**

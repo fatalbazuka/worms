@@ -22,6 +22,7 @@ import { ascentMatch, challengeMatch, rangeMatch, rookieMatch, towerMatch, tutor
 import { BOT_LEVELS } from '../../ai/Bot.js';
 import { tr } from '../../i18n/index.js';
 import { inviteToChess } from '../../net/invite.js';
+import { fireworks } from '../../ui/holiday.js';
 import { dropLive, finishLive } from '../../net/liveReport.js';
 import { turnTimeLabel } from '../../net/duelTime.js';
 import { isCasualRoom, isTournamentRoom } from '../../net/rooms.js';
@@ -151,7 +152,10 @@ export const Result = {
     // Итог — голосом, поверх всего: в хотсите кричит победитель, иначе — ты
     if (winner >= 0 && !solo) voice.say('win', { team: winner, force: true });
     else if (winner >= 0) voice.say(winner === mine ? 'win' : 'lose', { team: mine, force: true });
-    if (winner >= 0 && (winner === mine || !solo)) this.fx.confetti();
+    if (winner >= 0 && (winner === mine || !solo)) {
+      this.fx.confetti();
+      fireworks(this, this.fx, CFG.VIEW_W, CFG.VIEW_H, DEPTH.HUD + 10);
+    }
     haptic(winner === mine ? 'win' : 'lose');
     // Иконку на экран Домой сами не предлагаем: только кнопкой в меню и
     // в профиле, когда игрок захотел

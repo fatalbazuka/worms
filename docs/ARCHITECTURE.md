@@ -29,7 +29,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 |---|---|
 | main.js | точка входа: конфиг Phaser, экран входа вне Telegram, облако до старта, сцены |
 | config.js | все числа игры: `CFG` (мир, физика, боец, ход, камера, ввод), `DEPTH`, цвета команд |
-| scenes/BootScene.js | загрузка картинок, эмодзи и спрайтшитов; терпит отсутствие файлов |
+| scenes/BootScene.js | загрузка картинок, эмодзи и спрайтшитов; до меню — только его картинки и надетый скин, остальное фоном; терпит отсутствие файлов |
 | scenes/MenuScene.js + menu/ | одна сцена на всё вне боя; разделы — методы `showXxx` |
 | scenes/GameScene.js + game/ | сцена боя для всех режимов: хотсит, бот, кампании, сеть, дуэль |
 
@@ -73,6 +73,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | Файл | Роль |
 |---|---|
 | core/match.js | описание партии: режим, стороны, правила, задача |
+| core/ledger.js | журнал прихода и расхода монет и коробок по устройствам: сведение копий без возврата потраченного |
 | core/{achievements,daily,levels,skins,cosmetics,dailytower,nextgoal,knockouts,emotes,loadout,biomes}.js | правила меты без хранилищ (хранят platform/*); loadout — арсенал боя |
 | core/puzzles.js, campaign/puzzleSet.js | «Задачи дня»: выбор по дню, цель, попытки, монеты, серия; набор позиций (генерирует tools/puzzles.mjs) |
 | core/assets.js, sprite-meta.js | манифест картинок; sprite-meta генерирует tools/build_assets.py |
@@ -93,6 +94,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | ui/CameraRig.js | три камеры (небо / мир / интерфейс), зум и протяжка |
 | ui/Inventory.js | арсенал — панель оружия |
 | ui/Fx, Ambience, ShotTrace, OffscreenMarkers, KoLog, AchToast, Tips, Coach, coachAim | эффекты, атмосфера, подсказки, обучение |
+| ui/holiday | новогодний наряд 20.12–14.01: снег и гирлянда меню, колпаки, салют (`?holiday=on/off`) |
 | ui/Overlay.js | основа HTML-окон поверх игры (стили, рисованная рамка) |
 | ui/AccountDialog.js, Tournaments.js, SiteAuth.js | кабинет, турниры, вход с сайта (Telegram-виджет, почта, гость) |
 
@@ -106,6 +108,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | net/track.js | запись хода («трек»): формат кадров и событий, кодирование разностью, прореживание под размер |
 | net/trackRec.js, trackPlay.js | ходящий пишет ход (кадры раз в 50 мс и события в их миг); зритель проигрывает его как видео — сам ничего не считает, в конце снимок |
 | net/playback.js | живой бой: порядок кусков записи соперника (TrackStream), снимок — после показа; джиттер-буфер — в trackPlay.js |
+| net/liveReport.js | отчёт о рейтинговом живом бое, не дошедший до сервера; брошенный бой = поражение (`worms.live.v1`) |
 | net/sessionStore.js | запись живой партии на устройстве (`worms.session.v1`) — для возврата после перезапуска |
 | net/transport.js, supabase.js, connect.js | транспорт (Supabase Realtime или подставной из тестов) и выбор канала для партии и лобби |
 | net/duel.js + duelRecord.js + duelStore.js | дуэль по переписке: запись хода ({k:'track'} или шаги с прореживанием), повтор хода соперника, очередь отправки |

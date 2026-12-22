@@ -140,9 +140,13 @@ export class WidgetsPart {
       if (side) {
         ic.setX(x - w / 2 + 22 + ic.displayWidth / 2);
       } else {
-        const gap = 10, total = ic.displayWidth + gap + title.width;
+        const gap = 10;
+        // Пара шире дощечки (ландшафт телефона, «С ДРУЗЬЯМИ») — ужать обе
+        const over = (w - 28) / (ic.displayWidth + gap + title.displayWidth);
+        if (over < 1) { ic.setScale(ic.scaleX * over); title.setScale(title.scaleX * over); }
+        const total = ic.displayWidth + gap + title.displayWidth;
         ic.setX(x - total / 2 + ic.displayWidth / 2);
-        title.setX(x - total / 2 + ic.displayWidth + gap + title.width / 2);
+        title.setX(x - total / 2 + ic.displayWidth + gap + title.displayWidth / 2);
       }
       this.items.push(ic);
       into?.push(ic);

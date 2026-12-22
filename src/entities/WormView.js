@@ -21,6 +21,7 @@ import { CFG, DEPTH, TEAM_COLORS } from '../config.js';
 import { item } from '../core/cosmetics.js';
 import { has, meta, fitScale, weaponIcon, AIMED } from '../core/assets.js';
 import { font } from '../ui/theme.js';
+import { holidayHat, placeHat } from '../ui/holiday.js';
 
 /** Ширина полоски здоровья над бойцом, px. */
 const HP_BAR_W = 26;
@@ -75,6 +76,8 @@ export const WormView = {
     }
     s.rig.world(this.view.setDepth(DEPTH.WORM));
     if (this.eye) s.rig.world(this.eye);
+    if (this.smiley) this.hat = holidayHat(s, this.sheet);
+    if (this.hat) s.rig.world(this.hat.setDepth(DEPTH.WORM));
     if (this.smiley && !this.glow) {
       this.ring = s.rig.world(s.add.ellipse(this.x, this.y, 34, 11)
         .setStrokeStyle(3, color, 0.95).setDepth(DEPTH.WORM - 1));
@@ -177,7 +180,7 @@ export const WormView = {
 
   /** Части вида, которые гаснут, когда боец уходит под воду или гибнет. */
   _fadeParts() {
-    return [this.view, this.label, this.bar, this.barBg, this.barGhost, this.eye, this.ring, this.guardIcon, this.held,
+    return [this.view, this.label, this.bar, this.barBg, this.barGhost, this.eye, this.ring, this.guardIcon, this.held, this.hat,
       ...this._statusParts()].filter(Boolean);
   },
 
@@ -265,6 +268,8 @@ export const WormView = {
       this.barGhost?.destroy();
       if (this.eye) this.eye.destroy();
       this.ring?.destroy();
+      this.hat?.destroy();
+      this.hat = null;
       this.marker.destroy();
       this._placeGrave(gx, gy);
     };
@@ -273,7 +278,7 @@ export const WormView = {
     if (this.smiley && !grave?.emoji) this._ghost();
     s.fx?.knockout(this.x, this.centerY);
     s.tweens.add({
-      targets: [this.view, this.label, this.bar, this.barBg, this.barGhost, this.eye, this.ring].filter(Boolean),
+      targets: [this.view, this.label, this.bar, this.barBg, this.barGhost, this.eye, this.ring, this.hat].filter(Boolean),
       alpha: 0,
       y: '+=6',
       duration: 400,
@@ -440,7 +445,8 @@ export const WormView = {
     if (this.eye) this.eye.setPosition(rx + this.facing * 6, ry - CFG.WORM_H + 9);
     if (this.ring) this.ring.setPosition(rx, ry).setVisible(this.grounded && !this.zip);
     // Купол: под ним боец целиком — покачиваем; над головой — просто держим
-    let lift = 0;
+    // Праздничный колпак — число здоровья и стрелка хода чуть выше него
+    let lift = this.hat && !this.hang ? 13 : 0;
     if (this.chute) {
       if (this.chuteWhole) {
         this.chute.setPosition(rx, ry + 2);
@@ -487,6 +493,7 @@ export const WormView = {
     this.barGhost.setPosition(rx - HP_BAR_W / 2, by);
     this.barGhost.width = HP_BAR_W * (this.shownHealth / CFG.MAX_HEALTH);
     this._trail();
+    if (this.hat) placeHat(this.scene, this.hat, this.view, this.sheet);
     this._syncBubble(rx, ry);
 
     if (this.marker.visible) {
