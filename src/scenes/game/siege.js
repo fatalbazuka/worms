@@ -23,6 +23,7 @@ import { siegeMatch } from '../../core/match.js';
 import { battleXp } from '../../core/levels.js';
 import { gainXp } from '../../platform/levels.js';
 import { recordSiege } from '../../platform/siege.js';
+import { checkAchievements } from '../../platform/achievements.js';
 import { track, submitSiege } from '../../net/server.js';
 import { haptic } from '../../platform/telegram.js';
 import { music } from '../../audio/Music.js';
@@ -255,6 +256,10 @@ export const Siege = {
     track('battle', { mode: 'siege', won: res.record, turns: this.turn.turnNumber });
     this.xpGain = gainXp(battleXp({ won: res.record, damage: this.battleStats.damage }).total);
     this._xpResult(this.xpGain);
+    // Достижения «Осады» — после рекорда: списком на экране итога
+    this.achToasts.clear();
+    checkAchievements({ kills: 0 });
+    this._achResult();
     this.time.delayedCall(500, () => {
       if (!this.gameOverUi) return;
       this._overButton(-140, 'Ещё раз', () => this._startNext(siegeMatch(this.match.siegeWeek)), 'again');
