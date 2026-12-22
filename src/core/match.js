@@ -36,7 +36,7 @@ import { isTowerRoom } from '../net/rooms.js';
  *   seed, shape ('tower', 'island'…), variant (вид башни), biome;
  *   monsters  — { slime, cactus } (только башня); boss (true | id босса |
  *               false), bossHp; affixes (null — по виду башни, [] — нет);
- *               «История»: bossAt, totems (entities/storyBosses.js);
+ *               «История»: bossAt, totems (entities/storyBosses.js), fires (костры, winterBosses.js);
  *   missionId / challengeId / ascentId / storyId / day / duelId — откуда бой;
  *   earth     — правка земли «Истории» [{rect|oval:[x,y,w,h], cut?}]
  *               (game/story.js); rules.allies — союзы команд [[0, 1]];
@@ -413,6 +413,7 @@ export function storyMatch(id) {
     boss: m.boss === true ? true : (m.boss || false),
     bossHp: m.bossHp ?? null,
     ...(m.bossAt ? { bossAt: { ...m.bossAt } } : {}),
+    ...(m.fires ? { fires: m.fires.map((p) => ({ ...p })) } : {}),
     ...(m.totems ? { totems: m.totems.map((p) => ({ ...p })) } : {}),
     affixes: m.affixes ?? [],
   };

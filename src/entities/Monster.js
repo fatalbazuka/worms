@@ -94,6 +94,16 @@ const KINDS = {
     brain: 'fair_flyer', fallback: 'mon_boss', tint: 0xffa060 },
   fair_spray: { boss: true, hp: 320, w: 110, h: 130, image: 'mon_fair_spray', down: 'mon_fair_spray_down', size: 150, name: 'Кукловод',
     brain: 'fair_spray', fallback: 'mon_boss', tint: 0xe080d0 },
+  // «Кража праздника» (entities/winterBosses.js); позы — mon_winter_<id>_attack/_down
+  winter_snowman: { boss: true, hp: 240, w: 84, h: 96, image: 'mon_winter_snowman', down: 'mon_winter_snowman_down', size: 112, name: 'Снежный Ком',
+    brain: 'winter_snowman', fallback: 'mon_yeti', tint: 0xe8f6ff },
+  winter_cracker: { boss: true, hp: 230, w: 90, h: 130, image: 'mon_winter_cracker', down: 'mon_winter_cracker_down', size: 150, name: 'Щелкунчик',
+    brain: 'winter_cracker', fallback: 'mon_boss', tint: 0xff8a7a },
+  winter_tree: { boss: true, hp: 280, w: 100, h: 140, image: 'mon_winter_tree', down: 'mon_winter_tree_down', size: 160, name: 'Злая Ёлка',
+    brain: 'winter_tree', fallback: 'mon_boss', tint: 0x6ad06a },
+  winter_frost: { boss: true, hp: 300, w: 100, h: 140, image: 'mon_winter_frost', down: 'mon_winter_frost_down', size: 156, name: 'Дед Отморозок',
+    brain: 'winter_frost', fallback: 'mon_yeti', tint: 0x9fc8ff },
+  winter_gift: { hp: 1, w: 30, h: 30, image: 'mon_winter_gift', size: 40, name: 'Подарок', color: 0xe0404a, brain: 'winter_gift' },
   totem: { hp: 40, w: 30, h: 70, image: 'mon_totem', size: 80, name: 'Тотем', color: 0x9a6a3a },
   drone: {
     hp: 20, w: 30, h: 24, image: 'mon_drone', size: 40, name: 'Дрон', crawl: true, step: 130, color: 0x9aa4b8,
