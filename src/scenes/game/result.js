@@ -39,6 +39,7 @@ import { grantBoxes, syncCampaignBoxes, grantChapterSkins, grantStorySkins } fro
 import { SKIN_BY_ID } from '../../core/skins.js';
 import { canStory } from '../../platform/story.js';
 import { backToChat, forgetStartRoom, haptic, inTelegram, openedFromGroup, refLink, shareLink } from '../../platform/telegram.js';
+import { copyText } from '../../net/transport.js';
 import { ensureButton, font, UI } from '../../ui/theme.js';
 
 /** Боты по силе — для «Против «Бойца»» после победы и «Полегче» после поражения. */
@@ -399,7 +400,7 @@ export const Result = {
         // Башня дня одна на всех: делимся местом — друг идёт её побить
         this.gameOverUi.push(this._overButton(story || easier ? 140 : 0, 'Поделиться', () => {
           trackStep('invite');
-          shareLink(link, this._dailyShareText());
+          this._shareLink(link, this._dailyShareText());
         }, 'share', 92));
       } else if (link && solo) {
         this.gameOverUi.push(this._overButton(story || easier ? 140 : 0, '⚔️ Позвать друга', () => {
@@ -410,12 +411,19 @@ export const Result = {
             return;
           }
           trackStep('invite');
-          shareLink(link, won
+          this._shareLink(link, won
             ? 'Только что победил в «Башне» 💥 Залетай — по этой ссылке нам обоим по коробке со скином!'
             : 'Залетай в бой! По этой ссылке нам обоим дадут коробку со скином 🎁');
         }, 'invite', 92));
       }
     });
+  },
+
+  /** Поделиться ссылкой: в Telegram — выбором чата, на сайте — в буфер обмена. */
+  _shareLink(link, text) {
+    if (shareLink(link, text)) return;
+    copyText(link);
+    this.fx.banner('ссылка скопирована', '#ffd166', 1800);
   },
 
   /**

@@ -24,8 +24,8 @@ import { battleXp } from '../../core/levels.js';
 import { gainXp } from '../../platform/levels.js';
 import { recordSiege } from '../../platform/siege.js';
 import { checkAchievements } from '../../platform/achievements.js';
-import { track, submitSiege } from '../../net/server.js';
-import { haptic } from '../../platform/telegram.js';
+import { track, trackStep, submitSiege } from '../../net/server.js';
+import { haptic, refLink } from '../../platform/telegram.js';
 import { music } from '../../audio/Music.js';
 import { WEAPONS } from '../../weapons/index.js';
 import { Worm } from '../../entities/Worm.js';
@@ -264,6 +264,16 @@ export const Siege = {
       if (!this.gameOverUi) return;
       this._overButton(-140, 'Ещё раз', () => this._startNext(siegeMatch(this.match.siegeWeek)), 'again');
       this._overButton(140, 'В меню', () => this.toMenu(), 'menu');
+      // «Осада недели» у всех одна — зовём побить; без входа ссылки нет
+      const link = st.cleared > 0 ? refLink() : null;
+      if (link) {
+        this._overButton(0, 'Поделиться', () => {
+          trackStep('invite');
+          this._shareLink(link, this.match.siegeWeek
+            ? `Отбил волн в «Осаде недели»: ${st.cleared} 🛡 Волны у всех одни — побьёшь?`
+            : `Отбил волн в «Осаде»: ${st.cleared} 🛡 Сколько продержишься ты?`);
+        }, 'share', 92);
+      }
     });
   },
 };
