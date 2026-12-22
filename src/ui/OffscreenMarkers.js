@@ -15,11 +15,20 @@ import { CFG, DEPTH, TEAM_COLORS } from '../config.js';
 import { font, setTextColor, cssColor } from './theme.js';
 import { TOP_H } from './hud/layout.js';
 
+const BOSS_COLOR = 0xffb84a;
+const colorOf = (w) => (w.isMonster ? BOSS_COLOR : TEAM_COLORS[w.team % TEAM_COLORS.length]);
+
 export class OffscreenMarkers {
   constructor(scene) {
     this.scene = scene;
     this.gfx = scene.rig.ui(scene.add.graphics().setScrollFactor(0).setDepth(DEPTH.HUD - 1));
     this.labels = [];
+  }
+
+  /** На кого показываем: бойцы и боссы (мелких монстров — нет). */
+  _who() {
+    const bosses = (this.scene.monsters ?? []).filter((m) => m.def.boss);
+    return bosses.length ? [...this.scene.worms, ...bosses] : this.scene.worms;
   }
 
   update() {
@@ -33,7 +42,7 @@ export class OffscreenMarkers {
     // нельзя: бойцы стоят примерно на одном уровне, и метки слипаются.
     const left = [];
     const right = [];
-    for (const w of scene.worms) {
+    for (const w of this._who()) {
       if (!w.alive) continue;
       const sx = scene.rig.uiX(w.x);
       if (sx < m) left.push(w);
@@ -53,7 +62,7 @@ export class OffscreenMarkers {
     let y = 96;
 
     for (const w of worms) {
-      const color = TEAM_COLORS[w.team % TEAM_COLORS.length];
+      const color = colorOf(w);
       const active = w === this.scene.turn.activeWorm;
 
       // Треугольник остриём в сторону бойца
@@ -98,14 +107,14 @@ export class OffscreenMarkers {
     // лентой — ещё и под строку подсказки hintText, она на TOP_H + 96)
     const x0 = 26, x1 = W - 26, y0 = top + (strip ? 70 : 26), y1 = H - 150;
     let used = 0;
-    for (const w of scene.worms) {
+    for (const w of this._who()) {
       if (!w.alive) continue;
       const sx = rig.uiX(w.x);
       const sy = rig.uiY(w.centerY);
       if (sx >= 0 && sx <= W && sy >= top && sy <= H) continue;
       const x = Phaser.Math.Clamp(sx, x0, x1), y = Phaser.Math.Clamp(sy, y0, y1);
       const a = Math.atan2(sy - y, sx - x);
-      const color = TEAM_COLORS[w.team % TEAM_COLORS.length];
+      const color = colorOf(w);
       const c = Math.cos(a), sn = Math.sin(a);
       this.gfx.fillStyle(color, 0.95);
       this.gfx.beginPath();

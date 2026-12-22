@@ -454,7 +454,16 @@
 
     // Без SDK игра всё равно запустится — как в обычном браузере
     if (!sdkDone) {
-      var sdkLoaded = function () { window.__BOOT.mark('tg_sdk'); sdkDone = true; maybeStart(); };
+      // Один раз: загрузился, не загрузился или не ответил за SDK_WAIT —
+      // telegram.org иногда висит без ошибки, и игра ждала бы его вечно
+      var SDK_WAIT = 7000;
+      var sdkLoaded = function () {
+        if (sdkDone) return;
+        window.__BOOT.mark('tg_sdk');
+        sdkDone = true;
+        maybeStart();
+      };
+      setTimeout(sdkLoaded, SDK_WAIT);
       load('https://telegram.org/js/telegram-web-app.js', sdkLoaded, sdkLoaded);
     }
     loadPhaser(0);

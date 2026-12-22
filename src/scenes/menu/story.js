@@ -260,7 +260,7 @@ export class StoryPart {
     }
     // Название; счёт — справа в той же строке (в ландшафте — строкой ниже)
     // В ландшафте печати нет места — пройденная глава отмечена в счёте
-    const tally = cleared && wide ? `✓ пройдена · ★ ${st} из ${list.length * 3}` : `${got} из ${list.length} · ★ ${st} из ${list.length * 3}`;
+    const tally = cleared && wide ? `✓ пройдена · ★ ${st} из ${list.length * 3}` : `${got}/${list.length} · ★ ${st}/${list.length * 3}`;
     const count = keep(inkT(this.add.text(wide ? tx : right, wide ? my + 18 : my - 14, tally,
       font(this.fz(22), 800, cleared && wide ? (paper ? '#2f7a3a' : '#8ef0a0') : dim)).setOrigin(wide ? 0 : 1, 0.5)));
     const title = keep(inkT(this.add.text(tx, wide ? my - 14 : my - 14, `Глава ${ci + 1} · ${ch.title}`,

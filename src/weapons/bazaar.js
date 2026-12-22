@@ -1,4 +1,5 @@
 /** Необычные орудия для пробного баланса. Все эффекты локальные. */
+import { bodies } from '../core/bodies.js';
 import { Weapon } from './base.js';
 import { CFG } from '../config.js';
 
@@ -26,7 +27,7 @@ export class GumBomb extends Weapon {
 export class OrbitToy extends Weapon {
   onDetonate(scene, p, x, y) {
     if (!mapHas(scene.terrain, x, y)) return null;
-    for (const w of scene.worms) {
+    for (const w of bodies(scene)) {
       if (!live(w) || w.team === p.owner?.team) continue;
       const dx = w.x - x, dy = w.centerY - y, d = Math.hypot(dx, dy);
       if (d > 105 || scene.terrain.raycast(x, y, w.x, w.centerY).hit) continue;
@@ -46,7 +47,7 @@ export class MusicBox extends Weapon {
   onDetonate(scene, p, x, y) {
     const t = scene.terrain;
     if (!mapHas(t, x, y)) return null;
-    const victim = scene.worms.filter(w => live(w) && w.team !== p.owner?.team
+    const victim = bodies(scene).filter(w => live(w) && w.team !== p.owner?.team
       && Math.hypot(w.x-x,w.centerY-y)<=115 && !t.raycast(x,y,w.x,w.centerY).hit)
       .sort((a,b)=>Math.hypot(a.x-x,a.centerY-y)-Math.hypot(b.x-x,b.centerY-y))[0];
     if (!victim) { scene.fx?.flare?.(x, y, 'zap', 0.5); return null; }

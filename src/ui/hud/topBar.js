@@ -127,8 +127,9 @@ export const topBar = {
       const right = t % 2 === 1;
       const x = right ? this.timerCx + M.gap : this.timerCx - M.gap - barW;
       const row = many ? Math.floor(t / 2) : 0;
+      let name = null;
       if (!many) {
-        this.fix(s.add.text(right ? x : x + barW, M.nameY, TEAM_NAMES[t],
+        name = this.fix(s.add.text(right ? x : x + barW, M.nameY, TEAM_NAMES[t],
           font(M.nameSize, 800, cssColor(TEAM_COLORS[t]))).setOrigin(right ? 0 : 1, 0));
       }
       const cnt = this.fix(s.add.text(right ? x + barW : x, m.cntY + row * M.rowH, '',
@@ -137,7 +138,7 @@ export const topBar = {
       this.fix(this._barImage(x, by, barW, m.imgH));
       const bar = this.fix(s.add.rectangle(right ? x + 2 : x + barW - 2, by,
         barW - 4, m.barH, TEAM_COLORS[t]).setOrigin(right ? 0 : 1, 0.5), DEPTH.HUD + 1);
-      this.teamBars.push({ bar, cnt, width: barW - 4 });
+      this.teamBars.push({ bar, cnt, name, width: barW - 4 });
     }
   },
 
@@ -211,11 +212,31 @@ export const topBar = {
     g.fillStyle(0xffffff, 0.85).fillRect(cx - 1, cy - 9, 2, 18);
   },
 
+  /** Против бойцов — босс, а не команда: полоса и число — его здоровье. @returns {boolean} */
+  _bossBar(scene, b) {
+    const bosses = (scene.monsters ?? []).filter((m) => m.def.boss);
+    if (!bosses.length && !b.bossMax) return false;
+    const hp = bosses.reduce((a, m) => a + m.hp, 0);
+    b.bossMax = Math.max(b.bossMax ?? 0, bosses.reduce((a, m) => a + m.maxHp, 0));
+    if (b.name && bosses.length && b.boss !== bosses[0]) {
+      b.boss = bosses[0];
+      b.name.setText(b.boss.name).setScale(1);
+      const room = b.width - 34;    // рядом — число здоровья
+      if (b.name.width > room) b.name.setScale(room / b.name.width);
+    }
+    const want = b.width * Phaser.Math.Clamp(hp / b.bossMax, 0, 1);
+    b.shown = b.shown == null ? want : b.shown + (want - b.shown) * 0.12;
+    b.bar.width = Math.abs(want - b.shown) < 0.5 ? want : b.shown;
+    b.cnt.setText(String(Math.ceil(hp)));
+    return true;
+  },
+
   _updateTeams(scene) {
     for (let t = 0; t < CFG.TEAMS; t++) {
       // Состав команды — из самой партии: в миссиях и в настройках быстрой
       // игры бойцов бывает и один, и четыре, а не всегда по два
       const all = scene.worms.filter((w) => w.team === t);
+      if (!all.length && this._bossBar(scene, this.teamBars[t])) continue;
       const living = all.filter((w) => w.alive);
       const total = living.reduce((a, w) => a + w.health, 0);
       const size = Math.max(1, all.length);

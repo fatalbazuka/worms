@@ -1,3 +1,4 @@
+import { bodies, gapTo } from '../core/bodies.js';
 import { localWeaponRules } from '../core/localWeaponRules.js';
 /**
  * Правила движения снаряда — методы Projectile, примешанные к
@@ -508,10 +509,10 @@ export const ProjectileMotion = {
     const nx = this.x + this.vx * dt, ny = this.y + this.vy * dt;
     const back = this.vx * this.boomDir.x + this.vy * this.boomDir.y < 0;
     const hit = back ? this.hitBack : this.hitOut;
-    for (const w of this.scene.worms) {
+    for (const w of bodies(this.scene)) {
       // Своего бросившего не бьёт ни туда, ни обратно
       if (!w.alive || hit.has(w) || w === this.owner) continue;
-      if (Math.hypot(w.x - nx, w.centerY - ny) > (p.hitRadius ?? 22)) continue;
+      if (gapTo(w, nx, ny) > (p.hitRadius ?? 22)) continue;
       hit.add(w);
       const dmg = back ? Math.round(p.hitDamage * (p.backMul ?? 1)) : p.hitDamage;
       this.scene.boomerangHit?.(w, dmg, this.vx, this.vy, this.owner, back);

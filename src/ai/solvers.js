@@ -1,3 +1,4 @@
+import { bodies } from '../core/bodies.js';
 import { CFG } from '../config.js';
 import { WEAPONS } from '../weapons/index.js';
 import { TeleportWeapon } from '../weapons/Weapon.js';
@@ -217,12 +218,12 @@ export const solverMethods = {
 
   /** Куда упрётся луч дробовика — тем же шагом, что InstantWeapon.fire. */
   beamHit(x, y, dx, dy, range, owner) {
-    const s = this.scene;
+    const s = this.scene, all = bodies(s);
     let hx = x, hy = y;
     for (let d = 0; d <= range; d += 2) {
       hx = x + dx * d; hy = y + dy * d;
       if (hx < 0 || hx > s.terrain.width || hy > s.terrain.height) return { x: hx, y: hy, worm: null, out: true };
-      for (const w of s.worms) if (w.alive && w !== owner && w.containsPoint(hx, hy)) return { x: hx, y: hy, worm: w };
+      for (const w of all) if (w.alive && w !== owner && w.containsPoint(hx, hy)) return { x: hx, y: hy, worm: w };
       if (s.terrain.solidAt(hx, hy)) return { x: hx, y: hy, worm: null };
     }
     return { x: hx, y: hy, worm: null, out: true };
