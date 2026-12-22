@@ -1,3 +1,4 @@
+import { rouletteWeapon } from '../../core/roulette.js';
 import { rangeBalance } from '../../core/rangeBalance.js';
 /**
  * Ход: кто может действовать, случайность и ветер хода, начало и конец
@@ -30,6 +31,7 @@ import { checkObjective, snapshot } from '../../campaign/objectives.js';
 import { font, UI } from '../../ui/theme.js';
 import { haptic } from '../../platform/telegram.js';
 import { voice } from '../../audio/Voice.js';
+import { tr } from '../../i18n/index.js';
 
 export const Turn = {
   /**
@@ -108,6 +110,7 @@ export const Turn = {
    */
   onTurnBegin() {
     for (const b of this.bots ?? []) b?.reset();
+    if (this.rules.roulette) this._spinRoulette();
     // Замёрзший боец ход пропускает — и оттаивает
     const fw = this.turn.activeWorm;
     if (fw?.frozen) {
@@ -128,6 +131,17 @@ export const Turn = {
     if (active) active.squash = -0.9;
     // Твой ход — короткий сигнал в руку: телефон можно не держать перед глазами
     if (this.isLocalTeam(this.turn.currentTeam) && !this.botFor(this.turn.currentTeam)) haptic('turn');
+  },
+
+  /** «Рулетка» (core/roulette.js): в руках у стороны хода — только ствол этого круга и «Окопаться». */
+  _spinRoulette() {
+    const { turn } = this;
+    const team = turn.currentTeam;
+    const i = WEAPONS.findIndex((w) => w.id === rouletteWeapon(this.seed, turn.turnNumber));
+    WEAPONS.forEach((w, k) => { if (w.id !== 'guard') turn.ammo[team][k] = k === i ? 1 : 0; });
+    turn.shotsLeft = turn.weapon.shots;   // выбор ниже не должен упереться в недострелянный дробовик
+    turn.setWeaponIndex(i);
+    this.fx.banner(`Барабан: ${tr(WEAPONS[i].name)}`, '#ffd166', 1600);
   },
 
   /**

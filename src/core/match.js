@@ -23,7 +23,7 @@ import { isTowerRoom } from '../net/rooms.js';
  *
  * СХЕМА ОПИСАНИЯ (что читают GameScene, net/*, loadout, аналитика):
  *   mode      — 'quick' | 'campaign' | 'ascent' | 'daily' | 'challenge' |
- *               'puzzle' | 'story' | 'siege' | 'online' | 'duel'; строки ходят в server/analytics.mjs
+ *               'puzzle' | 'story' | 'siege' | 'roulette' | 'online' | 'duel'; строки ходят в server/analytics.mjs
  *               (MODES), core/loadout.js loadoutApplies и GameScene;
  *   teams     — [{ worms, control: 'human' | 'bot', level? (id BOT_LEVELS) }];
  *   rules     — { turnTime, hook (тросов за ход), walk (запас шагов),
@@ -260,6 +260,15 @@ export function siegeMatch(week = null) {
     rules: { ...m.rules, turnTime: 40, flood: null, affix: false, crateChance: 0.25,
       ammo: { grenade: 4, shotgun: 3, homing: 1, sticky: 1 } },
   };
+}
+
+/**
+ * «Рулетка»: «Островки» двое на двое, оружие на каждый круг выдаёт барабан
+ * (core/roulette.js). botLevel null — вдвоём на одном телефоне.
+ */
+export function rouletteMatch(botLevel = 'fighter') {
+  const m = islandsMatch(botLevel);
+  return { ...m, mode: 'roulette', rules: { ...m.rules, roulette: true, crateChance: 0, affix: false, turnTime: 35 } };
 }
 
 /** Варианты настроек быстрой игры — для меню и проверки сохранённых. */

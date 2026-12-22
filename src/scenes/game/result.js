@@ -251,7 +251,7 @@ export const Result = {
     if (reward) track('battle', {
       mode: this.match.fallback ? 'fallback' : duel ? 'duel' : this.net?.isParty || this.match.partySeats ? 'party'
         : this.net?.connected ? 'online'
-          : ['campaign', 'challenge', 'ascent', 'daily', 'story'].includes(this.match.mode) ? this.match.mode : solo ? 'quick' : 'hotseat',
+          : ['campaign', 'challenge', 'ascent', 'daily', 'story', 'roulette'].includes(this.match.mode) ? this.match.mode : solo ? 'quick' : 'hotseat',
       won: winner >= 0 && winner === mine, turns: this.turn.turnNumber,
     });
 

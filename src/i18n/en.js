@@ -2207,4 +2207,8 @@ export const EN = {
  "Отбей 10 волн «Осады»": "Beat 10 Siege waves",
  "Крепкий тыл": "Solid rear",
  "Отбей 20 волн «Осады»": "Beat 20 Siege waves",
+ "Рулетка": "Roulette",
+ "каждый круг — случайный ствол": "a random weapon every round",
+ "барабан даёт обеим сторонам один ствол на круг": "both sides get the same weapon each round",
+ "Барабан: {0}": "The drum: {0}",
 };

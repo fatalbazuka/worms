@@ -364,7 +364,8 @@ export class Bot {
     // С места плохо: прикидываем пару точек рядом, куда можно дойти ногами.
     // С чужой точки считаем только дешёвые стволы: дошли — прицелимся
     // заново уже всем, что есть
-    const quick = { weapons: MOVE_WEAPONS };
+    // («Рулетка»: ствол один, его и считаем)
+    const quick = this.scene.rules?.roulette ? {} : { weapons: MOVE_WEAPONS };
     let move = null;
     const x0 = worm.x, y0 = worm.y;
     const local = localWeaponRules(this.scene);
@@ -593,13 +594,15 @@ export class Bot {
   weaponChoices(only = null) {
     const mind = this.mind();
     const out = [];
+    // «Рулетка»: выбора нет — любой уровень бьёт тем, что выпало
+    const forced = Boolean(this.scene.rules?.roulette);
     for (let i = 0; i < WEAPONS.length; i++) {
       const w = WEAPONS[i];
-      if (!this.level.weapons.includes(w.id)) continue;
+      if (!forced && !this.level.weapons.includes(w.id)) continue;
       if (only && !only.includes(w.id)) continue;
       if (this.scene.turn.ammoOf(i) <= 0) continue;
       if (!kindOf(w)) continue;
-      if (w.startAmmo !== null && !mind.remembers(i)) continue;
+      if (!forced && w.startAmmo !== null && !mind.remembers(i)) continue;
       out.push(i);
     }
     // Базука — первой: по её выстрелу решается, стоит ли считать остальное
