@@ -297,6 +297,8 @@ export const Turn = {
     }
     // «История» (game/story.js): союзы, босс, «продержаться»
     if (this.match.mode === 'story') return this.storyVictory(atTurnEnd);
+    // «Осада» (game/siege.js): конец — только когда свои кончились
+    if (this.match.mode === 'siege') return this.siegeVictory();
     // Бой с Великаном: повалил — победа, выбили своих — поражение
     if (this.match.boss) {
       const mine = this.myTeamIndex;
@@ -326,17 +328,20 @@ export const Turn = {
     for (const m of [...this.monsters]) if (m.alive && m.act()) any = true;
     // Событие места: метель, извержение, метеориты (ui/Ambience.js)
     if (this.affixes?.run(this.turn.turnNumber)) any = true;
+    // «Осада»: волна отбита — ещё не конец хода, дальше держит _siegeHold
+    if (this.siege && this._siegeDone()) any = true;
     return any;
   },
 
   /** Ещё идёт ход монстров или событие места — TurnManager ждёт. */
   monstersBusy() {
     if (this.affixes?.busy || this.battleAffix?.busy) return true;
-    return this.monsters.some((m) => m.alive && m.busy);
+    return this.monsters.some((m) => m.alive && m.busy) || (Boolean(this.siege) && this._siegeHold());
   },
 
   /** Монстр погиб (Monster): босс — победная вибрация. */
   onMonsterDied(m) {
     if (m.def.boss) haptic('win');
+    if (this.siege) { if (m.hp <= 0) this.siege.kills += 1; }
   },
 };

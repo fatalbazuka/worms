@@ -62,6 +62,8 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | entities/Mine, Spring, Crate, Gas, Fire, Props, Monster, Affixes | мины, батут, ящики (и двойные), газ, огонь перчика, укрытия, монстры, аффиксы мест |
 | core/battleAffix.js | аффикс обычного боя: список, выбор по зерну (`rules.affix` в core/match.js), без сцены |
 | entities/storyBosses.js | боссы «Истории» (мозги для Monster): Капитан Краб с панцирем, Шаман с тотемами, Железный Смайл с фазами и дронами |
+| entities/fairBosses.js, winterBosses.js | боссы глав 5 («Ночная ярмарка») и 6 («Кража праздника»: Ком, Щелкунчик, Ёлка с подарками, Отморозок со стужей и кострами); aim.js — бросок в обход островов |
+| entities/siegeMobs.js | чудища «Осады»: Плевун, Лекарь, Толстяк |
 | core/bodies.js | все, в кого можно попасть напрямую: бойцы и монстры кампании (оружие без взрыва, бумеранг, луч бота) |
 | entities/BattleAffix.js + entities/affixes/*.js | аффикс боя в сцене: карточка, значок, фаза конца хода, метки, снимок `affix` (net/protocol); у каждого аффикса свой файл |
 | core/terrainIsles.js | острова маски: поиск, сдвиг `moveIsle` по абсолютному смещению (откат — Terrain.checkpoint) |
@@ -79,7 +81,8 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | core/assets.js, sprite-meta.js | манифест картинок; sprite-meta генерирует tools/build_assets.py |
 | campaign/missions.js | «Компостная куча» (широкие карты) |
 | campaign/ascent.js | «Подъём»: 20 боёв на башне, 4 главы, боссы |
-| campaign/story.js | «История»: 12 миссий в 3 главах — постановки под оружие, аффиксы, союзы, боссы (матч — core/match.js storyMatch, прогресс — platform/storyProgress.js) |
+| campaign/story.js | «История»: 26 миссий в 6 главах — постановки под оружие, аффиксы, союзы, боссы (матч — core/match.js storyMatch, прогресс — platform/storyProgress.js) |
+| core/siege.js | «Осада» — бесконечные волны: состав волны, боссы, усиления, монеты (сцена — scenes/game/siege.js, рекорд — platform/siege.js, экран — scenes/menu/siege.js) |
 | campaign/challenges.js, objectives.js | испытания на три звезды; цели миссий |
 | ai/Bot.js + position.js, solvers.js, scoring.js, special.js | бот: фазы хода, решатель выстрела, оценка; special.js — оружие со своим лицом (лучи молнии, вуду и лазера, оценки пчёл, магнита, газа, ледышки, маяка) |
 | ai/ballistics.js, levels.js | симулятор траектории для бота; уровни бота `BOT_LEVELS` |

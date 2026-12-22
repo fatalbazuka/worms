@@ -118,6 +118,7 @@ import { Rewards } from './game/rewards.js';
 import { Puzzle } from './game/puzzle.js';
 import { Novel } from './game/novel.js';
 import { Story } from './game/story.js';
+import { Siege } from './game/siege.js';
 
 export default class GameScene extends Phaser.Scene {
   /** Через сколько секунд ожидания соперника предложить выход. */
@@ -215,6 +216,7 @@ export default class GameScene extends Phaser.Scene {
     if (this.room || this.net?.isDuel) this._netStatus(undefined, this.netStatusColor);
     this.waitStage = null;
     this._moveResult();
+    this._siegeLayout();
     this.coach?.relayout();
   }
 
@@ -400,4 +402,4 @@ export default class GameScene extends Phaser.Scene {
 }
 
 mixin(GameScene, Setup, World, Spawn, Teams, Turn, Crates, Input, Camera, Combat, Tactics,
-  Net, Track, DuelUi, Emotes, Share, BattleStats, Result, Rewards, Puzzle, Novel, Story);
+  Net, Track, DuelUi, Emotes, Share, BattleStats, Result, Rewards, Puzzle, Novel, Story, Siege);

@@ -25,7 +25,7 @@ import { pickIslandStarts } from '../../core/islandsLayout.js';
  * rng.int(0, i) на шаг, i — от конца к началу. ДЕТЕРМИНИЗМ: этот порядок
  * вызовов и есть расстановка — не менять.
  */
-function shuffleInPlace(arr, rng) {
+export function shuffleInPlace(arr, rng) {
   for (let i = arr.length - 1; i > 0; i--) {
     const j = rng.int(0, i);
     [arr[i], arr[j]] = [arr[j], arr[i]];

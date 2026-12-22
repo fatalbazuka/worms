@@ -24,7 +24,7 @@
 import { CFG, DEPTH } from '../config.js';
 import { has, fitScale } from '../core/assets.js';
 import { font } from '../ui/theme.js';
-import { Projectile } from './Projectile.js';
+import { aimedLob as lob } from './aim.js';
 import { Weapon } from '../weapons/Weapon.js';
 
 const SNOW_MELT = 20;
@@ -53,42 +53,7 @@ const BAUBLE = ball('winter_bauble', 'Ёлочный шар', 0xff5a6a, 16, 24);
 const ICE = ball('winter_ice', 'Ледяной ком', 0x9fd8ff, 24, 30, { shotKey: 'shot_snowball' });
 const BITE = { radius: 0, damageRadius: 70, damage: 28, knockback: 420, shake: 0.01 };
 
-/** Углы броска, градусы: сперва привычный навес, потом настильно и круто. */
-const ANGLES = [55, 38, 68, 25, 78, 12];
-
 export function makeWinterBrains({ nearest, label, roundEnds }) {
-  /**
-   * Бросок с прицелом: пробует углы и берёт первый, при котором дуга
-   * долетает до цели, не воткнувшись в остров; не долетает ни один — навес.
-   */
-  const lob = (m, t, weapon, pose) => {
-    const s = m.scene, terrain = s.terrain, g = CFG.GRAVITY;
-    const dir = t.x >= m.x ? 1 : -1;
-    const x0 = m.x + dir * (m.def.w / 2 + 14), y0 = m.top - 14;
-    const dist = Math.max(20, (t.x - x0) * dir), dy = t.centerY - y0;
-    let shot = null;
-    for (const deg of ANGLES) {
-      const a = (deg * Math.PI) / 180, cos = Math.cos(a), tan = Math.tan(a);
-      const denom = 2 * cos * cos * (dist * tan + dy);
-      if (denom <= 0) continue;
-      const v = Math.sqrt((g * dist * dist) / denom);
-      if (v > 1100) continue;
-      const vx = dir * v * cos, vy = -v * Math.sin(a), T = dist / (v * cos);
-      shot ??= { vx, vy };
-      let clear = true;
-      for (let i = 1; i < 40 && clear; i++) {
-        const k = (T * i) / 40, x = x0 + vx * k, y = y0 + vy * k + (g * k * k) / 2;
-        if (Math.hypot(x - t.x, y - t.centerY) < 34) break;
-        clear = !terrain.solidAt(Math.round(x), Math.round(y));
-      }
-      if (clear) { shot = { vx, vy }; break; }
-    }
-    shot ??= { vx: dir * 420, vy: -560 };
-    m.facing = dir;
-    s.projectiles.push(new Projectile(s, x0, y0, shot.vx, shot.vy, weapon, null));
-    if (pose && has(s, pose)) m._pose(pose, 650); else if (pose) m._squish();
-    s.fx.sound('shot');
-  };
   /** Земля в точке x не дальше reach от y; null — нет, вода или тесно. */
   const footing = (t, x, y, reach, hw = 20, h = 40) => {
     const gy = t.surfaceYAt(Math.round(x), y - reach);

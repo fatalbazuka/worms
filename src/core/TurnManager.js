@@ -202,7 +202,7 @@ export class TurnManager {
   _announce(worm, team) {
     // Дуэль перематывает историю: табличка на каждый прошлый ход — шум
     if (this.scene.fastForward) return;
-    const solo = this.scene.bots?.some(Boolean) || this.scene.net?.connected;
+    const solo = this.scene.bots?.some(Boolean) || this.scene.net?.connected || this.scene.match?.teams?.length === 1;
     const mine = this.scene.isLocalTeam?.(team);
     // Лобби 3–4: соперников несколько — называем, чей ход
     const party = this.scene.net?.isParty ? this.scene.net : null;

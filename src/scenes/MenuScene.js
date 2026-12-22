@@ -93,6 +93,7 @@ import { DuelsPart } from './menu/duels.js';
 import { AccountPart } from './menu/account.js';
 import { PuzzlesPart } from './menu/puzzles.js';
 import { StoryPart } from './menu/story.js';
+import { SiegePart } from './menu/siege.js';
 
 /**
  * Куда вернуться из боя: registry 'returnTo' (GameScene.toMenu) → раздел.
@@ -100,7 +101,7 @@ import { StoryPart } from './menu/story.js';
  */
 const RETURN_TO = {
   challenges: 'showChallenges', daily: 'showDailyTower', ascent: 'showAscent', duels: 'showDuels',
-  puzzles: 'showPuzzles', story: 'showStory',
+  puzzles: 'showPuzzles', story: 'showStory', siege: 'showSiege',
   // Живой бой не начался — стол занят (game/net.js onTableBusy)
   online: 'showOnline',
   // Из итога «Лобби» — обратно в комнату ожидания
@@ -470,4 +471,4 @@ export default class MenuScene extends Phaser.Scene {
 }
 
 mixin(MenuScene, WidgetsPart, RootPart, ProgressPart, ShopPart, ModesPart, LegacyPart,
-  RatingPart, SeasonPart, OnlinePart, DuelsPart, AccountPart, PartyPart, PuzzlesPart, StoryPart);
+  RatingPart, SeasonPart, OnlinePart, DuelsPart, AccountPart, PartyPart, PuzzlesPart, StoryPart, SiegePart);

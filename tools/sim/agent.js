@@ -433,6 +433,7 @@ function buildMatch(cfg) {
   else if (cfg.kind === 'campaign') m = M.campaignMatch(cfg.id);
   else if (cfg.kind === 'daily') m = M.dailyMatch(cfg.day);
   else if (cfg.kind === 'story') m = M.storyMatch(cfg.id);
+  else if (cfg.kind === 'siege') m = M.siegeMatch();
   if (cfg.variant) m.variant = cfg.variant;
   if (cfg.seed != null && m.seed == null) m.seed = cfg.seed;
   // Аффикс боя (core/battleAffix.js): 'id' — этот, 'none' — без (tools/sim/affixes.mjs)

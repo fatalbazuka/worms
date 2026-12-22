@@ -32,6 +32,7 @@ import { ASCENT, CHAPTERS, ascentOpen, ascentStarTurns, bossName, chapterOf } fr
 import { AFFIXES, DEFAULT_AFFIXES } from '../../entities/Affixes.js';
 import { ascentDone, ascentStars, claimChapterBoxes } from '../../platform/ascent.js';
 import { challengeStars } from '../../platform/challenges.js';
+import { siegeRecord } from '../../platform/siege.js';
 import { dailyTowerStreak, dailyTowerWon } from '../../platform/dailytower.js';
 import { streakBonus } from '../../core/dailytower.js';
 import { fetchDailyTower } from '../../net/server.js';
@@ -70,6 +71,7 @@ export class ModesPart {
       ['tower', 'Бой с ботом', 'выбери силу · или вдвоём', () => this.showTower()],
       ['online', 'Бой по сети', 'живой соперник · на рейтинг', () => this.showOnline()],
       ['story', 'Кампания', this._storyModeHint(), () => this.showStory()],
+      ['siege', 'Осада', this._siegeModeHint(), () => this.showSiege()],
       ['ascent', 'Кампания «Подъём»', `пройдено ${done} из ${ASCENT.length}`, () => this.showAscent()],
       ['daily', 'Башня дня', 'одна башня на всех', () => this.showDailyTower()],
       ['puzzles', 'Задачи дня', 'три позиции · один выстрел', () => this.showPuzzles()],
@@ -89,7 +91,7 @@ export class ModesPart {
     modes.forEach(([key, title, hint, go], i) => {
       const x = cols === 1 ? cx : cx + ((i % 2) ? 1 : -1) * (w / 2 + 12);
       const y = y0 + Math.floor(i / cols) * step;
-      const look = { story: ['red', this._storyEmblem()], tower: ['green', 'ui_ic_quick'], online: ['blue', 'ui_ic_duel'], ascent: ['wood', 'ui_ic_modes'],
+      const look = { story: ['red', this._storyEmblem()], tower: ['green', 'ui_ic_quick'], online: ['blue', 'ui_ic_duel'], siege: ['purple', 'ui_ic_tours'], ascent: ['wood', 'ui_ic_modes'],
         daily: ['wood', 'ui_ic_tours'], puzzles: ['orange', 'ui_ic_tasks'], challenges: ['wood', 'ui_ic_tasks'], range: ['green', 'ui_ic_modes'], balance: ['orange', 'ui_ic_modes'], 'balance-islands': ['orange', 'ui_ic_modes'], party: ['purple', 'ui_ic_friend'] }[key];
       this._button(key, x, y, title, hint, go,
         { w, h, titleSize: 30, hintSize: 26, variant: look[0], icon: look[1] });
@@ -98,6 +100,11 @@ export class ModesPart {
     this._tabs('battle');
     // Невысокий экран — список крутится, а не уходит под вкладки
     this._scrollable(y0 + Math.ceil(modes.length / cols - 1) * step + h / 2 + 12);
+  }
+
+  _siegeModeHint() {
+    const { best } = siegeRecord();
+    return best ? `рекорд: волн ${best}` : 'волны чудищ · усиления';
   }
 
   /** Подпись «Кампании» в списке режимов: следующий бой или звёзды. */

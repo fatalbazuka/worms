@@ -1,4 +1,4 @@
-const LOCAL_MODES = new Set(['quick', 'range', 'campaign', 'ascent', 'challenge', 'story']);
+const LOCAL_MODES = new Set(['quick', 'range', 'campaign', 'ascent', 'challenge', 'story', 'siege']);
 
 /** Правки симуляции только для локального боя: старые сетевые ходы не меняем. */
 export function localWeaponRules(scene) {

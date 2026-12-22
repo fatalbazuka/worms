@@ -22,7 +22,7 @@ import { isTowerRoom } from '../net/rooms.js';
  *
  * СХЕМА ОПИСАНИЯ (что читают GameScene, net/*, loadout, аналитика):
  *   mode      — 'quick' | 'campaign' | 'ascent' | 'daily' | 'challenge' |
- *               'puzzle' | 'story' | 'online' | 'duel'; строки ходят в server/analytics.mjs
+ *               'puzzle' | 'story' | 'siege' | 'online' | 'duel'; строки ходят в server/analytics.mjs
  *               (MODES), core/loadout.js loadoutApplies и GameScene;
  *   teams     — [{ worms, control: 'human' | 'bot', level? (id BOT_LEVELS) }];
  *   rules     — { turnTime, hook (тросов за ход), walk (запас шагов),
@@ -240,6 +240,21 @@ export function rangeMatch({ balance = false, shape = 'islands' } = {}) {
     mode: 'range', rangeBalance: balance,
     teams: [{ worms: 1, control: 'human' }, { worms: 3, control: 'bot', level: 'dummy' }],
     rules: { ...m.rules, flood: null, unlimited: true, turnTime: 90, affix: false },
+  };
+}
+
+/**
+ * «Осада»: трое против бесконечных волн чудищ на «Островках» без воды.
+ * Волны, усиления и итог — scenes/game/siege.js, правила — core/siege.js.
+ */
+export function siegeMatch() {
+  const m = islandsMatch(null);
+  return {
+    ...m,
+    mode: 'siege', layout: 'large',
+    teams: [{ worms: 3, control: 'human' }],
+    rules: { ...m.rules, turnTime: 40, flood: null, affix: false, crateChance: 0.25,
+      ammo: { grenade: 4, shotgun: 3, homing: 1, sticky: 1 } },
   };
 }
 
