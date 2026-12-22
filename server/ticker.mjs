@@ -15,6 +15,7 @@
  *   seasons.tick     — сезон кончился: награды, сброс, следующий;
  *   groups.tick      — сундуки чатов за прошлую неделю; карточки, итоги и
  *                      таблицы, которые ждут отправки в группы (server/groups.mjs);
+ *   auth.prune       — раз в сутки: входы, которыми полгода не пользовались;
  *   reports.tick     — накопленные ошибки сервера и утренняя сводка админу.
  *
  * keepSetupBot: настроить бота (вебхук, меню, команды); Telegram мог быть
@@ -36,6 +37,7 @@ export function startTicker(handle, { log = console, every = TICK_MS } = {}) {
     try { handle.simbots.tick(); } catch (e) { log.error('[simbots] tick', e); }
     try { handle.seasons.tick(); } catch (e) { log.error('[seasons] tick', e); }
     handle.groups?.tick().catch((e) => log.error('[groups] tick', e));
+    try { handle.auth?.prune(); } catch (e) { log.error('[auth] уборка входов', e); }
     try { handle.reports?.tick(); } catch (e) { log.error('[reports] tick', e); }
   }, every);
   return () => clearInterval(timer);

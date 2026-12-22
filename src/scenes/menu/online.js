@@ -36,6 +36,8 @@ import { leagueOf, leagueLabel } from '../../platform/league.js';
 
 /** Через сколько секунд поиска без соперника предлагается бой с ботом. */
 export const FALLBACK_AFTER = 20;
+/** Лобби не поднялось — через сколько пробовать снова, мс. */
+const LOBBY_RETRY_MS = 6000;
 
 export class OnlinePart {
   /** Режим онлайна: rated | casual. Запоминается в браузере. */
@@ -119,7 +121,8 @@ export class OnlinePart {
   /**
    * Лобби поднимается один раз и живёт всю сессию (и пока идёт бой — там
    * оно помечает «в бою»): иначе список игроков собирался бы заново на
-   * каждом переходе. Не поднялось — lobbyNote объясняет это на «Онлайне».
+   * каждом переходе. Не поднялось — lobbyNote объясняет это на «Онлайне», и
+   * пока игрок ждёт в сети, пробуем снова каждые LOBBY_RETRY_MS.
    */
   async _ensureLobby() {
     if (this.lobby || this.lobbyStarting) return;
@@ -138,8 +141,17 @@ export class OnlinePart {
       else if (this.section === this.startSearch) this.lobby.search(true, this.searchQueue);
     } catch (e) {
       console.warn('[лобби] не поднялось', e);
+      // Сломанное лобби не держим: с ним поиск висел бы до перезагрузки
+      this.lobby?.destroy();
+      this.lobby = null;
+      this.registry.set('lobby', null);
+      const first = !this.lobbyNote;
       this.lobbyNote = 'сеть недоступна — играть можно по коду комнаты';
-      if (this.section === this.showOnline) this.showOnline();
+      if (first && this.section === this.showOnline) this.showOnline();
+      // Сеть вернётся — поиск, стол и список оживут сами
+      this.time.delayedCall(LOBBY_RETRY_MS, () => {
+        if (this.hosting || this.section === this.startSearch || this.section === this.showOnline) this._ensureLobby();
+      });
     } finally {
       this.lobbyStarting = false;
     }

@@ -672,11 +672,21 @@ export const MIGRATIONS = [
   `,
 ];
 
+/**
+ * Открыть базу и догнать схему. База новее кода (откатили сервер на старую
+ * версию) — отказ: старый код молча писал бы мимо новых правил. Осознанный
+ * откат — WORMS_DB_NEWER_OK=1 (DEPLOY.md, «Откат»).
+ */
 export function openDb(path) {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
   db.exec('pragma journal_mode = wal; pragma foreign_keys = on; pragma busy_timeout = 3000;');
   const version = db.prepare('pragma user_version').get().user_version;
+  if (version > MIGRATIONS.length && process.env.WORMS_DB_NEWER_OK !== '1') {
+    db.close();
+    throw new Error(`база новее кода: схема ${version}, код знает ${MIGRATIONS.length}. `
+      + 'Верни свежую версию сервера или восстанови копию базы (DEPLOY.md, «Откат»)');
+  }
   for (let v = version; v < MIGRATIONS.length; v++) {
     db.exec('begin');
     try {

@@ -85,14 +85,17 @@ export class DuelsPart {
     this.duelsAt = 0;
     this.duelsFrom = this.duelsFrom ?? 'tab';
     this.showDuels();
+    const here = this._staying();
     this._duelNote('подбираю соперника по силе…');
     this._askDuelWrite();
     try {
       const d = await createDuel({ random: true, turnMs: savedTurnMs() });
       trackStep('invite');
+      if (!here()) return;
       haptic('win');
       this.openDuel(d.id);
     } catch (e) {
+      if (!here()) return;
       this.showDuels();
       this._duelNote(e.message || 'не вышло — попробуй ещё раз', 5000);
     }
@@ -106,11 +109,13 @@ export class DuelsPart {
   async duelChallenge(friend = null) {
     this.duelsAt = 0;
     this.showDuels();
+    const here = this._staying();
     this._duelNote(friend ? `вызываю: ${friend.name}…` : 'готовлю вызов…');
     try {
       const turnMs = savedTurnMs();
       const d = await createDuel(friend ? { opponent: friend.id, theyFirst: true, turnMs } : { link: true, theyFirst: true, turnMs });
       trackStep('invite');
+      if (friend && !here()) return;
       if (friend && d.existing) {
         this.showDuels();
         this._duelNote(`С ${friend.name} дуэль уже идёт — она в списке`, 5000);
@@ -124,12 +129,13 @@ export class DuelsPart {
         return;
       }
       const shared = await shareChessInvite(d.code, d.turnMs);
+      if (!here()) return;
       this.showDuels();
       this._duelNote(shared ? 'Выбери чат — вызов уйдёт туда · бот напишет, когда твой ход' : 'ссылка на вызов скопирована', 6000);
       // После окна выбора чата: два окна Telegram разом не открываются
       this._askDuelWrite();
     } catch (e) {
-      this._duelNote(e.message);
+      if (here()) this._duelNote(e.message);
     }
   }
 
@@ -190,7 +196,7 @@ export class DuelsPart {
       this._renderDuels({ items: [], max: 5 }, 210);
       return;
     }
-    const still = () => this.section === this.showDuels;
+    const still = this._still();
     // Ход, который не дошёл до сервера, — сначала дослать: иначе список соврёт
     flushPendingTurns().then(() => fetchDuels()).then((r) => {
       if (!still()) return;
@@ -275,7 +281,9 @@ export class DuelsPart {
           const t = this.buttonTexts[key]?.title;
           if (this.resignAsk !== d.id) { this.resignAsk = d.id; t?.setText('точно?'); return; }
           this.resignAsk = null;
-          resignDuel(d.id).then(() => this.showDuels()).catch(() => this.showDuels());
+          const here = this._staying();
+          const back = () => { if (here()) this.showDuels(); };
+          resignDuel(d.id).then(back).catch(back);
         }, { w: 160, h: tall ? 44 : 50, titleSize: 24 });
       }
     });
@@ -314,7 +322,7 @@ export class DuelsPart {
     this._back(() => this.showDuels());
     const note = this.add.text(cx, 214, 'загружаю…', font(this.fz(this.fs(14)), 700, UI.textDim)).setOrigin(0.5, 0);
     this.items.push(note);
-    const still = () => this.section === this.showDuelPick && this.pickScope === scope;
+    const still = this._still();
     if (!loggedIn()) {
       note.setText('Вызов на дуэль — после входа через Telegram');
       this._fit(note, W - 48);
@@ -426,15 +434,17 @@ export class DuelsPart {
 
   /** Вызов соперника по рейтингу: ходишь первым — сразу в бой. */
   async _rivalDuel(r) {
+    const here = this._staying();
     this._duelNote(`вызываю: ${r.name}…`);
     this._askDuelWrite();
     try {
       const d = await createDuel({ opponent: r.id, turnMs: savedTurnMs() });
       trackStep('invite');
+      if (!here()) return;
       haptic('win');
       this.openDuel(d.id);
     } catch (e) {
-      this._duelNote(e.message || 'не вышло — попробуй ещё раз', 5000);
+      if (here()) this._duelNote(e.message || 'не вышло — попробуй ещё раз', 5000);
     }
   }
 
@@ -460,15 +470,19 @@ export class DuelsPart {
 
   /** Открыть дуэль: вся история с сервера, сцена соберёт партию сама. */
   async openDuel(id) {
+    const here = this._staying();
     this._duelNote('открываю дуэль…');
-    if (!(await this._whenLoggedIn())) { this._openFailed('дуэли — после входа через Telegram'); return; }
+    const ok = await this._whenLoggedIn();
+    if (!here()) return;   // передумал и ушёл с экрана — в бой не утаскиваем
+    if (!ok) { this._openFailed('дуэли — после входа через Telegram'); return; }
     await flushPendingTurns();
     try {
       const d = await fetchDuel(id);
+      if (!here()) return;
       this.registry.set('duel', d);
       this.start(duelMatch(d));
     } catch (e) {
-      this._openFailed(`не открылась: ${e.message}`);
+      if (here()) this._openFailed(`не открылась: ${e.message}`);
     }
   }
 
@@ -488,11 +502,16 @@ export class DuelsPart {
 
   /** Открыли игру по ссылке на дуэль: принять и сразу в неё. */
   async joinDuelByCode(code) {
+    const here = this._staying();
     this._duelNote('принимаю дуэль…');
     this._askDuelWrite();
-    if (!(await this._whenLoggedIn())) { this._openFailed('дуэли — после входа через Telegram'); return; }
+    const ok = await this._whenLoggedIn();
+    if (!here()) return;
+    if (!ok) { this._openFailed('дуэли — после входа через Telegram'); return; }
     try {
       const d = await joinDuel(code);
+      // Вызов принят, но игрок уже на другом экране: дуэль ждёт в списке
+      if (!here()) { this.duelsAt = 0; return; }
       // Свою же карточку открыл — ходить не тебе: первым пойдёт принявший
       if (d.invite) {
         this.showDuels();
@@ -501,7 +520,7 @@ export class DuelsPart {
       }
       this.openDuel(d.id);
     } catch (e) {
-      this._openFailed(e.message);
+      if (here()) this._openFailed(e.message);
     }
   }
 }

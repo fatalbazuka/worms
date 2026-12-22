@@ -194,7 +194,13 @@ export class AimController {
       if (this.tap && !this.tap.moved) {
         if (Math.hypot(pointer.x - this.tap.x, pointer.y - this.tap.y) < CFG.TAP_MOVE) return;
         this.tap.moved = true;
-        if (this.anyStart) { this._beginAnywhere(); return; }
+        if (this.anyStart) {
+          this._beginAnywhere();
+          // Быстрый жест приходит одним-двумя событиями: это движение — уже
+          // натяжение, иначе короткий рывок не стрелял
+          if (this.mode === 'aim') this.onMove(pointer);
+          return;
+        }
         this.scene.rig.panStart(pointer);
       }
       this.scene.rig.panMove(pointer);
@@ -384,12 +390,13 @@ export class AimController {
       -CFG.AIM_ANGLE_LIMIT, CFG.AIM_ANGLE_LIMIT);
   }
 
-  /** Бросить начатый жест без выстрела (пинч, смена хода, тесты). */
+  /** Бросить начатый жест без выстрела (пинч, смена хода, поворот экрана, тесты). */
   cancel() {
     if (this.mode === 'charge') this.scene.mouseFire = false;
     if (this.pad) this._releasePad();
     this.tap = null;
     this.anyStart = false;
+    this.splitTap = null;   // пинч — не тап по своему снаряду
     this._endGesture();
   }
 

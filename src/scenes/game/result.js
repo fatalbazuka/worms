@@ -22,6 +22,7 @@ import { ascentMatch, challengeMatch, rangeMatch, rookieMatch, towerMatch, tutor
 import { BOT_LEVELS } from '../../ai/Bot.js';
 import { tr } from '../../i18n/index.js';
 import { inviteToChess } from '../../net/invite.js';
+import { dropLive, finishLive } from '../../net/liveReport.js';
 import { turnTimeLabel } from '../../net/duelTime.js';
 import { isCasualRoom, isTournamentRoom } from '../../net/rooms.js';
 import { createDuel, loggedIn, track, trackStep } from '../../net/server.js';
@@ -132,6 +133,12 @@ export const Result = {
     grantCoins(firstCoins);
     // Партия доиграна: запись сессии больше не нужна
     this.net?.forget();
+    // Итог живого боя — сначала на устройство: связь могла пропасть на
+    // последнем ходу (net/liveReport.js дошлёт). Ничья рейтинг не двигает
+    if (this.net && !this.net.isDuel && this.room) {
+      if (winner >= 0) finishLive(this.room, this.seed, winner === mine);
+      else dropLive(this.room, this.seed);
+    }
     this.fx.sound(winner === mine ? 'victory' : 'defeat');
     // Тема боя уходит, следом — короткая заставка. В хотсите победил
     // кто-то из своих, это праздник; ничья и проигрыш — грустное «ва-ва»
@@ -199,6 +206,7 @@ export const Result = {
     // В сети рестарт врозь развалил бы синхронность, поэтому там оба
     // возвращаются в лобби; в кампании — к списку миссий.
     const backToMenu = this.match.mode !== 'quick';
+    const extra = [];
     if (ratingLine) {
       const ratingText = this.rig.ui(this.add.text(CFG.VIEW_W / 2, CFG.VIEW_H / 2 + 12, ratingLine,
         font(20, 800, UI.accent)).setOrigin(0.5).setScrollFactor(0)
@@ -206,6 +214,7 @@ export const Result = {
       const leagueText = this.rig.ui(this.add.text(CFG.VIEW_W / 2, CFG.VIEW_H / 2 + 38, leagueLine,
         font(14, 800, leagueOf(player().rating).text)).setOrigin(0.5).setScrollFactor(0)
         .setDepth(DEPTH.HUD + 11));
+      extra.push(ratingText, leagueText);
       if (!casual && !duel) this._reportToServer(winner === mine, ratingText, leagueText, tourney);
     }
     const sub = this.add.text(CFG.VIEW_W / 2, CFG.VIEW_H / 2 + (ratingLine ? 68 : 32),
@@ -215,7 +224,7 @@ export const Result = {
       .setOrigin(0.5).setScrollFactor(0).setDepth(DEPTH.HUD + 11);
     this.rig.ui(sub);
 
-    this.gameOverUi = [shade, title, sub];
+    this.gameOverUi = [shade, title, sub, ...extra];
     // Плашки (в портрете они по центру) не ложатся на заголовок итога
     this.fx.raiseBanners();
     this.koLog?.clear();
@@ -514,10 +523,44 @@ export const Result = {
     const text = this.rig.ui(this.add.text(x, y, label, font(26, 800))
       .setOrigin(0.5).setScrollFactor(0).setDepth(DEPTH.HUD + 13));
     if (text.width > w - 24) text.setScale((w - 24) / text.width);
-    this.gameOverUi?.push(text);
+    this.gameOverUi?.push(img, text);
+    if (key) this.overButtons[key].img = img;
+    img.label = text;
     // Кнопку убрали — и надпись с ней (плашка дуэли живёт без gameOverUi)
     img.once('destroy', () => text.destroy());
     return img;
+  },
+
+  /**
+   * Повернули телефон на экране итога (или на плашке дуэли): всё переезжает
+   * вместе с серединой экрана, затемнение — во весь новый экран. Своё место
+   * у полосы опыта (stick 'xp', прижата к низу — rewards.js _xpResult) и у
+   * списка достижений (stick 'ach'). Раньше кнопки оставались за краем, и
+   * выйти из боя было нечем.
+   */
+  _moveResult() {
+    const [w0, h0] = this._viewSize ?? [CFG.VIEW_W, CFG.VIEW_H];
+    const W = CFG.VIEW_W, H = CFG.VIEW_H;
+    this._viewSize = [W, H];
+    const all = new Set([...(this.gameOverUi ?? []), ...(this.duelUi ?? [])]);
+    if (!all.size) return;
+    // Надпись кнопки плашки дуэли в списках не лежит — она при своей кнопке
+    for (const o of [...all]) if (o.label) all.add(o.label);
+    const dx = (W - w0) / 2, dy = (H - h0) / 2;
+    const ach = this._achMove?.();
+    for (const o of all) {
+      if (!o.active) continue;
+      if (o.type === 'Rectangle' && o.width >= w0) o.setSize(W, o.stick || o.height < h0 ? o.height : H);
+      else if (o.stick === 'ach') { o.x += ach.dx; o.y += ach.dy; o.setVisible(ach.fits); continue; }
+      else o.x += dx;
+      if (o.stick === 'xp') o.y = this._xpY(o, h0, H, h0 > w0, H > W);
+      else if (o.y || o.type !== 'Rectangle') o.y += dy;
+      if (o.type === 'Text' && !o.stick && o.displayWidth > W - 24) o.setScale(o.scaleX * (W - 24) / o.displayWidth);
+    }
+    for (const b of Object.values(this.overButtons ?? {})) {
+      const o = b.img ?? b.text;
+      if (o?.active) { b.x = o.x; b.y = o.y; }
+    }
   },
 
   /**

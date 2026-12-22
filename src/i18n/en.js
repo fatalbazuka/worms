@@ -1396,8 +1396,6 @@ export const EN = {
  "босс · {0}": "boss · {0}",
  "★★ — победи за {0} свой ход": "★★ — win within {0} own turn",
  "★★ — победи за {0} своих хода": "★★ — win within {0} own turns",
- "★★ — победи за {0} своих ходов": "★★ — win within {0} own turns",
- "★★★ — ещё и не потеряв ни одного бойца": "★★★ — and without losing a fighter",
  "Позвать": "Invite",
  "С ботом": "Vs bot",
  "комната {0}": "room {0}",
@@ -2102,4 +2100,5 @@ export const EN = {
  "Залп влево ←": "Volley left ←",
  "Залп вправо →": "Volley right →",
  "Залп во все стороны!": "Volley every way!",
+ "Ты не вернулся в бой — он засчитан как поражение": "You didn't return to the battle — it counts as a loss",
 };

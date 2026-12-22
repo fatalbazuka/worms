@@ -174,7 +174,8 @@ export const DuelUi = {
 
   /**
    * Плашка посреди экрана с выходом: в список дуэлей или в меню (и
-   * пересмотреть ход). При повороте экрана не перекладывается.
+   * пересмотреть ход). При повороте экрана переезжает
+   * в новую середину (result.js _moveResult).
    */
   _duelPanel(title, sub, color = '#ffd166', roomForNext = false) {
     for (const o of this.duelUi ?? []) o.destroy();

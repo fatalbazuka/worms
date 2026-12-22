@@ -13,12 +13,20 @@
 #
 # Секреты (TELEGRAM_BOT_TOKEN) — только в .env рядом и только в контейнере
 # api: всё, что получает web, уходит в браузер через env.js.
+
+# Логи контейнеров — не больше 60 МБ на каждый: без предела docker пишет их
+# в один файл, пока не кончится диск (а на нём же и база).
+x-logging: &logs
+  driver: json-file
+  options: { max-size: "20m", max-file: "3" }
+
 services:
   # Игра: nginx раздаёт статику и проксирует /api в контейнер api
   web:
     build: .
     image: worms:latest
     restart: unless-stopped
+    logging: *logs
     depends_on: [api]
     environment:
       SUPABASE_URL: ${SUPABASE_URL:-}
@@ -44,6 +52,7 @@ services:
       dockerfile: server/Dockerfile
     image: worms-api:latest
     restart: unless-stopped
+    logging: *logs
     environment:
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       ADMIN_TG_IDS: ${ADMIN_TG_IDS:-}
@@ -53,6 +62,8 @@ services:
       TELEGRAM_APP: ${TELEGRAM_APP:-}
       # Потолок папки картинок и клипов (МБ): она на томе базы. Пусто — 1024
       WORMS_MEDIA_MAX_MB: ${WORMS_MEDIA_MAX_MB:-}
+      # 1 — пустить сервер на базе новее кода (откат, см. DEPLOY.md)
+      WORMS_DB_NEWER_OK: ${WORMS_DB_NEWER_OK:-}
     volumes:
       - worms_data:/data
 
@@ -64,6 +75,7 @@ services:
     image: caddy:2-alpine
     profiles: ["https"]
     restart: unless-stopped
+    logging: *logs
     depends_on: [web]
     environment:
       DOMAIN: ${DOMAIN:-localhost}

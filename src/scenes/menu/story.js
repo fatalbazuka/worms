@@ -505,6 +505,7 @@ export class StoryPart {
     }
     // Босс — портретом под описанием (в ландшафте там свободно)
     const bossKey = m.boss ? this._storyBossKey(m) : null;
+    if (bossKey && !this.textures.exists(bossKey)) this.lateArt = true;
     if (wide && bossKey && this.textures.exists(bossKey)) {
       const img = put(this.add.image(ax, y + 4, bossKey).setOrigin(0.5, 0));
       img.setScale(Math.min(130 / img.width, 130 / img.height));

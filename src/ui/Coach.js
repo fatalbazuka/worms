@@ -37,7 +37,8 @@
  *   офлайн: update() держит turn.timeLeft ≥ 25 и даёт базуку, placeTarget
  *   (coachAim.js) один раз переставляет мишень. Своя команда — всегда 0.
  * - Раскладка считается один раз в _build() по геометрии Hud (лента,
- *   арсенал, serviceLeft) и после GameScene.relayout() не пересчитывается.
+ *   арсенал, serviceLeft) — после GameScene.relayout() панель
+ *   собирается заново (relayout).
  * - Русские тексты шагов — ключи словаря src/i18n/en.js.
  */
 import { CFG, DEPTH } from '../config.js';
@@ -432,9 +433,23 @@ export class Coach {
     s.fx?.sound('pickup');
   }
 
-  destroy() {
-    for (const o of this.items) o?.destroy?.();
+  /** Повернули экран: HUD уже новый — панель, тени и карточку собираем под него, шаг тот же. */
+  relayout() {
+    if (this.closed) return;
+    this._drop();
+    this.card = null;
+    this._build();
+    if (this.cardDue) for (const o of [this.panel, this.titleText, this.bodyText, this.skip]) o?.setVisible(false);
+  }
+
+  /** Убрать всё нарисованное (сперва анимации: твин по убранному роняет кадр). */
+  _drop() {
+    for (const o of this.items) { if (o) this.scene.tweens.killTweensOf(o); o?.destroy?.(); }
     this.items = [];
+  }
+
+  destroy() {
+    this._drop();
     this.closed = true;
   }
 }

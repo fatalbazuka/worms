@@ -64,6 +64,11 @@ import { a } from './core.mjs';
     set1.status === 200 && login1.data?.player?.id === viaApp.data.player.id && noCur.status === 403
       && withInit.status === 200 && login2.status === 200 && taken.status === 409,
     `${set1.status} ${login1.status} ${noCur.status} ${withInit.status} ${login2.status} ${taken.status}`);
+  // Пароль сменили с T: он работает дальше, вход со старым паролем погашен
+  const mineAfter = await call('GET', '/api/me', undefined, T);
+  const oldAfter = await call('GET', '/api/me', undefined, login1.data.token);
+  check('смена пароля гасит прежние входы, кроме своего', mineAfter.status === 200 && oldAfter.status === 401,
+    `${mineAfter.status} ${oldAfter.status}`);
   xsrv.close();
   xdb.close();
 }

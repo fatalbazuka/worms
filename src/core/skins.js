@@ -31,11 +31,16 @@
  * RARITY показываются игроку; порядок SKINS — часть rivalSkin(seed).
  * name и RARITY[*].name — ключи перевода.
  * Подводные камни: normalize/emptyState совпадают по имени с daily.js;
- * mergeSkins берёт больший boxes — открытая коробка может вернуться со
- * старой копии (тот же компромисс, что у кошелька в daily.mergeDaily).
+ * коробки сводятся журналом прихода и расхода (core/ledger.js), старые
+ * копии без журнала — по большему числу.
  */
 
+import { cleanLedger, mergeLedger } from './ledger.js';
+
 export const DEFAULT_SKIN = 'classic';
+
+/** Больше коробок не копится: лишние ждут на сервере, пока не откроешь. */
+export const BOX_MAX = 99;
 
 /**
  * Редкость: odds — шанс в коробке, %; price — цена напрямую, монет;
@@ -121,7 +126,9 @@ export function normalize(raw) {
   const owned = Array.isArray(raw.owned) ? raw.owned.filter((id) => SKIN_BY_ID[id]) : [];
   st.owned = [...new Set([DEFAULT_SKIN, ...owned])];
   st.equipped = st.owned.includes(raw.equipped) ? raw.equipped : DEFAULT_SKIN;
-  st.boxes = Math.max(0, Math.min(99, Math.floor(Number(raw.boxes) || 0)));
+  st.boxes = Math.max(0, Math.min(BOX_MAX, Math.floor(Number(raw.boxes) || 0)));
+  const led = cleanLedger(raw.led);
+  if (led) st.led = led;
   st.claimed = Array.isArray(raw.claimed) ? [...new Set(raw.claimed.map(String))] : [];
   st.paidSeen = Math.max(0, Math.floor(Number(raw.paidSeen) || 0));
   st.coinsSeen = Math.max(0, Math.floor(Number(raw.coinsSeen) || 0));
@@ -130,16 +137,18 @@ export function normalize(raw) {
 
 /**
  * Свести две копии (устройство и облако Telegram): собранное — объединяем,
- * счётчики — берём больший. Так ни одна копия не теряет того, что есть в
+ * коробки — по журналу (ledger.js), остальные счётчики — берём больший. Так ни одна копия не теряет того, что есть в
  * другой; надетый — с этого устройства, если он есть в собранных.
  */
 export function mergeSkins(a, b) {
   const x = normalize(a), y = normalize(b);
   const owned = [...new Set([...x.owned, ...y.owned])];
+  const { value, led } = mergeLedger(x.boxes, x.led, y.boxes, y.led);
   return normalize({
+    led,
     owned,
     equipped: owned.includes(x.equipped) ? x.equipped : y.equipped,
-    boxes: Math.max(x.boxes, y.boxes),
+    boxes: value,
     claimed: [...new Set([...x.claimed, ...y.claimed])],
     paidSeen: Math.max(x.paidSeen, y.paidSeen),
     coinsSeen: Math.max(x.coinsSeen, y.coinsSeen),
@@ -149,21 +158,22 @@ export function mergeSkins(a, b) {
 /**
  * Применить то, что положено с сервера: коробки — разницей с уже
  * положенными (paidSeen), купленные скины — в собранные. Повторный вызов
- * ничего не добавляет.
+ * ничего не добавляет. Не влезло в BOX_MAX — не отмечаем положенным:
+ * остаток придёт, когда откроешь имеющиеся.
  * @returns {{state, boxes:number, skins:string[]}} что прибавилось
  */
 export function applyOwned(state, owned) {
   const total = Math.max(0, Math.floor(Number(owned?.boxes) || 0));
-  const add = Math.max(0, total - state.paidSeen);
+  const add = Math.max(0, Math.min(total - state.paidSeen, BOX_MAX - state.boxes));
   const coinsTotal = Math.max(0, Math.floor(Number(owned?.coins) || 0));
   const coins = Math.max(0, coinsTotal - (state.coinsSeen ?? 0));
   const newSkins = (owned?.skins ?? []).filter((id) => SKIN_BY_ID[id] && !state.owned.includes(id));
-  if (!add && !coins && !newSkins.length && total <= state.paidSeen) return { state, boxes: 0, coins: 0, skins: [] };
+  if (!add && !coins && !newSkins.length) return { state, boxes: 0, coins: 0, skins: [] };
   return {
     state: {
       ...state,
-      boxes: Math.min(99, state.boxes + add),
-      paidSeen: Math.max(state.paidSeen, total),
+      boxes: state.boxes + add,
+      paidSeen: state.paidSeen + add,
       coinsSeen: Math.max(state.coinsSeen ?? 0, coinsTotal),
       owned: [...state.owned, ...newSkins],
     },

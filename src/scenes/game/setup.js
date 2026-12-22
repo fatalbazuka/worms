@@ -374,6 +374,7 @@ export const Setup = {
     // уехала панель браузера. Логический размер тогда пересчитывается, и
     // интерфейс надо разложить заново.
     this.game.events.on('worms-resize', this.relayout, this);
+    this._viewSize = [CFG.VIEW_W, CFG.VIEW_H];   // под этот экран разложен итог (_moveResult)
     this.events.once('shutdown', this._shutdown, this);
     // Открытое достижение — плашкой сверху, сбоку от главного; после боя —
     // ещё и списком на экране итога

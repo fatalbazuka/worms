@@ -54,7 +54,9 @@ export const Rewards = {
     if (cw < 260) return;
     const x0 = portrait ? (W - cw) / 2 : 24 + (CFG.CORNER || 0);
     let y = portrait ? TOP_H + 150 : H / 2 - 170;
+    this._achBox = { x: x0, y, cw };
     const ui = (o, d = 13) => {
+      o.stick = 'ach';
       this.rig.ui(o.setScrollFactor(0).setDepth(DEPTH.HUD + d));
       this.gameOverUi?.push(o);
       return o;
@@ -82,6 +84,18 @@ export const Rewards = {
       ui(this.add.text(x0 + cw / 2, y, `и ещё ${list.length - shown.length} — в меню, «Достижения»`,
         font(16, 700, UI.textDim)).setOrigin(0.5, 0));
     }
+  },
+
+  /** Повернули экран: куда сдвинуть список достижений (result.js _moveResult). */
+  _achMove() {
+    const b = this._achBox;
+    if (!b) return { dx: 0, dy: 0, fits: true };
+    const W = CFG.VIEW_W, H = CFG.VIEW_H, portrait = H > W;
+    const x = portrait ? (W - b.cw) / 2 : 24 + (CFG.CORNER || 0);
+    const y = portrait ? TOP_H + 150 : H / 2 - 170;
+    const move = { dx: x - b.x, dy: y - b.y, fits: portrait || b.cw <= W / 2 - 276 };
+    b.x = x; b.y = y;
+    return move;
   },
 
   /**
@@ -220,6 +234,7 @@ export const Rewards = {
     const bw = Math.min(340, W - 380), bh = 16;
     const left = cx - bw / 2 + 10;
     const ui = (o, d = 32) => {
+      o.stick = 'xp';
       this.rig.ui(o.setScrollFactor(0).setDepth(DEPTH.HUD + d));
       this.gameOverUi?.push(o);
       return o;
@@ -262,6 +277,20 @@ export const Rewards = {
   },
 
   /**
+   * Высота детали полосы опыта после поворота: в портрете полоса выше
+   * (210 против 104), и строки в ней стоят просторнее — числа из _xpResult.
+   */
+  _xpY(o, h0, h1, port0, port1) {
+    const panel = (p) => (p ? 210 : 104);
+    const bar = (p) => panel(p) / 2 + 16;
+    const goal = (p) => (p ? 62 : 44);
+    if (o.y <= h0 - panel(port0)) return h1 - panel(port1);
+    let k = o.y - (h0 - bar(port0));
+    if (k >= goal(port0) - 1) k += goal(port1) - goal(port0);
+    return h1 - bar(port1) + k;
+  },
+
+  /**
    * «Что дальше»: одна ближайшая цель (core/nextgoal.js) с полоской
    * прогресса. Ведёт в меню (задания, коробки, дорога наград) — строка
    * нажимается; цель «просто сыграй» нажимать незачем, для неё есть «Ещё раз».
@@ -280,7 +309,7 @@ export const Rewards = {
     if (!menu) return;
     t.setInteractive({ useHandCursor: true });
     t.on('pointerup', () => this.toMenu(menu));
-    (this.overButtons ??= {}).goal = { x: cx, y };
+    (this.overButtons ??= {}).goal = { x: cx, y, text: t };
   },
 
   /** Что в подарке — одной строкой: «+150 монет · коробка со скином». */

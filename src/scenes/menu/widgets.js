@@ -50,12 +50,33 @@ export class WidgetsPart {
     this.footH = null;
     this._setScroll?.(0);
     this.items = [];
+    this.lateArt = false;
+    this.drawn = (this.drawn ?? 0) + 1;   // номер построения — см. _still
     this.buttons = {};
     this.buttonTexts = {};
     this.copiedLabel = null;
     // Любой раздел рисуется заново после того, что могло сдвинуть вехи и
     // коллекцию (коробка, покупка, серия дней): тут их и проверяем
     checkAchievements();
+  }
+
+  /**
+   * Сторож запоздалых ответов: «экран всё ещё этот самый». Раздела мало —
+   * после повторного открытия или поворота он тот же, а нарисован заново, и
+   * старый ответ дорисовал бы список вторым слоем. Звать после _clear().
+   */
+  _still() {
+    const n = this.drawn, section = this.section;
+    return () => this.drawn === n && this.section === section;
+  }
+
+  /**
+   * Не ушёл ли игрок с раздела, пока шёл запрос (перерисовка того же
+   * раздела — не уход): дуэль не должна открываться поверх другого экрана.
+   */
+  _staying() {
+    const section = this.section;
+    return () => this.section === section;
   }
 
   /**
@@ -569,9 +590,12 @@ export class WidgetsPart {
     this.time.delayedCall(1300, () => em.destroy());
   }
 
-  /** Лист модельки по id скина; нет такого (или не загружен) — обычный смайлик. */
+  /** Лист модельки по id скина; нет такого (или ещё не загружен) — обычный смайлик. */
   _skinSheet(skin) {
     const sheet = SKIN_BY_ID[skin]?.sheet;
-    return sheet && this.textures.exists(sheet) ? sheet : 'smiley';
+    if (!sheet) return 'smiley';
+    if (this.textures.exists(sheet)) return sheet;
+    this.lateArt = true;   // ещё едет — перерисуемся по 'worms-skins'
+    return 'smiley';
   }
 }

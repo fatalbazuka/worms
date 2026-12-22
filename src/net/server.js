@@ -137,6 +137,8 @@ async function call(method, path, body) {
 function signedIn(data) {
   saveToken(data.token);
   adoptAccount(data.player);
+  for (const step of guestSteps) trackStep(step, { once: true });
+  guestSteps.clear();
   changed();
   return data.player;
 }
@@ -249,11 +251,17 @@ export function track(name, props = {}) {
   call('POST', '/event', { name, props }).catch(() => {});
 }
 
+const guestSteps = new Set();
+
 /**
  * Шаг воронки (server/analytics.mjs, STEPS). once — только первый раз на
  * этом устройстве: «первый выстрел» второй раз не первый.
  */
 export function trackStep(step, { once = false } = {}) {
+  // Гость (вход в Telegram ещё идёт или его нет): событие без игрока сервер
+  // не примет. Отметить «отправлено» сейчас — потерять шаг навсегда, поэтому
+  // первые шаги ждут входа (signedIn)
+  if (once && !token) { guestSteps.add(step); return; }
   if (once) {
     let seen = {};
     try { seen = JSON.parse(localStorage.getItem('worms.steps.v1') ?? '{}') || {}; } catch { seen = {}; }

@@ -53,6 +53,7 @@ export function createPlayers({ db, now = () => Date.now(), adminIds = new Set()
     setLogin: db.prepare('update player set name_key = ?, pass_hash = ? where id = ?'),
     byEmail: db.prepare('select * from player where email = ?'),
     setEmail: db.prepare('update player set email = ?, pass_hash = ? where id = ?'),
+    sessionsDrop: db.prepare('delete from session where player_id = ? and token_hash <> ?'),
     insertEmail: db.prepare(`insert into player (id, name, name_key, pass_hash, tg_id, rating, created_at, seen_at, app_at, email)
                              values (?, ?, null, ?, null, ?, ?, ?, ?, ?)`),
     // Аккаунт только для сайта, без Telegram: id u<hex>, вход логином и паролем
@@ -119,12 +120,23 @@ export function createPlayers({ db, now = () => Date.now(), adminIds = new Set()
 
   /** Вход с сайта: логин (в нижнем регистре) и хеш пароля. */
   function byLogin(login) { return q.byLogin.get(String(login ?? '').trim().toLowerCase()) ?? null; }
-  function setLogin(id, login, passHash) { q.setLogin.run(String(login).toLowerCase(), passHash, id); }
+  /** Логин и пароль сайта (админка, /web). Новый пароль гасит прежние входы. */
+  function setLogin(id, login, passHash) {
+    if (q.byId.get(id)?.pass_hash) q.sessionsDrop.run(id, '');
+    q.setLogin.run(String(login).toLowerCase(), passHash, id);
+  }
 
   /** Почта для входа с сайта — в нижнем регистре. */
   const emailKey = (e) => String(e ?? '').trim().toLowerCase();
   function byEmail(email) { return q.byEmail.get(emailKey(email)) ?? null; }
-  function setEmail(id, email, passHash) { q.setEmail.run(emailKey(email), passHash, id); }
+  /**
+   * Почта и пароль сайта. Пароль сменили (он уже был) — прежние входы гаснут,
+   * кроме того, с которого меняли (keep — хеш его токена).
+   */
+  function setEmail(id, email, passHash, keep = null) {
+    if (q.byId.get(id)?.pass_hash) q.sessionsDrop.run(id, keep ?? '');
+    q.setEmail.run(emailKey(email), passHash, id);
+  }
 
   /**
    * Публичный id игрока (p<16 hex>, колонка pub_id, миграция 22) — его видят

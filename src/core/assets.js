@@ -292,12 +292,14 @@ export function has(scene, key) {
 
 /**
  * Что меню рисует само, кроме UI_ART (ui_*) и EMOJI (значки мест,
- * достижений, украшений, коробок): листы скинов, задник bg_classic, боссы
- * на карте «Подъёма» (menu/modes.js) и запасная коробка shot_crate_weapon
- * (menu/widgets.js boxKey).
+ * достижений, украшений, коробок): лист обычного смайлика, задник bg_classic,
+ * боссы на карте «Подъёма» (menu/modes.js) и запасная коробка
+ * shot_crate_weapon (menu/widgets.js boxKey).
  */
 const MENU_KEYS = new Set(['bg_classic', 'mon_boss', 'mon_yeti', 'mon_golem', 'mon_slime',
-  'shot_crate_weapon', ...SKINS.map((s) => s.sheet)]);
+  'shot_crate_weapon', 'smiley']);
+/** Меню рисует и это, но не на первом экране: скины (кроме надетого) и портреты боссов. */
+const MENU_LATE = new Set([...SKINS.map((s) => s.sheet), ...FOUNDRY_BOSSES, ...FAIR_BOSSES]);
 
 /**
  * Нужна ли картинка меню. До меню BootScene грузит только такие (около
@@ -311,9 +313,15 @@ const MENU_KEYS = new Set(['bg_classic', 'mon_boss', 'mon_yeti', 'mon_golem', 'm
  * начнётся, пока не загружено всё.
  */
 export function forMenu(key) {
-  return key.startsWith('ui_') || key.startsWith('emoji_')
-    || FOUNDRY_BOSSES.includes(key) || FAIR_BOSSES.includes(key) || MENU_KEYS.has(key);
+  return key.startsWith('ui_') || key.startsWith('emoji_') || MENU_KEYS.has(key);
 }
+
+/**
+ * Первая очередь фоновой догрузки: скины и боссы (1,5 МБ — на слабой сети
+ * это секунды до меню). Доехали — событие игры 'worms-skins', меню
+ * перерисует экран, если на нём кого-то заменял обычный смайлик.
+ */
+export function forMenuLate(key) { return MENU_LATE.has(key) && !MENU_KEYS.has(key); }
 
 /**
  * Фоновая догрузка боевых картинок (ведёт BootScene). ready — загружено

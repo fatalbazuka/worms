@@ -69,6 +69,8 @@
  */
 import { CFG } from '../config.js';
 import { onAccountChange } from '../net/server.js';
+import { flushLive, liveDue } from '../net/liveReport.js';
+import { forgetSession } from '../net/session.js';
 import { closeOverlay } from '../ui/Overlay.js';
 import { onHomeScreenChange, startDuelCode, startDuelId, startPartyCode } from '../platform/telegram.js';
 import { music } from '../audio/Music.js';
@@ -246,6 +248,15 @@ export default class MenuScene extends Phaser.Scene {
     // Повернули телефон или уехала панель браузера — раскладка считается
     // от ширины экрана, поэтому раздел перерисовывается целиком.
     this.game.events.on('worms-resize', this._relayout, this);
+    // Скины доехали фоном (BootScene) — показать настоящие вместо смайликов
+    const onSkins = () => {
+      if (!this.lateArt || !this.section) return;
+      const y = this.scrollY;
+      this.section.call(this);
+      if (this.scrollMax > 0) this._setScroll(y);
+    };
+    this.game.events.on('worms-skins', onSkins);
+    this._flushLive();
     // Telegram узнал, стоит ли иконка на экране Домой: кнопка появляется
     // или пропадает
     const offHome = onHomeScreenChange(() => {
@@ -254,10 +265,12 @@ export default class MenuScene extends Phaser.Scene {
     // Вошли, вышли, сменили ник, сервер прислал свежий рейтинг — разделы с
     // профилем перерисовываются
     const offAccount = onAccountChange(() => {
+      this._flushLive();
       if ([this.showRoot, this.showOnline, this.showTop].includes(this.section)) this.section.call(this);
     });
     this.events.once('shutdown', () => {
       this.game.events.off('worms-resize', this._relayout, this);
+      this.game.events.off('worms-skins', onSkins);
       offHome();
       offAccount();
       closeOverlay();
@@ -267,6 +280,26 @@ export default class MenuScene extends Phaser.Scene {
       // с ней — окно серии надо будет запланировать заново
       this.section = null;
       this.streakWait = null;
+    });
+  }
+
+  /**
+   * Живой рейтинговый бой не отчитался (net/liveReport.js): итог не дошёл —
+   * дослать; брошен — подождать, пока соперник заберёт победу, и признать
+   * поражение. Зовётся на входе в меню и после входа в аккаунт.
+   */
+  _flushLive() {
+    const due = liveDue();
+    if (due === null) return;
+    this.liveTimer?.remove();
+    this.liveTimer = this.time.delayedCall(due + 500, () => {
+      flushLive().then((r) => {
+        if (!r?.left || !this.section) return;
+        forgetSession(r.room);   // «Вернуться в бой» — уже некуда
+        if (r.status !== 'confirmed') return;
+        if (this.section === this.showRoot) this.showRoot();
+        this._toast('Ты не вернулся в бой — он засчитан как поражение', { hold: 4000, stroke: true });
+      });
     });
   }
 

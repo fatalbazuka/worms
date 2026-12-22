@@ -61,7 +61,7 @@ export class RatingPart {
     // Пришли со вкладки — внизу вкладки; из лобби — кнопка «назад» в лобби
     if (this.topFrom === 'tab') this._tabs('top');
     else this._back(() => this.showOnline());
-    const still = () => this.section === this.showTop && this.topKind === kind && this.topScope === scope;
+    const still = this._still();
 
     if (friends) {
       // Сводка — на месте второго переключателя
