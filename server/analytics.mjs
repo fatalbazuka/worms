@@ -23,10 +23,6 @@
  *     них зашли на 1-й и 7-й день после дня прихода.
  *   когорты — новички по неделям прихода (последние COHORT_WEEKS недель, с
  *     понедельника): размер и доля зашедших на 1-й, 7-й и 30-й день.
- * Деньги (money, команда /stars и сводка админки): платежи звёздами без
- *   возвратов — платящих всего и за 7/30 дней, их доля среди активных людей
- *   (было событие за те же дни), через сколько дней от прихода первая
- *   покупка, звёзды по товарам (донат, скин, коробки — прежние, взнос).
  * Дуэли и группы (duelHealth, /growth и сводка админки) за 7 дней: дуэлей
  *   на активного человека (участий людей в начатых дуэлях / активных),
  *   чем кончились закрытые (доиграны, сдался, проиграл по пропускам,
@@ -133,21 +129,12 @@ export function createAnalytics({ db, now = () => Date.now(), tz = 'Europe/Mosco
     // Люди, впервые открывшие игру в [from, to) — по индексу player_app_at (миграция 40)
     humansIn: db.prepare('select id, app_at, source from player where app_at >= ? and app_at < ? and sim is null'),
     firstEvent: db.prepare('select min(day) as d from event'),
-    // Деньги: платежи без возвратов (их мало — без индексов по времени)
-    payers: db.prepare(`select count(distinct player_id) as all_n,
-                          count(distinct case when created_at >= $w then player_id end) as n7,
-                          count(distinct case when created_at >= $m then player_id end) as n30
-                        from payment where refunded_at is null`),
-    // Активные люди за окно: было событие — или платил (оплата из игры — тоже заход)
+    // Активные люди за окно: было событие
     // (indexed by: на пустой или свежей базе планировщик иначе берёт event_player и
     // перебирает всю таблицу event)
     activeHumans: db.prepare(`select count(*) as n from (
-                                select player_id from event indexed by event_day_player where day >= $day
-                                union select player_id from payment where created_at >= $t and refunded_at is null) u
+                                select distinct player_id from event indexed by event_day_player where day >= $day) u
                               join player p on p.id = u.player_id where p.sim is null`),
-    firstPay: db.prepare(`select min(pay.created_at) as first, coalesce(p.app_at, p.created_at) as came
-                          from payment pay join player p on p.id = pay.player_id
-                          where pay.refunded_at is null group by pay.player_id`),
     // Дуэли за окно — по индексам duel_created / duel_finished (миграция 41)
     duelsStarted: db.prepare(`select count(*) as n, coalesce(sum(chat_id is not null), 0) as from_groups
                               from duel where created_at >= ?`),
@@ -159,11 +146,6 @@ export function createAnalytics({ db, now = () => Date.now(), tz = 'Europe/Mosco
                            where duel_id in (select id from duel where finished_at >= ?) group by kind`),
     groups: db.prepare('select count(*) as n from tg_group where left_at is null'),
     groupsActive: db.prepare('select count(distinct chat_id) as n from tg_group_member where last_at >= ?'),
-    byProduct: db.prepare(`select case when purpose = 'shop' and ref like 'skin-%' then 'skin'
-                                       when purpose = 'shop' then 'boxes' else purpose end as kind,
-                                  coalesce(sum(amount), 0) as stars, count(*) as n,
-                                  coalesce(sum(case when created_at >= $m then amount else 0 end), 0) as stars30
-                           from payment where refunded_at is null group by kind order by stars desc`),
     sourceSince: db.prepare('select min(app_at) as t from player where source is not null and sim is null'),
     stepsOf: db.prepare(`select json_extract(props, '$.step') as step, count(distinct player_id) as n from event
                          where day >= $fromDay and name = 'step'
@@ -264,53 +246,13 @@ export function createAnalytics({ db, now = () => Date.now(), tz = 'Europe/Mosco
     }, fresh);
   }
 
-  /** Деньги для админки (см. шапку). Кэш на CACHE_MS; fresh — посчитать заново. */
-  function money({ fresh = false } = {}) {
-    return cached('money', () => {
-      const today = dayOf();
-      const w = dayStart(shiftDay(today, -6)), m = dayStart(shiftDay(today, -29));
-      const p = q.payers.get({ w, m });
-      const active7 = q.activeHumans.get({ day: shiftDay(today, -6), t: w }).n;
-      const active30 = q.activeHumans.get({ day: shiftDay(today, -29), t: m }).n;
-      // Первая покупка: сколько полных дней от прихода
-      const days = q.firstPay.all().map((r) => Math.max(0, Math.floor((r.first - r.came) / 86400_000))).sort((a, b) => a - b);
-      const firstBuy = {
-        n: days.length,
-        median: days.length ? days[Math.floor((days.length - 1) / 2)] : null,
-        buckets: [['в день прихода', 0, 0], ['1–7 дней', 1, 7], ['8–30 дней', 8, 30], ['позже 30', 31, Infinity]]
-          .map(([label, lo, hi]) => ({ label, n: days.filter((d) => d >= lo && d <= hi).length })),
-      };
-      const names = { donate: 'донат', skin: 'скины', boxes: 'коробки (прежние)', tour: 'взносы турниров' };
-      return {
-        payers: { all: p.all_n, d7: p.n7, d30: p.n30 },
-        active: { d7: active7, d30: active30 },
-        firstBuy,
-        products: q.byProduct.all({ m }).map((r) => ({ kind: r.kind, label: names[r.kind] ?? r.kind, n: r.n, stars: r.stars, stars30: r.stars30 })),
-      };
-    }, fresh);
-  }
-
-  /** Деньги текстом — к /stars. */
-  function moneyReport(opts) {
-    const g = money(opts);
-    const pct = (a, b) => (b ? ` (${Math.round((a / b) * 100)}%)` : '');
-    return [
-      `Платящих: всего ${g.payers.all} · за 7 дней ${g.payers.d7} · за 30 дней ${g.payers.d30}`,
-      `Доля среди активных: 7 дней ${g.payers.d7} из ${g.active.d7}${pct(g.payers.d7, g.active.d7)}`
-        + ` · 30 дней ${g.payers.d30} из ${g.active.d30}${pct(g.payers.d30, g.active.d30)}`,
-      `Первая покупка${g.firstBuy.median != null ? ` (медиана — ${g.firstBuy.median} дн. от прихода)` : ''}: `
-        + (g.firstBuy.buckets.map((b) => `${b.label} ${b.n}`).join(' · ')),
-      `По товарам: ${g.products.map((x) => `${x.label} ${x.stars} ⭐ (${x.n} шт., за 30 дней ${x.stars30})`).join(' · ') || 'покупок нет'}`,
-    ].join('\n');
-  }
-
   /** Здоровье дуэлей и групп за 7 дней (см. шапку). Кэш на CACHE_MS; fresh — посчитать заново. */
   function duelHealth({ fresh = false } = {}) {
     return cached('duels', () => {
       const today = dayOf();
       const w = dayStart(shiftDay(today, -6));
       const started = q.duelsStarted.get(w);
-      const active = q.activeHumans.get({ day: shiftDay(today, -6), t: w }).n;
+      const active = q.activeHumans.get({ day: shiftDay(today, -6) }).n;
       const seats = q.duelSeats.get(w).n;
       const closed = { played: 0, resign: 0, timeout: 0, noshow: 0, declined: 0 };
       for (const r of q.duelsClosed.all(w)) {
@@ -498,5 +440,5 @@ export function createAnalytics({ db, now = () => Date.now(), tz = 'Europe/Mosco
     };
   }
 
-  return { record, report, stats, growth, growthReport, money, moneyReport, duelHealth, remindDue, markReminded, setRemind, dayOf, hourOf, isDaytime };
+  return { record, report, stats, growth, growthReport, duelHealth, remindDue, markReminded, setRemind, dayOf, hourOf, isDaytime };
 }

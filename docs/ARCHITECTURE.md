@@ -147,7 +147,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | tournaments.mjs, weekly.mjs | турниры (сетка на выбывание), «Турнир недели» |
 | groups.mjs + bot/groups.mjs | игра в групповых чатах: открытый вызов, «Лучший стрелок чата», недельный сундук; тексты в чат и лимит сообщений в группу |
 | seasons.mjs, social.mjs, friends.mjs | сезоны, лиги и лента, друзья и вызовы |
-| shop.mjs, promo.mjs, saves.mjs, media.mjs | магазин за звёзды, промокоды, прогресс, картинки для сторис |
+| shop.mjs, promo.mjs, saves.mjs, media.mjs | подарки и старые покупки, промокоды, прогресс, картинки для сторис |
 | dailytower.mjs | «Башня дня» |
 | puzzles.mjs, lib/puzzles.js, lib/puzzleIds.js | «Задачи дня»: таблица дня; какие задачи сегодня (зеркало core/puzzles.js) |
 | simbots.mjs | игроки-боты, пока живых мало |

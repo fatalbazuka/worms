@@ -4,7 +4,7 @@
  * Жизнь турнира: open (запись) → running (сетка) → finished, либо
  * cancelled. Создаёт и запускает только админ (команды бота). Запуск —
  * вручную или сам в назначенное время; если записалось меньше двух — турнир
- * отменяется, взносы возвращаются.
+ * отменяется, старые взносы звёздами возвращаются (новых платных турниров нет).
  *
  * Сетка. Размер — ближайшая степень двойки к числу записавшихся. Каждый
  * матч первого раунда получает игрока, вторые места заполняются, пока
@@ -28,7 +28,7 @@
  * рейтингу (турниру недели ещё коробки — server/weekly.mjs, onFinish).
  *
  * Кто зовёт: маршруты (routes/tournaments.mjs, routes/admin.mjs), бот
- * (/newtour, /starttour, /canceltour, /settle, оплата взноса), matches.mjs
+ * (/newtour, /starttour, /canceltour, /settle), matches.mjs
  * (report — отчёт о бое в комнате T…: null значит «не турнирная комната»,
  * и тогда бой идёт на рейтинг — поэтому report не фильтрует по статусу
  * турнира), weekly.mjs, тикер (tick).
@@ -65,8 +65,8 @@ export function createTournaments({ db, now = () => Date.now(), notify = async (
   notifyAdmins = async () => {}, matchWindow = MATCH_WINDOW, onFinish = () => {}, log = console, idFor = (id) => id }) {
   const q = {
     t: db.prepare('select * from tournament where id = ?'),
-    tAdd: db.prepare(`insert into tournament (name, size, fee, starts_at, created_at)
-                      values (?, ?, ?, ?, ?)`),
+    tAdd: db.prepare(`insert into tournament (name, size, starts_at, created_at)
+                      values (?, ?, ?, ?)`),
     tName: db.prepare('update tournament set name = ? where id = ?'),
     tStatus: db.prepare('update tournament set status = ? where id = ?'),
     tStart: db.prepare("update tournament set status = 'running', started_at = ? where id = ?"),
@@ -79,7 +79,7 @@ export function createTournaments({ db, now = () => Date.now(), notify = async (
                          join player p on p.id = tp.player_id where tp.tid = ? order by tp.joined_at`),
     count: db.prepare('select count(*) as n from tournament_player where tid = ?'),
     entry: db.prepare('select * from tournament_player where tid = ? and player_id = ?'),
-    join: db.prepare('insert into tournament_player (tid, player_id, joined_at, charge_id) values (?, ?, ?, ?)'),
+    join: db.prepare('insert into tournament_player (tid, player_id, joined_at) values (?, ?, ?)'),
     leave: db.prepare('delete from tournament_player where tid = ? and player_id = ?'),
     mAdd: db.prepare(`insert into tournament_match (tid, round, slot, p1, p2, room, winner, status, deadline, settled_at)
                       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
@@ -138,15 +138,14 @@ export function createTournaments({ db, now = () => Date.now(), notify = async (
 
   // ---------------------------------------------------------------- запись
 
-  function create({ name: title, size, fee = 0, startsAt = null }) {
+  function create({ name: title, size, startsAt = null }) {
     if (!SIZES.includes(size)) throw new Error(`мест может быть ${SIZES.join(', ')}`);
-    const f = Math.max(0, Math.floor(Number(fee) || 0));
-    const id = Number(q.tAdd.run(String(title || '').slice(0, 60) || 'Турнир', size, f, startsAt, now()).lastInsertRowid);
+    const id = Number(q.tAdd.run(String(title || '').slice(0, 60) || 'Турнир', size, startsAt, now()).lastInsertRowid);
     if (!title) q.tName.run(`Турнир #${id}`, id);
     return q.t.get(id);
   }
 
-  /** Можно ли игроку записаться (без учёта оплаты). null — можно, иначе причина. */
+  /** Можно ли игроку записаться . null — можно, иначе причина. */
   function joinProblem(tid, playerId) {
     const t = q.t.get(tid);
     if (!t) return 'турнира нет';
@@ -156,23 +155,14 @@ export function createTournaments({ db, now = () => Date.now(), notify = async (
     return null;
   }
 
-  /** Записаться. Платный турнир — только через оплату (addPaid). */
+  /** Записаться. */
   function join(tid, playerId) {
     const problem = joinProblem(tid, playerId);
     if (problem) return { ok: false, error: problem };
     const t = q.t.get(tid);
-    if (t.fee > 0) return { ok: false, pay: true, fee: t.fee };
-    q.join.run(tid, playerId, now(), null);
+    q.join.run(tid, playerId, now());
     afterJoin(t);
     return { ok: true };
-  }
-
-  /** Оплата взноса прошла — записываем. false — места уже нет, взнос вернуть. */
-  function addPaid(tid, playerId, chargeId) {
-    if (joinProblem(tid, playerId)) return false;
-    q.join.run(tid, playerId, now(), chargeId);
-    afterJoin(q.t.get(tid));
-    return true;
   }
 
   /** Набралось полное число — стартуем сразу, если время старта не назначено. */
@@ -378,7 +368,7 @@ export function createTournaments({ db, now = () => Date.now(), notify = async (
 
   function summary(t, meId) {
     return {
-      id: t.id, name: t.name, size: t.size, fee: t.fee, status: t.status,
+      id: t.id, name: t.name, size: t.size, status: t.status,
       startsAt: t.starts_at, startedAt: t.started_at, finishedAt: t.finished_at,
       count: q.count.get(t.id).n,
       joined: meId ? Boolean(q.entry.get(t.id, meId)) : false,
@@ -430,8 +420,7 @@ export function createTournaments({ db, now = () => Date.now(), notify = async (
   }
 
   return {
-    create, join, addPaid, joinProblem, leave, start, cancel, report, settle, tick,
-    entered: (tid, playerId) => Boolean(q.entry.get(tid, playerId)),
+    create, join, leave, start, cancel, report, settle, tick,
     list, get, historyFor, byId: (id) => q.t.get(id),
   };
 }

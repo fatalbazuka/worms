@@ -1,5 +1,5 @@
 /**
- * Магазин за звёзды и подарки.
+ * Подарки и старые покупки игрока.
  *
  * Что куплено и что подарено, знает только сервер — это его и не даёт
  * накрутить. Игра при входе спрашивает owned(): сколько всего коробок
@@ -7,7 +7,8 @@
  * применяет разницу к своему сохранению (platform/skins.js). Так покупка не
  * теряется, даже если игрок сменил телефон или стёр данные.
  *
- * Возврат звёзд (refundStarPayment) покупку из owned убирает, но уже
+ * Продаж за звёзды больше нет, но купленное раньше (строки payment) остаётся
+ * у игрока. Возврат звёзд (refundStarPayment) покупку из owned убирает, но уже
  * открытое не отбирает: коробку, ставшую скином, назад не забрать.
  *
  * Подарки (таблица bonus): коробка обоим за приглашённого друга. Друг
@@ -24,10 +25,9 @@
  * первый бой на рейтинг, обоим по скину, которого у них нет. Эти
  * «сыгравшие» друзья (bonus ref-play-host) — зачёт «кто привёл больше» в
  * сезоне (seasons.mjs INVITE_PRIZES).
- * Счёт оплачивается в bot/payments.mjs: ref товара — shopItem().id.
  */
 
-/** Скины, которые можно купить напрямую. Тот же список — в src/core/skins.js. */
+/** Продаваемые (за монеты) скины. Тот же список — в src/core/skins.js. */
 export const SKIN_NAMES = {
   ice: 'Ледышка', alien: 'Пришелец', toxic: 'Токсик', pumpkin: 'Тыква',
   rage: 'Злюка', devil: 'Чертёнок', clown: 'Клоун',
@@ -60,25 +60,14 @@ export const PROMO_SKIN_IDS = Object.keys(PROMO_SKIN_NAMES);
  */
 export const safeSkin = (id) => (SKIN_IDS.includes(id) || CHAPTER_SKIN_IDS.includes(id) || STORY_SKIN_IDS.includes(id) || PROMO_SKIN_IDS.includes(id) ? id : 'classic');
 
-export const SHOP = [
-  { id: 'box1', title: 'Коробка со скином', stars: 25, boxes: 1 },
-  { id: 'box5', title: '5 коробок со скинами', stars: 99, boxes: 5 },
-];
-export const SKIN_STARS = 60;
+/** Коробок в старых покупках за звёзды: ref платежа → сколько. */
+const PAID_BOXES = { box1: 1, box5: 5 };
 export const REF_LIMIT = 20;
 
-/**
- * Товар по ref из счёта: «box1», «box5» или «skin-devil». Двоеточия в ref
- * быть не может: им разделены части полезной нагрузки счёта.
- */
-export function shopItem(ref) {
-  const box = SHOP.find((i) => i.id === ref);
-  if (box) return { ...box, kind: 'boxes' };
-  const m = /^skin[-:]([a-z]+)$/.exec(String(ref ?? ''));
-  if (m && SKIN_IDS.includes(m[1])) {
-    return { id: `skin-${m[1]}`, title: `Скин «${SKIN_NAMES[m[1]]}»`, stars: SKIN_STARS, kind: 'skin', skin: m[1] };
-  }
-  return null;
+/** Скин по ref старого платежа: «skin-devil» → 'devil'. */
+function paidSkin(ref) {
+  const id = /^skin[-:]([a-z]+)$/.exec(String(ref ?? ''))?.[1];
+  return SKIN_IDS.includes(id) ? id : null;
 }
 
 export function createShop({ db, now = () => Date.now() }) {
@@ -110,9 +99,9 @@ export function createShop({ db, now = () => Date.now() }) {
     const coins = b.coins;
     const skins = new Set(q.giftSkins.all(playerId).map((r) => r.skin));
     for (const { ref } of q.paid.all(playerId)) {
-      const it = shopItem(ref);
-      if (it?.kind === 'boxes') boxes += it.boxes;
-      if (it?.kind === 'skin') skins.add(it.skin);
+      boxes += PAID_BOXES[ref] ?? 0;
+      const skin = paidSkin(ref);
+      if (skin) skins.add(skin);
     }
     // invited — сколько друзей пришло по ссылке игрока: игре для достижения
     return { boxes, coins, skins: [...skins], invited: q.refCount.get(playerId).n };

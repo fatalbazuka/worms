@@ -62,68 +62,15 @@ import { check, BOT, ADMIN, clock, setClock, db, app, call, hook, calls, login }
   setClock(Date.now());
   const buyer = await login(51, 'Покупатель');
   let shop = await call('GET', '/api/shop', null, buyer.token);
-  check('магазин: товары и пустой профиль покупок',
-    shop.data?.items?.some((i) => i.id === 'box5' && i.stars === 99) && shop.data.owned.boxes === 0);
-  const buy = await call('POST', '/api/shop/buy', { item: 'box5' }, buyer.token);
-  const inv = calls('createInvoiceLink').at(-1)?.params;
-  check('счёт на 5 коробок — 99 звёзд', buy.data?.invoice && inv?.currency === 'XTR' && inv.prices[0].amount === 99,
-    JSON.stringify(inv?.prices));
-  const bad = await call('POST', '/api/shop/buy', { item: 'box1000' }, buyer.token);
-  check('несуществующий товар не продаётся', bad.status === 400);
-
-  await hook({ pre_checkout_query: { id: 'pq-shop', from: { id: 51 }, total_amount: 50, invoice_payload: inv.payload } });
-  check('чужая цена в оплате отклоняется', calls('answerPreCheckoutQuery').at(-1)?.params.ok === false);
-  await hook({ pre_checkout_query: { id: 'pq-shop2', from: { id: 51 }, total_amount: 99, invoice_payload: inv.payload } });
-  check('верная цена — оплата разрешена', calls('answerPreCheckoutQuery').at(-1)?.params.ok === true);
-  await hook({ message: { from: { id: 51 }, chat: { id: 51, type: 'private' },
-    successful_payment: { invoice_payload: inv.payload, total_amount: 99, telegram_payment_charge_id: 'shop-1' } } });
+  check('пустой профиль: ничего не положено', shop.data?.owned?.boxes === 0 && shop.data.owned.skins.length === 0);
+  // Купленное за звёзды раньше (продаж больше нет) остаётся у игрока
+  const old = db.prepare(`insert into payment (charge_id, player_id, tg_id, amount, purpose, ref, created_at, delivery)
+                          values (?, 'tg51', 51, ?, 'shop', ?, ?, 'done')`);
+  old.run('shop-1', 99, 'box5', Date.now());
+  old.run('shop-2', 60, 'skin-devil', Date.now());
   shop = await call('GET', '/api/shop', null, buyer.token);
-  check('после оплаты 5 коробок положены игроку', shop.data.owned.boxes === 5);
-  await call('POST', '/api/shop/buy', { item: 'skin-devil' }, buyer.token);
-  const skinInv = calls('createInvoiceLink').at(-1)?.params;
-  // Оплата скина одобрена, а successful_payment ещё не пришёл: второй счёт на тот же
-  // скин (вторая вкладка, та же ссылка) не одобряется — иначе звёзды ушли бы дважды.
-  // Повтор того же pre_checkout — одобряется (это не второй счёт)
-  const pq = (id) => hook({ pre_checkout_query: { id, from: { id: 51 }, total_amount: skinInv.prices[0].amount, invoice_payload: skinInv.payload } });
-  const answer = () => calls('answerPreCheckoutQuery').at(-1)?.params;
-  await pq('pq-skin1'); const first = answer();
-  await pq('pq-skin1'); const repeat = answer();
-  await pq('pq-skin2'); const second = answer();
-  check('скин: пока первая оплата не пришла, второй счёт на него не одобряется',
-    first?.ok === true && repeat?.ok === true && second?.ok === false && /уже есть/.test(second?.error_message ?? ''),
-    JSON.stringify([first, repeat, second]));
-  await hook({ message: { from: { id: 51 }, chat: { id: 51, type: 'private' },
-    successful_payment: { invoice_payload: skinInv.payload, total_amount: skinInv.prices[0].amount, telegram_payment_charge_id: 'shop-2' } } });
-  shop = await call('GET', '/api/shop', null, buyer.token);
-  check('купленный скин положен игроку', shop.data.owned.skins.includes('devil') && /Чертёнок/.test(skinInv.title));
-  {
-    // Повтор: Telegram прислал тот же successful_payment ещё раз, игрок жмёт
-    // «купить» снова, новый счёт на тот же скин — ничего не выдаётся и не списывается дважды
-    const msgs0 = calls('sendMessage').filter((c) => c.params.chat_id === 51).length;
-    await hook({ message: { from: { id: 51 }, chat: { id: 51, type: 'private' },
-      successful_payment: { invoice_payload: skinInv.payload, total_amount: skinInv.prices[0].amount, telegram_payment_charge_id: 'shop-2' } } });
-    const rows = db.prepare("select count(*) as n from payment where player_id = 'tg51' and ref = 'skin-devil'").get().n;
-    const again = await call('POST', '/api/shop/buy', { item: 'skin-devil' }, buyer.token);
-    await pq('pq-skin3'); const third = answer();
-    const owned = app.shop.owned('tg51').skins.filter((s) => s === 'devil').length;
-    check('скин за звёзды: повтор оплаты и покупки не выдаёт и не списывает дважды',
-      rows === 1 && owned === 1 && again.status === 409 && third?.ok === false
-        && calls('sendMessage').filter((c) => c.params.chat_id === 51).length === msgs0
-        && skinInv.prices[0].amount === 60,
-      `${rows} ${owned} ${again.status} ${JSON.stringify(third)}`);
-  }
-  {
-    // Деньги в админке и /stars: платящие, звёзды по товарам (скин отдельно от доната)
-    const m = app.analytics.money({ fresh: true });
-    const skin = m.products.find((x) => x.kind === 'skin');
-    await hook({ message: { from: { id: ADMIN }, chat: { id: ADMIN, type: 'private' }, text: '/stars' } });
-    const txt = calls('sendMessage').at(-1)?.params.text ?? '';
-    check('деньги: платящие, доля, первая покупка, звёзды по товарам',
-      m.payers.all >= 2 && m.payers.d7 >= 2 && skin?.stars === 60 && skin.n === 1 && m.products.some((x) => x.kind === 'donate')
-        && m.active.d7 >= m.payers.d7 && m.firstBuy.n === m.payers.all && m.firstBuy.buckets[0].n >= 1
-        && /Платящих: всего/.test(txt) && /скины 60 ⭐/.test(txt) && /Первая покупка/.test(txt),
-      `${txt.replace(/\n/g, ' | ')} | ${JSON.stringify(m)}`);
-  }
+  check('старые покупки за звёзды положены игроку', shop.data.owned.boxes === 5 && shop.data.owned.skins.includes('devil'),
+    JSON.stringify(shop.data));
   await hook({ message: { from: { id: ADMIN }, chat: { id: ADMIN, type: 'private' }, text: '/refund shop-1' } });
   shop = await call('GET', '/api/shop', null, buyer.token);
   check('после возврата звёзд коробки из покупок уходят', shop.data.owned.boxes === 0);

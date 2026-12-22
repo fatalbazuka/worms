@@ -1,5 +1,5 @@
 /**
- * Telegram-бот: вебхук, команды, звёзды и все сообщения игрокам.
+ * Telegram-бот: вебхук, команды и все сообщения игрокам.
  *
  * Telegram присылает обновления на вебхук (POST /api/bot/webhook) с
  * секретом в заголовке (webhookSecret) — без него запрос отклоняется ещё в
@@ -42,10 +42,10 @@
  * группы и всё админу.
  *
  * Модули бота (server/bot/): texts — описание, справка, /stats /top /tours;
- * payments — звёзды; rooms — room_owner; inline — карточки вызова;
+ * payments — возврат старых платежей звёздами; rooms — room_owner; inline — карточки вызова;
  * groups — бот в групповых чатах; admin — команды админа; duellog — разбор дуэли.
  *
- * Экспорты createBot, webhookSecret, DONATE_AMOUNTS, DESCRIPTIONS — прежние.
+ * Экспорты createBot, webhookSecret, DESCRIPTIONS — прежние.
  * webhookSecret выводится из токена: смена формулы отвяжет вебхук до
  * следующего setup().
  */
@@ -54,14 +54,14 @@ import { isTowerCode } from './lib/rooms.js';
 import { tzParts } from './lib/tz.js';
 import { enCode, enOf as enOfPlayer } from './lib/lang.js';
 import { DESCRIPTIONS, ADMIN_HELP, statsText, topText, toursText, daysWord } from './bot/texts.mjs';
-import { createPayments, DONATE_AMOUNTS } from './bot/payments.mjs';
+import { createPayments } from './bot/payments.mjs';
 import { createRoomOwners } from './bot/rooms.mjs';
 import { createInline } from './bot/inline.mjs';
 import { createGroupBot } from './bot/groups.mjs';
 import { createAdminCommands } from './bot/admin.mjs';
 import { SKIN_NAMES, PROMO_SKIN_NAMES } from './shop.mjs';
 
-export { DESCRIPTIONS, DONATE_AMOUNTS };
+export { DESCRIPTIONS };
 
 /** Секрет вебхука: свой (BOT_WEBHOOK_SECRET) или выведенный из токена бота. */
 export function webhookSecret(token, explicit = '') {
@@ -78,13 +78,12 @@ const enOf = (from) => enCode(from?.language_code);
  * @param {Set<number>} o.adminIds Telegram ID админов
  * @param {string} o.publicUrl адрес игры снаружи: кнопки «Играть» и вебхук; пусто — без кнопок
  * @param {() => object|null} o.duels геттер (как и o.simbots, o.seasons): модули заводятся позже бота
- * @param {object|null} o.shop server/shop.mjs: что у игрока уже куплено (проверка перед оплатой)
  * @param {() => object|null} o.groups геттер server/groups.mjs (группы заводятся после дуэлей)
  * @param {{gapMs?: number, perMin?: number}} o.groupLimits лимит сообщений в группу (тесты ставят gapMs меньше)
  */
 export function createBot({ db, api, players, tournaments, analytics = null, admin: adminPanel = null, adminIds = new Set(), publicUrl = '',
   tz = 'Europe/Moscow', now = () => Date.now(), log = console, appName = '', promos = null, duels = () => null, bootlog = null, reports = null,
-  simbots = () => null, seasons = () => null, shop = null, groups = () => null, groupLimits = {} }) {
+  simbots = () => null, seasons = () => null, groups = () => null, groupLimits = {} }) {
   let username = '';
   const appUrl = (params = '') => (publicUrl ? `${publicUrl.replace(/\/+$/, '')}/${params}` : '');
   /** Кнопка в игру (params — хвост адреса: «?tour=5»); без PUBLIC_URL — без кнопки. */
@@ -113,7 +112,7 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
     });
   }
 
-  const payments = createPayments({ db, api, players, tournaments, send, playButton, shop, now, log,
+  const payments = createPayments({ db, api, players, send, now, log,
     notifyAdmins: (text) => notifyAdmins(text) });
   const rooms = createRoomOwners({ db, send, playButton, publicUrl, now, enOfTg: (tg) => enOfPlayer(players.byId(`tg${Number(tg)}`)) });
   const inline = createInline({ api, players, duels, rooms, username: () => username, appName, log });
@@ -403,7 +402,6 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
           { command: 'starttour', description: 'Начать турнир' },
           { command: 'canceltour', description: 'Отменить турнир' },
           { command: 'settle', description: 'Решить спорный матч' },
-          { command: 'stars', description: 'Звёзды' },
           { command: 'metrics', description: 'Статистика игры' },
           { command: 'growth', description: 'Рост: источники, когорты, дуэли' },
           { command: 'boot', description: 'Запуски: где застревают' },
@@ -418,8 +416,7 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
 
   return {
     handleUpdate, setup, notify, notifyAdmins, remind, inviteDuel, payTick: payments.tick,
-    refund: payments.refund, donateInvoice: payments.donateInvoice, tourInvoice: payments.tourInvoice,
-    shopInvoice: payments.shopInvoice, prepareChallenge: inline.prepareChallenge, knockRoom: rooms.knockRoom,
+    refund: payments.refund, prepareChallenge: inline.prepareChallenge, knockRoom: rooms.knockRoom,
     claimParty: rooms.claimParty, roomHostOf: rooms.hostOf,
     groupChat: groupBot,
     get username() { return username; },

@@ -1,5 +1,5 @@
 /**
- * Команды бота для админа (Telegram ID в ADMIN_TG_IDS): турниры, звёзды,
+ * Команды бота для админа (Telegram ID в ADMIN_TG_IDS): турниры, возвраты,
  * промокоды, статистика, боты, сезоны, входы на сайт, разбор дуэли.
  * Справка — ADMIN_HELP (bot/texts.mjs). Не админ сюда не попадает: bot.mjs
  * отвечает ему «Не знаю такой команды».
@@ -86,23 +86,20 @@ export function createAdminCommands({ db, players, tournaments, analytics, admin
         { inline_keyboard: [[{ text: '🔑 Открыть админку', url: link }]] });
     },
     async '/newtour'({ chat, args }) {
-      // /newtour 8 [20:00 | +30] [взнос=N] [название…]: время — только сразу за размером
+      // /newtour 8 [20:00 | +30] [название…]: время — только сразу за размером
       const size = Number(args[0]);
       let startsAt = null;
-      let fee = 0;
       const rest = [];
       for (const a of args.slice(1)) {
         const at = parseStart(a);
-        const f = /^(?:взнос|fee)=(\d+)$/i.exec(a);
         if (at !== undefined && startsAt === null && rest.length === 0) startsAt = at;
-        else if (f) fee = Number(f[1]);
         else rest.push(a);
       }
       try {
-        const t = tournaments.create({ name: rest.join(' '), size, fee, startsAt });
+        const t = tournaments.create({ name: rest.join(' '), size, startsAt });
         return send(chat, `Создан турнир #${t.id} «${t.name}» на ${t.size} мест`
           + `${startsAt ? `, старт ${fmtTime(startsAt)}` : ', старт — когда наберутся все или по /starttour'}`
-          + `${fee ? `, взнос ${fee} ⭐` : ', бесплатно'}.`, playButton('🏆 Открыть турнир', `?tour=${t.id}`));
+          + '.', playButton('🏆 Открыть турнир', `?tour=${t.id}`));
       } catch (e) {
         return send(chat, `Не вышло: ${e.message}\n${ADMIN_HELP}`);
       }
@@ -122,11 +119,6 @@ export function createAdminCommands({ db, players, tournaments, analytics, admin
     async '/refund'({ chat, args }) {
       const ok = await payments.refund(args[0]);
       return send(chat, ok ? 'Возврат сделан.' : 'Не вышло: платежа нет или Telegram отказал.');
-    },
-    async '/stars'({ chat }) {
-      const s = payments.totals();
-      const more = analytics ? `\n${analytics.moneyReport()}` : '';
-      return send(chat, `Платежей: ${s.n}, звёзд: ${s.s} ⭐ (без возвратов).${more}`);
     },
     async '/metrics'({ chat }) {
       return send(chat, analytics ? analytics.report() : 'Статистика не подключена.');

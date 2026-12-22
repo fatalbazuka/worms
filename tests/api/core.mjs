@@ -2,10 +2,10 @@
  * Набор api, часть «core» (tests/api.mjs грузит части по очереди в одном процессе,
  * на одном сервере и одной базе — порядок важен: части опираются на состояние от прежних).
  * Вход по подписи Telegram, дуэль на рейтинг, турнир от создания до чемпиона
- * (проход без игры, неявка), звёзды — оплата, взнос и возврат, команды бота.
+ * (проход без игры, неявка), звёзды — отказ и возврат, команды бота.
  * Экспорты: игроки a, b, c, d (вошли здесь) и realId — их берут поздние части.
  */
-import { check, ADMIN, clock, setClock, db, app, call, hook, calls, signed, login } from './env.mjs';
+import { check, ADMIN, clock, setClock, db, app, call, hook, calls, signed, login, tgFail } from './env.mjs';
 
 // ------------------------------------------------------------------- вход
 const admin = await login(ADMIN, 'Админ', { photo_url: 'https://t.me/i/userpic/1.jpg' });
@@ -50,8 +50,8 @@ check('вебхук без секрета отклоняется', r.status === 
 await hook({ message: { from: { id: ADMIN, first_name: 'Админ' }, chat: { id: ADMIN, type: 'private' }, text: '/newtour 4 Кубок тестов' } });
 let list = (await call('GET', '/api/tournaments', null, a.token)).data.items;
 const tid = list[0]?.id;
-check('админ создал турнир командой бота', list.length === 1 && list[0].name === 'Кубок тестов' && list[0].size === 4
-  && list[0].fee === 0, JSON.stringify(list[0]));
+check('админ создал турнир командой бота', list.length === 1 && list[0].name === 'Кубок тестов' && list[0].size === 4,
+  JSON.stringify(list[0]));
 
 for (const p of [a, b, c]) await call('POST', `/api/tournaments/${tid}/join`, {}, p.token);
 r = await call('POST', `/api/tournaments/${tid}/join`, {}, a.token);
@@ -151,84 +151,32 @@ check('трое в сетке на четверых: один проходит �
 }
 
 // ------------------------------------------------------------------ звёзды
-r = await call('POST', '/api/stars/donate', { amount: 50 }, a.token);
-const inv = calls('createInvoiceLink').at(-1)?.params;
-check('поддержка звёздами: счёт в XTR на 50', Boolean(r.data.invoice) && inv.currency === 'XTR'
-  && inv.prices[0].amount === 50 && !('provider_token' in inv));
-await hook({ pre_checkout_query: { id: 'pc1', from: { id: 1 }, currency: 'XTR', total_amount: 50, invoice_payload: inv.payload } });
-check('перед списанием бот подтверждает покупку', calls('answerPreCheckoutQuery').at(-1)?.params.ok === true);
-await hook({ message: { from: { id: 1 }, chat: { id: 1, type: 'private' },
-  successful_payment: { currency: 'XTR', total_amount: 50, invoice_payload: inv.payload, telegram_payment_charge_id: 'ch-1' } } });
-check('оплата записана, игроку — спасибо', db.prepare("select amount from payment where charge_id = 'ch-1'").get()?.amount === 50
-  && /Спасибо/.test(calls('sendMessage').at(-1)?.params.text));
 {
-  // Донат даёт титул «Меценат» — один раз: второй донат титул не дублирует
-  const titlesOf = () => JSON.parse(app.players.byId('tg1').titles || '[]').filter((x) => x.title === 'Меценат').length;
-  const first = calls('sendMessage').at(-1)?.params.text ?? '';
-  await hook({ message: { from: { id: 1 }, chat: { id: 1, type: 'private' },
-    successful_payment: { currency: 'XTR', total_amount: 10, invoice_payload: 'donate:10:tg1', telegram_payment_charge_id: 'ch-1b' } } });
-  const second = calls('sendMessage').at(-1)?.params.text ?? '';
-  const me = (await call('GET', '/api/me', null, a.token)).data;
-  check('донат: титул «Меценат» один раз, спасибо с упоминанием титула',
-    titlesOf() === 1 && /титул «Меценат»/.test(first) && /уже твой/.test(second)
-      && (me?.player?.titles ?? []).some((x) => x.title === 'Меценат'),
-    `${titlesOf()} | ${first} | ${second}`);
-}
-
-// Платный турнир: взнос, затем отмена — звёзды возвращаются
-await hook({ message: { from: { id: ADMIN }, chat: { id: ADMIN, type: 'private' }, text: '/newtour 4 взнос=5 Платный' } });
-const tid3 = (await call('GET', '/api/tournaments', null, a.token)).data.items.find((x) => x.name === 'Платный').id;
-r = await call('POST', `/api/tournaments/${tid3}/join`, {}, b.token);
-const inv3 = calls('createInvoiceLink').at(-1)?.params;
-check('платный турнир: запись через счёт на взнос', Boolean(r.data.invoice) && inv3.prices[0].amount === 5);
-await hook({ pre_checkout_query: { id: 'pc2', from: { id: 1 }, currency: 'XTR', total_amount: 5, invoice_payload: inv3.payload } });
-check('чужой счёт оплатить нельзя', calls('answerPreCheckoutQuery').at(-1)?.params.ok === false);
-await hook({ message: { from: { id: 2 }, chat: { id: 2, type: 'private' },
-  successful_payment: { currency: 'XTR', total_amount: 5, invoice_payload: inv3.payload, telegram_payment_charge_id: 'ch-2' } } });
-t = (await call('GET', `/api/tournaments/${tid3}`, null, b.token)).data.tournament;
-check('после оплаты игрок в турнире', t.joined === true && t.count === 1);
-
-// Оплата прошла, а запись в турнир сорвалась: платёж записан, звёзды не возвращаются,
-// админу — сбой; выдача повторяется на тике, пока не выйдет, админу — «выдано»
-{
-  const invC = { payload: `tour:${tid3}:${c.player.id}` };    // счёт — как от POST join (без лишнего POST: лимит записи)
-  const addPaid = app.tournaments.addPaid;
-  app.tournaments.addPaid = () => { throw new Error('database is locked'); };
-  const refunds0 = calls('refundStarPayment').length;
-  const toAdmin = () => calls('sendMessage').filter((x) => x.params.chat_id === ADMIN).map((x) => x.params.text);
-  const admin0 = toAdmin().length;
-  const paid = { message: { from: { id: 3 }, chat: { id: 3, type: 'private' },
-    successful_payment: { currency: 'XTR', total_amount: 5, invoice_payload: invC.payload, telegram_payment_charge_id: 'ch-3' } } };
-  await hook(paid);
-  await hook(paid);                                        // Telegram прислал повтор
-  const row1 = { ...db.prepare("select delivery, delivery_tries from payment where charge_id = 'ch-3'").get() };
-  const in1 = (await call('GET', `/api/tournaments/${tid3}`, null, c.token)).data.tournament.joined;
-  await app.bot.payTick();                                 // ещё рано (RETRY_MS) — и addPaid всё ещё падает
-  app.tournaments.addPaid = addPaid;
-  await app.bot.payTick();                                 // всё ещё рано
-  const row2 = { ...db.prepare("select delivery, delivery_tries from payment where charge_id = 'ch-3'").get() };
+  // Продаж за звёзды нет: старая ссылка на счёт отклоняется до списания, а уже
+  // прошедшая оплата возвращается — и сбой возврата повторяется на тике
+  const gone = await call('POST', '/api/stars/donate', { amount: 50 }, a.token);
+  await hook({ pre_checkout_query: { id: 'pc1', from: { id: 1 }, currency: 'XTR', total_amount: 60, invoice_payload: 'shop:skin-devil:tg1' } });
+  const answer = calls('answerPreCheckoutQuery').at(-1)?.params;
+  const paid = (id) => hook({ message: { from: { id: 1 }, chat: { id: 1, type: 'private' },
+    successful_payment: { currency: 'XTR', total_amount: 60, invoice_payload: 'shop:skin-devil:tg1', telegram_payment_charge_id: id } } });
+  await paid('ch-1');
+  await paid('ch-1');                                      // Telegram прислал повтор
+  const refunds = (id) => calls('refundStarPayment').filter((x) => x.params.telegram_payment_charge_id === id).length;
+  const row = (id) => db.prepare('select refunded_at, delivery_tries from payment where charge_id = ?').get(id);
+  check('звёзды: счёта нет, старая ссылка отклонена, прошедшая оплата возвращена один раз',
+    gone.status === 404 && answer?.ok === false && row('ch-1')?.refunded_at > 0 && refunds('ch-1') === 1
+      && !app.shop.owned('tg1').skins.includes('devil'),
+    JSON.stringify([gone.status, answer, row('ch-1'), refunds('ch-1')]));
+  tgFail.add('refundStarPayment');
+  await paid('ch-2');
+  const failed = { ...row('ch-2') };
+  tgFail.delete('refundStarPayment');
+  const early = await app.bot.payTick();
   setClock(clock + 61_000);
-  const delivered = await app.bot.payTick();
-  const again = await app.bot.payTick();
-  await new Promise((res) => setTimeout(res, 200));
-  const row3 = { ...db.prepare("select delivery, delivery_tries from payment where charge_id = 'ch-3'").get() };
-  const tc = (await call('GET', `/api/tournaments/${tid3}`, null, c.token)).data.tournament;
-  const alerts = toAdmin().slice(admin0);
-  const toC = calls('sendMessage').filter((x) => x.params.chat_id === 3).map((x) => x.params.text);
-  check('оплата прошла, выдача сорвалась: платёж записан, звёзды не вернули, админу сбой; на тике выдано, админу «выдано»',
-    row1.delivery === 'pending' && row1.delivery_tries === 1 && in1 === false
-      && row2.delivery === 'pending' && row2.delivery_tries === 1
-      && delivered === 1 && again === 0 && row3.delivery === 'done' && tc.joined === true && tc.count === 2
-      && calls('refundStarPayment').length === refunds0
-      && alerts.filter((x) => /выдача сорвалась/.test(x) && /ch-3/.test(x)).length === 1
-      && alerts.filter((x) => /Выдано после сбоя/.test(x) && /ch-3/.test(x)).length === 1
-      && toC.filter((x) => /Взнос принят/.test(x)).length === 1,
-    `${JSON.stringify([row1, row2, row3, delivered, again, in1, tc.count])} ${alerts.join(' | ')}`);
+  const later = await app.bot.payTick();
+  check('звёзды: сорвавшийся возврат повторяется на тике', failed.refunded_at === null && failed.delivery_tries === 1
+    && early === 0 && later === 1 && row('ch-2').refunded_at > 0, JSON.stringify([failed, early, later]));
 }
-await hook({ message: { from: { id: ADMIN }, chat: { id: ADMIN, type: 'private' }, text: `/canceltour ${tid3}` } });
-const ref = calls('refundStarPayment').find((x) => x.params.telegram_payment_charge_id === 'ch-2')?.params;
-check('отмена турнира возвращает взнос', ref?.telegram_payment_charge_id === 'ch-2' && ref.user_id === 2
-  && db.prepare("select refunded_at from payment where charge_id = 'ch-2'").get()?.refunded_at > 0);
 
 // ------------------------------------------------------------------- бот
 await hook({ message: { from: { id: 3, first_name: 'Вика' }, chat: { id: 3, type: 'private' }, text: '/start' } });

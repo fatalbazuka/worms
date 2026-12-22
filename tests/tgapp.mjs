@@ -10,7 +10,7 @@
  * Путь: вход сам → кабинет → турнир (админ создаёт командой бота) → оба
  * записываются → старт → «Играть матч» уводит обоих в одну комнату →
  * бой → итог засчитан в сетке → чемпион в кабинете. Плюс экран-заглушка
- * для обычного браузера и поддержка звёздами.
+ * для обычного браузера.
  */
 import { createServer } from 'node:http';
 import { chromium } from 'playwright';
@@ -31,7 +31,7 @@ const fakeTg = createServer((req, res) => {
     const method = req.url.split('/').pop();
     tgCalls.push({ method, params: body ? JSON.parse(body) : {} });
     const result = {
-      getMe: { username: 'worms_test_bot' }, createInvoiceLink: 'https://t.me/$inv',
+      getMe: { username: 'worms_test_bot' },
       savePreparedInlineMessage: { id: 'prep-1', expiration_date: 0 },
     }[method] ?? true;
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, result }));
@@ -83,7 +83,6 @@ async function tgPage(i, user, { gateOnly = false } = {}) {
         onEvent() {}, offEvent() {},
         checkHomeScreenStatus(cb) { cb('missed'); }, addToHomeScreen() {},
         requestWriteAccess(cb) { cb(true); },
-        openInvoice(link, cb) { globalThis.__invoices = [...(globalThis.__invoices ?? []), link]; cb('paid'); },
         shareMessage(id) { globalThis.__shared = [...(globalThis.__shared ?? []), id]; },
         HapticFeedback: {
           impactOccurred: (k) => haptics.push(`impact:${k}`),
@@ -146,16 +145,9 @@ const cab = await A.evaluate(() => ({
   history: document.querySelector('.ov-empty')?.textContent ?? '',
   buttons: [...document.querySelectorAll('.acc-btn')].map((b) => b.textContent),
 }));
-check('кабинет: имя, статистика, история, турниры, звёзды', cab.name === 'Админ' && cab.stats.includes('рейтинг')
-  && cab.stats.includes('турниров выиграно') && cab.buttons.some((b) => /Поддержать/.test(b))
+check('кабинет: имя, статистика, история, турниры, без оплаты звёздами', cab.name === 'Админ' && cab.stats.includes('рейтинг')
+  && cab.stats.includes('турниров выиграно') && !cab.buttons.some((b) => /Поддержать|⭐/.test(b))
   && cab.buttons.some((b) => /Турниры/.test(b)), JSON.stringify(cab.buttons));
-await A.click('text=⭐ Поддержать игру');
-await A.click('text=50 ⭐');
-await A.waitForFunction(() => /Спасибо/.test(document.querySelector('.acc-err')?.textContent ?? ''), null, { timeout: 5000 })
-  .catch(() => {});
-const inv = tgCalls.filter((c) => c.method === 'createInvoiceLink').at(-1)?.params;
-check('поддержка звёздами: счёт XTR открыт окном Telegram', inv?.currency === 'XTR' && inv.prices[0].amount === 50
-  && (await A.evaluate(() => globalThis.__invoices?.length)) === 1);
 await A.keyboard.press('Escape');
 
 // --- турнир ---

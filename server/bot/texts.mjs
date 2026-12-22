@@ -38,12 +38,11 @@ export const DESCRIPTIONS = {
  */
 export const ADMIN_HELP = [
   'Команды админа:',
-  '/newtour 8 [20:00 | +30] [взнос=0] [название] — новый турнир на 4/8/16 мест',
+  '/newtour 8 [20:00 | +30] [название] — новый турнир на 4/8/16 мест',
   '/starttour ID — начать сейчас',
-  '/canceltour ID — отменить (взносы вернутся)',
+  '/canceltour ID — отменить',
   '/settle МАТЧ 1|2 — решить спорный матч',
-  '/refund CHARGE_ID — вернуть платёж звёздами',
-  '/stars — звёзды: всего, платящие (7/30 дней, доля среди активных), первая покупка, по товарам',
+  '/refund CHARGE_ID — вернуть старый платёж звёздами',
   '/metrics — игроки, новички, бои, возврат на второй день',
   '/growth — рост (только люди): новички по источникам за 7/30 дней (D1/D7), когорты по неделям (D1/D7/D30), дуэли и группы за 7 дней',
   '/boot [часов=24] — запуски игры: сколько открылось, где застревают, ошибки',
@@ -93,10 +92,10 @@ export function toursText(list, en, fmtTime) {
   if (!list.length) return en ? 'No tournaments right now. Stay tuned!' : 'Сейчас турниров нет. Следи за анонсами!';
   if (en) {
     return ['🏆 Tournaments', ...list.map((t) => `#${t.id} «${t.name}» — ${t.status === 'open'
-      ? `sign-up ${t.count}/${t.size}${t.fee ? `, fee ${t.fee} ⭐` : ''}` : 'in progress'}`)].join('\n');
+      ? `sign-up ${t.count}/${t.size}` : 'in progress'}`)].join('\n');
   }
   return ['🏆 Турниры', ...list.map((t) => `#${t.id} «${t.name}» — ${t.status === 'open'
-    ? `запись ${t.count}/${t.size}${t.startsAt ? `, старт ${fmtTime(t.startsAt)}` : ''}${t.fee ? `, взнос ${t.fee} ⭐` : ''}`
+    ? `запись ${t.count}/${t.size}${t.startsAt ? `, старт ${fmtTime(t.startsAt)}` : ''}`
     : 'идёт'}`)].join('\n');
 }
 

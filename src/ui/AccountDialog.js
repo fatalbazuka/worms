@@ -4,7 +4,7 @@
  * или виджетом Telegram (SiteAuth). Здесь статистика, титулы, история боёв,
  * кнопки к турнирам, таблице лидеров, достижениям и настройкам (в том
  * числе «Расширенный интерфейс» главной), музыка и звуки,
- * иконка на рабочий стол, поддержка игры звёздами (Telegram) или выход
+ * иконка на рабочий стол, выход
  * (сайт), почта и пароль для входа на сайте. Достижения живут на
  * устройстве и без входа — кнопка к ним есть и у гостя.
  *
@@ -22,13 +22,13 @@
  *   целиком и «29 нояб.» не узнает.
  */
 import {
-  loggedIn, syncMe, fetchHistory, donateInvoice, telegramLogin, ApiError, forgetLogin, setEmailLogin,
+  loggedIn, syncMe, fetchHistory, telegramLogin, ApiError, forgetLogin, setEmailLogin,
 } from '../net/server.js';
 import { mountSiteAuth, siteAuthStyles } from './SiteAuth.js';
 import { player } from '../platform/player.js';
 import { leagueLabel } from '../platform/league.js';
 import {
-  inTelegram, canOfferHomeScreen, addToHomeScreen, openInvoice, haptic,
+  inTelegram, canOfferHomeScreen, addToHomeScreen,
 } from '../platform/telegram.js';
 import { el, openOverlay, closeOverlay, closeButton } from './Overlay.js';
 import { openBugDialog } from './BugDialog.js';
@@ -297,12 +297,8 @@ function profileView(box, { onTop, onTours, onAch, history }) {
   if (canOfferHomeScreen()) {
     row2.append(el('button', { class: 'acc-btn', type: 'button', onclick: () => addToHomeScreen() }, '📲 На рабочий стол'));
   }
-  let donating = false;
-  // Звёзды платятся только в Telegram; с сайта по логину — кнопка «Выйти»
-  if (inTelegram()) {
-    row2.append(el('button', { class: 'acc-btn', type: 'button',
-      onclick: () => { if (!donating) { donating = true; donateView(box, err); } } }, '⭐ Поддержать игру'));
-  } else {
+  // С сайта по логину — кнопка «Выйти»; в Telegram выходить некуда
+  if (!inTelegram()) {
     row2.append(el('button', { class: 'acc-btn', type: 'button',
       onclick: () => { forgetLogin(); location.reload(); } }, 'Выйти'));
   }
@@ -353,32 +349,4 @@ function siteLoginSection(p) {
     has ? 'Сменить почту или пароль' : 'Задать почту и пароль');
   wrap.append(el('div', { class: 'ov-sec' }, 'Вход на сайте'), status, el('div', { class: 'acc-row' }, toggle), form, msg);
   return wrap;
-}
-
-/** Поддержка звёздами: 10, 50 или 100 — счёт открывает сам Telegram; за любую — титул «Меценат» (bot/payments.mjs). */
-function donateView(box, err) {
-  const pick = el('div', { class: 'acc-row' }, ...[10, 50, 100].map((n) => el('button', {
-    class: 'acc-btn', type: 'button',
-    onclick: async () => {
-      err.style.color = '';
-      err.textContent = '';
-      try {
-        const link = await donateInvoice(n);
-        const status = await openInvoice(link);
-        if (status === 'paid') {
-          haptic('win');
-          err.style.color = '#8ef0a0';
-          err.textContent = `Спасибо за ${n} ⭐! Тебе — титул «Меценат».`;
-          // Титул выдаёт бот, когда придёт оплата, — чуть позже окна «оплачено»
-          setTimeout(() => { syncMe(); }, 3000);
-        }
-        else if (status === 'unsupported') err.textContent = 'Оплата звёздами работает в Telegram.';
-      } catch (e) {
-        err.textContent = e instanceof ApiError ? e.message : 'оплата недоступна';
-      }
-    },
-  }, `${n} ⭐`)));
-  box.append(el('div', { class: 'ov-sec' }, 'Поддержать игру звёздами'),
-    el('p', { class: 'acc-note', style: 'margin:0 0 8px' }, 'За любую сумму — титул «Меценат» в кабинете.'), pick);
-  pick.scrollIntoView?.({ block: 'nearest' });
 }

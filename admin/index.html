@@ -213,7 +213,6 @@ async function overview() {
       stat('За 7 дней', s.week, `новых ${s.totals.fresh7}`),
       stat('Всего игроков', s.totals.players, `в бане ${s.totals.banned}`),
       stat('Вернулись на 2-й день', pct(r.d1.back, r.d1.all), `${r.d1.back} из ${r.d1.all} · через 3 дня ${pct(r.d3.back, r.d3.all)} · через 7 ${pct(r.d7.back, r.d7.all)}`),
-      stat('Звёзды', `${s.stars.week} ⭐`, `за 7 дней · всего ${s.stars.all_time}`),
     ),
     h('section', { class: 'card', style: 'margin-top:16px' }, h('h3', {}, 'Игроки и новички по дням'),
       barChart(s.series, [['active', '#6fb7ff', 'играли'], ['fresh', '#ffd166', 'новые']])),
@@ -224,7 +223,7 @@ async function overview() {
         h('td', { style: 'width:200px' }, st.label),
         h('td', {}, h('div', { class: 'bar' }, h('b', { style: `width:${s.funnel.fresh ? Math.min(100, (st.n / s.funnel.fresh) * 100) : 0}%` }))),
         h('td', { style: 'width:90px;text-align:right' }, `${st.n} · ${pct(st.n, s.funnel.fresh)}`))))),
-    ...growthCards(s.growth, s.money),
+    ...growthCards(s.growth),
     ...duelCards(s.duels),
   );
 }
@@ -251,28 +250,8 @@ function duelCards(d) {
   ];
 }
 
-/** Деньги (server/analytics.mjs money): платящие, их доля, первая покупка, звёзды по товарам. */
-function moneyCards(m) {
-  if (!m) return [];
-  const stat = (title, big, sub) => h('div', { class: 'card' }, h('h3', {}, title), h('div', { class: 'big' }, big), h('div', { class: 'sub' }, sub));
-  return [
-    h('div', { class: 'grid', style: 'margin-bottom:16px' },
-      stat('Платящих', m.payers.all, `за 7 дней ${m.payers.d7} · за 30 дней ${m.payers.d30}`),
-      stat('Доля платящих', pct(m.payers.d30, m.active.d30), `за 30 дней: ${m.payers.d30} из ${m.active.d30} активных · за 7: ${pct(m.payers.d7, m.active.d7)}`),
-      stat('Первая покупка', m.firstBuy.median == null ? '—' : `${m.firstBuy.median} дн.`,
-        `медиана от прихода · ${m.firstBuy.buckets.map((b) => `${b.label} ${b.n}`).join(' · ')}`)),
-    h('section', { class: 'card' }, h('h3', {}, 'Звёзды по товарам (без возвратов)'),
-      h('table', {},
-        h('tr', {}, h('th', {}, 'товар'), h('th', { style: 'text-align:right' }, 'покупок'),
-          h('th', { style: 'text-align:right' }, 'всего ⭐'), h('th', { style: 'text-align:right' }, 'за 30 дней ⭐')),
-        m.products.length ? m.products.map((x) => h('tr', {}, h('td', {}, x.label), h('td', { style: 'text-align:right' }, String(x.n)),
-          h('td', { style: 'text-align:right' }, String(x.stars)), h('td', { style: 'text-align:right' }, String(x.stars30))))
-          : h('tr', {}, h('td', { class: 'muted' }, 'покупок пока нет')))),
-  ];
-}
-
 /** Карточки роста (server/analytics.mjs growth): только люди, без игроков-ботов. */
-function growthCards(g, m) {
+function growthCards(g) {
   if (!g) return [];
   const srcTable = (list) => h('table', {},
     h('tr', {}, h('th', {}, 'источник'), h('th', { style: 'text-align:right' }, 'новых'),
@@ -300,7 +279,6 @@ function growthCards(g, m) {
       h('div', { class: 'sub', style: 'margin-top:6px' },
         'Новичок — кто впервые открыл игру на этой неделе; Dn — зашёл в игру ровно на n-й день после дня прихода. '
         + (g.eventsSince ? `Заходы пишутся с ${g.eventsSince}.` : ''))),
-    ...moneyCards(m),
   ];
 }
 
@@ -406,10 +384,11 @@ async function showPlayer(box, id) {
       c.gifts.length ? h('table', {}, c.gifts.map((x) => h('tr', {},
         h('td', { class: 'sub' }, fmtDate(x.created_at)), h('td', {}, x.reason),
         h('td', {}, [x.coins && `${x.coins} мон.`, x.boxes && `${x.boxes} кор.`, x.skin].filter(Boolean).join(' · ')), h('td', { class: 'sub' }, x.ref ?? '')))) : null),
-    h('div', { class: 'card' }, h('h3', {}, 'Платежи звёздами'),
-      c.payments.length ? h('table', {}, c.payments.map((x) => h('tr', {},
+    c.payments.length ? h('div', { class: 'card' }, h('h3', {}, 'Старые платежи звёздами'),
+      h('table', {}, c.payments.map((x) => h('tr', {},
         h('td', { class: 'sub' }, fmtDate(x.created_at)), h('td', {}, `${x.amount} ⭐`), h('td', {}, x.purpose), h('td', {}, x.ref ?? ''),
-        h('td', {}, x.refunded_at ? h('span', { class: 'tag red' }, 'возврат') : '')))) : h('p', { class: 'muted' }, 'нет')),
+        h('td', { class: 'sub' }, x.charge_id),
+        h('td', {}, x.refunded_at ? h('span', { class: 'tag red' }, 'возврат') : ''))))) : null,
     h('div', { class: 'card' }, h('h3', {}, 'Бои по сети'),
       c.duels.length ? h('table', {}, c.duels.map((d) => h('tr', {},
         h('td', { class: 'sub' }, fmtDate(d.at)), h('td', {}, d.opponent?.name ?? ''),
@@ -444,11 +423,10 @@ async function tours() {
   const msg = h('div', { class: 'msg' });
   const name = h('input', { placeholder: 'название (можно пусто)', style: 'flex:1;min-width:180px' });
   const size = h('select', {}, [4, 8, 16].map((n) => h('option', { value: n, selected: n === 8 }, `${n} мест`)));
-  const fee = h('input', { type: 'number', min: 0, value: 0, style: 'width:90px' });
   const at = h('input', { type: 'datetime-local' });
   const create = async () => {
     try {
-      await call('POST', 'admin/tours', { name: name.value, size: Number(size.value), fee: Number(fee.value), startsAt: at.value ? new Date(at.value).getTime() : null });
+      await call('POST', 'admin/tours', { name: name.value, size: Number(size.value), startsAt: at.value ? new Date(at.value).getTime() : null });
       msg.className = 'msg ok'; msg.textContent = 'Турнир создан'; load();
     } catch (e) { msg.className = 'msg err'; msg.textContent = e.message; }
   };
@@ -463,19 +441,19 @@ async function tours() {
       clear(box).append(r.items.length ? h('table', {},
         h('tr', {}, h('th', {}, 'Турнир'), h('th', {}, 'Статус'), h('th', {}, 'Игроки'), h('th', {}, 'Старт'), h('th', {})),
         r.items.map((t) => h('tr', {},
-          h('td', {}, t.name, h('div', { class: 'sub' }, `#${t.id}${t.fee ? ` · взнос ${t.fee} ⭐` : ''}`)),
+          h('td', {}, t.name, h('div', { class: 'sub' }, `#${t.id}`)),
           h('td', {}, h('span', { class: `tag ${STATUS[t.status]?.[1] ?? ''}` }, STATUS[t.status]?.[0] ?? t.status)),
           h('td', {}, `${t.count} / ${t.size}`),
           h('td', { class: 'sub' }, t.startsAt ? fmtDate(t.startsAt) : 'вручную'),
           h('td', { class: 'row' },
             t.status === 'open' ? h('button', { class: 'btn', onclick: () => act('admin/tours/start', t.id) }, 'Начать') : null,
-            ['open', 'running'].includes(t.status) ? h('button', { class: 'btn danger', onclick: () => act('admin/tours/cancel', t.id, `Отменить «${t.name}»? Взносы вернутся.`) }, 'Отменить') : null))))
+            ['open', 'running'].includes(t.status) ? h('button', { class: 'btn danger', onclick: () => act('admin/tours/cancel', t.id, `Отменить «${t.name}»?`) }, 'Отменить') : null))))
         : h('p', { class: 'muted' }, 'турниров нет'));
     } catch (e) { clear(box).append(h('div', { class: 'msg err' }, e.message)); }
   };
   clear(app).append(
     h('div', { class: 'card' }, h('h3', {}, 'Новый турнир'),
-      h('div', { class: 'row' }, name, h('label', {}, 'мест', size), h('label', {}, 'взнос, ⭐', fee), h('label', {}, 'старт (пусто — вручную)', at),
+      h('div', { class: 'row' }, name, h('label', {}, 'мест', size), h('label', {}, 'старт (пусто — вручную)', at),
         h('button', { class: 'btn primary', onclick: create, style: 'align-self:flex-end' }, 'Создать')), msg),
     h('section', {}, box));
   load();

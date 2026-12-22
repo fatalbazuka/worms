@@ -477,7 +477,7 @@ export const MIGRATIONS = [
   `
   create table client_report (
     id         integer primary key,
-    kind       text not null,                    -- error | desync | bug | server
+    kind       text not null,                    -- error | desync | bug | server | suspect
     fp         text not null,                    -- отпечаток: одинаковые склеиваются
     message    text not null,
     detail     text,                             -- стек, данные хода, последние ошибки

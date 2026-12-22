@@ -5,14 +5,14 @@
  * Дальше — только с токеном админа (Telegram ID в ADMIN_TG_IDS); у POST тело
  * читается до разбора адреса, неизвестный адрес — 404 после проверки входа:
  *   GET  /api/admin/me                → {player}
- *   GET  /api/admin/overview          → графики по дням, итоги, звёзды
+ *   GET  /api/admin/overview          → графики по дням, итоги
  *   GET  /api/admin/players?q=        → {players}        поиск по нику, Telegram ID, id
  *   GET  /api/admin/player?id=        → карточка: прогресс, платежи, подарки, бои, события
  *   POST /api/admin/ban {id, ban}     → {ok}
  *   POST /api/admin/gift {id, coins, boxes, skin, note, notify} → {ok, …}
  *   POST /api/admin/accounts {login, name, password?} → {ok, id, login, name, password}  аккаунт для сайта
  *   POST /api/admin/password {id, login?, password?}  → {ok, login, password}
- *   GET  /api/admin/tours · POST /api/admin/tours {name, size, fee, startsAt} · POST …/tours/start|cancel {id}
+ *   GET  /api/admin/tours · POST /api/admin/tours {name, size, startsAt} · POST …/tours/start|cancel {id}
  *   GET  /api/admin/promos · POST /api/admin/promos {code, …} · POST …/promos/disable {code}
  *   GET  /api/admin/broadcast         → {audience, items}
  *   POST /api/admin/broadcast {text, confirm?} → без confirm {preview, audience}; с confirm — рассылка в фоне
@@ -45,7 +45,7 @@ export function adminRoutes({ auth, limits, players, admin, tournaments, promos 
     'POST /api/admin/tours': ({ body }) => {
       try {
         const t = tournaments.create({
-          name: body.name, size: Number(body.size), fee: Number(body.fee) || 0,
+          name: body.name, size: Number(body.size),
           startsAt: body.startsAt ? Number(body.startsAt) : null,
         });
         return { tournament: t };
