@@ -49,7 +49,7 @@ import { check, ADMIN, clock, setClock, db, app, base, call, hook, calls, signed
   const boxes = boxCount() - before;
   setClock(realNow);
   check('турнир недели: заводится раз в неделю на субботу 19:00, чемпиону 3 коробки',
-    t1?.name.startsWith('Турнир недели') && t1.size === 16 && t1.fee === 0 && st === 'Sat, 19' && !t2 && !t3 && boxes === 3,
+    t1?.name.startsWith('Турнир недели') && t1.size === 16 && st === 'Sat, 19' && !t2 && !t3 && boxes === 3,
     `${t1?.name} ${st} ${Boolean(t2)} ${Boolean(t3)} коробок ${boxes}`);
 }
 

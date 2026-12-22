@@ -19,7 +19,7 @@ import {
   loggedIn, fetchTournaments, fetchTournament, joinTournament, leaveTournament, startTournament, ApiError,
 } from '../net/server.js';
 import { player } from '../platform/player.js';
-import { openInvoice, requestWriteAccess, haptic, inTelegram } from '../platform/telegram.js';
+import { requestWriteAccess, haptic, inTelegram } from '../platform/telegram.js';
 import { el, openOverlay, closeOverlay, closeButton } from './Overlay.js';
 import { avatar, fmtDate } from './AccountDialog.js';
 
@@ -73,8 +73,7 @@ export function openTournaments({ onPlay, tour = null } = {}) {
 
   function describe(t) {
     if (t.status === 'open') {
-      return `запись ${t.count}/${t.size}${t.startsAt ? ` · старт ${fmtDate(t.startsAt)}` : ''}`
-        + `${t.fee ? ` · взнос ${t.fee} ⭐` : ' · бесплатно'}`;
+      return `запись ${t.count}/${t.size}${t.startsAt ? ` · старт ${fmtDate(t.startsAt)}` : ''}`;
     }
     if (t.status === 'running') return `идёт · ${t.count} игроков`;
     if (t.status === 'finished') return t.winner ? `чемпион — ${t.winner.name}` : 'завершён';
@@ -116,8 +115,7 @@ export function openTournaments({ onPlay, tour = null } = {}) {
     // Запись
     const row = el('div', { class: 'acc-row' });
     if (t.status === 'open' && !t.joined && t.count < t.size) {
-      row.append(el('button', { class: 'acc-btn primary', type: 'button', onclick: () => join(t) },
-        t.fee ? `Записаться за ${t.fee} ⭐` : 'Записаться'));
+      row.append(el('button', { class: 'acc-btn primary', type: 'button', onclick: () => join(t) }, 'Записаться'));
     }
     if (t.status === 'open' && t.joined) {
       row.append(el('button', { class: 'acc-btn', type: 'button', onclick: () => leave(t) }, 'Выйти из турнира'));
@@ -165,14 +163,8 @@ export function openTournaments({ onPlay, tour = null } = {}) {
     // по ссылке: Telegram спросит разрешение один раз
     await requestWriteAccess();
     try {
-      const r = await joinTournament(t.id);
-      if (r.invoice) {
-        const status = await openInvoice(r.invoice);
-        if (status === 'paid') { note = 'Оплата прошла — записываем…'; setTimeout(refresh, 1500); }
-        else if (status === 'unsupported') note = 'Оплата звёздами работает в Telegram.';
-      } else {
-        haptic('win');
-      }
+      await joinTournament(t.id);
+      haptic('win');
     } catch (e) {
       note = e instanceof ApiError ? e.message : 'не получилось записаться';
       haptic('warn');
@@ -181,7 +173,7 @@ export function openTournaments({ onPlay, tour = null } = {}) {
   }
 
   async function leave(t) {
-    try { await leaveTournament(t.id); note = t.fee ? 'Ты вышел. Взнос вернётся на счёт звёзд.' : 'Ты вышел из турнира.'; } catch (e) {
+    try { await leaveTournament(t.id); note = 'Ты вышел из турнира.'; } catch (e) {
       note = e instanceof ApiError ? e.message : 'не получилось';
     }
     refresh();

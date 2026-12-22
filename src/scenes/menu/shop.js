@@ -3,10 +3,6 @@ import { STORY_BY_ID } from '../../campaign/story.js';
  * Всё, на что тратятся монеты: магазин (вкладка «Скины»), скины поштучно,
  * украшения и заморозка серии, промокод, покупка и открытие коробки.
  *
- * Скин можно купить и за звёзды (_skinOffer → _buySkinStars, только в
- * Telegram): счёт выписывает сервер (POST /api/shop/buy, server/shop.mjs),
- * выдаёт — бот после оплаты; платные коробки за звёзды не продаются.
- *
  * Экспорт: ShopPart — методы для MenuScene.prototype (через src/core/mixin.js).
  * Зовут: вкладка «Скины» (showShop), плашка монет на главном, тап по бойцу
  * и коробке на главном (showSkins), «Путь новичка», возврат из боя по
@@ -25,9 +21,9 @@ import { STORY_BY_ID } from '../../campaign/story.js';
  *     ('fx-dot' умеет строить и ui/Fx.js — ключ общий).
  */
 import { UI, font, ensureButton } from '../../ui/theme.js';
-import { trackStep, redeemPromo, fetchShop, skinInvoice, loggedIn, ApiError } from '../../net/server.js';
+import { trackStep, redeemPromo } from '../../net/server.js';
 import { askText } from '../../ui/Overlay.js';
-import { haptic, inTelegram, openInvoice } from '../../platform/telegram.js';
+import { haptic } from '../../platform/telegram.js';
 import { sfx } from '../../audio/Sfx.js';
 import { SKINS, SKIN_BY_ID, BOX_SKINS, RARITY, RARITY_ORDER, skinPrice } from '../../core/skins.js';
 import { CHAPTERS } from '../../campaign/ascent.js';
@@ -38,13 +34,6 @@ import { COSMETICS, KINDS, KIND_NAMES } from '../../core/cosmetics.js';
 import { cosState, buyCosmetic, equipCosmetic } from '../../platform/cosmetics.js';
 import { fitScale } from '../../core/assets.js';
 import { notePromo } from '../../platform/achievements.js';
-
-/**
- * Покупка скина за звёзды в карточке скина. Выключена решением владельца
- * (09.12): кнопки нет, код и серверная продажа (/api/shop/buy) остаются —
- * включить обратно значит поставить true.
- */
-const STARS_SKINS = false;
 
 export class ShopPart {
   /**
@@ -388,9 +377,6 @@ export class ShopPart {
    * Окно покупки закрытого скина: кто это, какой редкости, сколько стоит.
    * Прямая покупка — скин виден целиком (живой, моргает): покупают того,
    * кого видят. Силуэт-сюрприз остаётся у коробки и в сетке скинов.
-   * Под ценой в монетах — «или N⭐ сейчас» (только в Telegram и со входом:
-   * звёзды платятся через бота). Цена в звёздах — с сервера (GET /api/shop
-   * skinStars, одна на все скины); пока ответа нет — кнопки звёзд нет.
    */
   _skinOffer(skin) {
     this.scrollMax = 0;          // окно поверх — раздел под ним не крутится
@@ -411,18 +397,7 @@ export class ShopPart {
     add(this.add.text(cx, cy + 30, `у тебя ${coins} 🪙`, font(this.fz(20), 700, UI.textDim)).setOrigin(0.5));
     this._button('skin-buy', cx, cy + 110, `Купить · ${price} 🪙`, coins >= price ? '' : `не хватает ${price - coins}`,
       () => this._buySkin(skin), { w: 320, h: 84, variant: 'primary', titleSize: 26, hintSize: 16, enabled: coins >= price, depth: 50 });
-    // Звёзды — только в Telegram и со входом; цена — с сервера
-    const starsOk = STARS_SKINS && inTelegram() && loggedIn();
-    const cancelY = starsOk ? cy + 300 : cy + 210;
-    this._button('skin-cancel', cx, cancelY, 'Отмена', '', () => this.showSkins(), { w: 220, h: 64, titleSize: 22, depth: 50 });
-    if (!starsOk) return;
-    const draw = (info) => {
-      if (!shade.active || !info?.stars || !info.skinStars) return;
-      this._button('skin-stars', cx, cy + 204, `или ${info.skinStars} ⭐ сейчас`, '',
-        () => this._buySkinStars(skin), { w: 320, h: 72, titleSize: 24, depth: 50 });
-    };
-    if (this._shopInfo) draw(this._shopInfo);
-    else fetchShop().then((info) => { this._shopInfo = info; draw(info); }).catch(() => {});
+    this._button('skin-cancel', cx, cy + 210, 'Отмена', '', () => this.showSkins(), { w: 220, h: 64, titleSize: 22, depth: 50 });
   }
 
   /** Купить закрытый скин за монеты: он сразу надет; не хватило — назад к скинам. */
@@ -434,58 +409,6 @@ export class ShopPart {
     sfx.play('pickup');
     this.showSkins();
     this._toast(`«${skin.name}» твой и уже надет`, { color: '#8ef0a0', hold: 1600 });
-  }
-
-  /**
-   * Купить скин за звёзды: счёт от сервера, оплата родным окном Telegram.
-   * Скин выдаёт сервер, когда бот получит successful_payment, — это может
-   * прийти на секунду позже «paid» в окне, поэтому спрашиваем магазин
-   * несколько раз. Не дождались — скин придёт при следующем входе
-   * (applyServerOwned), звёзды не теряются.
-   */
-  async _buySkinStars(skin) {
-    if (this._starsBusy) return;
-    this._starsBusy = true;
-    trackStep('buy_click');
-    haptic('tap');
-    const back = () => { if (this.section === this.showSkins) this.showSkins(); };
-    try {
-      let status;
-      try {
-        status = await openInvoice(await skinInvoice(skin.id));
-      } catch (e) {
-        haptic('warn');
-        // Уже куплен (409) — значит, просто не дошёл до этого телефона: забрать
-        if (e instanceof ApiError && e.status === 409) {
-          const info = await fetchShop();
-          if (info?.owned) applyServerOwned(info.owned);
-        }
-        back();
-        this._toast(e instanceof ApiError && e.message ? e.message : 'оплата недоступна', { hold: 2200 });
-        return;
-      }
-      if (status !== 'paid' && status !== 'pending') {
-        if (status === 'failed') { haptic('warn'); this._toast('оплата не прошла', { hold: 2000 }); }
-        return;
-      }
-      haptic('win');
-      for (let i = 0; i < 8; i++) {
-        const info = await fetchShop();
-        if (info?.owned?.skins?.includes(skin.id)) {
-          applyServerOwned(info.owned);
-          if (skinState().owned.includes(skin.id)) equipSkin(skin.id);
-          sfx.play('pickup');
-          back();
-          this._toast(`«${skin.name}» твой и уже надет`, { color: '#8ef0a0', hold: 1800 });
-          return;
-        }
-        await new Promise((ok) => setTimeout(ok, 1500));
-      }
-      back();
-      this._toast('Оплата прошла — скин появится через минуту', { color: '#ffd166', hold: 2600 });
-    } finally {
-      this._starsBusy = false;
-    }
   }
 
   /**

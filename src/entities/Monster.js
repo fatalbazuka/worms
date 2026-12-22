@@ -192,6 +192,15 @@ export class Monster {
   get top() { return this.y - this.def.h; }
   get centerY() { return this.y - this.def.h / 2; }
   get name() { return this.def.name; }
+  // Чтобы оружие без взрыва било монстра теми же вызовами, что бойца (core/bodies.js)
+  get isMonster() { return true; }
+  get health() { return this.hp; }
+  get team() { return null; }
+
+  /** Толчок: монстра подбрасывает, босса — нет (как от взрыва). */
+  applyImpulse(ix, iy) {
+    if (!this.def.boss && iy < 0) this.vy = -Math.min(320, -iy * 0.6);
+  }
 
   containsPoint(px, py) {
     const hw = this.def.w / 2;
@@ -305,9 +314,16 @@ export class Monster {
     this.scene.tweens.add({ targets: this.view, scaleY: { from: s * 0.75, to: s }, duration: 320, ease: 'Back.easeOut' });
   }
 
-  /** src — откуда удар ({x, y, owner} взрыва) или null: его читают мозги боссов. */
+  /**
+   * src — откуда удар: взрыв — {x, y, owner, weapon}; прямой удар оружием —
+   * причина строкой, как у бойца (бьёт тот, чей ход). Его читают мозги боссов.
+   */
   damage(amount, src = null) {
     if (!this.alive || amount <= 0) return;
+    if (typeof src === 'string') {
+      const turn = this.scene.turn;
+      src = { x: this.x, y: this.centerY, owner: turn?.activeWorm ?? null, weapon: turn?.weapon ?? null };
+    }
     // Панцирь краба, тотемы шамана (storyBosses.js), память Отражателя (fairBosses.js)
     if (this.brain?.hurt) {
       amount = this.brain.hurt(this, amount, src);
@@ -364,17 +380,18 @@ export class Monster {
   /** Шаг физики: падение, ползание слизня, уколы кактуса. */
   update(dt) {
     if (!this.alive) return;
+    // Вода поднялась до монстра — тонет и стоя, как боец (Worm.update)
+    if (this.y > CFG.DROWN_Y) {
+      this.scene.fx.splash?.(this.x, CFG.WATER_Y);
+      this.die();
+      return;
+    }
     const supported = this.terrain.solidInRow(this.x - 6, this.x + 6, this.y + 1);
     if (!supported || this.vy < 0) {
       this.vy = Math.min(this.vy + CFG.GRAVITY * dt, 900);
       const ny = this.y + this.vy * dt;
       const ray = this.terrain.raycast(this.x, this.y, this.x, ny);
       if (ray.hit && this.vy > 0) { this.y = ray.freeY; this.vy = 0; } else this.y = ny;
-      if (this.y > CFG.DROWN_Y) {
-        this.scene.fx.splash?.(this.x, CFG.WATER_Y);
-        this.die();
-        return;
-      }
     } else if (this.def.crawl && this.walkLeft > 0) {
       this._crawl(dt);
     } else if (this.busy && this.def.crawl) {
@@ -446,7 +463,11 @@ export class Monster {
       this.bar.setPosition(this.x - 25, this.top - 10);
       this.bar.width = 50 * (this.hp / this.maxHp);
     }
-    this.label?.setPosition(Math.round(this.x), Math.round(this.top - 16));
+    if (this.label) {
+      // У края мира подпись не должна уходить за него
+      const half = this.label.width / 2 + 6;
+      this.label.setPosition(Math.round(Math.max(half, Math.min(this.terrain.width - half, this.x))), Math.round(this.top - 16));
+    }
   }
 
   destroyView() {

@@ -4,7 +4,7 @@ import { COMPAT, COMPAT_HEADER } from './compat.js';
 import { mustUpdate } from '../platform/update.js';
 
 /**
- * Свой сервер: аккаунт, рейтинг, турниры, звёзды (server/index.mjs).
+ * Свой сервер: аккаунт, рейтинг, турниры (server/index.mjs).
  * Клиент API — тонкие обёртки над call() на каждый маршрут; пути и тела
  * запросов — договор с server/index.mjs.
  *
@@ -266,7 +266,7 @@ export function trackStep(step, { once = false } = {}) {
 
 // ------------------------------------------------------------ магазин, башня дня, медиа, промокоды
 
-/** Магазин: товары, цены и что положено игроку (куплено и подарено). */
+/** Что положено игроку на сервере: подарки и старые покупки. */
 export async function fetchShop() {
   if (!token) return null;
   try { return await call('GET', '/shop'); } catch { return null; }
@@ -502,7 +502,7 @@ export async function fetchTournament(id) {
   return (await call('GET', `/tournaments/${Number(id)}`)).tournament;
 }
 
-/** Записаться. Платный турнир вернёт {invoice} — его открывает Telegram. */
+/** Записаться на турнир. */
 export async function joinTournament(id) {
   return call('POST', `/tournaments/${Number(id)}/join`, {});
 }
@@ -515,18 +515,3 @@ export async function startTournament(id) {
   return call('POST', `/tournaments/${Number(id)}/start`, {});
 }
 
-// ------------------------------------------------------------ звёзды
-
-/** Счёт на поддержку игры звёздами: 10, 50 или 100. */
-export async function donateInvoice(amount) {
-  return (await call('POST', '/stars/donate', { amount })).invoice;
-}
-
-/**
- * Счёт на скин за звёзды (только прямая покупка: товар skin-<id>). Скин уже
- * куплен — ApiError 409; бот не настроен — 503. Выдаёт скин сервер после
- * оплаты (shop.owned), игра забирает его через fetchShop + applyServerOwned.
- */
-export async function skinInvoice(skinId) {
-  return (await call('POST', '/shop/buy', { item: `skin-${skinId}` })).invoice;
-}

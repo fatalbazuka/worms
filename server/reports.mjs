@@ -19,20 +19,24 @@
  * Записи старше KEEP_DAYS удаляются в tick.
  *
  * Главное: createReports({db, notifyAdmins, analytics, now, log}) → record,
- * bug, serverError, summary, digest, tick. Версия — что прислала игра
+ * bug, serverError, suspect (подозрительный ход дуэли, lib/duelCheck.js),
+ * summary, digest, tick. backupDir — где копии базы (backup.mjs): нет свежей —
+ * строка в утренней сводке. Версия — что прислала игра
  * (window.WORMS_VERSION, deploy/40-worms-env.sh) и SERVER_VERSION сервера.
  */
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const KINDS = ['error', 'desync', 'bug', 'server'];
+export const KINDS = ['error', 'desync', 'bug', 'server', 'suspect'];
 export const KEEP_DAYS = 14;
 /** Оповещение об ошибках сервера — не чаще. */
 export const ALERT_GAP = 15 * 60_000;
 /** Утренняя сводка — в этот час по поясу бота. */
 export const DIGEST_HOUR = 10;
+/** Копия базы старше этого — предупреждение в сводке (cron — раз в сутки, запас на сбой). */
+const BACKUP_FRESH = 36 * 3600_000;
 
 /** Версия сервера: отпечаток его файлов (.mjs, .js), считается при запуске. */
 export const SERVER_VERSION = (() => {
@@ -59,7 +63,7 @@ export function fingerprint(kind, message) {
   return createHash('sha1').update(`${kind}:${line}`).digest('hex').slice(0, 12);
 }
 
-export function createReports({ db, notifyAdmins = async () => null, analytics = null, now = () => Date.now(), log = console }) {
+export function createReports({ db, notifyAdmins = async () => null, analytics = null, now = () => Date.now(), log = console, backupDir = null }) {
   const q = {
     add: db.prepare(`insert into client_report (kind, fp, message, detail, player_id, version, screen, ua, created_at)
                      values (?, ?, ?, ?, ?, ?, ?, ?, ?)`),
@@ -120,6 +124,25 @@ export function createReports({ db, notifyAdmins = async () => null, analytics =
     flushAlert();
   }
 
+  /** Подозрительный ход дуэли (server/lib/duelCheck.js): копим по игроку, админ видит в сводке. */
+  function suspect(playerId, line) {
+    q.add.run('suspect', fingerprint(`suspect:${playerId}`, ''), cut(`${playerId}: ${line}`, 500), null, playerId, null, null, null, now());
+  }
+
+  /** Строка для сводки, если свежей копии базы нет; null — копия есть или папка не задана. */
+  function backupWarning() {
+    if (!backupDir) return null;
+    let last = 0;
+    try {
+      for (const f of readdirSync(backupDir)) {
+        if (/^worms-.*\.db$/.test(f)) last = Math.max(last, statSync(join(backupDir, f)).mtimeMs);
+      }
+    } catch { /* папки ещё нет — значит, и копий */ }
+    if (now() - last < BACKUP_FRESH) return null;
+    return last ? `⚠️ Копии базы нет уже ${Math.floor((now() - last) / 86400_000)} дн. — проверь cron (DEPLOY.md, «Копии базы»)`
+      : '⚠️ Копий базы нет совсем — настрой cron (DEPLOY.md, «Копии базы»)';
+  }
+
   function flushAlert() {
     if (!pending || now() - alertAt < ALERT_GAP) return;
     const text = `⚠️ Ошибки сервера: ${pending} за последнее время\nпервая: ${firstMsg.slice(0, 300)}\n/errors — сводка`;
@@ -135,7 +158,7 @@ export function createReports({ db, notifyAdmins = async () => null, analytics =
     const counts = Object.fromEntries(q.count.all(since).map((r) => [r.kind, r.n]));
     const lines = [`📋 Отчёты за ${hours} ч: ошибок ${counts.error ?? 0} · рассинхрон ${counts.desync ?? 0}`
       + ` · жалоб ${counts.bug ?? 0} · сервер ${counts.server ?? 0}`];
-    const titles = { error: '❌ Ошибки игры', desync: '🔀 Рассинхрон', server: '⚠️ Сервер', bug: '🐞 Жалобы' };
+    const titles = { error: '❌ Ошибки игры', desync: '🔀 Рассинхрон', server: '⚠️ Сервер', bug: '🐞 Жалобы', suspect: '🕵️ Подозрительные ходы' };
     for (const kind of KINDS) {
       const rows = q.groups.all(since, kind, kind === 'bug' ? 5 : 6);
       if (!rows.length) continue;
@@ -155,7 +178,8 @@ export function createReports({ db, notifyAdmins = async () => null, analytics =
     const head = `☀️ Сводка за сутки\nновых игроков: ${q.newPlayers.get(since).n} · играли в дуэли: ${q.played.get(since, since).n}`
       + ` · дуэлей доиграно: ${q.duelsDone.get(since).n}`
       + (q.duelsDisputed.get(since).n ? ` · спорных: ${q.duelsDisputed.get(since).n}` : '');
-    return `${head}\n\n${summary(24)}`;
+    const backup = backupWarning();
+    return `${head}${backup ? `\n${backup}` : ''}\n\n${summary(24)}`;
   }
 
   /** Раз в 30 с (ticker.mjs): накопленное оповещение, утренняя сводка, чистка. */
@@ -170,5 +194,5 @@ export function createReports({ db, notifyAdmins = async () => null, analytics =
     Promise.resolve(notifyAdmins(digest())).catch(() => {});
   }
 
-  return { record, bug, serverError, summary, digest, tick };
+  return { record, bug, serverError, suspect, summary, digest, tick };
 }

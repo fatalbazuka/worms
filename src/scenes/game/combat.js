@@ -220,7 +220,9 @@ export const Combat = {
       if (d > cfg.damageRadius) continue;
       const dmg = Math.round(cfg.damage * (1 - d / cfg.damageRadius));
       if (!m.def.boss && cfg.knockback > 0) m.vy = -Math.min(320, cfg.knockback * 0.6);
-      m.damage(dmg, { x, y, owner });
+      // Попал в монстра — это не промах: без дразнилки (turn.js)
+      if (dmg > 0 && owner && this._turnShot) this._turnShot.hits++;
+      m.damage(dmg, { x, y, owner, weapon: this._weaponOf(cfg) });
     }
 
     if (cfg.pull) return;
@@ -656,8 +658,13 @@ export const Combat = {
     }
     const shooter = by?.team !== undefined ? by : this.turn.activeWorm;
     // Мина и ракета живут дольше хода: оружие — по взрыву, а не по руке
-    const weapon = (this._blastCfg && WEAPONS.find((x) => x.explosion === this._blastCfg)) || this.turn.weapon;
+    const weapon = this._weaponOf(this._blastCfg);
     w.lastHit = { team: shooter.team, weapon: weapon?.name ?? '', who: this._whoLabel(shooter.team), turn };
+  },
+
+  /** Чей это взрыв (мина живёт дольше хода): оружие с таким explosion, иначе — что в руке. */
+  _weaponOf(cfg) {
+    return (cfg && WEAPONS.find((w) => w.explosion === cfg)) || this.turn.weapon;
   },
 
   /** Боец выбыл: причина — выкриком у него, строкой в журнал и в итог боя. */

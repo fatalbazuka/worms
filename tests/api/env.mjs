@@ -17,6 +17,8 @@ export const { check, failures } = checker();
 export const tgCalls = [];
 export const tgBlocked = new Set();      // chat_id, заблокировавшие бота: на них — 403, как у настоящего
 export const tgMembers = new Map();      // «чат:пользователь» → статус в группе (getChatMember); нет — member
+/** Методы Bot API, на которые Telegram отвечает ошибкой. */
+export const tgFail = new Set();
 export const fakeTg = createServer((req, res) => {
   let body = '';
   req.on('data', (c) => { body += c; });
@@ -29,9 +31,13 @@ export const fakeTg = createServer((req, res) => {
         .end(JSON.stringify({ ok: false, error_code: 403, description: 'Forbidden: bot was blocked by the user' }));
       return;
     }
+    if (tgFail.has(method)) {
+      res.writeHead(400, { 'content-type': 'application/json' })
+        .end(JSON.stringify({ ok: false, error_code: 400, description: 'Bad Request' }));
+      return;
+    }
     const result = {
       getMe: { id: 1, is_bot: true, username: 'worms_test_bot' },
-      createInvoiceLink: `https://t.me/$invoice-${tgCalls.length}`,
       sendMessage: { message_id: tgCalls.length },
       savePreparedInlineMessage: { id: `prep-${tgCalls.length}`, expiration_date: 0 },
       getChatMember: { status: tgMembers.get(`${params.chat_id}:${params.user_id}`) ?? 'member', user: { id: params.user_id } },
@@ -68,6 +74,8 @@ export async function call(method, path, body, token, headers = {}, at = base) {
   });
   let data = null;
   try { data = await res.json(); } catch { /* не JSON */ }
+  // Сообщения о ходе и итоге дуэли уходят после ответа (duels.mjs later) — даём им дойти
+  if (method === 'POST' && /^\/api\/duels\/\d+\//.test(path)) await new Promise((r) => setTimeout(r, 40));
   return { status: res.status, data };
 }
 export const hook = (update, secret = app.webhookSecret) =>

@@ -83,7 +83,7 @@ export function createWeekly({ db, tournaments, shop, notify = async () => null,
     const h = tzParts(now(), tz).h;
     if (h < DAY_FROM || h >= DAY_TO) return null;
     if (q.since.get(`${WEEKLY_PREFIX}%`, w.from)) return null;
-    const t = tournaments.create({ name: `${WEEKLY_PREFIX} · ${w.label}`, size: WEEKLY_SIZE, fee: 0, startsAt: w.startsAt });
+    const t = tournaments.create({ name: `${WEEKLY_PREFIX} · ${w.label}`, size: WEEKLY_SIZE, startsAt: w.startsAt });
     log.log?.(`[weekly] заведён «${t.name}», старт ${new Date(w.startsAt).toISOString()}`);
     announce(t).catch((e) => log.error?.('[weekly] анонс', e));
     return t;

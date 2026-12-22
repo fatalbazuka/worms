@@ -62,6 +62,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | entities/Mine, Spring, Crate, Gas, Fire, Props, Monster, Affixes | мины, батут, ящики (и двойные), газ, огонь перчика, укрытия, монстры, аффиксы мест |
 | core/battleAffix.js | аффикс обычного боя: список, выбор по зерну (`rules.affix` в core/match.js), без сцены |
 | entities/storyBosses.js | боссы «Истории» (мозги для Monster): Капитан Краб с панцирем, Шаман с тотемами, Железный Смайл с фазами и дронами |
+| core/bodies.js | все, в кого можно попасть напрямую: бойцы и монстры кампании (оружие без взрыва, бумеранг, луч бота) |
 | entities/BattleAffix.js + entities/affixes/*.js | аффикс боя в сцене: карточка, значок, фаза конца хода, метки, снимок `affix` (net/protocol); у каждого аффикса свой файл |
 | core/terrainIsles.js | острова маски: поиск, сдвиг `moveIsle` по абсолютному смещению (откат — Terrain.checkpoint) |
 | weapons/index.js | реестр `WEAPONS` (индекс = номер в сети, только дописывать): раскладывает группы описаний подряд |
@@ -146,7 +147,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | tournaments.mjs, weekly.mjs | турниры (сетка на выбывание), «Турнир недели» |
 | groups.mjs + bot/groups.mjs | игра в групповых чатах: открытый вызов, «Лучший стрелок чата», недельный сундук; тексты в чат и лимит сообщений в группу |
 | seasons.mjs, social.mjs, friends.mjs | сезоны, лиги и лента, друзья и вызовы |
-| shop.mjs, promo.mjs, saves.mjs, media.mjs | магазин за звёзды, промокоды, прогресс, картинки для сторис |
+| shop.mjs, promo.mjs, saves.mjs, media.mjs | подарки и старые покупки, промокоды, прогресс, картинки для сторис |
 | dailytower.mjs | «Башня дня» |
 | puzzles.mjs, lib/puzzles.js, lib/puzzleIds.js | «Задачи дня»: таблица дня; какие задачи сегодня (зеркало core/puzzles.js) |
 | simbots.mjs | игроки-боты, пока живых мало |

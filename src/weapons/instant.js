@@ -22,6 +22,7 @@ import { rangeBlast } from '../core/rangeBalance.js';
  */
 import { Weapon } from './base.js';
 import { CFG } from '../config.js';
+import { bodies } from '../core/bodies.js';
 
 /**
  * Мгновенное оружие: дробовик (и база для лазера, биты, «Окопаться»).
@@ -49,16 +50,18 @@ export class InstantWeapon extends Weapon {
 
   /**
    * Куда упрётся луч из (x, y) по единичному (dx, dy): первый чужой боец
-   * или земля, иначе конец дальности. @returns {{x, y, worm}}
+   * или земля, иначе конец дальности. worm — боец или монстр кампании
+   * (isMonster). @returns {{x, y, worm}}
    */
   beam(scene, x, y, dx, dy, owner) {
+    const all = bodies(scene);
     let hx = x, hy = y;
     for (let d = 0; d <= this.range; d += 2) {
       hx = x + dx * d;
       hy = y + dy * d;
       if (hx < 0 || hx > scene.terrain.width || hy > scene.terrain.height) break;
 
-      const worm = scene.worms.find(
+      const worm = all.find(
         (w) => w.alive && w !== owner && w.containsPoint(hx, hy),
       );
       if (worm) return { x: hx, y: hy, worm };
@@ -138,6 +141,7 @@ export class LaserWeapon extends InstantWeapon {
    */
   trace(scene, x, y, dx, dy, owner) {
     const t = scene.terrain;
+    const all = bodies(scene);
     const segs = [];
     const cuts = [];
     let left = this.range;
@@ -148,7 +152,7 @@ export class LaserWeapon extends InstantWeapon {
       for (; d <= left; d += 2) {
         const nx = cx + dx * d, ny = cy + dy * d;
         if (nx < 0 || nx > t.width || ny > t.height || ny < -1500) { out = true; break; }
-        hit = scene.worms.find((w) => w.alive && (w !== owner || bounces > 0) && w.containsPoint(nx, ny)) ?? null;
+        hit = all.find((w) => w.alive && (w !== owner || bounces > 0) && w.containsPoint(nx, ny)) ?? null;
         if (hit) { hx = nx; hy = ny; break; }
         if (t.solidAt(nx, ny)) {
           // Тонкая стенка — насквозь: ищем выход на воздух не дальше burnDepth
@@ -291,10 +295,15 @@ export class BatWeapon extends InstantWeapon {
     const oy = owner ? owner.centerY : y;
 
     let hit = 0;
-    for (const w of scene.worms) {
+    for (const w of bodies(scene)) {
       if (!w.alive || w === owner) continue;
-      const gapX = (w.x - ox) * side;               // впереди, а не за спиной
-      const gapY = Math.abs(w.centerY - oy);
+      let gapX = (w.x - ox) * side;               // впереди, а не за спиной
+      let gapY = Math.abs(w.centerY - oy);
+      // Монстр крупный: меряем до края, а не до центра
+      if (w.isMonster && gapX >= 0) {
+        gapX = Math.max(0, gapX - w.def.w / 2);
+        gapY = Math.max(0, gapY - w.def.h / 2);
+      }
       if (gapX < -6 || gapX > this.range) continue;
       if (gapY > this.range * 0.8) continue;
       // Бьём в сторону удара и вверх — иначе цель просто вжимается в землю
@@ -388,7 +397,8 @@ export class SwapWeapon extends InstantWeapon {
     const len = Math.hypot(vx, vy) || 1;
     const h = this.beam(scene, x, y, vx / len, vy / len, owner);
     scene.drawBeam(x, y, h.x, h.y, this.color, 420);
-    if (!h.worm || !owner) { scene.fx.dust(h.x, h.y, 4); scene.fx.sound('thunk'); return []; }
+    // Монстра с места не сдвинуть
+    if (!h.worm || h.worm.isMonster || !owner) { scene.fx.dust(h.x, h.y, 4); scene.fx.sound('thunk'); return []; }
     const w = h.worm;
     const a = { x: owner.x, y: owner.y, hang: owner.hang ?? null };
     const b = { x: w.x, y: w.y, hang: w.hang ?? null };

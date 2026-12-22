@@ -13,7 +13,7 @@
  *   POST /api/boot {outcome, stage, …}         → {ok}              журнал запусков, без входа (тело до 8 КБ) · лимит boot по IP
  *   POST /api/report {kind, message, …}        → {ok}              ошибка игры или рассинхрон, без входа · лимит report по IP
  *   POST /api/bug {text, screen, version, …}   → {ok}              жалоба игрока, сразу админу · лимит bug по IP
- *   GET  /api/config                           → {bot, stars}
+ *   GET  /api/config                           → {bot}
  *   GET  /api/health                           → {ok: true}
  * Подробности входа — server/auth.mjs.
  */
@@ -25,7 +25,7 @@ export function accountRoutes({ auth, limits, players, saves, matches, analytics
   const tooManyTries = (ip) => limits.check('login', ip, TOO_MANY_TRIES);
   return [
     { method: 'GET', path: '/api/health', run: () => ({ ok: true }) },
-    { method: 'GET', path: '/api/config', run: () => ({ bot: bot.username || null, stars: api.enabled }) },
+    { method: 'GET', path: '/api/config', run: () => ({ bot: bot.username || null }) },
 
     { method: 'POST', path: '/api/telegram', run: async ({ req }) => auth.telegramLogin(await readJson(req)) },
     { method: 'POST', path: '/api/telegram/widget', run: async ({ req, ip }) => {

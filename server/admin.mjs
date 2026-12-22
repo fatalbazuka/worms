@@ -40,9 +40,6 @@ export function createAdmin({ db, players, analytics, tournaments, shop, saves, 
                           sum(case when banned_at is not null then 1 else 0 end) as banned,
                           sum(case when created_at >= ? then 1 else 0 end) as fresh7
                         from player where sim is null`),
-    stars: db.prepare(`select coalesce(sum(amount), 0) as all_time,
-                         coalesce(sum(case when created_at >= ? then amount else 0 end), 0) as week
-                       from payment where refunded_at is null`),
     payments: db.prepare('select * from payment where player_id = ? order by created_at desc limit 30'),
     // Спорные дуэли игрока (server/duels.mjs confirm): итог объявлял он и соперник
     // его не подтвердил (claimed) — или он сам не подтвердил итог соперника (raised)
@@ -90,9 +87,7 @@ export function createAdmin({ db, players, analytics, tournaments, shop, saves, 
     return {
       ...analytics.stats(14),
       totals: { players: t.players, banned: t.banned ?? 0, fresh7: t.fresh7 ?? 0 },
-      stars: q.stars.get(week),
       growth: analytics.growth(),
-      money: analytics.money(),
       duels: analytics.duelHealth(),
     };
   }

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Сервер игры: аккаунты Telegram и сайта, рейтинг, дуэли, турниры, бот и
- * звёзды. Node 22+, без единой зависимости: HTTP — node:http, база —
+ * подарки. Node 22+, без единой зависимости: HTTP — node:http, база —
  * node:sqlite (server/db.mjs).
  *
  *   PORT=3000 DB_PATH=./data/worms.db TELEGRAM_BOT_TOKEN=… node server/index.mjs
@@ -16,7 +16,7 @@
  *   (полный список с телами и лимитами — в шапке каждого файла):
  *     account (вход, профиль, сохранения, события), rating (топ, сезон,
  *     лента, итог боя, «Башня дня», «Задачи дня»), social (друзья, вызовы), duels,
- *     tournaments, shop (магазин, звёзды, промокоды, медиа), admin;
+ *     tournaments, shop (подарки, промокоды, медиа), admin;
  *   ticker.mjs — что сервер делает сам раз в 30 секунд.
  * Не JSON и мимо таблицы: POST /api/bot/webhook (секрет в заголовке, до
  * общего лимита записи), GET /api/media/<id>.<ext>, GET /api/admin/backup.
@@ -24,7 +24,8 @@
  * Переменные окружения (их же ждут docker-compose.yml и DEPLOY.md):
  *   PORT, HOST          — где слушать (3000, 0.0.0.0)
  *   DB_PATH             — файл базы (./data/worms.db)
- *   TELEGRAM_BOT_TOKEN  — токен бота: вход в игру, команды, звёзды
+ *   BACKUP_DIR          — копии базы (backups рядом с ней): нет свежей — строка в сводке
+ *   TELEGRAM_BOT_TOKEN  — токен бота: вход в игру, команды
  *   ADMIN_TG_IDS        — Telegram ID админов через запятую: турниры, возвраты, админка
  *   PUBLIC_URL          — адрес игры снаружи (https://домен/worms): вебхук и
  *                         кнопки «Играть»; без него бот не настраивается
@@ -118,7 +119,7 @@ import { startTicker, keepSetupBot } from './ticker.mjs';
 export function createApp({
   db, botToken = '', trustProxy = false, staticDir = null, now = () => Date.now(),
   adminIds = [], publicUrl = '', telegramApiBase = 'https://api.telegram.org', secret = '', tz = 'Europe/Moscow',
-  log = console, mediaDir = null, mediaMaxMb = undefined, appName = '', simRandom = Math.random, loginLimit = 10, groupLimits = {},
+  log = console, mediaDir = null, backupDir = null, mediaMaxMb = undefined, appName = '', simRandom = Math.random, loginLimit = 10, groupLimits = {},
 }) {
   const admins = new Set(adminIds.map(Number).filter(Boolean));
   const limits = createLimits({ loginLimit });
@@ -145,7 +146,7 @@ export function createApp({
   const analytics = createAnalytics({ db, now, tz });
   const bootlog = createBootLog({ db, now, log });
   // Мониторинг багов (server/reports.mjs): админу — через бота, он заводится ниже
-  const reports = createReports({ db, notifyAdmins: (...a) => bot?.notifyAdmins(...a), analytics, now, log });
+  const reports = createReports({ db, notifyAdmins: (...a) => bot?.notifyAdmins(...a), analytics, now, log, backupDir });
   const shop = createShop({ db, now });
   const promos = createPromos({ db, now });
   const saves = createSaves({ db, now });
@@ -155,7 +156,7 @@ export function createApp({
   // Дуэли заводятся ниже (им нужны друзья, а друзьям — бот): боту — ссылка
   let groups = null;
   bot = createBot({ db, api, players, tournaments, analytics, admin, adminIds: admins, publicUrl, tz, now, log, appName, promos,
-    duels: () => duels, bootlog, reports, simbots: () => simbots, seasons: () => seasons, shop, groups: () => groups, groupLimits });
+    duels: () => duels, bootlog, reports, simbots: () => simbots, seasons: () => seasons, groups: () => groups, groupLimits });
   const notify = (...a) => bot.notify(...a);
   weekly = createWeekly({ db, tournaments, shop, notify, tz, now, log });
   const friends = createFriends({ db, players, analytics, now, log, notify, invite: (...a) => bot.inviteDuel(...a) });
@@ -194,6 +195,8 @@ export function createApp({
   // Вызовы из групп (server/groups.mjs) узнают о дуэлях хуками — группы заводятся следом
   const duels = createDuels({ db, players, analytics, onRated, now, log, notify,
     onJoined: (d) => groups?.onJoined(d), onEnd: (d) => groups?.onEnd(d), groupView: (d, meId) => groups?.viewFor(d, meId) ?? null,
+    // Снимок хода не похож на честный бой — в отчёты: админ увидит в сводке и /errors
+    onSuspect: (playerId, line) => reports.suspect(playerId, line),
     // Итог дуэли оспорен соперником (duels.confirm) — админу сразу, как жалоба
     onDisputed: (d, line) => Promise.resolve(bot?.notifyAdmins(`⚖️ Спорная дуэль\n${line}`)).catch(() => {}) });
   groups = createGroups({ db, players, duels: () => duels, api, out: () => bot.groupChat, limits, tz, now, log });
@@ -307,6 +310,7 @@ if (isMain) {
     secret: env.BOT_WEBHOOK_SECRET || '',
     tz: env.BOT_TZ || 'Europe/Moscow',
     appName: env.TELEGRAM_APP || '',
+    backupDir: env.BACKUP_DIR || join(dirname(resolve(env.DB_PATH || './data/worms.db')), 'backups'),
     mediaDir: env.MEDIA_DIR || join(dirname(resolve(env.DB_PATH || './data/worms.db')), 'media'),
     mediaMaxMb: env.WORMS_MEDIA_MAX_MB || undefined,
   });

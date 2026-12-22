@@ -15,10 +15,10 @@
  *   • «На экран Домой»: Telegram сам ставит иконку, которая открывает
  *     игру внутри клиента сразу в полный экран;
  *   • CloudStorage — хранилище, привязанное к аккаунту, а не к устройству;
- *   • вибрация, оплата звёздами, разрешение писать в личку.
+ *   • вибрация, разрешение писать в личку.
  *
  * Версии Bot API, с которых метод можно звать (проверять tgCan/tgSupports):
- *   6.1 — HapticFeedback, openInvoice, setHeaderColor/setBackgroundColor;
+ *   6.1 — HapticFeedback, setHeaderColor/setBackgroundColor;
  *   6.9 — CloudStorage, requestWriteAccess;   7.7 — disableVerticalSwipes;
  *   7.8 — shareToStory (story.js);            7.10 — setBottomBarColor;
  *   8.0 — requestFullscreen, lock/unlockOrientation, checkHomeScreenStatus,
@@ -603,17 +603,6 @@ export function haptic(kind = 'tap') {
       default: h.impactOccurred('light');
     }
   } catch { /* старый клиент — просто без отдачи */ }
-}
-
-/**
- * Окно оплаты Telegram для счёта звёздами. Возвращает итог:
- * paid | cancelled | failed | pending | unsupported.
- */
-export function openInvoice(link) {
-  if (!tgCan('openInvoice', '6.1')) return Promise.resolve('unsupported');
-  return new Promise((resolve) => {
-    try { tgApi().openInvoice(link, (status) => resolve(status || 'failed')); } catch { resolve('failed'); }
-  });
 }
 
 /**

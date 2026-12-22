@@ -28,9 +28,12 @@ import { rangeBlast, rangeBalance } from '../core/rangeBalance.js';
  * механику здесь — проверь оценку бота.
  */
 import { CFG } from '../config.js';
+import { bodies } from '../core/bodies.js';
 import { Projectile } from '../entities/Projectile.js';
 import { Weapon } from './base.js';
 import { InstantWeapon } from './instant.js';
+
+const VOODOO_MONSTER = 50;   // сколько кукла самое большее вытянет из монстра
 
 /** Тот, по кому можно бить: жив и не выбыл в показе. */
 const live = (w) => w && w.alive && !w.down;
@@ -180,6 +183,19 @@ export class VoodooWeapon extends InstantWeapon {
     scene.drawBeam(x, y, h.x, h.y, this.color, 520);
     const w = h.worm;
     if (!live(w) || !live(owner)) { scene.fx.dust(h.x, h.y, 4); scene.fx.sound('thunk'); return []; }
+    if (w.isMonster) {
+      // У босса сотни здоровья: поровну его не поделить — берём разницу пополам,
+      // но не больше предела; монстра слабее себя кукла не лечит
+      const take = Math.min(VOODOO_MONSTER, Math.floor((w.health - owner.health) / 2));
+      if (take > 0) {
+        VoodooWeapon.setHealth(scene, owner, owner.health + take);
+        w.damage(take, 'вуду');
+      }
+      scene.fx.flare(owner.x, owner.centerY, 'voodoo', 1);
+      scene.fx.flare(h.x, h.y, 'voodoo', 1);
+      if (scene._turnShot) scene._turnShot.hits++;
+      return [];
+    }
     const targetBefore = w.health;
     const sum = owner.health + targetBefore;
     const mine = Math.ceil(sum / 2), theirs = sum - mine;
@@ -228,7 +244,7 @@ export class ChainWeapon extends InstantWeapon {
       out.push({ worm: cur, dmg: Math.max(1, Math.round(dmg)) });
       dmg *= this.decay;
       let best = null, bd = Infinity;
-      for (const w of scene.worms) {
+      for (const w of bodies(scene)) {
         if (!live(w) || w === owner || out.some((e) => e.worm === w)) continue;
         const d = Math.hypot(w.x - cur.x, w.centerY - cur.centerY);
         if (d <= this.jump && d < bd) { best = w; bd = d; }

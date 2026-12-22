@@ -62,6 +62,15 @@ function roomySpots(t) {
   return (t.standSpots?.(10, 40) ?? []).filter((p) => !t.solidInRect(p.x - 46, p.y - 104, p.x + 46, p.y - 6));
 }
 
+/** Дно под бойцом по живой земле (ямы тоже); тонко или пропасть — null. */
+function floorUnder(t, w) {
+  const x = Math.round(w.x);
+  const y = t.surfaceYAt(x, w.y - 12);
+  if (y === null || y - w.y > 160 || y > CFG.DROWN_Y - 90) return null;   // воронка ~50 px: ниже — утонет сам
+  for (let d = 10; d <= 70; d += 10) if (!t.solidAt(x, y + d)) return null;
+  return { x, y: y - 1 };
+}
+
 /** Ближайшее к точке место для босса (или null). */
 function spotNear(t, x, y) {
   let best = null, bd = Infinity;
@@ -76,13 +85,14 @@ function spotNear(t, x, y) {
 function mirrorOf(w) {
   const e = w?.explosion;
   if (!e || !(e.damage > 0)) return null;
-  const k = Math.min(1, MIRROR_CAP / e.damage);
+  const full = e.damage * (w.pellets ?? 1);   // дробь — вся разом
+  const dmg = Math.min(MIRROR_CAP, full);
   return new Weapon({
     id: `mirror_${w.id}`, name: w.name, color: w.color ?? 0xbfe8ff, shotKey: w.shotKey,
     projectile: { radius: w.projectile?.radius ?? 8, windScale: 0.1, gravityScale: 1, pointed: Boolean(w.projectile?.pointed) },
     explosion: {
       radius: Math.min(e.radius ?? 30, 50), damageRadius: Math.min(e.damageRadius ?? 60, 100),
-      damage: Math.round(e.damage * k), knockback: Math.min(e.knockback ?? 250, 400), shake: e.shake ?? 0.006,
+      damage: Math.round(dmg), knockback: Math.min(e.knockback ?? 250, 400), shake: e.shake ?? 0.006,
     },
   });
 }
@@ -105,7 +115,9 @@ export function makeFairBrains({ nearest, lob, label, roundEnds, warnMark }) {
   return {
     // ------------------------------------------------------------ Землеед
     fair_mole: {
-      init(m) { m.moleMark = null; m.moleN = 0; label(m, 'Выкопается под меткой ⚠️', '#e0b98a'); },
+      // Свой же взрыв из-под земли его не ранит
+      hurt(m, amount) { return m.molePop ? 0 : amount; },
+      init(m) { m.moleMark = null; m.moleN = 0; m.molePop = false; label(m, 'Выкопается под меткой ⚠️', '#e0b98a'); },
       act(m) {
         const s = m.scene, t = nearest(m);
         if (!t || !roundEnds(m)) return false;
@@ -113,9 +125,10 @@ export function makeFairBrains({ nearest, lob, label, roundEnds, warnMark }) {
         const mark = m.moleMark;
         if (mark) {
           dropMark(m);
-          // Вылез: сперва взрыв из-под земли (сам он ещё на старом месте —
-          // себя не задевает), потом встал в яму
+          // Вылез: сперва взрыв из-под земли, потом встал в яму
+          m.molePop = true;
           s.explode(mark.x, mark.y + 4, MOLE_POP, null);
+          m.molePop = false;
           if (!m.alive) return true;
           s.fx.puff?.(m.x, m.centerY);
           m.x = mark.x; m.y = mark.y; m.vy = 0;
@@ -124,8 +137,11 @@ export function makeFairBrains({ nearest, lob, label, roundEnds, warnMark }) {
         }
         // Следующая метка — под ближайшим бойцом (уже после вылезания)
         const aim = nearest(m) ?? t;
-        const p = spotNear(s.terrain, aim.x, aim.y);
+        const p = floorUnder(s.terrain, aim) ?? spotNear(s.terrain, aim.x, aim.y);
         if (p) m.moleMark = { x: p.x, y: p.y, views: moleMark(s, p.x, p.y) };
+        // Под бойцом не вырыть (у самой воды, тонкая земля) — достаёт его комом
+        const out = !p || Math.hypot(p.x - aim.x, p.y - aim.y) > 60;
+        if (out) lob(m, aim, CLOD, null, Boolean(mark));
         // Злой — ещё и ком земли в дальнего
         if (m.hp * 2 <= m.maxHp) {
           let far = null, fd = -1;
@@ -134,9 +150,9 @@ export function makeFairBrains({ nearest, lob, label, roundEnds, warnMark }) {
             const d = Math.hypot(w.x - m.x, w.y - m.y);
             if (d > fd) { fd = d; far = w; }
           }
-          if (far) lob(m, far, CLOD, null, Boolean(mark));
-        } else if (!mark) m._squish();
-        label(m, m.hp * 2 <= m.maxHp ? 'Злой: ещё и комья земли' : 'Выкопается под меткой ⚠️', '#e0b98a');
+          if (far && !(out && far === aim)) lob(m, far, CLOD, null, Boolean(mark));
+        } else if (!mark && !out) m._squish();
+        label(m, !p ? 'Ищет, где выкопаться' : m.hp * 2 <= m.maxHp ? 'Злой: ещё и комья земли' : 'Выкопается под меткой ⚠️', '#e0b98a');
         return true;
       },
       onDie(m) { dropMark(m); },
@@ -147,7 +163,7 @@ export function makeFairBrains({ nearest, lob, label, roundEnds, warnMark }) {
       init(m) { m.mirrorHit = null; label(m, 'Ответит тем же оружием', '#bfe8ff'); },
       hurt(m, amount, src) {
         const who = src?.owner;
-        const weapon = m.scene.turn?.weapon;
+        const weapon = src?.weapon;   // чем ударило: мина прошлого хода — мина, а не то, что в руке
         // Запоминает самый сильный удар бойца за круг: им и ответит
         if (who && Number.isInteger(who.team) && weapon && amount > (m.mirrorHit?.amount ?? 0)) {
           m.mirrorHit = { amount, weapon, who };
@@ -193,7 +209,7 @@ export function makeFairBrains({ nearest, lob, label, roundEnds, warnMark }) {
 
     // -------------------------------------------------------------- Беглец
     fair_flyer: {
-      init(m) { m.flyHurt = 0; m.flyTop = false; label(m, 'Улетает выше · оглуши: 30 урона за круг', '#ffc27a'); },
+      init(m) { m.flyHurt = 0; m.flyTop = false; label(m, 'Оглуши: 30 урона за круг', '#ffc27a'); },
       hurt(m, amount) { m.flyHurt += amount; return amount; },
       act(m) {
         const s = m.scene, t = nearest(m);
@@ -222,11 +238,11 @@ export function makeFairBrains({ nearest, lob, label, roundEnds, warnMark }) {
         }
         const flew = !stunned && !m.flyTop;
         lob(m, t, FEATHER, flew ? null : 'mon_fair_flyer_attack', flew);
-        if (m.flyTop) {
-          const two = nearest(m, t);
-          if (two) lob(m, two, FEATHER, null, true);
+        const two = m.flyTop && !stunned ? nearest(m, t) : null;
+        if (two) {
+          lob(m, two, FEATHER, null, true);
         }
-        label(m, stunned ? 'Оглушён' : m.flyTop ? 'На вершине: два снаряда' : 'Улетает выше · оглуши: 30 урона за круг',
+        label(m, stunned ? 'Оглушён' : m.flyTop ? (two ? 'На вершине: два снаряда' : 'На вершине') : 'Оглуши: 30 урона за круг',
           stunned ? '#ffe27a' : '#ffc27a');
         return true;
       },
@@ -239,8 +255,10 @@ export function makeFairBrains({ nearest, lob, label, roundEnds, warnMark }) {
       init(m) { m.sprayN = 0; this.tell(m); },
       /** Залп круга n: 0 — влево, 1 — вправо, 2 — во все стороны; злой — всегда во все. */
       side(m, n) { return m.hp * 2 <= m.maxHp ? 2 : n % 3; },
+      /** Объявить залп: что сказано над ним, то и вылетит, даже если его разозлили. */
       tell(m) {
         const k = this.side(m, m.sprayN);
+        m.sprayPlan = { k, angry: m.hp * 2 <= m.maxHp };
         label(m, k === 0 ? 'Залп влево ←' : k === 1 ? 'Залп вправо →' : 'Залп во все стороны!', '#ff9ae6');
         // Злой — своя поза (красные нити) на весь остаток боя
         if (m.hp * 2 <= m.maxHp) m.showPose('mon_fair_spray_rage', null);
@@ -248,8 +266,7 @@ export function makeFairBrains({ nearest, lob, label, roundEnds, warnMark }) {
       act(m) {
         const s = m.scene;
         if (!nearest(m) || !roundEnds(m)) return false;
-        const k = this.side(m, m.sprayN);
-        const angry = m.hp * 2 <= m.maxHp;
+        const { k, angry } = m.sprayPlan;
         const dirs = k === 0 ? [-1] : k === 1 ? [1] : [-1, 1];
         for (const dir of dirs) this.fan(m, dir, angry ? 7 : 5);
         m.sprayN += 1;

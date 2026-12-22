@@ -72,6 +72,32 @@ import { check, fakeTg, BOT, ADMIN, clock, setClock, mediaDir, callAt, calls } f
       && !/bot|level|weak|mid|strong|sim/i.test(Object.keys(ready).join() + JSON.stringify(ready.relay))
       && bt.status === 200 && bt.data.duel.turn === 3 && bt.data.duel.myTurn === true && row?.player_id === duel.p2,
     `${t1.status} ${early.myTurn} ${earlyBot.status} ${pinged.length} ${JSON.stringify(ready.relay)} ${bt.status}`);
+  {
+    // Человек не открыл дуэль на ходу бота: одно сообщение, ход тот же, пропуск — человеку;
+    // третий подряд — поражение
+    const m = (await call('POST', '/api/duels', { random: true, turnMs: 86_400_000 }, H.token)).data.duel;
+    await call('POST', `/api/duels/${m.id}/turn`, turn(1), H.token);
+    const row = () => sdb.prepare('select status, turn, deadline, skips1, reason, winner, p2 from duel where id = ?').get(m.id);
+    const texts = () => calls('sendMessage').filter((x) => x.params.chat_id === 9101).map((x) => x.params.text);
+    setClock(sdb.prepare('select bot_due from duel where id = ?').get(m.id).bot_due + 1000);
+    await sapp.duels.tick();
+    const seen = [];
+    for (let i = 0; i < 3; i++) {
+      setClock(row().deadline + 1000);
+      const from = texts().length;
+      await sapp.duels.tick();
+      await sapp.duels.tick();
+      seen.push({ ...row(), said: texts().slice(from).filter((x) => /ответил|Дуэль против|Твой ход против/.test(x)) });
+    }
+    const foeName = m.opponent.name;
+    check('ход бота просрочен: пропуск человеку, ход тот же, одно сообщение; третий подряд — поражение',
+      seen[0].turn === 2 && seen[0].skips1 === 1
+        && seen[1].turn === 2 && seen[1].skips1 === 2 && seen[1].status === 'active'
+        && seen[2].status === 'finished' && seen[2].reason === 'timeout' && seen[2].winner === seen[2].p2
+        && seen.slice(0, 2).every((s, i) => s.said.filter((x) => x.includes(foeName)).length === 1 && s.said.some((x) => x.includes(`пропуск ${i + 1} из 3`)))
+        && !sdb.prepare("select 1 from duel_turn where duel_id = ? and kind = 'skip'").get(m.id),
+      JSON.stringify(seen));
+  }
   // «⚔️ ДУЭЛЬ»: соперник по силе одним тапом — живых нет, значит бот; ходит нажавший
   const rnd = await call('POST', '/api/duels', { random: true, turnMs: 600_000 }, H.token);
   check('«⚔️ ДУЭЛЬ»: соперник по силе одним тапом (бот, если живых нет), ходит нажавший',

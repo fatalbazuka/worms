@@ -261,13 +261,15 @@ export class Projectile {
    */
   _blastMul(x, y) {
     const s = this.scene, p = this.weapon.projectile;
+    // Монстрам множитель не достаётся (combat._blastObjects) — и надписи нет
+    const quiet = this.hitWorm?.isMonster;
     if (!s.tactics || !this.launch || p.fuse > 0 || p.sticky || p.walker || p.armless) return 1;
     if (Math.hypot(x - this.launch.x, y - this.launch.y) < ARM_DIST) {
-      s.fx?.callout?.(x, y - 40, 'не взвелась', '#c8ccd6', 24);
+      if (!quiet) s.fx?.callout?.(x, y - 40, 'не взвелась', '#c8ccd6', 24);
       return 0.3;
     }
     if (this.direct) {
-      s.fx?.callout?.(x, y - 56, 'Прямое!', '#ffd166', 30);
+      if (!quiet) s.fx?.callout?.(x, y - 56, 'Прямое!', '#ffd166', 30);
       return 1.4;
     }
     return 1;
