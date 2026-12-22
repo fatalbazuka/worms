@@ -282,6 +282,8 @@ check('срок из инлайн-запроса бота: 10м, 1ч, 3d — д�
   check('монеты с двух устройств: потрачено 600 и заработано 100 — осталось 500, в любом порядке и повторно',
     D.mergeDaily(both, spent).coins === 400 && D.mergeDaily(spent, earned).coins === 500
       && D.mergeDaily(D.mergeDaily(earned, spent), both).coins === 500);
+  const gift = (dev) => put(put(both, 1050, L.SERVER_ROW), 1060, dev);
+  check('подарок сервера, положенный двумя устройствами, — один раз', D.mergeDaily(gift('a'), gift('b')).coins === 1070);
 }
 
 // --- испытания: звёзды ---

@@ -14,7 +14,7 @@ import {
   SKINS, SKIN_BY_ID, DEFAULT_SKIN, BOX_SKINS, normalize, claimBoxes, openBox, equip, mergeSkins, applyOwned,
   addSkin, skinPrice, BOX_MAX,
 } from '../core/skins.js';
-import { noteLedger } from '../core/ledger.js';
+import { noteLedger, SERVER_ROW } from '../core/ledger.js';
 import { deviceId } from './deviceId.js';
 import { readJson, writeJson, syncCloud } from './store.js';
 import { serverSaveMerged } from './cloud.js';
@@ -30,9 +30,9 @@ const STORE_KEY = 'worms.skins.v1';
 
 function load() { return readJson(STORE_KEY, normalize); }
 /** Записать; пришедшие и открытые коробки — ещё и в журнал этого устройства. */
-function save(state) {
+function save(state, row = deviceId()) {
   const was = load();
-  return writeJson(STORE_KEY, { ...state, led: noteLedger(was.boxes, state.boxes, state.led ?? was.led, deviceId()) });
+  return writeJson(STORE_KEY, { ...state, led: noteLedger(was.boxes, state.boxes, state.led ?? was.led, row) });
 }
 
 /** Подтянуть облачную копию и свести с местной. Зовётся при запуске (sync.js). */
@@ -56,9 +56,9 @@ export function applyServerOwned(owned) {
   if (loggedIn() && !serverSaveMerged()) return { boxes: 0, coins: 0, skins: [] };
   const before = load();
   const res = applyOwned(before, owned);
-  if (res.boxes || res.coins || res.skins.length || res.state.paidSeen !== before.paidSeen) save(res.state);
+  if (res.boxes || res.coins || res.skins.length || res.state.paidSeen !== before.paidSeen) save(res.state, SERVER_ROW);
   // Монеты в подарок — в кошелёк (он в daily.js)
-  if (res.coins) grantCoins(res.coins);
+  if (res.coins) grantCoins(res.coins, { fromServer: true });
   return { boxes: res.boxes, coins: res.coins, skins: res.skins };
 }
 
