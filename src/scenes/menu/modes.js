@@ -28,6 +28,7 @@ import { towerMatch, rookieMatch, challengeMatch, ascentMatch, dailyMatch, party
 import { onboardStage } from '../../platform/onboard.js';
 import { CHALLENGES, challengeOpen, totalStars, STAR_COINS } from '../../campaign/challenges.js';
 import { STORY } from '../../campaign/story.js';
+import { adminOpen } from '../../platform/player.js';
 import { ASCENT, CHAPTERS, ascentOpen, ascentStarTurns, bossName, chapterOf } from '../../campaign/ascent.js';
 import { AFFIXES, DEFAULT_AFFIXES } from '../../entities/Affixes.js';
 import { ascentDone, ascentStars, claimChapterBoxes } from '../../platform/ascent.js';
@@ -350,7 +351,7 @@ export class ModesPart {
         const lk = look[r.ch.id];
         const n = ASCENT.filter((m) => m.chapter === r.ch.id);
         const got = n.filter((m) => done.has(m.id)).length;
-        const open = ascentOpen(ASCENT.indexOf(n[0]), done);
+        const open = adminOpen() || ascentOpen(ASCENT.indexOf(n[0]), done);
         const bw = Math.min(W - 48, 620), bh = head - 28;
         const g = this.add.graphics();
         g.fillStyle(lk.color, open ? 0.28 : 0.12).fillRoundedRect(cx - bw / 2, r.y - bh / 2, bw, bh, 22);
@@ -370,7 +371,7 @@ export class ModesPart {
         continue;
       }
       const { m, i } = r;
-      const open = ascentOpen(i, done), won = done.has(m.id), now = r === current;
+      const open = adminOpen() || ascentOpen(i, done), won = done.has(m.id), now = r === current;
       const rad = m.boss ? 54 : 38;
       if (now) {
         const ring = this.add.circle(r.x, r.y, rad + 12).setStrokeStyle(5, 0x8fe3ff, 0.9);

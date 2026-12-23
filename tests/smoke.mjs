@@ -444,6 +444,23 @@ const pinchedOut = await zoomNow();
 check('пинч двумя пальцами приближает', pinchedOut > pinchedIn,
   `${pinchedIn.toFixed(2)} → ${pinchedOut.toFixed(2)}`);
 
+// --- потерянное отпускание пальца (platform/touchGuard.js) ---
+// Окно поверх игры или звонок съедали touchend, указатель «залипал», и
+// дальше каждое касание одним пальцем было щипком: кадр зумился сам.
+const inputOn = (on) => page.evaluate((v) => { window.__WORMS__.input.enabled = v; }, on);
+await page.evaluate(() => window.__WORMS__.scene.getScene('Game').rig.setZoom(1));
+await touch('touchStart', [[cx + 60, 300]]);
+await inputOn(false);
+await touch('touchEnd', []);
+await inputOn(true);
+await touch('touchStart', [[cx - 60, 300]]);
+for (const d of [90, 130, 180]) await touch('touchMove', [[cx - d, 300]]);
+const stuck = await page.evaluate(() => window.__WORMS__.input.pointers.slice(1).filter((p) => p.isDown).length);
+await page.evaluate(() => window.__WORMS__.scene.getScene('Game').aim.cancel());   // не выстрелить
+await touch('touchEnd', []);
+const zoomLost = await zoomNow();
+check('потерянный палец не залипает и не зумит', stuck === 1 && zoomLost === 1, `пальцев ${stuck}, зум ${zoomLost.toFixed(2)}`);
+
 // --- угол правится прямо во время набора силы, как в оригинале ---
 // Один палец держит «ОГОНЬ», второй жмёт ▲. Раньше на отпускании второго
 // пальца срабатывало общее «отпустить всё», и выстрел уходил сам.

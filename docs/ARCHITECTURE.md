@@ -117,6 +117,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | net/duel.js + duelRecord.js + duelStore.js | дуэль по переписке: запись хода ({k:'track'} или шаги с прореживанием), повтор хода соперника, очередь отправки |
 | net/duelTime.js | срок хода дуэли на выбор (10 мин, 1 час, 1 день, 3 дня), подписи и последний выбор (worms.duelTime.v1); список — как в server/lib/duelTime.js |
 | net/lobby.js, matchmaker.js, rooms.js, invite.js | лобби и столы, подбор по рейтингу, коды комнат и режим боя, приглашение в дуэль |
+| platform/touchGuard.js | отпускает «залипшие» пальцы, если touchend до игры не дошёл (окно поверх, звонок) |
 | net/compat.js, platform/update.js | номер совместимости боя (заголовок API, hello/hi живого боя; то же число — server/lib/compat.js) и перезапуск игры, когда вышла новая версия |
 | net/server.js | клиент API игры (`/api/*`) |
 
