@@ -49,7 +49,8 @@ import { haptic } from '../../platform/telegram.js';
 /** Портреты боссов (как на карте «Подъёма»); неизвестный — Великан. */
 const BOSS_ART = { crab: 'mon_crab', shaman: 'mon_shaman', robot: 'mon_robot',
   ...Object.fromEntries(['heat', 'bell', 'magnet', 'frost', 'eclipse'].map((id) => [`foundry_${id}`, `mon_foundry_${id}`])),
-  ...Object.fromEntries(['mole', 'mirror', 'spray', 'flyer'].map((id) => [`fair_${id}`, `mon_fair_${id}`])) };
+  ...Object.fromEntries(['mole', 'mirror', 'spray', 'flyer'].map((id) => [`fair_${id}`, `mon_fair_${id}`])),
+  ...Object.fromEntries(['snowman', 'cracker', 'tree', 'frost'].map((id) => [`winter_${id}`, `mon_winter_${id}`])) };
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI'];
 
 /** Цвета узлов: пройден, открыт, заперт. */
@@ -505,6 +506,7 @@ export class StoryPart {
     }
     // Босс — портретом под описанием (в ландшафте там свободно)
     const bossKey = m.boss ? this._storyBossKey(m) : null;
+    if (bossKey && !this.textures.exists(bossKey)) this.lateArt = true;
     if (wide && bossKey && this.textures.exists(bossKey)) {
       const img = put(this.add.image(ax, y + 4, bossKey).setOrigin(0.5, 0));
       img.setScale(Math.min(130 / img.width, 130 / img.height));

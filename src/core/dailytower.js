@@ -49,6 +49,11 @@ export function recordDailyRun(state, today, won) {
   const st = normalizeDT(state);
   if (!won) return { state: st, coins: 0, bonus: 0, streak: streakNow(st, today) };
   const coins = st.rewarded === today ? 0 : DAILY_TOWER_COINS;
+  // Доиграли вчерашнюю башню, когда сегодняшняя уже взята (открытая вкладка,
+  // полночь посреди боя): ни отметки, ни серию назад не двигаем
+  if ((st.lastWin ?? '') > today || (st.rewarded ?? '') > today) {
+    return { state: st, coins: 0, bonus: 0, streak: st.streak };
+  }
   if (st.lastWin === today) return { state: { ...st, rewarded: today }, coins, bonus: 0, streak: st.streak };
   const streak = st.lastWin === prevDay(today) ? st.streak + 1 : 1;
   return { state: { rewarded: today, lastWin: today, streak }, coins, bonus: streakBonus(streak), streak };

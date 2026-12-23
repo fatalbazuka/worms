@@ -90,6 +90,9 @@ export function createTournaments({ db, now = () => Date.now(), notify = async (
     mRoundCount: db.prepare('select count(*) as n from tournament_match where tid = ? and round = 1'),
     mClaim1: db.prepare('update tournament_match set p1_claim = ? where id = ?'),
     mClaim2: db.prepare('update tournament_match set p2_claim = ? where id = ?'),
+    // Доигранные матчи идущих турниров — tick() проверяет, что следующий собран
+    mStuck: db.prepare(`select m.* from tournament_match m join tournament t on t.id = m.tid
+                        where t.status = 'running' and m.status = 'done' order by m.round, m.slot`),
     mDone: db.prepare("update tournament_match set status = 'done', winner = ?, settled_at = ? where id = ?"),
     mDispute: db.prepare("update tournament_match set status = 'disputed', settled_at = ? where id = ?"),
     // Только матчи идущего турнира: у отменённого матчи остаются pending,
@@ -321,7 +324,10 @@ export function createTournaments({ db, now = () => Date.now(), notify = async (
     return { ok: true, winner: name(winner) };
   }
 
-  /** Раз в полминуты: автостарт по времени, матчи, вышедшие за окно, и спорные (напоминание, жребий). */
+  /**
+   * Раз в полминуты: автостарт по времени, матчи, вышедшие за окно, спорные
+   * (напоминание, жребий) и сетка, оборванная падением сервера.
+   */
   function tick() {
     const t0 = now();
     for (const t of q.tDue.all(t0)) {
@@ -362,6 +368,9 @@ export function createTournaments({ db, now = () => Date.now(), notify = async (
           + `/settle ${m.id} 2 — ${name(m.p2)}. Через ${left} ч матч решит жребий.`);
       }
     }
+    // Сервер упал между «матч решён» и «следующий собран» — достраиваем.
+    // Собранное advance не трогает, так что в обычной жизни это холостой ход
+    for (const m of q.mStuck.all()) advance(m);
   }
 
   // ---------------------------------------------------------------- чтение

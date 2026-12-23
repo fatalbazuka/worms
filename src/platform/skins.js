@@ -3,7 +3,7 @@
  *
  * Правила — в core/skins.js, здесь только хранилище: на устройстве и копией
  * в облаке (Telegram и сервер игры, см. cloud.js и store.js). Сведение —
- * mergeSkins: собранное объединяется, коробок — больше из двух.
+ * mergeSkins: собранное объединяется, коробки — по журналу (ledger.js).
  *
  * Форму JSON читает сервер, поля не переименовывать: players.mjs (skinSql)
  * берёт json_extract($.equipped) — чей скин показать сопернику и в топе,
@@ -12,8 +12,10 @@
  */
 import {
   SKINS, SKIN_BY_ID, DEFAULT_SKIN, BOX_SKINS, normalize, claimBoxes, openBox, equip, mergeSkins, applyOwned,
-  addSkin, skinPrice,
+  addSkin, skinPrice, BOX_MAX,
 } from '../core/skins.js';
+import { noteLedger, SERVER_ROW } from '../core/ledger.js';
+import { deviceId } from './deviceId.js';
 import { readJson, writeJson, syncCloud } from './store.js';
 import { serverSaveMerged } from './cloud.js';
 import { loggedIn } from '../net/server.js';
@@ -27,11 +29,15 @@ import { ascentDone } from './ascent.js';
 const STORE_KEY = 'worms.skins.v1';
 
 function load() { return readJson(STORE_KEY, normalize); }
-function save(state) { return writeJson(STORE_KEY, state); }
+/** Записать; пришедшие и открытые коробки — ещё и в журнал этого устройства. */
+function save(state, row = deviceId()) {
+  const was = load();
+  return writeJson(STORE_KEY, { ...state, led: noteLedger(was.boxes, state.boxes, state.led ?? was.led, row) });
+}
 
 /** Подтянуть облачную копию и свести с местной. Зовётся при запуске (sync.js). */
 export function syncSkinsCloud() {
-  return syncCloud(STORE_KEY, { load, merge: mergeSkins, save });
+  return syncCloud(STORE_KEY, { load, merge: mergeSkins, save: (st) => writeJson(STORE_KEY, st) });
 }
 
 /**
@@ -50,9 +56,9 @@ export function applyServerOwned(owned) {
   if (loggedIn() && !serverSaveMerged()) return { boxes: 0, coins: 0, skins: [] };
   const before = load();
   const res = applyOwned(before, owned);
-  if (res.boxes || res.coins || res.skins.length || res.state.paidSeen !== before.paidSeen) save(res.state);
+  if (res.boxes || res.coins || res.skins.length || res.state.paidSeen !== before.paidSeen) save(res.state, SERVER_ROW);
   // Монеты в подарок — в кошелёк (он в daily.js)
-  if (res.coins) grantCoins(res.coins);
+  if (res.coins) grantCoins(res.coins, { fromServer: true });
   return { boxes: res.boxes, coins: res.coins, skins: res.skins };
 }
 
@@ -92,7 +98,7 @@ export function buySkin(id) {
 /** Добавить коробок (серия дней, покупка за монеты). */
 export function grantBoxes(n = 1) {
   const st = load();
-  return save({ ...st, boxes: Math.min(99, st.boxes + n) });
+  return save({ ...st, boxes: Math.min(BOX_MAX, st.boxes + n) });
 }
 
 /** Собраны ли все скины — тогда коробку покупать незачем. */

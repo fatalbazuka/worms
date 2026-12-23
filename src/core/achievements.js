@@ -26,7 +26,7 @@
  *
  * ИНВАРИАНТЫ: id достижений хранятся (got) — не переименовывать; icon —
  * имя из assets.EMOJI (сверяет tests/match.mjs); title и desc — ключи
- * перевода. Пороги «собрать всё» берутся из размеров контента (CHAPTERS,
+ * перевода. Пороги «собрать всё» берутся из размеров контента (CHAPTERS, STORY,
  * CHALLENGES, SKINS, COSMETICS): новый контент поднимает порог, открытое
  * остаётся открытым.
  * Подводный камень: STATS здесь — счётчики достижений, не daily.STATS.
@@ -35,6 +35,7 @@ import { SKINS } from './skins.js';
 import { COSMETICS, KINDS, item } from './cosmetics.js';
 import { CHALLENGES } from '../campaign/challenges.js';
 import { CHAPTERS, chapterCleared } from '../campaign/ascent.js';
+import { STORY } from '../campaign/story.js';
 
 /** Группы витрины — в этом порядке. */
 export const GROUPS = [
@@ -109,6 +110,17 @@ export const ACHIEVEMENTS = [
     desc: 'Дойди до 10-го уровня', stat: 'level', target: 10, coins: 200 },
   { id: 'level_20', group: 'milestones', icon: 'tree', title: 'Двадцатый уровень',
     desc: 'Дойди до 20-го уровня', stat: 'level', target: 20, coins: 500 },
+
+  { id: 'story_10', group: 'milestones', icon: 'palm', title: 'Своя история',
+    desc: 'Пройди 10 боёв кампании', stat: 'story', target: 10, coins: 200 },
+  { id: 'story_all', group: 'milestones', icon: 'snowman', title: 'Конец — делу венец',
+    desc: 'Пройди всю кампанию', stat: 'story', target: STORY.length, coins: 800, boxes: 1 },
+  { id: 'siege_5', group: 'milestones', icon: 'bricks', title: 'Стена',
+    desc: 'Отбей 5 волн «Осады»', stat: 'siege', target: 5, coins: 150 },
+  { id: 'siege_10', group: 'milestones', icon: 'slime', title: 'Не пройдут!',
+    desc: 'Отбей 10 волн «Осады»', stat: 'siege', target: 10, coins: 300 },
+  { id: 'siege_20', group: 'milestones', icon: 'barrel', title: 'Крепкий тыл',
+    desc: 'Отбей 20 волн «Осады»', stat: 'siege', target: 20, coins: 700, boxes: 1 },
 
   // --- коллекция ---
   { id: 'skins_5', group: 'collection', icon: 'box', title: 'Гардероб',
@@ -262,11 +274,12 @@ export function battleEndStats({ won = false, mode = '', myTurns = 0, hurt = tru
  * @param {object} p.stars     звёзды испытаний: { id: 0..3 }
  * @returns {object} { счётчик: значение }
  */
-export function progressStats({ level = 1, streak = 0, skins = [], cos = {}, ascent = [], stars = {} } = {}) {
+export function progressStats({ level = 1, streak = 0, skins = [], cos = {}, ascent = [], stars = {}, story = null, siege = 0 } = {}) {
   const done = new Set(ascent);
   const chapters = CHAPTERS.filter((ch) => chapterCleared(ch.id, done));
   const known = new Set(SKINS.map((s) => s.id));
   return {
+    story: story?.size ?? 0, siege: int(siege),
     level: int(level),
     streak: int(streak),
     skins: new Set(skins.filter((id) => known.has(id))).size,

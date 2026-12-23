@@ -4,8 +4,9 @@
  * (?room= или startapp=КОД, platform/telegram.js startRoom).
  *
  * ДВА ЗАХОДА. До меню грузится только то, что рисует меню (assets.js
- * forMenu: UI-кит, эмодзи, скины, задник) — примерно половина файлов.
- * Остальное (земля, фоны мест, оружие, снаряды, эффекты) догружается
+ * forMenu: UI-кит, эмодзи, задник, обычный смайлик) и надетый скин.
+ * Остальные скины и портреты боссов — первыми в фоне (forMenuLate, событие
+ * 'worms-skins'), следом боевое (земля, фоны мест, оружие, снаряды, эффекты) догружается
  * фоном, уже при показанном меню: Boot на это время остаётся запущенной,
  * но невидимой, а в конце сама выключается. Бой (GameScene.preload) ждёт
  * эту догрузку — экран «Загрузка…», если игрок нажал «в бой» раньше.
@@ -26,9 +27,10 @@
  * (_makeAnims зовётся после каждого захода); этап журнала запуска
  * 'boot_scene' — из server/bootlog.mjs STAGES.
  */
-import { IMAGES, SHEETS, EMOJI, assetUrl, meta, missing, forMenu, reportBattleAssets } from '../core/assets.js';
+import { IMAGES, SHEETS, EMOJI, assetUrl, meta, missing, forMenu, forMenuLate, reportBattleAssets } from '../core/assets.js';
 import { onlineMatch } from '../core/match.js';
 import { startRoom } from '../platform/telegram.js';
+import { equippedSkin } from '../platform/skins.js';
 
 // Шрифт экрана загрузки. Не UI.fontFamily: там запасной "Trebuchet MS", и
 // без приехавшего «Worms UI» экран загрузки выглядел бы иначе, чем всегда
@@ -85,8 +87,10 @@ export default class BootScene extends Phaser.Scene {
     // рисует меню; боевое догрузит _loadBattle при показанном меню
     const all = manifestKeys();
     this.direct = Boolean(startRoom());
-    this.battleKeys = this.direct ? [] : all.filter((key) => !forMenu(key));
-    for (const key of this.direct ? all : all.filter(forMenu)) this._queue(key);
+    const mine = equippedSkin().sheet;
+    const first = (key) => this.direct || key === mine || forMenu(key);
+    this.battleKeys = all.filter((key) => !first(key));
+    for (const key of all.filter(first)) this._queue(key);
   }
 
   /**
@@ -152,18 +156,37 @@ export default class BootScene extends Phaser.Scene {
     this.scene.launch('Menu');   // в комнату (online) всё грузилось разом — выше
     this.scene.setVisible(false);
     this.input.enabled = false;   // кнопки экрана сбоя бойцов — уже под меню
-    this.time.delayedCall(0, () => this._loadBattle());
+    this.time.delayedCall(0, () => this._loadSkins());
+  }
+
+  /** Первый фоновый заход: скины и боссы для разделов меню. Не доехавшее повторит _loadBattle. */
+  _loadSkins() {
+    const late = this.battleKeys.filter(forMenuLate);
+    const share = late.length / this.battleKeys.length;
+    const onProgress = (p) => reportBattleAssets(p * share);
+    this.load.on('progress', onProgress);
+    for (const key of late) this._queue(key);
+    this.load.once('complete', () => {
+      this.load.off('progress', onProgress);
+      this._makeAnims();
+      this.game.events.emit('worms-skins');
+      const failed = late.filter((key) => missing.has(key));
+      for (const key of failed) missing.delete(key);
+      this.battleKeys = this.battleKeys.filter((key) => !forMenuLate(key)).concat(failed);
+      this.time.delayedCall(0, () => this._loadBattle(share));
+    });
+    this.load.start();
   }
 
   /**
-   * Фоновый заход: боевые картинки, со своими повторами того, что не
+   * Второй фоновый заход: боевые картинки, со своими повторами того, что не
    * доехало (до двух, с паузой RETRY_DELAYS). В конце — анимации их листов, сигнал «готово» для
    * GameScene.preload (reportBattleAssets) и выключение Boot.
    */
-  _loadBattle() {
+  _loadBattle(from = 0) {
     const keys = this.battleKeys;
     let tries = 0;
-    const onProgress = (p) => reportBattleAssets(tries ? 0.99 : Math.min(p, 0.99));
+    const onProgress = (p) => reportBattleAssets(tries ? 0.99 : Math.min(from + p * (1 - from), 0.99));
     const done = () => {
       const failed = keys.filter((key) => missing.has(key));
       if (failed.length && tries < RETRY_DELAYS.length) {

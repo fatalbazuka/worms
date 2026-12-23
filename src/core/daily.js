@@ -30,8 +30,9 @@
  *   • id заданий хранятся; text — ключи перевода.
  * Подводные камни: имена normalize, emptyState, STATS совпадают с
  * экспортами skins.js и achievements.js, но значат своё; mergeDaily
- * сводит кошелёк по максимуму (см. там).
+ * сводит кошелёк по журналу (core/ledger.js).
  */
+import { cleanLedger, mergeLedger } from './ledger.js';
 
 export const BOX_PRICE = 600;
 /** Монеты за первое прохождение: миссия кампании, бой «Подъёма», босс главы. */
@@ -139,6 +140,8 @@ export function normalize(raw) {
   if (!raw || typeof raw !== 'object') return st;
   const int = (v, max = 1e9) => Math.max(0, Math.min(max, Math.floor(Number(v) || 0)));
   st.coins = int(raw.coins);
+  const led = cleanLedger(raw.led);   // журнал прихода и расхода (core/ledger.js)
+  if (led) st.led = led;
   st.day = typeof raw.day === 'string' ? raw.day : null;
   st.tasks = Array.isArray(raw.tasks)
     ? raw.tasks.filter((t) => t && TASK_BY_ID[t.id])
@@ -263,14 +266,11 @@ export function payForBox(state) {
 
 /**
  * Свести две копии (устройство, облако Telegram, сохранение на сервере).
- * Кошелёк — больший; день заданий — более поздний, в один день — прогресс
+ * Кошелёк — по журналу прихода и расхода (core/ledger.js); день заданий — более поздний, в один день — прогресс
  * по максимуму; серия — с более поздней отметкой.
  *
- * Известный компромисс: «больший кошелёк» возвращает потраченное. Купил
- * коробку на одном устройстве (1000 → 400 везде), а на другом лежит
- * старая копия с 1000 — после сведения снова 1000. Честное решение —
- * сводить монотонные счётчики (заработано / потрачено), а не остаток; это
- * смена формата для всех клиентов сразу.
+ * Копия без журнала (сохранена до его появления) сводится по-прежнему — по
+ * большему кошельку: потраченное может вернуться, но только один раз.
  */
 export function mergeDaily(a, b) {
   const x = normalize(a), y = normalize(b);
@@ -284,8 +284,10 @@ export function mergeDaily(a, b) {
     });
   }
   const streakSrc = (x.streakDay ?? '') >= (y.streakDay ?? '') ? x : y;
+  const { value, led } = mergeLedger(x.coins, x.led, y.coins, y.led);
   return {
-    coins: Math.max(x.coins, y.coins),
+    coins: value,
+    led,
     day: later.day,
     tasks,
     battlesToday: other.day === later.day ? Math.max(x.battlesToday, y.battlesToday) : later.battlesToday,

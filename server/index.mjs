@@ -80,10 +80,12 @@ import { createReports, SERVER_VERSION } from './reports.mjs';
 import { createShop, SKIN_NAMES } from './shop.mjs';
 import { createDailyTower } from './dailytower.mjs';
 import { createPuzzles } from './puzzles.mjs';
+import { createSiege } from './siege.mjs';
 import { createSaves } from './saves.mjs';
 import { createAdmin } from './admin.mjs';
 import { createMedia } from './media.mjs';
 import { createWeekly } from './weekly.mjs';
+import { createNews } from './news.mjs';
 import { createPromos } from './promo.mjs';
 import { createFriends } from './friends.mjs';
 import { createDuels } from './duels.mjs';
@@ -152,6 +154,7 @@ export function createApp({
   const saves = createSaves({ db, now });
   const daily = createDailyTower({ db, players, dayOf: () => analytics.dayOf(), now });
   const puzzles = createPuzzles({ db, dayOf: () => analytics.dayOf(), now });
+  const siege = createSiege({ db, dayOf: () => analytics.dayOf(), now });
   const admin = createAdmin({ db, players, analytics, tournaments, shop, saves, api, now, log });
   // Дуэли заводятся ниже (им нужны друзья, а друзьям — бот): боту — ссылка
   let groups = null;
@@ -159,6 +162,7 @@ export function createApp({
     duels: () => duels, bootlog, reports, simbots: () => simbots, seasons: () => seasons, groups: () => groups, groupLimits });
   const notify = (...a) => bot.notify(...a);
   weekly = createWeekly({ db, tournaments, shop, notify, tz, now, log });
+  const news = createNews({ db, notify, notifyAdmins: (...a) => bot.notifyAdmins(...a), tz, now, log });
   const friends = createFriends({ db, players, analytics, now, log, notify, invite: (...a) => bot.inviteDuel(...a) });
   // Сезоны рейтинга: две недели, награды, мягкий сброс (server/seasons.mjs)
   let social = null;
@@ -207,7 +211,7 @@ export function createApp({
   const hookSecret = botToken ? webhookSecret(botToken, secret) : '';
 
   const app = {
-    db, api, bot, players, tournaments, analytics, bootlog, reports, shop, promos, saves, daily, puzzles, admin, media, weekly,
+    db, api, bot, players, tournaments, analytics, bootlog, reports, shop, promos, saves, daily, puzzles, siege, admin, media, weekly,
     friends, seasons, social, duels, simbots, auth, matches, limits, log, groups,
   };
   const dispatch = createRouter([
@@ -272,6 +276,7 @@ export function createApp({
 
   handle.tournaments = tournaments;
   handle.weekly = weekly;
+  handle.news = news;
   handle.analytics = analytics;
   handle.bootlog = bootlog;
   handle.reports = reports;

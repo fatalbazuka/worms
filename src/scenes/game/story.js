@@ -27,6 +27,7 @@
  */
 import { CFG, DEPTH } from '../../config.js';
 import { STORY, STORY_BY_ID, storyStarsFor, storyObjectiveText, storyOpen } from '../../campaign/story.js';
+import { has, fitScale } from '../../core/assets.js';
 import { storyMatch } from '../../core/match.js';
 import { storyDone } from '../../platform/storyProgress.js';
 import { TOP_H } from '../../ui/Hud.js';
@@ -58,13 +59,13 @@ export const Story = {
    * бойца, которые читают решатели и оценка (как SimBot в tools/sim/agent.js).
    */
   storyMonsterFoes(worm) {
-    if (this.match.mode !== 'story' || !this.monsters?.length || !this._storySide(worm.team)) return null;
+    if (!['story', 'siege'].includes(this.match.mode) || !this.monsters?.length || !this._storySide(worm.team)) return null;
     // Босс — всегда; мелочь — только подползшая: иначе бот палит по
     // кактусам на краю карты, пока босс бьёт по своим (как SimBot).
     // Тотемы Шамана — всегда и первыми, а сам он под защитой тотемов — мимо
     const shielded = (m) => m.totems?.some((t) => t.alive);
     return this.monsters.filter((m) => m.alive && !shielded(m)
-      && (m.def.boss || m.kind === 'totem' || Math.hypot(m.x - worm.x, m.y - worm.y) < 260)).map((m) => ({
+      && (m.def.boss || m.kind === 'totem' || this.siege || Math.hypot(m.x - worm.x, m.y - worm.y) < 260)).map((m) => ({
       x: m.x, y: m.y, centerY: m.centerY, health: Math.min(m.hp, 100), alive: true, team: -1, guard: false,
       boss: Boolean(m.def.boss) || m.kind === 'totem', monster: m,
     }));
@@ -142,6 +143,13 @@ export const Story = {
   _storyIntro() {
     const m = this.storyDef;
     if (!m) return;
+    // Почтальон — с сумкой (WormView водит её за бойцом)
+    if (m.id === 'cm-24' && has(this, 'fx_winter_mailbag')) {
+      for (const w of this.worms) {
+        if (w.team !== m.objective.protect) continue;
+        w.bag = this.rig.world(this.add.image(w.x, w.y, 'fx_winter_mailbag').setScale(fitScale(this, 'fx_winter_mailbag', 24)).setDepth(DEPTH.WORM));
+      }
+    }
     const W = CFG.VIEW_W;
     const line = `${m.title} · ${storyObjectiveText(m)}`;
     this._storyLine = this.rig.ui(this.add.text(W / 2, TOP_H + 84, line, font(18, 800, UI.hint))

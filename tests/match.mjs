@@ -272,6 +272,18 @@ check('срок из инлайн-запроса бота: 10м, 1ч, 3d — д�
       && md.battlesToday === 4 && md.streak === 3, JSON.stringify(md));
   const old = { ...b1, day: '2026-11-17' };
   check('задания вчерашней копии не мешают сегодняшним', D.mergeDaily(a1, old).tasks[0].progress === 0);
+
+  // Потраченное на одном устройстве не возвращается со второго (core/ledger.js)
+  const L = await import('../src/core/ledger.js');
+  const put = (s, coins, dev) => ({ ...s, coins, led: L.noteLedger(s.coins, coins, s.led, dev) });
+  const both = D.mergeDaily({ coins: 1000 }, { coins: 1000 });
+  const spent = put(both, 400, 'a');
+  const earned = put(both, 1100, 'b');
+  check('монеты с двух устройств: потрачено 600 и заработано 100 — осталось 500, в любом порядке и повторно',
+    D.mergeDaily(both, spent).coins === 400 && D.mergeDaily(spent, earned).coins === 500
+      && D.mergeDaily(D.mergeDaily(earned, spent), both).coins === 500);
+  const gift = (dev) => put(put(both, 1050, L.SERVER_ROW), 1060, dev);
+  check('подарок сервера, положенный двумя устройствами, — один раз', D.mergeDaily(gift('a'), gift('b')).coins === 1070);
 }
 
 // --- испытания: звёзды ---

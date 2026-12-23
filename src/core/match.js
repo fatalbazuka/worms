@@ -3,6 +3,7 @@ import { CHALLENGE_BY_ID } from '../campaign/challenges.js';
 import { ASCENT_BY_ID, chapterOf } from '../campaign/ascent.js';
 import { PUZZLES } from '../campaign/puzzleSet.js';
 import { STORY_BY_ID } from '../campaign/story.js';
+import { siegeSeed } from '../core/siege.js';
 import { isTowerRoom } from '../net/rooms.js';
 
 /**
@@ -22,7 +23,7 @@ import { isTowerRoom } from '../net/rooms.js';
  *
  * СХЕМА ОПИСАНИЯ (что читают GameScene, net/*, loadout, аналитика):
  *   mode      — 'quick' | 'campaign' | 'ascent' | 'daily' | 'challenge' |
- *               'puzzle' | 'story' | 'online' | 'duel'; строки ходят в server/analytics.mjs
+ *               'puzzle' | 'story' | 'siege' | 'roulette' | 'online' | 'duel'; строки ходят в server/analytics.mjs
  *               (MODES), core/loadout.js loadoutApplies и GameScene;
  *   teams     — [{ worms, control: 'human' | 'bot', level? (id BOT_LEVELS) }];
  *   rules     — { turnTime, hook (тросов за ход), walk (запас шагов),
@@ -36,7 +37,7 @@ import { isTowerRoom } from '../net/rooms.js';
  *   seed, shape ('tower', 'island'…), variant (вид башни), biome;
  *   monsters  — { slime, cactus } (только башня); boss (true | id босса |
  *               false), bossHp; affixes (null — по виду башни, [] — нет);
- *               «История»: bossAt, totems (entities/storyBosses.js);
+ *               «История»: bossAt, totems (entities/storyBosses.js), fires (костры, winterBosses.js);
  *   missionId / challengeId / ascentId / storyId / day / duelId — откуда бой;
  *   earth     — правка земли «Истории» [{rect|oval:[x,y,w,h], cut?}]
  *               (game/story.js); rules.allies — союзы команд [[0, 1]];
@@ -243,6 +244,33 @@ export function rangeMatch({ balance = false, shape = 'islands' } = {}) {
   };
 }
 
+/**
+ * «Осада»: трое против бесконечных волн чудищ на «Островках» без воды.
+ * Волны, усиления и итог — scenes/game/siege.js, правила — core/siege.js.
+ * week — «Осада недели»: зерно недели, итог идёт в общую таблицу
+ * (server/siege.mjs); без неё — случайная карта, только свой рекорд.
+ */
+export function siegeMatch(week = null) {
+  const m = islandsMatch(null);
+  return {
+    ...m,
+    mode: 'siege', layout: 'large',
+    ...(week ? { siegeWeek: week, seed: siegeSeed(week) } : {}),
+    teams: [{ worms: 3, control: 'human' }],
+    rules: { ...m.rules, turnTime: 40, flood: null, affix: false, crateChance: 0.25,
+      ammo: { grenade: 4, shotgun: 3, homing: 1, sticky: 1 } },
+  };
+}
+
+/**
+ * «Рулетка»: «Островки» двое на двое, оружие на каждый круг выдаёт барабан
+ * (core/roulette.js). botLevel null — вдвоём на одном телефоне.
+ */
+export function rouletteMatch(botLevel = 'fighter') {
+  const m = islandsMatch(botLevel);
+  return { ...m, mode: 'roulette', rules: { ...m.rules, roulette: true, crateChance: 0, affix: false, turnTime: 35 } };
+}
+
 /** Варианты настроек быстрой игры — для меню и проверки сохранённых. */
 export const QUICK_OPTIONS = {
   worms: [2, 3, 4, 1],
@@ -413,6 +441,7 @@ export function storyMatch(id) {
     boss: m.boss === true ? true : (m.boss || false),
     bossHp: m.bossHp ?? null,
     ...(m.bossAt ? { bossAt: { ...m.bossAt } } : {}),
+    ...(m.fires ? { fires: m.fires.map((p) => ({ ...p })) } : {}),
     ...(m.totems ? { totems: m.totems.map((p) => ({ ...p })) } : {}),
     affixes: m.affixes ?? [],
   };

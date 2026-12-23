@@ -69,6 +69,9 @@
  */
 import { CFG } from '../config.js';
 import { onAccountChange } from '../net/server.js';
+import { flushLive, liveDue } from '../net/liveReport.js';
+import { forgetSession } from '../net/session.js';
+import { dressBackdrop } from '../ui/holiday.js';
 import { closeOverlay } from '../ui/Overlay.js';
 import { onHomeScreenChange, startDuelCode, startDuelId, startPartyCode } from '../platform/telegram.js';
 import { music } from '../audio/Music.js';
@@ -90,6 +93,7 @@ import { DuelsPart } from './menu/duels.js';
 import { AccountPart } from './menu/account.js';
 import { PuzzlesPart } from './menu/puzzles.js';
 import { StoryPart } from './menu/story.js';
+import { SiegePart } from './menu/siege.js';
 
 /**
  * Куда вернуться из боя: registry 'returnTo' (GameScene.toMenu) → раздел.
@@ -97,7 +101,7 @@ import { StoryPart } from './menu/story.js';
  */
 const RETURN_TO = {
   challenges: 'showChallenges', daily: 'showDailyTower', ascent: 'showAscent', duels: 'showDuels',
-  puzzles: 'showPuzzles', story: 'showStory',
+  puzzles: 'showPuzzles', story: 'showStory', siege: 'showSiege',
   // Живой бой не начался — стол занят (game/net.js onTableBusy)
   online: 'showOnline',
   // Из итога «Лобби» — обратно в комнату ожидания
@@ -149,6 +153,8 @@ export default class MenuScene extends Phaser.Scene {
     const offAch = onAchievement((list) => this.achToasts.push(list));
     this.events.once('shutdown', offAch);
     this._backdrop();
+    this.dressing = null;   // с прошлого захода в меню — уже убрано вместе со сценой
+    this._dress();
     this._initScroll();
     // Коробки за миссии, пройденные раньше, чем появились скины
     syncCampaignBoxes();
@@ -246,6 +252,15 @@ export default class MenuScene extends Phaser.Scene {
     // Повернули телефон или уехала панель браузера — раскладка считается
     // от ширины экрана, поэтому раздел перерисовывается целиком.
     this.game.events.on('worms-resize', this._relayout, this);
+    // Скины доехали фоном (BootScene) — показать настоящие вместо смайликов
+    const onSkins = () => {
+      if (!this.lateArt || !this.section) return;
+      const y = this.scrollY;
+      this.section.call(this);
+      if (this.scrollMax > 0) this._setScroll(y);
+    };
+    this.game.events.on('worms-skins', onSkins);
+    this._flushLive();
     // Telegram узнал, стоит ли иконка на экране Домой: кнопка появляется
     // или пропадает
     const offHome = onHomeScreenChange(() => {
@@ -254,10 +269,12 @@ export default class MenuScene extends Phaser.Scene {
     // Вошли, вышли, сменили ник, сервер прислал свежий рейтинг — разделы с
     // профилем перерисовываются
     const offAccount = onAccountChange(() => {
+      this._flushLive();
       if ([this.showRoot, this.showOnline, this.showTop].includes(this.section)) this.section.call(this);
     });
     this.events.once('shutdown', () => {
       this.game.events.off('worms-resize', this._relayout, this);
+      this.game.events.off('worms-skins', onSkins);
       offHome();
       offAccount();
       closeOverlay();
@@ -270,6 +287,26 @@ export default class MenuScene extends Phaser.Scene {
     });
   }
 
+  /**
+   * Живой рейтинговый бой не отчитался (net/liveReport.js): итог не дошёл —
+   * дослать; брошен — подождать, пока соперник заберёт победу, и признать
+   * поражение. Зовётся на входе в меню и после входа в аккаунт.
+   */
+  _flushLive() {
+    const due = liveDue();
+    if (due === null) return;
+    this.liveTimer?.remove();
+    this.liveTimer = this.time.delayedCall(due + 500, () => {
+      flushLive().then((r) => {
+        if (!r?.left || !this.section) return;
+        forgetSession(r.room);   // «Вернуться в бой» — уже некуда
+        if (r.status !== 'confirmed') return;
+        if (this.section === this.showRoot) this.showRoot();
+        this._toast('Ты не вернулся в бой — он засчитан как поражение', { hold: 4000, stroke: true });
+      });
+    });
+  }
+
   /** Новый размер экрана: камера, размеры, фон — и текущий раздел заново. */
   _relayout() {
     const f = CFG.FRAME;
@@ -278,6 +315,7 @@ export default class MenuScene extends Phaser.Scene {
     this.backdropImage?.destroy();
     this.textures.remove('menu-bg');
     this._backdrop();
+    this._dress();
     (this.section ?? this.showRoot).call(this);
   }
 
@@ -412,6 +450,14 @@ export default class MenuScene extends Phaser.Scene {
     this._addingBackdrop = false;
   }
 
+  /** Праздничное поверх задника (ui/holiday.js); после поворота — заново под новый размер. */
+  _dress() {
+    for (const o of this.dressing ?? []) { this.tweens.killTweensOf(o); o.destroy(); }
+    this._addingBackdrop = true;
+    this.dressing = dressBackdrop(this, this.scale.width, this.scale.height);
+    this._addingBackdrop = false;
+  }
+
   /**
    * В бой: описание партии (core/match.js) — в registry 'match', зерно и
    * биом — рядом; дальше всё решает GameScene.
@@ -425,4 +471,4 @@ export default class MenuScene extends Phaser.Scene {
 }
 
 mixin(MenuScene, WidgetsPart, RootPart, ProgressPart, ShopPart, ModesPart, LegacyPart,
-  RatingPart, SeasonPart, OnlinePart, DuelsPart, AccountPart, PartyPart, PuzzlesPart, StoryPart);
+  RatingPart, SeasonPart, OnlinePart, DuelsPart, AccountPart, PartyPart, PuzzlesPart, StoryPart, SiegePart);

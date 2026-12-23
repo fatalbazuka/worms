@@ -43,7 +43,7 @@ export function accountRoutes({ auth, limits, players, saves, matches, analytics
     { method: 'POST', path: '/api/me/email', run: async ({ req, ip }) => {
       const me = auth.me(req);
       tooManyTries(ip);
-      return auth.setEmailLogin(me, await readJson(req));
+      return auth.setEmailLogin(me, await readJson(req), req);
     } },
 
     { method: 'GET', path: '/api/me', run: ({ req }) => ({ player: players.view(auth.me(req), { self: true }) }) },

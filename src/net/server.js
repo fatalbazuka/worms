@@ -24,7 +24,7 @@ import { mustUpdate } from '../platform/update.js';
  *
  * Соглашения об ошибках (переименовывать нельзя — у функций много импортёров):
  *   • то, что нужно экрану и без чего игра живёт (fetchSave, fetchShop,
- *     fetchDailyTower, submitDailyTower, fetchPuzzles, submitPuzzle, uploadMedia, prepare*Challenge,
+ *     fetchDailyTower, submitDailyTower, fetchPuzzles, submitPuzzle, fetchSiege, submitSiege, uploadMedia, prepare*Challenge,
  *     syncMe, knockRoom, fetchDuels, telegramLogin), — null без входа и
  *     при любой ошибке; fetchFriends без входа — пустой список;
  *   • reportResult — null без входа, {status:'error'} при ошибке;
@@ -137,6 +137,8 @@ async function call(method, path, body) {
 function signedIn(data) {
   saveToken(data.token);
   adoptAccount(data.player);
+  for (const step of guestSteps) trackStep(step, { once: true });
+  guestSteps.clear();
   changed();
   return data.player;
 }
@@ -249,11 +251,17 @@ export function track(name, props = {}) {
   call('POST', '/event', { name, props }).catch(() => {});
 }
 
+const guestSteps = new Set();
+
 /**
  * Шаг воронки (server/analytics.mjs, STEPS). once — только первый раз на
  * этом устройстве: «первый выстрел» второй раз не первый.
  */
 export function trackStep(step, { once = false } = {}) {
+  // Гость (вход в Telegram ещё идёт или его нет): событие без игрока сервер
+  // не примет. Отметить «отправлено» сейчас — потерять шаг навсегда, поэтому
+  // первые шаги ждут входа (signedIn)
+  if (once && !token) { guestSteps.add(step); return; }
   if (once) {
     let seen = {};
     try { seen = JSON.parse(localStorage.getItem('worms.steps.v1') ?? '{}') || {}; } catch { seen = {}; }
@@ -294,6 +302,18 @@ export async function fetchPuzzles() {
 export async function submitPuzzle(run) {
   if (!token) return null;
   try { return await call('POST', '/puzzles', run); } catch { return null; }
+}
+
+/** «Осада недели»: {week, seed, top, me, players} (server/siege.mjs). */
+export async function fetchSiege() {
+  if (!token) return null;
+  try { return await call('GET', '/siege'); } catch { return null; }
+}
+
+/** Забег «Осады недели»: {week, waves, kills} → то же + accepted. */
+export async function submitSiege(run) {
+  if (!token) return null;
+  try { return await call('POST', '/siege', run); } catch { return null; }
 }
 
 /**

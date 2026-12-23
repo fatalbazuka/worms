@@ -13,10 +13,11 @@
  *   • регистрация с сайта по почте — аккаунт u<hex> без Telegram;
  *   • админка — одноразовый ключ из бота (маршрут /api/admin/enter).
  *
- * Жизнь сессии: строка session живёт бессрочно — проверки возраста нет,
- * серверного выхода нет (клиент просто забывает токен), смена пароля
- * старые токены не гасит; отрезать доступ можно только баном. seen_at
- * сессии и игрока обновляется не чаще раза в час (побочный эффект me()).
+ * Жизнь сессии: вход, которым не пользовались SESSION_IDLE, удаляет prune()
+ * (раз в сутки из ticker.mjs). Смена пароля гасит все прежние входы игрока,
+ * кроме того, с которого его меняли (players.setEmail, setLogin); в Telegram
+ * игрок войдёт заново сам, по подписи. seen_at сессии и игрока обновляется
+ * не чаще раза в час (побочный эффект me()).
  *
  * Тексты HttpError — ключи перевода в src/i18n/en.js: не менять ни на символ.
  * Лимиты частоты на вход — в маршрутах (server/routes/account.mjs).
@@ -27,6 +28,9 @@ import { HttpError } from './http.mjs';
 import { sourceOf } from './analytics.mjs';
 
 const SEEN_EVERY = 3600_000;
+/** Вход, которым не пользовались столько, больше не действует. */
+const SESSION_IDLE = 180 * 86400_000;
+const PRUNE_EVERY = 86400_000;
 
 /**
  * @param {object} o
@@ -41,6 +45,7 @@ export function createAuth({ db, players, shop, duels, botToken = '', notify = a
     session: db.prepare('select player_id, seen_at from session where token_hash = ?'),
     sessionSeen: db.prepare('update session set seen_at = ? where token_hash = ?'),
     seen: db.prepare('update player set seen_at = ? where id = ?'),
+    prune: db.prepare('delete from session where seen_at < ?'),
   };
 
   /** Новая сессия игрока: токен отдаётся один раз, в базе — только хеш. */
@@ -51,9 +56,24 @@ export function createAuth({ db, players, shop, duels, botToken = '', notify = a
     return token;
   }
 
+  let prunedAt = 0;
+  /** Убрать давно забытые входы. Зовёт ticker.mjs; работает не чаще раза в сутки. */
+  function prune() {
+    const t = now();
+    if (t - prunedAt < PRUNE_EVERY) return;
+    prunedAt = t;
+    q.prune.run(t - SESSION_IDLE);
+  }
+
   /** Ответ на вход: токен и игрок «для себя» (с кодом, почтой, логином). */
   function signIn(p) {
     return { token: issueToken(p.id), player: players.view(p, { self: true }) };
+  }
+
+  /** Хеш токена из заголовка Authorization; null — токена нет. */
+  function sessionHash(req) {
+    const m = /^Bearer\s+(\S+)$/i.exec(req?.headers.authorization ?? '');
+    return m ? tokenHash(m[1]) : null;
   }
 
   /**
@@ -61,9 +81,8 @@ export function createAuth({ db, players, shop, duels, botToken = '', notify = a
    * отмечает, что игрок заходил (session.seen_at и player.seen_at).
    */
   function me(req) {
-    const m = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '');
-    if (!m) throw new HttpError(401, 'нужно войти');
-    const h = tokenHash(m[1]);
+    const h = sessionHash(req);
+    if (!h) throw new HttpError(401, 'нужно войти');
     const s = q.session.get(h);
     if (!s) throw new HttpError(401, 'вход устарел — открой игру заново');
     const p = players.byId(s.player_id);
@@ -153,7 +172,7 @@ export function createAuth({ db, players, shop, duels, botToken = '', notify = a
    * Telegram). Есть пароль — сменить можно, зная его, или с подписью
    * Telegram (initData): так забытый пароль сбрасывается из мини-приложения.
    */
-  async function setEmailLogin(me, body) {
+  async function setEmailLogin(me, body, req = null) {
     const err = checkEmail(body.email) ?? checkPassword(body.password);
     if (err) throw new HttpError(400, err);
     if (me.pass_hash) {
@@ -166,9 +185,9 @@ export function createAuth({ db, players, shop, duels, botToken = '', notify = a
     }
     const other = players.byEmail(body.email);
     if (other && other.id !== me.id) throw new HttpError(409, 'эта почта уже занята другим аккаунтом');
-    players.setEmail(me.id, body.email, hashPassword(String(body.password)));
+    players.setEmail(me.id, body.email, hashPassword(String(body.password)), sessionHash(req));
     return { player: players.view(players.byId(me.id), { self: true }) };
   }
 
-  return { me, issueToken, signIn, telegramLogin, telegramWidgetLogin, register, passwordLogin, setEmailLogin };
+  return { me, prune, issueToken, signIn, telegramLogin, telegramWidgetLogin, register, passwordLogin, setEmailLogin };
 }

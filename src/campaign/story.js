@@ -1,7 +1,8 @@
 /**
  * Кампания «История»: первые двенадцать миссий в трёх главах, четвёртая
  * в главе — босс. В четвёртой главе пять отдельных боёв с боссами, в пятой
- * («Ночная ярмарка», entities/fairBosses.js) — четыре. У миссий ОДНА особенность (twist): стена, которую
+ * («Ночная ярмарка», entities/fairBosses.js) — четыре, в шестой («Кража
+ * праздник», entities/winterBosses.js) — четыре и охрана Почтальона. У миссий ОДНА особенность (twist): стена, которую
  * берёт только призрак; враги гуськом под цепную молнию; три стороны все
  * против всех; Капитан Краб с панцирем (и союзники); шторм; море под
  * ногами; заморозка; Шаман с тотемами; два фронта; кукла вуду; звездопад;
@@ -64,6 +65,7 @@ export const STORY_CHAPTERS = [
   { id: 'fort', title: 'Крепость', blurb: 'Враги объединились. Крепость они не отдадут без боя.' },
   { id: 'foundry', title: 'Ржавый цех', blurb: 'Пять хозяев цеха. Сначала прочитай их сигналы, потом стреляй.' },
   { id: 'fair', title: 'Ночная ярмарка', blurb: 'Четыре хозяина ярмарки, у каждого свой фокус. Разгадай его.' },
+  { id: 'winter', title: 'Кража праздника', blurb: 'Дед Отморозок унёс ёлку, подарки и сам Новый год. Верни.' },
 ];
 
 export const STORY = [
@@ -291,6 +293,57 @@ export const STORY = [
     teams: [human(3)], bossHp: 320, bossAt: { x: 1300, y: 1250 },
     rules: { ...isles, turnTime: 40, ammo: { dirtball: 6, guard: 2, grenade: 4, sticky: 3 } },
   },
+  // --- Кража праздника: боссы entities/winterBosses.js ---
+  {
+    id: 'cm-22', chapter: 'winter', title: 'Снежный Ком', boss: 'winter_snowman',
+    twist: 'Снял за круг меньше 20 — он накатает снега: вырастет и подлечится.',
+    brief: 'Кто-то слепил сторожа и ушёл. Бей каждый ход, не давай ему расти.',
+    foes: 'Снежный Ком', weapons: ['shotgun', 'grenade'], stars: { turns: 9 },
+    seed: 2222, shape: 'islands', layout: 'large', variant: 'ice',
+    teams: [human(3)], bossHp: 230, bossAt: { x: 1200, y: 1250 },
+    rules: { ...isles, turnTime: 40, ammo: { shotgun: 4, grenade: 5, homing: 2 } },
+  },
+  {
+    id: 'cm-23', chapter: 'winter', title: 'Крепкий орешек', boss: 'winter_cracker',
+    twist: 'Спереди у Щелкунчика щит. Бей в спину или сверху — он поворачивается к ближнему.',
+    brief: 'Один отвлекает, другой стреляет в спину. Близко не подходи: щёлкнет.',
+    foes: 'Щелкунчик', weapons: ['airstrike', 'sticky'], stars: { turns: 11 },
+    seed: 2323, shape: 'islands', layout: 'large', variant: 'classic',
+    teams: [human(3)], bossHp: 230, bossAt: { x: 1000, y: 1250 },
+    placement: [at(0, 520, 1240), at(0, 1480, 1240), at(0, 380, 1240)],
+    rules: { ...isles, turnTime: 40, ammo: { airstrike: 2, sticky: 3, grenade: 4 } },
+  },
+  {
+    id: 'cm-24', chapter: 'winter', title: 'Почтальон', boss: null,
+    twist: 'Почтальон несёт письма Деду Морозу. Погибнет он — провал.',
+    brief: 'Почтальон стреляет плохо, зато на твоей стороне. Уведи огонь на себя и добей засаду.',
+    foes: 'трое «Бойцов» в засаде', weapons: ['guard', 'homing'], stars: { turns: 8 },
+    seed: 2424, shape: 'islands', layout: 'mixed', variant: 'ice',
+    teams: [human(3), bot(1, 'rookie'), bot(3, 'fighter')],
+    placement: [at(0, 620, 1240), at(1, 420, 1240), at(2, 1300, 1240, 70), at(0, 760, 1240), at(2, 1480, 1240, 70), at(0, 900, 1240), at(2, 1660, 1240, 70)],
+    objective: { kind: 'eliminate', protect: 1, text: 'Выбить засаду и уберечь Почтальона' },
+    rules: { ...isles, allies: [[0, 1]], ammo: { homing: 3, guard: 2, grenade: 3 } },
+  },
+  {
+    id: 'cm-25', chapter: 'winter', title: 'Подарочки', boss: 'winter_tree',
+    twist: 'Красный подарок рванёт у тебя, зелёный лечит Ёлку. Подбей зелёный — рванёт на ней.',
+    brief: 'Ёлка обиделась, что её срубили. Её же подарками её и бей.',
+    foes: 'Злая Ёлка', weapons: ['grenade', 'shotgun'], stars: { turns: 11 },
+    seed: 2525, shape: 'islands', layout: 'large', variant: 'classic',
+    teams: [human(3)], bossHp: 280, bossAt: { x: 1200, y: 1250 },
+    rules: { ...isles, turnTime: 40, ammo: { grenade: 5, shotgun: 4, cluster: 2 } },
+  },
+  {
+    id: 'cm-26', chapter: 'winter', title: 'Дед Отморозок', boss: 'winter_frost',
+    twist: 'Каждый третий круг — стужа. Кто не в круге костра, теряет 20 здоровья.',
+    brief: 'Грейся, стреляй и держи путь к другому костру: разозлится — начнёт их задувать.',
+    foes: 'Дед Отморозок', weapons: ['homing', 'weight'], stars: { turns: 13 },
+    seed: 2626, shape: 'islands', layout: 'large', variant: 'ice',
+    teams: [human(3)], bossHp: 340, bossAt: { x: 1450, y: 1250 },
+    placement: [at(0, 420, 1240), at(0, 620, 1240), at(0, 820, 1240)],
+    fires: [{ x: 460, y: 1240 }, { x: 780, y: 1240 }, { x: 1120, y: 1240 }],
+    rules: { ...isles, turnTime: 45, ammo: { homing: 4, weight: 3, sticky: 3, grenade: 4 } },
+  },
 ];
 
 export const STORY_BY_ID = Object.fromEntries(STORY.map((m) => [m.id, m]));
@@ -322,6 +375,7 @@ export function storyChapterCleared(done, chapterId) {
 /** Задача миссии одной строкой (ключи перевода). */
 export function storyObjectiveText(m) {
   if (m.objective?.kind === 'survive') return `Продержаться ${m.objective.turns} своих ходов`;
+  if (m.objective?.text) return m.objective.text;
   if (m.boss) return 'Повалить босса';
   return 'Выбить всех врагов';
 }

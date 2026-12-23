@@ -1,3 +1,4 @@
+import { rouletteWeapon } from '../../core/roulette.js';
 import { rangeBalance } from '../../core/rangeBalance.js';
 /**
  * Ход: кто может действовать, случайность и ветер хода, начало и конец
@@ -30,6 +31,7 @@ import { checkObjective, snapshot } from '../../campaign/objectives.js';
 import { font, UI } from '../../ui/theme.js';
 import { haptic } from '../../platform/telegram.js';
 import { voice } from '../../audio/Voice.js';
+import { tr } from '../../i18n/index.js';
 
 export const Turn = {
   /**
@@ -108,6 +110,7 @@ export const Turn = {
    */
   onTurnBegin() {
     for (const b of this.bots ?? []) b?.reset();
+    if (this.rules.roulette) this._spinRoulette();
     // Замёрзший боец ход пропускает — и оттаивает
     const fw = this.turn.activeWorm;
     if (fw?.frozen) {
@@ -128,6 +131,17 @@ export const Turn = {
     if (active) active.squash = -0.9;
     // Твой ход — короткий сигнал в руку: телефон можно не держать перед глазами
     if (this.isLocalTeam(this.turn.currentTeam) && !this.botFor(this.turn.currentTeam)) haptic('turn');
+  },
+
+  /** «Рулетка» (core/roulette.js): в руках у стороны хода — только ствол этого круга и «Окопаться». */
+  _spinRoulette() {
+    const { turn } = this;
+    const team = turn.currentTeam;
+    const i = WEAPONS.findIndex((w) => w.id === rouletteWeapon(this.seed, turn.turnNumber));
+    WEAPONS.forEach((w, k) => { if (w.id !== 'guard') turn.ammo[team][k] = k === i ? 1 : 0; });
+    turn.shotsLeft = turn.weapon.shots;   // выбор ниже не должен упереться в недострелянный дробовик
+    turn.setWeaponIndex(i);
+    this.fx.banner(`Барабан: ${tr(WEAPONS[i].name)}`, '#ffd166', 1600);
   },
 
   /**
@@ -297,6 +311,8 @@ export const Turn = {
     }
     // «История» (game/story.js): союзы, босс, «продержаться»
     if (this.match.mode === 'story') return this.storyVictory(atTurnEnd);
+    // «Осада» (game/siege.js): конец — только когда свои кончились
+    if (this.match.mode === 'siege') return this.siegeVictory();
     // Бой с Великаном: повалил — победа, выбили своих — поражение
     if (this.match.boss) {
       const mine = this.myTeamIndex;
@@ -326,17 +342,20 @@ export const Turn = {
     for (const m of [...this.monsters]) if (m.alive && m.act()) any = true;
     // Событие места: метель, извержение, метеориты (ui/Ambience.js)
     if (this.affixes?.run(this.turn.turnNumber)) any = true;
+    // «Осада»: волна отбита — ещё не конец хода, дальше держит _siegeHold
+    if (this.siege && this._siegeDone()) any = true;
     return any;
   },
 
   /** Ещё идёт ход монстров или событие места — TurnManager ждёт. */
   monstersBusy() {
     if (this.affixes?.busy || this.battleAffix?.busy) return true;
-    return this.monsters.some((m) => m.alive && m.busy);
+    return this.monsters.some((m) => m.alive && m.busy) || (Boolean(this.siege) && this._siegeHold());
   },
 
   /** Монстр погиб (Monster): босс — победная вибрация. */
   onMonsterDied(m) {
     if (m.def.boss) haptic('win');
+    if (this.siege) { if (m.hp <= 0) this.siege.kills += 1; }
   },
 };

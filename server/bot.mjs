@@ -106,8 +106,8 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
   const withGroupButton = (m, en) => (m && username ? { inline_keyboard: [...m.inline_keyboard,
     [{ text: en ? '👥 Add to a group' : '👥 Добавить в группу', url: `https://t.me/${username}?startgroup=play` }]] } : m);
 
-  async function send(chatId, text, markup, { silent = false } = {}) {
-    return api.call('sendMessage', {
+  async function send(chatId, text, markup, { silent = false, full = false } = {}) {
+    return api[full ? 'request' : 'call']('sendMessage', {
       chat_id: chatId, text, ...(markup ? { reply_markup: markup } : {}), ...(silent ? { disable_notification: true } : {}),
     });
   }
@@ -146,20 +146,21 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
    * Сообщение игроку по id (нет Telegram — null, без ошибки). tour — кнопка
    * сразу в экран турнира; button и params — своя кнопка в игру (params —
    * хвост адреса: «?top=friends»). silent — без звука (ночью). /mute здесь
-   * не проверяется — это решает вызывающий.
+   * не проверяется — это решает вызывающий. full — вернуть ответ Telegram
+   * целиком, с кодом ошибки (tgapi.request), а не только результат.
    *
    * Язык игрока (player.lang, server/lib/lang.js): text и button можно дать
    * функцией (en) => строка — получат true для англоязычного; кнопка по
    * умолчанию — «🎮 Play» / «🎮 Играть». Строка — как есть, всем.
    */
-  async function notify(playerId, text, { tour = null, button = null, params = '', silent = false } = {}) {
+  async function notify(playerId, text, { tour = null, button = null, params = '', silent = false, full = false } = {}) {
     const p = players.byId(playerId);
     if (!p?.tg_id) return null;
     const en = enOfPlayer(p);
     const body = typeof text === 'function' ? text(en) : text;
     if (tour) return send(p.tg_id, body, playButton(en ? '🏆 Open tournament' : '🏆 Открыть турнир', `?tour=${tour}`), { silent });
     const label = typeof button === 'function' ? button(en) : button;
-    return send(p.tg_id, body, playButton(label ?? (en ? '🎮 Play' : '🎮 Играть'), params), { silent });
+    return send(p.tg_id, body, playButton(label ?? (en ? '🎮 Play' : '🎮 Играть'), params), { silent, full });
   }
 
   /**

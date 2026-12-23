@@ -11,12 +11,13 @@
  *   GET  /api/daily-tower                      → {day, seed, top, me, players}
  *   POST /api/daily-tower {day, won, turns, hp} → то же + accepted
  *   GET  /api/puzzles                          → {day, ids, top, me, players}  «Задачи дня», без входа — me null
+ *   GET, POST /api/siege {week, waves, kills}  → {week, seed, top, me, players}  «Осада недели» (server/siege.mjs)
  *   POST /api/puzzles {day, n, id, tries, solved} → то же + accepted (server/puzzles.mjs)
  */
 import { readJson } from '../http.mjs';
 import { safeSkin } from '../shop.mjs';
 
-export function ratingRoutes({ auth, players, matches, seasons, social, daily, puzzles }) {
+export function ratingRoutes({ auth, players, matches, seasons, social, daily, puzzles, siege }) {
   /** Кто смотрит (без входа можно): ошибку входа глотаем — аноним и забаненный получают одинаковый ответ. */
   const viewerId = (req) => { try { return auth.me(req).id; } catch { return null; } };
   return [
@@ -63,6 +64,17 @@ export function ratingRoutes({ auth, players, matches, seasons, social, daily, p
     { method: 'POST', path: '/api/puzzles', run: async ({ req }) => {
       const me = auth.me(req);
       return puzzles.submit(me, await readJson(req));
+    } },
+
+    // «Осада недели»: таблица — и без входа, забег — только со входом
+    { method: 'GET', path: '/api/siege', run: ({ req }) => {
+      let me = null;
+      try { me = auth.me(req); } catch { me = null; }
+      return siege.board(me);
+    } },
+    { method: 'POST', path: '/api/siege', run: async ({ req }) => {
+      const me = auth.me(req);
+      return siege.submit(me, await readJson(req));
     } },
   ];
 }

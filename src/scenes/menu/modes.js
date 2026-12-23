@@ -24,7 +24,7 @@
  */
 import { UI, font } from '../../ui/theme.js';
 import { TEAM_COLORS, TEAM_NAMES } from '../../config.js';
-import { towerMatch, rookieMatch, challengeMatch, ascentMatch, dailyMatch, partyMatch, rangeMatch } from '../../core/match.js';
+import { towerMatch, rookieMatch, challengeMatch, ascentMatch, dailyMatch, partyMatch, rangeMatch, rouletteMatch } from '../../core/match.js';
 import { onboardStage } from '../../platform/onboard.js';
 import { CHALLENGES, challengeOpen, totalStars, STAR_COINS } from '../../campaign/challenges.js';
 import { STORY } from '../../campaign/story.js';
@@ -32,6 +32,7 @@ import { ASCENT, CHAPTERS, ascentOpen, ascentStarTurns, bossName, chapterOf } fr
 import { AFFIXES, DEFAULT_AFFIXES } from '../../entities/Affixes.js';
 import { ascentDone, ascentStars, claimChapterBoxes } from '../../platform/ascent.js';
 import { challengeStars } from '../../platform/challenges.js';
+import { siegeRecord } from '../../platform/siege.js';
 import { dailyTowerStreak, dailyTowerWon } from '../../platform/dailytower.js';
 import { streakBonus } from '../../core/dailytower.js';
 import { fetchDailyTower } from '../../net/server.js';
@@ -70,6 +71,8 @@ export class ModesPart {
       ['tower', 'Бой с ботом', 'выбери силу · или вдвоём', () => this.showTower()],
       ['online', 'Бой по сети', 'живой соперник · на рейтинг', () => this.showOnline()],
       ['story', 'Кампания', this._storyModeHint(), () => this.showStory()],
+      ['siege', 'Осада', this._siegeModeHint(), () => this.showSiege()],
+      ['roulette', 'Рулетка', 'каждый круг — случайный ствол', () => this.showRoulette()],
       ['ascent', 'Кампания «Подъём»', `пройдено ${done} из ${ASCENT.length}`, () => this.showAscent()],
       ['daily', 'Башня дня', 'одна башня на всех', () => this.showDailyTower()],
       ['puzzles', 'Задачи дня', 'три позиции · один выстрел', () => this.showPuzzles()],
@@ -89,7 +92,7 @@ export class ModesPart {
     modes.forEach(([key, title, hint, go], i) => {
       const x = cols === 1 ? cx : cx + ((i % 2) ? 1 : -1) * (w / 2 + 12);
       const y = y0 + Math.floor(i / cols) * step;
-      const look = { story: ['red', this._storyEmblem()], tower: ['green', 'ui_ic_quick'], online: ['blue', 'ui_ic_duel'], ascent: ['wood', 'ui_ic_modes'],
+      const look = { story: ['red', this._storyEmblem()], tower: ['green', 'ui_ic_quick'], online: ['blue', 'ui_ic_duel'], siege: ['purple', 'ui_ic_tours'], roulette: ['orange', 'ui_ic_quick'], ascent: ['wood', 'ui_ic_modes'],
         daily: ['wood', 'ui_ic_tours'], puzzles: ['orange', 'ui_ic_tasks'], challenges: ['wood', 'ui_ic_tasks'], range: ['green', 'ui_ic_modes'], balance: ['orange', 'ui_ic_modes'], 'balance-islands': ['orange', 'ui_ic_modes'], party: ['purple', 'ui_ic_friend'] }[key];
       this._button(key, x, y, title, hint, go,
         { w, h, titleSize: 30, hintSize: 26, variant: look[0], icon: look[1] });
@@ -98,6 +101,11 @@ export class ModesPart {
     this._tabs('battle');
     // Невысокий экран — список крутится, а не уходит под вкладки
     this._scrollable(y0 + Math.ceil(modes.length / cols - 1) * step + h / 2 + 12);
+  }
+
+  _siegeModeHint() {
+    const { best } = siegeRecord();
+    return best ? `рекорд: волн ${best}` : 'волны чудищ · усиления';
   }
 
   /** Подпись «Кампании» в списке режимов: следующий бой или звёзды. */
@@ -141,6 +149,21 @@ export class ModesPart {
     this._button('party-go', cx, yN + 96, 'В БОЙ',
       humans ? `людей: ${humans} · по очереди` : 'только боты — смотри, кто победит',
       () => this.start(partyMatch(seats)), { w, h: 96, variant: 'primary', big: true });
+    this._back(() => this.showModes());
+  }
+
+  /** «Рулетка»: с ботом любой силы или вдвоём; правила — core/roulette.js. */
+  showRoulette() {
+    this.section = this.showRoulette;
+    this._clear();
+    this._title('Рулетка', 'барабан даёт обеим сторонам один ствол на круг');
+    [['fighter', 'Против бота: Боец', 'считает выстрел и пользуется тросом'],
+      ['rookie', 'Против бота: Новичок', 'стоит на месте, целится грубо'],
+      ['sniper', 'Против бота: Снайпер', 'промахивается редко'],
+      [null, 'Вдвоём на одном телефоне', 'ходы по очереди']].forEach(([level, title, hint], i) => {
+      this._button(`roulette-${level ?? 'hotseat'}`, this.W / 2, 196 + i * 106, title, hint, () => this.start(rouletteMatch(level)),
+        i ? this.rowStyle : { ...this.rowStyle, variant: 'primary' });
+    });
     this._back(() => this.showModes());
   }
 

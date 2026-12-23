@@ -118,6 +118,7 @@ import { Rewards } from './game/rewards.js';
 import { Puzzle } from './game/puzzle.js';
 import { Novel } from './game/novel.js';
 import { Story } from './game/story.js';
+import { Siege } from './game/siege.js';
 
 export default class GameScene extends Phaser.Scene {
   /** Через сколько секунд ожидания соперника предложить выход. */
@@ -187,9 +188,14 @@ export default class GameScene extends Phaser.Scene {
    * Пересобрать всё, что считалось от размера экрана: камеры, масштаб,
    * небо, фон, подложку панели, HUD (со строкой статуса) и плашку ожидания
    * (на следующем кадре). Экран итога (gameOverUi) и плашка дуэли (duelUi)
-   * остаются в прежней раскладке.
+   * переезжают в новую середину (game/result.js _moveResult). Начатый жест и
+   * заряд бросаем: кнопка под пальцем исчезает вместе со старым HUD, и её
+   * отпускания никто бы не услышал — выстрел ушёл бы сам.
    */
   relayout() {
+    this.aim?.cancel();
+    if (this.charging && !this.isBotTurn()) this.cancelCharge();
+    Object.assign(this.moveInput, { left: false, right: false, jumpQueued: false, aimUp: false, aimDown: false, fire: false });
     this.rig.resize();
     this._applyBaseZoom();
     const [cw, ch] = canvasSize();
@@ -209,6 +215,9 @@ export default class GameScene extends Phaser.Scene {
     // строка есть). Плашку ожидания — заново под новый размер
     if (this.room || this.net?.isDuel) this._netStatus(undefined, this.netStatusColor);
     this.waitStage = null;
+    this._moveResult();
+    this._siegeLayout();
+    this.coach?.relayout();
   }
 
   /** Кадр боя. Порядок шагов — как есть: от него зависит, что видят оба игрока в сети. */
@@ -393,4 +402,4 @@ export default class GameScene extends Phaser.Scene {
 }
 
 mixin(GameScene, Setup, World, Spawn, Teams, Turn, Crates, Input, Camera, Combat, Tactics,
-  Net, Track, DuelUi, Emotes, Share, BattleStats, Result, Rewards, Puzzle, Novel, Story);
+  Net, Track, DuelUi, Emotes, Share, BattleStats, Result, Rewards, Puzzle, Novel, Story, Siege);

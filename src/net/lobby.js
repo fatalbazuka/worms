@@ -66,6 +66,11 @@ export class Lobby {
   /** Подключиться к каналу 'lobby' и начать heartbeat. Ошибку транспорта отдаёт наверх (меню: «сеть недоступна»). */
   async start() {
     await this.transport.connect('lobby', (msg) => this._onMessage(msg));
+    if (this.dead) { this.transport.close(); return; }
+    // Телефон гасит сокет у свёрнутой игры: вернулись — подталкиваем
+    this._wake = () => { if (!globalThis.document?.hidden) this.transport.reconnect?.(); };
+    globalThis.document?.addEventListener?.('visibilitychange', this._wake);
+    globalThis.addEventListener?.('online', this._wake);
     this._beat();
     this.timer = setInterval(() => this._beat(), HEARTBEAT);
   }
@@ -233,8 +238,11 @@ export class Lobby {
     this.onMatch?.(room, opponent ?? null);
   }
 
-  /** Закрыть лобби. Сейчас никто не зовёт: лобби живёт, пока открыта вкладка. */
+  /** Закрыть лобби: меню зовёт, когда оно не поднялось (дальше — новая попытка). */
   destroy() {
+    this.dead = true;
+    globalThis.document?.removeEventListener?.('visibilitychange', this._wake);
+    globalThis.removeEventListener?.('online', this._wake);
     clearInterval(this.timer);
     this.transport.close();
   }

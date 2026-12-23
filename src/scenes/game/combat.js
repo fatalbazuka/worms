@@ -222,7 +222,7 @@ export const Combat = {
       if (!m.def.boss && cfg.knockback > 0) m.vy = -Math.min(320, cfg.knockback * 0.6);
       // Попал в монстра — это не промах: без дразнилки (turn.js)
       if (dmg > 0 && owner && this._turnShot) this._turnShot.hits++;
-      m.damage(dmg, { x, y, owner, weapon: this._weaponOf(cfg) });
+      m.damage(this.siege ? Math.round(dmg * this.siege.power) : dmg, { x, y, owner, weapon: this._weaponOf(cfg) });
     }
 
     if (cfg.pull) return;

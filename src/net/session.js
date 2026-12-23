@@ -8,6 +8,7 @@ import { player, publicPid } from '../platform/player.js';
 import { equippedSkin } from '../platform/skins.js';
 import { myCosmetics } from '../platform/cosmetics.js';
 import { cleanEquipped } from '../core/cosmetics.js';
+import { beginLive, touchLive } from './liveReport.js';
 import { CFG } from '../config.js';
 
 export { sessionIdFor, pendingSession, forgetSession } from './sessionStore.js';
@@ -45,7 +46,7 @@ export { sessionIdFor, pendingSession, forgetSession } from './sessionStore.js';
  * Сообщения комнаты 'worms:<room>' (новое — только добавочным полем; from
  * проставляет транспорт; с другим COMPAT партия не начинается):
  *   hello{id,seed,v,name,rating,skin,cos,pid,paired,team}  (v — net/compat.js)  ping{turn,over}
- *   sync{}  trk{turn,src,seq,key,d}  state{state,hash,tend?}  rematch{}  emote{emote}
+ *   sync{}  trk{turn,src,seq,key,d}  state{state,hash,tend?}  rematch{seed,ack}  emote{emote}
  *   full{to} — «стол занят»: спаренный отвечает им на hello третьего (_stranger);
  *   получатель (to — его id) уходит в лобби. Старый клиент full не знает и молчит.
  * Сообщения от отправителя не различаются (from транспортный), поэтому
@@ -154,7 +155,12 @@ export class NetSession {
     this._hello();
     // Второй игрок мог подключиться раньше и уже отправить своё приветствие
     this.helloTimer = setInterval(() => { if (!this.paired) this._hello(); }, 1200);
-    this.pingTimer = setInterval(() => { if (this.paired) this._ping(); }, CFG.NET_PING * 1000);
+    this.pingTimer = setInterval(() => {
+      if (!this.paired) return;
+      this._ping();
+      if (this.iWantRematch) this._askRematch();
+      touchLive(this.room, this.seed);
+    }, CFG.NET_PING * 1000);
     this.syncTimer = setInterval(() => {
       if (this.paired && !this.synced && this.sceneReady) this.requestSync();
     }, 3000);
@@ -230,7 +236,7 @@ export class NetSession {
       case 'sync': return this._onSync();
       case 'trk': return this._onTrk(msg);
       case 'state': return this._onState(msg);
-      case 'rematch': return this._onRematch();
+      case 'rematch': return this._onRematch(msg);
       // Команд две: соперник — та, что не моя
       case 'emote': return this.sceneReady ? this.scene.showEmote?.(this.myTeam === 0 ? 1 : 0, msg.emote) : undefined;
       default: return undefined;
@@ -321,6 +327,7 @@ export class NetSession {
     this._status(`соперник: ${this.opponent.name} (${this.opponent.rating})`);
     this.seed = seed;
     rememberSeed(this.room, seed);
+    beginLive(this.room, seed, this.opponent.id);
     this.scene.startNetMatch(seed, this.myTeam);
   }
 
@@ -447,13 +454,28 @@ export class NetSession {
   wantRematch() {
     if (!this.paired) return;
     this.iWantRematch = true;
-    this.transport.send({ type: 'rematch' });
+    this._askRematch();
     this._maybeRematch();
   }
 
-  _onRematch() {
+  /**
+   * Согласие на реванш — с зерном оконченного боя и повтором на каждом
+   * пинге (start), пока новый не начался: одно сообщение могло потеряться,
+   * и оба ждали бы друг друга вечно.
+   */
+  _askRematch() {
+    this.transport.send({ type: 'rematch', seed: this.seed });
+  }
+
+  _onRematch(msg) {
+    // Повтор из прошлого боя: я уже начал новый, а моё согласие до него не
+    // дошло. Отвечаем им же (ack — на ответ не отвечают) и свой бой не трогаем
+    if (msg.seed !== undefined && msg.seed !== this.seed) {
+      if (!msg.ack && nextSeed(msg.seed) === this.seed) this.transport.send({ type: 'rematch', seed: msg.seed, ack: true });
+      return;
+    }
+    if (!this.peerWantsRematch) this.scene.onPeerRematch?.();
     this.peerWantsRematch = true;
-    this.scene.onPeerRematch?.();
     this._maybeRematch();
   }
 
@@ -465,6 +487,7 @@ export class NetSession {
     this.stream.clear();
     this.seed = nextSeed(this.seed);
     rememberSeed(this.room, this.seed);
+    beginLive(this.room, this.seed, this.opponent?.id);
     this.sceneReady = false;
     this.synced = false;
     this.scene.startNetMatch(this.seed, this.myTeam);

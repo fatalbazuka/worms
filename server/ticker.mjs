@@ -7,6 +7,7 @@
  *   tournaments.tick — автостарт по времени, матчи, вышедшие за окно;
  *   weekly.tick      — «Турнир недели» (только когда бот настроен: иначе
  *                      анонс ушёл бы в никуда);
+ *   news.tick        — новость об обновлении игрокам (тоже только с ботом);
  *   bot.remind       — вечернее напоминание о серии;
  *   bot.payTick      — возврат звёзд не прошёл: повтор (bot/payments.mjs);
  *   duels.tick       — просроченный ход — пропуск, за 2 часа — напоминание,
@@ -15,6 +16,7 @@
  *   seasons.tick     — сезон кончился: награды, сброс, следующий;
  *   groups.tick      — сундуки чатов за прошлую неделю; карточки, итоги и
  *                      таблицы, которые ждут отправки в группы (server/groups.mjs);
+ *   auth.prune       — раз в сутки: входы, которыми полгода не пользовались;
  *   reports.tick     — накопленные ошибки сервера и утренняя сводка админу.
  *
  * keepSetupBot: настроить бота (вебхук, меню, команды); Telegram мог быть
@@ -29,6 +31,7 @@ export function startTicker(handle, { log = console, every = TICK_MS } = {}) {
     try { handle.tournaments.tick(); } catch (e) { log.error('[tournaments] tick', e); }
     if (handle.bot.username) {
       try { handle.weekly.tick(); } catch (e) { log.error('[weekly] tick', e); }
+      handle.news?.tick().catch((e) => log.error('[news] tick', e));
     }
     handle.bot.remind().catch((e) => log.error('[bot] напоминания', e));
     handle.bot.payTick?.().catch((e) => log.error('[bot] возврат звёзд', e));
@@ -36,6 +39,7 @@ export function startTicker(handle, { log = console, every = TICK_MS } = {}) {
     try { handle.simbots.tick(); } catch (e) { log.error('[simbots] tick', e); }
     try { handle.seasons.tick(); } catch (e) { log.error('[seasons] tick', e); }
     handle.groups?.tick().catch((e) => log.error('[groups] tick', e));
+    try { handle.auth?.prune(); } catch (e) { log.error('[auth] уборка входов', e); }
     try { handle.reports?.tick(); } catch (e) { log.error('[reports] tick', e); }
   }, every);
   return () => clearInterval(timer);

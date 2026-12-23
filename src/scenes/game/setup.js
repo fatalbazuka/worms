@@ -351,6 +351,8 @@ export const Setup = {
     if (this.match.puzzle) { this._puzzleIntro(); return; }
     // «История»: строка миссии и плашка с её особенностью (game/story.js)
     if (this.match.mode === 'story') this._storyIntro();
+    // «Осада»: первая волна и её плашка (game/siege.js)
+    if (this.match.mode === 'siege') { this._siegeBegin(); return; }
     const later = (ms, text) => {
       this._introPending++;
       this.time.delayedCall(ms, () => {
@@ -374,6 +376,7 @@ export const Setup = {
     // уехала панель браузера. Логический размер тогда пересчитывается, и
     // интерфейс надо разложить заново.
     this.game.events.on('worms-resize', this.relayout, this);
+    this._viewSize = [CFG.VIEW_W, CFG.VIEW_H];   // под этот экран разложен итог (_moveResult)
     this.events.once('shutdown', this._shutdown, this);
     // Открытое достижение — плашкой сверху, сбоку от главного; после боя —
     // ещё и списком на экране итога

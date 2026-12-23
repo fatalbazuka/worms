@@ -8,10 +8,10 @@
  * коробкам (skins.js). load() всегда прокатывает день (rollDay): с утра
  * задания новые, даже если со вчера ничего не сохраняли.
  *
- * Сведение — mergeDaily: побеждает более поздний день, монет — больше из
- * двух. Поэтому монеты, потраченные на другом устройстве, при сведении
- * могут «воскреснуть» — так задумано (core/daily.js). Поля coins и streak
- * читает сервер (server/admin.mjs).
+ * Сведение — mergeDaily: побеждает более поздний день, монеты — по журналу
+ * прихода и расхода каждого устройства (core/ledger.js): save() сам
+ * записывает в него разницу. Поля coins и streak читает сервер
+ * (server/admin.mjs).
  *
  * Цикл импортов daily.js ↔ skins.js безопасен, пока ни один из них не
  * вызывает функций другого при загрузке модуля.
@@ -20,17 +20,23 @@ import {
   normalize, rollDay, addBattle, claimTask, claimStreak, payForBox, hasReward, dayKey, mergeDaily,
   buyFreeze, spendCoins,
 } from '../core/daily.js';
+import { noteLedger, SERVER_ROW } from '../core/ledger.js';
+import { deviceId } from './deviceId.js';
 import { readJson, writeJson, syncCloud } from './store.js';
 import { grantBoxes, allSkinsOwned } from './skins.js';
 
 const STORE_KEY = 'worms.daily.v1';
 
 function load() { return rollDay(readJson(STORE_KEY, normalize), dayKey()); }
-function save(state) { return writeJson(STORE_KEY, state); }
+/** Записать; пришедшее и потраченное — ещё и в журнал этого устройства. */
+function save(state, row = deviceId()) {
+  const was = load();
+  return writeJson(STORE_KEY, { ...state, led: noteLedger(was.coins, state.coins, state.led ?? was.led, row) });
+}
 
 /** Подтянуть облачную копию кошелька и заданий и свести с местной. */
 export function syncDailyCloud() {
-  return syncCloud(STORE_KEY, { load, merge: mergeDaily, save: (st) => save(rollDay(st, dayKey())) });
+  return syncCloud(STORE_KEY, { load, merge: mergeDaily, save: (st) => writeJson(STORE_KEY, rollDay(st, dayKey())) });
 }
 
 /** Состояние на сегодня: монеты, задания дня, серия. */
@@ -63,11 +69,11 @@ export function claimDailyStreak() {
   return { coins: res.coins, box: res.box, streak: res.streak, frozen: res.frozen };
 }
 
-/** Начислить монеты (звёзды испытаний). */
-export function grantCoins(n) {
+/** Начислить монеты (звёзды испытаний); fromServer — выданные сервером (core/ledger.js SERVER_ROW). */
+export function grantCoins(n, { fromServer = false } = {}) {
   if (!(n > 0)) return;
   const st = load();
-  save({ ...st, coins: st.coins + Math.floor(n) });
+  save({ ...st, coins: st.coins + Math.floor(n) }, fromServer ? SERVER_ROW : undefined);
 }
 
 /** Купить заморозку серии. @returns {boolean} */

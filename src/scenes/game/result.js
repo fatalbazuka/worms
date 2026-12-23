@@ -22,6 +22,8 @@ import { ascentMatch, challengeMatch, rangeMatch, rookieMatch, towerMatch, tutor
 import { BOT_LEVELS } from '../../ai/Bot.js';
 import { tr } from '../../i18n/index.js';
 import { inviteToChess } from '../../net/invite.js';
+import { fireworks } from '../../ui/holiday.js';
+import { dropLive, finishLive } from '../../net/liveReport.js';
 import { turnTimeLabel } from '../../net/duelTime.js';
 import { isCasualRoom, isTournamentRoom } from '../../net/rooms.js';
 import { createDuel, loggedIn, track, trackStep } from '../../net/server.js';
@@ -37,6 +39,7 @@ import { grantBoxes, syncCampaignBoxes, grantChapterSkins, grantStorySkins } fro
 import { SKIN_BY_ID } from '../../core/skins.js';
 import { canStory } from '../../platform/story.js';
 import { backToChat, forgetStartRoom, haptic, inTelegram, openedFromGroup, refLink, shareLink } from '../../platform/telegram.js';
+import { copyText } from '../../net/transport.js';
 import { ensureButton, font, UI } from '../../ui/theme.js';
 
 /** Боты по силе — для «Против «Бойца»» после победы и «Полегче» после поражения. */
@@ -59,6 +62,7 @@ export const Result = {
     if (this.match.mode === 'puzzle') { this._puzzleOver(winner); return; }
     // «Полигон» — тоже свой: только «Ещё раз» и «В меню», без наград
     if (this.match.mode === 'range') { this._rangeOver(); return; }
+    if (this.match.mode === 'siege') { this._siegeOver(); return; }
     if (this.net?.isDuel && !this.fastForward) {
       this.time.delayedCall(1800, () => this.tips?.show('duel_rating',
         '🏆 За победы в дуэлях растёт рейтинг: лига и место в топе — в разделе «Рейтинг»'));
@@ -132,6 +136,12 @@ export const Result = {
     grantCoins(firstCoins);
     // Партия доиграна: запись сессии больше не нужна
     this.net?.forget();
+    // Итог живого боя — сначала на устройство: связь могла пропасть на
+    // последнем ходу (net/liveReport.js дошлёт). Ничья рейтинг не двигает
+    if (this.net && !this.net.isDuel && this.room) {
+      if (winner >= 0) finishLive(this.room, this.seed, winner === mine);
+      else dropLive(this.room, this.seed);
+    }
     this.fx.sound(winner === mine ? 'victory' : 'defeat');
     // Тема боя уходит, следом — короткая заставка. В хотсите победил
     // кто-то из своих, это праздник; ничья и проигрыш — грустное «ва-ва»
@@ -144,7 +154,10 @@ export const Result = {
     // Итог — голосом, поверх всего: в хотсите кричит победитель, иначе — ты
     if (winner >= 0 && !solo) voice.say('win', { team: winner, force: true });
     else if (winner >= 0) voice.say(winner === mine ? 'win' : 'lose', { team: mine, force: true });
-    if (winner >= 0 && (winner === mine || !solo)) this.fx.confetti();
+    if (winner >= 0 && (winner === mine || !solo)) {
+      this.fx.confetti();
+      fireworks(this, this.fx, CFG.VIEW_W, CFG.VIEW_H, DEPTH.HUD + 10);
+    }
     haptic(winner === mine ? 'win' : 'lose');
     // Иконку на экран Домой сами не предлагаем: только кнопкой в меню и
     // в профиле, когда игрок захотел
@@ -199,6 +212,7 @@ export const Result = {
     // В сети рестарт врозь развалил бы синхронность, поэтому там оба
     // возвращаются в лобби; в кампании — к списку миссий.
     const backToMenu = this.match.mode !== 'quick';
+    const extra = [];
     if (ratingLine) {
       const ratingText = this.rig.ui(this.add.text(CFG.VIEW_W / 2, CFG.VIEW_H / 2 + 12, ratingLine,
         font(20, 800, UI.accent)).setOrigin(0.5).setScrollFactor(0)
@@ -206,6 +220,7 @@ export const Result = {
       const leagueText = this.rig.ui(this.add.text(CFG.VIEW_W / 2, CFG.VIEW_H / 2 + 38, leagueLine,
         font(14, 800, leagueOf(player().rating).text)).setOrigin(0.5).setScrollFactor(0)
         .setDepth(DEPTH.HUD + 11));
+      extra.push(ratingText, leagueText);
       if (!casual && !duel) this._reportToServer(winner === mine, ratingText, leagueText, tourney);
     }
     const sub = this.add.text(CFG.VIEW_W / 2, CFG.VIEW_H / 2 + (ratingLine ? 68 : 32),
@@ -215,7 +230,7 @@ export const Result = {
       .setOrigin(0.5).setScrollFactor(0).setDepth(DEPTH.HUD + 11);
     this.rig.ui(sub);
 
-    this.gameOverUi = [shade, title, sub];
+    this.gameOverUi = [shade, title, sub, ...extra];
     // Плашки (в портрете они по центру) не ложатся на заголовок итога
     this.fx.raiseBanners();
     this.koLog?.clear();
@@ -237,7 +252,7 @@ export const Result = {
     if (reward) track('battle', {
       mode: this.match.fallback ? 'fallback' : duel ? 'duel' : this.net?.isParty || this.match.partySeats ? 'party'
         : this.net?.connected ? 'online'
-          : ['campaign', 'challenge', 'ascent', 'daily', 'story'].includes(this.match.mode) ? this.match.mode : solo ? 'quick' : 'hotseat',
+          : ['campaign', 'challenge', 'ascent', 'daily', 'story', 'roulette'].includes(this.match.mode) ? this.match.mode : solo ? 'quick' : 'hotseat',
       won: winner >= 0 && winner === mine, turns: this.turn.turnNumber,
     });
 
@@ -385,7 +400,7 @@ export const Result = {
         // Башня дня одна на всех: делимся местом — друг идёт её побить
         this.gameOverUi.push(this._overButton(story || easier ? 140 : 0, 'Поделиться', () => {
           trackStep('invite');
-          shareLink(link, this._dailyShareText());
+          this._shareLink(link, this._dailyShareText());
         }, 'share', 92));
       } else if (link && solo) {
         this.gameOverUi.push(this._overButton(story || easier ? 140 : 0, '⚔️ Позвать друга', () => {
@@ -396,12 +411,19 @@ export const Result = {
             return;
           }
           trackStep('invite');
-          shareLink(link, won
+          this._shareLink(link, won
             ? 'Только что победил в «Башне» 💥 Залетай — по этой ссылке нам обоим по коробке со скином!'
             : 'Залетай в бой! По этой ссылке нам обоим дадут коробку со скином 🎁');
         }, 'invite', 92));
       }
     });
+  },
+
+  /** Поделиться ссылкой: в Telegram — выбором чата, на сайте — в буфер обмена. */
+  _shareLink(link, text) {
+    if (shareLink(link, text)) return;
+    copyText(link);
+    this.fx.banner('ссылка скопирована', '#ffd166', 1800);
   },
 
   /**
@@ -514,10 +536,44 @@ export const Result = {
     const text = this.rig.ui(this.add.text(x, y, label, font(26, 800))
       .setOrigin(0.5).setScrollFactor(0).setDepth(DEPTH.HUD + 13));
     if (text.width > w - 24) text.setScale((w - 24) / text.width);
-    this.gameOverUi?.push(text);
+    this.gameOverUi?.push(img, text);
+    if (key) this.overButtons[key].img = img;
+    img.label = text;
     // Кнопку убрали — и надпись с ней (плашка дуэли живёт без gameOverUi)
     img.once('destroy', () => text.destroy());
     return img;
+  },
+
+  /**
+   * Повернули телефон на экране итога (или на плашке дуэли): всё переезжает
+   * вместе с серединой экрана, затемнение — во весь новый экран. Своё место
+   * у полосы опыта (stick 'xp', прижата к низу — rewards.js _xpResult) и у
+   * списка достижений (stick 'ach'). Раньше кнопки оставались за краем, и
+   * выйти из боя было нечем.
+   */
+  _moveResult() {
+    const [w0, h0] = this._viewSize ?? [CFG.VIEW_W, CFG.VIEW_H];
+    const W = CFG.VIEW_W, H = CFG.VIEW_H;
+    this._viewSize = [W, H];
+    const all = new Set([...(this.gameOverUi ?? []), ...(this.duelUi ?? [])]);
+    if (!all.size) return;
+    // Надпись кнопки плашки дуэли в списках не лежит — она при своей кнопке
+    for (const o of [...all]) if (o.label) all.add(o.label);
+    const dx = (W - w0) / 2, dy = (H - h0) / 2;
+    const ach = this._achMove?.();
+    for (const o of all) {
+      if (!o.active) continue;
+      if (o.type === 'Rectangle' && o.width >= w0) o.setSize(W, o.stick || o.height < h0 ? o.height : H);
+      else if (o.stick === 'ach') { o.x += ach.dx; o.y += ach.dy; o.setVisible(ach.fits); continue; }
+      else o.x += dx;
+      if (o.stick === 'xp') o.y = this._xpY(o, h0, H, h0 > w0, H > W);
+      else if (o.y || o.type !== 'Rectangle') o.y += dy;
+      if (o.type === 'Text' && !o.stick && o.displayWidth > W - 24) o.setScale(o.scaleX * (W - 24) / o.displayWidth);
+    }
+    for (const b of Object.values(this.overButtons ?? {})) {
+      const o = b.img ?? b.text;
+      if (o?.active) { b.x = o.x; b.y = o.y; }
+    }
   },
 
   /**
@@ -559,6 +615,7 @@ export const Result = {
     else if (this.match.mode === 'challenge' && !this.match.tutorial) this.registry.set('returnTo', 'challenges');
     else if (this.match.mode === 'ascent') this.registry.set('returnTo', 'ascent');
     else if (this.match.mode === 'story') this.registry.set('returnTo', 'story');
+    else if (this.match.mode === 'siege') this.registry.set('returnTo', 'siege');
     else if (this.match.mode === 'daily') this.registry.set('returnTo', 'daily');
     else if (this.match.mode === 'puzzle') this.registry.set('returnTo', 'puzzles');
     if (new URLSearchParams(location.search).has('room')) {

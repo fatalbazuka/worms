@@ -3,6 +3,7 @@
  * на одном сервере и одной базе — порядок важен: части опираются на состояние от прежних).
  * Инлайн-карточка @бота, турнир недели, промокоды, сторис и клипы.
  */
+import { createNews, START_DELAY } from '../../server/news.mjs';
 import { check, ADMIN, clock, setClock, db, app, base, call, hook, calls, signed } from './env.mjs';
 
 // @бот в любом чате: одна карточка — шахматная партия (первым ходит принявший)
@@ -53,6 +54,40 @@ import { check, ADMIN, clock, setClock, db, app, base, call, hook, calls, signed
     `${t1?.name} ${st} ${Boolean(t2)} ${Boolean(t3)} коробок ${boxes}`);
 }
 
+// Новость об обновлении: каждому один раз, 429 не теряет игрока, перезапуск — не дважды
+{
+  let t = Date.UTC(2027, 0, 13, 9, 0);          // 12:00 МСК
+  const who = db.prepare(`select id from player where tg_id is not null and banned_at is null and remind = 1
+                          and blocked_at is null and created_at <= ?`).all(t).map((r) => r.id).sort();
+  const got = [], admin = [];
+  let n = 0;
+  const make = (id) => createNews({ db, now: () => t, gap: 0, log: {}, release: { id, ru: 'Новое', en: 'News' },
+    notifyAdmins: async (m) => { admin.push(m); },
+    notify: async (pid, text) => {
+      n++;
+      if (n === 2) return { ok: false, error_code: 429, parameters: { retry_after: 5 } };
+      if (n === 3) return { ok: false, error_code: 0 };   // сеть: проход прерван, дальше — следующий
+      got.push(pid); return { ok: true, text: text(false) };
+    } });
+  const a = make('t1');
+  await a.tick();
+  const early = got.length;
+  t += START_DELAY; await a.tick();              // первый получил, второй — 429
+  await a.tick();                                // пауза ещё идёт
+  const paused = got.length;
+  t += 6000; await a.tick();                     // сеть упала
+  const b = make('t1');                          // сервер перезапустили
+  t += START_DELAY; await b.tick(); await b.tick();
+  const once = got.length === new Set(got).size && got.length === who.length - 1;
+  const doneMsgs = admin.length;
+  const night = make('t2');
+  t = Date.UTC(2027, 0, 13, 22, 0); await night.tick();   // 01:00 МСК
+  const quiet = got.length === who.length - 1;
+  check('новость об обновлении: не сразу после запуска, каждому один раз и после перезапуска, ночью — молчит',
+    who.length > 3 && early === 0 && paused === 1 && once && doneMsgs === 1 && quiet,
+    JSON.stringify({ who: who.length, got: got.length, early, paused, doneMsgs, quiet }));
+}
+
 // Промокоды: SKIPPER77 есть сразу, один раз на игрока; админ заводит свой с лимитом
 {
   const tokenOf = async (id, name) => (await call('POST', '/api/telegram', { initData: await signed({ id, first_name: name }) })).data?.token;
@@ -61,11 +96,13 @@ import { check, ADMIN, clock, setClock, db, app, base, call, hook, calls, signed
   const r2 = await call('POST', '/api/promo', { code: 'SKIPPER77' }, A);
   const r3 = await call('POST', '/api/promo', { code: 'nope-code' }, A);
   await hook({ message: { from: { id: ADMIN }, chat: { id: ADMIN, type: 'private' }, text: '/newpromo friends1 коробок=2 раз=1' } });
-  const made = calls('sendMessage').at(-1)?.params.text ?? '';
+  // Не просто последнее сообщение: в фоне ещё идёт анонс турнира недели
+  const promoTo = (chat) => calls('sendMessage').filter((c) => Number(c.params.chat_id) === Number(chat) && /промокод/i.test(c.params.text)).at(-1)?.params.text ?? '';
+  const made = promoTo(ADMIN);
   const r4 = await call('POST', '/api/promo', { code: 'friends1' }, A);
   const r5 = await call('POST', '/api/promo', { code: 'friends1' }, B);
   await hook({ message: { from: { id: 5102 }, chat: { id: 5102, type: 'private' }, text: '/promo skipper77' } });
-  const viaBot = calls('sendMessage').at(-1)?.params.text ?? '';
+  const viaBot = promoTo(5102);
   check('промокод: SKIPPER77 даёт 3 коробки, повтор и чужой код — отказ',
     r1.status === 200 && r1.data.boxes === 3 && r1.data.owned.boxes >= 3 && r2.status === 409 && r3.status === 404,
     `${r1.status} ${JSON.stringify(r1.data)?.slice(0, 80)} ${r2.status} ${r3.status}`);

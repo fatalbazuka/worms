@@ -114,8 +114,8 @@ for (const id of FOUNDRY_BOSSES) {
 }
 // Экран «Кампании» (tools/build_story.py): обложки глав, значки боёв, замок,
 // звёзды. Грузятся фоном; пока их нет, экран рисует медали и бусины с номерами
-for (const id of ['yard', 'sea', 'fort', 'fair']) IMAGES[`story_ch_${id}`] = `assets/story/ch_${id}.jpg`;
-for (const i of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 18, 19, 20, 21]) IMAGES[`story_badge_${i}`] = `assets/story/badge_${i}.png`;
+for (const id of ['yard', 'sea', 'fort', 'fair', 'winter']) IMAGES[`story_ch_${id}`] = `assets/story/ch_${id}.jpg`;
+for (const i of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 18, 19, 20, 21, 22, 23, 24, 25, 26]) IMAGES[`story_badge_${i}`] = `assets/story/badge_${i}.png`;
 // «Ночная ярмарка» (лист assets/raw/fair_bosses.png и fair_extras.png → tools/build_tower_sheet.py):
 // боссы в четырёх позах, метка Землееда, снаряды Отражателя и Беглеца (entities/fairBosses.js)
 export const FAIR_BOSSES = ['mole', 'mirror', 'spray', 'flyer'].map((id) => `mon_fair_${id}`);
@@ -124,6 +124,17 @@ for (const [id, pose] of Object.entries(FAIR_POSES)) {
   for (const p of ['', '_attack', `_${pose}`, '_down']) IMAGES[`mon_fair_${id}${p}`] = `assets/items/mon_fair_${id}${p}.png`;
 }
 for (const id of ['fx_fair_mound', 'fx_fair_target', 'shot_mirror_shard', 'shot_flyer_bolt']) IMAGES[id] = `assets/items/${id}.png`;
+// «Кража праздника» (промт — assets/raw/PROMPTS_winter.md; картинки пришли уже нарезанными):
+// боссы в четырёх позах, подарки, костёр, сумка Почтальона, снаряды (entities/winterBosses.js)
+export const WINTER_BOSSES = ['snowman', 'cracker', 'tree', 'frost'].map((id) => `mon_winter_${id}`);
+const WINTER_POSES = { snowman: 'grow', cracker: 'march', tree: 'gifts', frost: 'storm' };
+for (const [id, pose] of Object.entries(WINTER_POSES)) {
+  for (const p of ['', '_attack', `_${pose}`, '_down']) IMAGES[`mon_winter_${id}${p}`] = `assets/items/mon_winter_${id}${p}.png`;
+}
+for (const id of ['mon_winter_gift', 'mon_winter_gift_green', 'fx_winter_fire', 'fx_winter_mailbag',
+  'shot_winter_bauble', 'shot_winter_ice', 'shot_winter_walnut',
+  // чудища «Осады» (entities/siegeMobs.js)
+  'mon_spitter', 'mon_healer', 'mon_fatso']) IMAGES[id] = `assets/items/${id}.png`;
 for (const id of ['lock', 'star', 'star_off']) IMAGES[`story_${id}`] = `assets/story/${id}.png`;
 
 /**
@@ -292,12 +303,14 @@ export function has(scene, key) {
 
 /**
  * Что меню рисует само, кроме UI_ART (ui_*) и EMOJI (значки мест,
- * достижений, украшений, коробок): листы скинов, задник bg_classic, боссы
- * на карте «Подъёма» (menu/modes.js) и запасная коробка shot_crate_weapon
- * (menu/widgets.js boxKey).
+ * достижений, украшений, коробок): лист обычного смайлика, задник bg_classic,
+ * боссы на карте «Подъёма» (menu/modes.js) и запасная коробка
+ * shot_crate_weapon (menu/widgets.js boxKey).
  */
 const MENU_KEYS = new Set(['bg_classic', 'mon_boss', 'mon_yeti', 'mon_golem', 'mon_slime',
-  'shot_crate_weapon', ...SKINS.map((s) => s.sheet)]);
+  'shot_crate_weapon', 'smiley']);
+/** Меню рисует и это, но не на первом экране: скины (кроме надетого) и портреты боссов. */
+const MENU_LATE = new Set([...SKINS.map((s) => s.sheet), ...FOUNDRY_BOSSES, ...FAIR_BOSSES, ...WINTER_BOSSES]);
 
 /**
  * Нужна ли картинка меню. До меню BootScene грузит только такие (около
@@ -311,9 +324,15 @@ const MENU_KEYS = new Set(['bg_classic', 'mon_boss', 'mon_yeti', 'mon_golem', 'm
  * начнётся, пока не загружено всё.
  */
 export function forMenu(key) {
-  return key.startsWith('ui_') || key.startsWith('emoji_')
-    || FOUNDRY_BOSSES.includes(key) || FAIR_BOSSES.includes(key) || MENU_KEYS.has(key);
+  return key.startsWith('ui_') || key.startsWith('emoji_') || MENU_KEYS.has(key);
 }
+
+/**
+ * Первая очередь фоновой догрузки: скины и боссы (1,5 МБ — на слабой сети
+ * это секунды до меню). Доехали — событие игры 'worms-skins', меню
+ * перерисует экран, если на нём кого-то заменял обычный смайлик.
+ */
+export function forMenuLate(key) { return MENU_LATE.has(key) && !MENU_KEYS.has(key); }
 
 /**
  * Фоновая догрузка боевых картинок (ведёт BootScene). ready — загружено

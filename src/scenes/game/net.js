@@ -25,6 +25,7 @@ import { STATE } from '../../core/TurnManager.js';
 import { fallbackMatch } from '../../core/match.js';
 import { captureMove, applyMove, smoothable, lerpMove } from '../../net/protocol.js';
 import { NetSession } from '../../net/session.js';
+import { dropLive } from '../../net/liveReport.js';
 import { shareParty } from '../../net/invite.js';
 import { knock } from '../../net/lobby.js';
 import { randomRoom, copyText } from '../../net/transport.js';
@@ -78,7 +79,12 @@ export const Net = {
     }
 
     this._netStatus('подключаемся…');
+    // Ушли в меню или сцена перезапустилась, пока грузился клиент сети, —
+    // сессию в мёртвой сцене не поднимаем: она осталась бы висеть в комнате
+    let gone = false;
+    this.events.once('shutdown', () => { gone = true; });
     makeTransport().then((transport) => {
+      if (gone) return undefined;
       this.net = new NetSession(this, transport, room);
       this.net.onStatus = (text) => this._netStatus(text);
       this.net.onDiverge = () => this.fx.banner('земля разошлась · синхронизирую', '#ffd166', 1600);
@@ -88,6 +94,7 @@ export const Net = {
       if (!this.registry.get('lobby')) knock(room);
       return this.net.start();
     }).catch((e) => {
+      if (gone) return;
       console.warn('[net] не удалось подключиться', e);
       this.fx.banner('сеть недоступна, играем локально', '#ff9a9a', 2600);
       this._netStatus('нет связи — локальная игра', '#ff9a9a');
@@ -476,6 +483,8 @@ export const Net = {
     ratingText.setText(`${ratingText.text} · отправляю…`);
     reportResult({ room: this.room, seed: this.seed, opponent: this.net.opponent.id, won })
       .then((res) => {
+        // Принят — досылать нечего; ошибка — запись останется (net/liveReport.js)
+        if (res && res.status !== 'error') dropLive(this.room, this.seed);
         if (!ratingText.active) return;
         const now = player();
         const base = `рейтинг ${now.rating}`;

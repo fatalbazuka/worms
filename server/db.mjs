@@ -22,7 +22,8 @@
  *                pub_id (публичный id p<hex> — чужим наружу вместо id),
  *                blocked_at (Telegram ответил 403 — сам бот не пишет),
  *                lang (language_code Telegram, шаг 38 — язык сообщений бота),
- *                source (откуда пришёл: категория первого start_param, шаг 40)
+ *                source (откуда пришёл: категория первого start_param, шаг 40),
+ *                news_id (последняя полученная новость об обновлении, шаг 43)
  *   session      token_hash* (SHA-256 токена), player_id, created_at, seen_at
  *   match        бой по сети на рейтинг: room+seed+пара (уникально, шаг 35), p1/p2, p1_claim/p2_claim,
  *                status pending|confirmed|disputed, delta
@@ -42,6 +43,7 @@
  *   friend_ping  журнал сообщений бота с лимитами: kind overtake|duel|duel_turn|rival
  *   room_owner   кто позвал в комнату башни (server/bot/rooms.mjs)
  *   boot_log     журнал запусков страницы; broadcast — рассылки админа
+ *   release_note id* — новости об обновлениях (server/news.mjs)
  *   setting      key* → value; сейчас только simbots = on|off|hide
  *   sim_challenge — когда бот вызывал человека; season, season_result, league_reward, feed
  * Посмотреть вживую: sqlite3 data/worms.db .schema
@@ -670,13 +672,39 @@ export const MIGRATIONS = [
   create index if not exists duel_created on duel (created_at);
   create index if not exists duel_finished on duel (finished_at);
   `,
+  // 42: «Осада недели» (siege.mjs): лучший забег игрока за неделю
+  `
+  create table if not exists siege_week (
+    week text not null, player_id text not null references player(id) on delete cascade,
+    waves integer not null, kills integer not null, tries integer not null default 1,
+    created_at integer not null, primary key (week, player_id)
+  ) without rowid;
+  `,
+  // 43: новость об обновлении (news.mjs): какую игрок получил и ход рассылки
+  `
+  alter table player add column news_id text;
+  create table release_note (
+    id text primary key, started_at integer not null, done_at integer,
+    sent integer not null default 0, failed integer not null default 0
+  );
+  `,
 ];
 
+/**
+ * Открыть базу и догнать схему. База новее кода (откатили сервер на старую
+ * версию) — отказ: старый код молча писал бы мимо новых правил. Осознанный
+ * откат — WORMS_DB_NEWER_OK=1 (DEPLOY.md, «Откат»).
+ */
 export function openDb(path) {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
   db.exec('pragma journal_mode = wal; pragma foreign_keys = on; pragma busy_timeout = 3000;');
   const version = db.prepare('pragma user_version').get().user_version;
+  if (version > MIGRATIONS.length && process.env.WORMS_DB_NEWER_OK !== '1') {
+    db.close();
+    throw new Error(`база новее кода: схема ${version}, код знает ${MIGRATIONS.length}. `
+      + 'Верни свежую версию сервера или восстанови копию базы (DEPLOY.md, «Откат»)');
+  }
   for (let v = version; v < MIGRATIONS.length; v++) {
     db.exec('begin');
     try {
