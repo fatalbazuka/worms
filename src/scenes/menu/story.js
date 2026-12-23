@@ -41,6 +41,7 @@
 import { UI, font, hasArt, ensureArt, ensureButton } from '../../ui/theme.js';
 import { STORY, STORY_CHAPTERS, storyOpen, storyChapterCleared } from '../../campaign/story.js';
 import { storyDone, storyStars } from '../../platform/storyProgress.js';
+import { adminOpen } from '../../platform/player.js';
 import { storyMatch } from '../../core/match.js';
 import { WEAPONS_BY_ID } from '../../weapons/index.js';
 import { weaponIcon, fitScale } from '../../core/assets.js';
@@ -233,7 +234,7 @@ export class StoryPart {
    */
   _storyChapterHead(ch, ci, list, x, y, w, h, done, stars) {
     const paper = hasArt(this, 'panel');
-    const open = storyOpen(done, list[0].id);
+    const open = adminOpen() || storyOpen(done, list[0].id);
     const cleared = storyChapterCleared(done, ch.id);
     const got = list.filter((m) => done.has(m.id)).length;
     const st = list.reduce((a, m) => a + (stars[m.id] ?? 0), 0);
@@ -354,7 +355,7 @@ export class StoryPart {
 
   _storyNode(m, x, y, r, cellW, done, stars, next) {
     const won = done.has(m.id);
-    const open = won || storyOpen(done, m.id);
+    const open = won || adminOpen() || storyOpen(done, m.id);
     const now = m === next;
     const wide = !this.portrait;
     this.items.push(this.add.ellipse(x, y + r * 0.9, r * 1.7, r * 0.45, 0x000000, 0.25));
