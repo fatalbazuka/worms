@@ -85,6 +85,7 @@ import { createSaves } from './saves.mjs';
 import { createAdmin } from './admin.mjs';
 import { createMedia } from './media.mjs';
 import { createWeekly } from './weekly.mjs';
+import { createNews } from './news.mjs';
 import { createPromos } from './promo.mjs';
 import { createFriends } from './friends.mjs';
 import { createDuels } from './duels.mjs';
@@ -161,6 +162,7 @@ export function createApp({
     duels: () => duels, bootlog, reports, simbots: () => simbots, seasons: () => seasons, groups: () => groups, groupLimits });
   const notify = (...a) => bot.notify(...a);
   weekly = createWeekly({ db, tournaments, shop, notify, tz, now, log });
+  const news = createNews({ db, notify, notifyAdmins: (...a) => bot.notifyAdmins(...a), tz, now, log });
   const friends = createFriends({ db, players, analytics, now, log, notify, invite: (...a) => bot.inviteDuel(...a) });
   // Сезоны рейтинга: две недели, награды, мягкий сброс (server/seasons.mjs)
   let social = null;
@@ -274,6 +276,7 @@ export function createApp({
 
   handle.tournaments = tournaments;
   handle.weekly = weekly;
+  handle.news = news;
   handle.analytics = analytics;
   handle.bootlog = bootlog;
   handle.reports = reports;

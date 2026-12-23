@@ -75,6 +75,7 @@
 | Хранилище прогресса | src/platform/*.js по шаблону src/platform/store.js; правила — src/core/*.js |
 | API-маршрут | server/routes/*.mjs (таблица — server/router.mjs), логика — server/*.mjs |
 | Схема БД | новый шаг **в конец** `MIGRATIONS` в server/db.mjs |
+| Новость об обновлении | server/releases.mjs: **перед каждой заметной выкладкой** — новый id и тексты ru/en (что добавили, что исправили); бот сам разошлёт игрокам (server/news.mjs). Мелкая правка — id не трогать |
 | Тексты и команды бота | server/bot.mjs, server/bot/*.mjs (texts.mjs — постоянные тексты) |
 | Перевод | src/i18n/en.js (русская строка → английская) |
 | Кампании | src/campaign/{missions,ascent,challenges,objectives}.js |

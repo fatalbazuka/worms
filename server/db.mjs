@@ -22,7 +22,8 @@
  *                pub_id (публичный id p<hex> — чужим наружу вместо id),
  *                blocked_at (Telegram ответил 403 — сам бот не пишет),
  *                lang (language_code Telegram, шаг 38 — язык сообщений бота),
- *                source (откуда пришёл: категория первого start_param, шаг 40)
+ *                source (откуда пришёл: категория первого start_param, шаг 40),
+ *                news_id (последняя полученная новость об обновлении, шаг 43)
  *   session      token_hash* (SHA-256 токена), player_id, created_at, seen_at
  *   match        бой по сети на рейтинг: room+seed+пара (уникально, шаг 35), p1/p2, p1_claim/p2_claim,
  *                status pending|confirmed|disputed, delta
@@ -42,6 +43,7 @@
  *   friend_ping  журнал сообщений бота с лимитами: kind overtake|duel|duel_turn|rival
  *   room_owner   кто позвал в комнату башни (server/bot/rooms.mjs)
  *   boot_log     журнал запусков страницы; broadcast — рассылки админа
+ *   release_note id* — новости об обновлениях (server/news.mjs)
  *   setting      key* → value; сейчас только simbots = on|off|hide
  *   sim_challenge — когда бот вызывал человека; season, season_result, league_reward, feed
  * Посмотреть вживую: sqlite3 data/worms.db .schema
@@ -677,6 +679,14 @@ export const MIGRATIONS = [
     waves integer not null, kills integer not null, tries integer not null default 1,
     created_at integer not null, primary key (week, player_id)
   ) without rowid;
+  `,
+  // 43: новость об обновлении (news.mjs): какую игрок получил и ход рассылки
+  `
+  alter table player add column news_id text;
+  create table release_note (
+    id text primary key, started_at integer not null, done_at integer,
+    sent integer not null default 0, failed integer not null default 0
+  );
   `,
 ];
 

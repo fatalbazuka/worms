@@ -7,6 +7,7 @@
  *   tournaments.tick — автостарт по времени, матчи, вышедшие за окно;
  *   weekly.tick      — «Турнир недели» (только когда бот настроен: иначе
  *                      анонс ушёл бы в никуда);
+ *   news.tick        — новость об обновлении игрокам (тоже только с ботом);
  *   bot.remind       — вечернее напоминание о серии;
  *   bot.payTick      — возврат звёзд не прошёл: повтор (bot/payments.mjs);
  *   duels.tick       — просроченный ход — пропуск, за 2 часа — напоминание,
@@ -30,6 +31,7 @@ export function startTicker(handle, { log = console, every = TICK_MS } = {}) {
     try { handle.tournaments.tick(); } catch (e) { log.error('[tournaments] tick', e); }
     if (handle.bot.username) {
       try { handle.weekly.tick(); } catch (e) { log.error('[weekly] tick', e); }
+      handle.news?.tick().catch((e) => log.error('[news] tick', e));
     }
     handle.bot.remind().catch((e) => log.error('[bot] напоминания', e));
     handle.bot.payTick?.().catch((e) => log.error('[bot] возврат звёзд', e));
