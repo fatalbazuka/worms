@@ -64,7 +64,8 @@ Image 6 (winter_tree): a dark teal fuzzy fir-needle smiley wrapped in garland li
 Image 7 (winter_frost): a pale icy-blue smiley with a short icicle beard and a dark blue fur-trimmed hat with a glowing snowflake.
 ```
 
-Нарезка, когда картинки придут: `python3 tools/build_tower_sheet.py winter_bosses.png winter_extras.png`,
+Картинки пришли 23.12.2026 уже нарезанными и подключены (WINTER_BOSSES в src/core/assets.js);
+не взят только `fx_winter_candy`. Если перерисовывать листами — нарезка: `python3 tools/build_tower_sheet.py winter_bosses.png winter_extras.png`,
 `python3 tools/build_story.py`, `python3 tools/build_smiley.py assets/raw/skins/<имя>.png assets/skin_<имя>.png`;
 имена мозгу уже известны: `mon_winter_<id>`, `_attack`, `_down`, `mon_winter_frost_storm`,
 `mon_winter_gift`, `mon_winter_gift_green`, `fx_winter_fire`. Останется дописать их в

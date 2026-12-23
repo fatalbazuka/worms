@@ -15,7 +15,7 @@ export const RELEASE = {
   ru: `🎄 Вышло обновление Smiles!
 
 Добавили:
-• новую главу кампании «Кража праздника» — пять боёв и четыре босса
+• новую главу кампании «Кража праздника» — пять боёв и четыре босса, за каждого — скин
 • «Осаду» — волны чудищ, усиления и общая таблица недели
 • «Рулетку» — каждый круг обоим выпадает одно и то же оружие
 • новые достижения и новогодний наряд
@@ -26,7 +26,7 @@ export const RELEASE = {
   en: `🎄 Smiles has been updated!
 
 New:
-• campaign chapter “The Stolen Holiday” — five battles, four bosses
+• campaign chapter “The Stolen Holiday” — five battles, four bosses, a skin for each
 • Siege — waves of monsters, upgrades and a shared weekly table
 • Roulette — both sides get the same random weapon each round
 • new achievements and a festive look

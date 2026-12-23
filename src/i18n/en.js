@@ -2213,4 +2213,7 @@ export const EN = {
  "Барабан: {0}": "The drum: {0}",
  "Отбил волн в «Осаде недели»: {0} 🛡 Волны у всех одни — побьёшь?": "Waves I beat in the weekly Siege: {0} 🛡 Same waves for everyone — can you top it?",
  "Отбил волн в «Осаде»: {0} 🛡 Сколько продержишься ты?": "Waves I beat in Siege: {0} 🛡 How long can you hold?",
+ "Орешек": "Nutty",
+ "Ёлочка": "Firry",
+ "Морозец": "Frosty",
 };

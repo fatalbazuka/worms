@@ -17,7 +17,7 @@
  *                    здоровья после стужи задувает самый людный костёр.
  *
  * ДЕТЕРМИНИЗМ: ГПСЧ не тратится — всё от положения, здоровья и счётчиков.
- * «История» офлайн. Картинок mon_winter_* может не быть — тогда тролль в
+ * «История» офлайн. Картинка mon_winter_* не догрузилась — тролль в
  * цвете босса (Monster fallback + tint), подарок и костёр — фигурами.
  * Русские строки — ключи src/i18n/en.js.
  */
@@ -48,7 +48,7 @@ const ball = (id, name, color, damage, radius, extra = {}) => new Weapon({
 });
 /** Снежок Кома — свой на каждую ступень роста. */
 const SNOWBALLS = Array.from({ length: SNOW_STEPS + 1 }, (_, i) => ball('winter_snow', 'Снежок', 0xe8f6ff, 17 + i * 4, 26 + i * 4, { shotKey: 'shot_snowball' }));
-const NUT = ball('winter_nut', 'Орех', 0xb07a3a, 20, 28, { shotKey: 'shot_rock' });
+const NUT = ball('winter_nut', 'Орех', 0xb07a3a, 20, 28, { shotKey: 'shot_winter_walnut' });
 const BAUBLE = ball('winter_bauble', 'Ёлочный шар', 0xff5a6a, 16, 24);
 const ICE = ball('winter_ice', 'Ледяной ком', 0x9fd8ff, 24, 30, { shotKey: 'shot_snowball' });
 const BITE = { radius: 0, damageRadius: 70, damage: 28, knockback: 420, shake: 0.01 };
@@ -91,7 +91,7 @@ export function makeWinterBrains({ nearest, label, roundEnds }) {
           m.scene.fx.banner('Снежный Ком накатал снега!', '#cfefff', 1200);
         }
         this.grow(m);
-        lob(m, t, SNOWBALLS[m.snow], 'mon_winter_snowman_attack');
+        lob(m, t, SNOWBALLS[m.snow], melted ? 'mon_winter_snowman_attack' : 'mon_winter_snowman_grow');
         this.tell(m);
         return true;
       },
@@ -124,17 +124,18 @@ export function makeWinterBrains({ nearest, label, roundEnds }) {
         if (!t || !roundEnds(m)) return false;
         m.facing = t.x >= m.x ? 1 : -1;
         const dx = Math.abs(t.x - m.x);
+        let walked = false;
         if (dx > m.def.w / 2 + 60) {
           const step = Math.min(CRACKER_STEP, dx - m.def.w / 2 - 30);
           const x = Math.round(m.x + m.facing * step);
           const y = footing(s.terrain, x, m.y, 36, 40, 90);
-          if (y !== null && x > 60 && x < s.terrain.width - 60) { s.fx.dust?.(m.x, m.y); m.x = x; m.y = y; m.vy = 0; }
+          if (y !== null && x > 60 && x < s.terrain.width - 60) { s.fx.dust?.(m.x, m.y); m.x = x; m.y = y; m.vy = 0; walked = true; }
         }
         if (Math.hypot(t.x - m.x, t.centerY - m.centerY) < 125) {
           s.fx.banner('Щёлк!', '#ff9a6a', 900);
           s.explode(m.x + m.facing * (m.def.w / 2 + 20), m.y - 24, BITE, null);
           m._pose('mon_winter_cracker_attack', 650);
-        } else lob(m, t, NUT, 'mon_winter_cracker_attack');
+        } else lob(m, t, NUT, walked ? 'mon_winter_cracker_march' : 'mon_winter_cracker_attack');
         return true;
       },
     },
@@ -150,7 +151,7 @@ export function makeWinterBrains({ nearest, label, roundEnds }) {
         m.giftN += 1;
         const own = m.giftN % 2 === 1;
         if (live.length < 4) this.put(m, own ? m : t, own);
-        lob(m, t, BAUBLE, 'mon_winter_tree_attack');
+        lob(m, t, BAUBLE, own ? 'mon_winter_tree_gifts' : 'mon_winter_tree_attack');
         return true;
       },
       /** Подарок у босса (own) или у бойца: первое свободное место рядом. */

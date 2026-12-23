@@ -49,7 +49,8 @@ const FRIEND_RARITIES = ['rare', 'epic', 'legendary'];
 /** Скины за главы «Подъёма»: не продаются, но их надевают — показывать другим. */
 export const CHAPTER_SKIN_IDS = ['frostdandy', 'hothead', 'rocketeer'];
 export const STORY_SKIN_IDS = ['foundry_furnace', 'foundry_bell', 'foundry_magnet', 'foundry_ice_crown', 'foundry_eclipse',
-  'fair_mole', 'fair_mirror', 'fair_flame', 'fair_puppet'];
+  'fair_mole', 'fair_mirror', 'fair_flame', 'fair_puppet',
+  'winter_snow', 'winter_nut', 'winter_tree', 'winter_frost'];
 /** Скины только по промокоду (server/promo.mjs): не продаются, но их надевают — показывать другим. */
 export const PROMO_SKIN_NAMES = { penguin: 'Шкипер' };
 export const PROMO_SKIN_IDS = Object.keys(PROMO_SKIN_NAMES);

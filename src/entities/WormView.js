@@ -180,7 +180,7 @@ export const WormView = {
 
   /** Части вида, которые гаснут, когда боец уходит под воду или гибнет. */
   _fadeParts() {
-    return [this.view, this.label, this.bar, this.barBg, this.barGhost, this.eye, this.ring, this.guardIcon, this.held, this.hat,
+    return [this.view, this.label, this.bar, this.barBg, this.barGhost, this.eye, this.ring, this.guardIcon, this.held, this.hat, this.bag,
       ...this._statusParts()].filter(Boolean);
   },
 
@@ -270,6 +270,8 @@ export const WormView = {
       this.ring?.destroy();
       this.hat?.destroy();
       this.hat = null;
+      this.bag?.destroy();
+      this.bag = null;
       this.marker.destroy();
       this._placeGrave(gx, gy);
     };
@@ -278,7 +280,7 @@ export const WormView = {
     if (this.smiley && !grave?.emoji) this._ghost();
     s.fx?.knockout(this.x, this.centerY);
     s.tweens.add({
-      targets: [this.view, this.label, this.bar, this.barBg, this.barGhost, this.eye, this.ring, this.hat].filter(Boolean),
+      targets: [this.view, this.label, this.bar, this.barBg, this.barGhost, this.eye, this.ring, this.hat, this.bag].filter(Boolean),
       alpha: 0,
       y: '+=6',
       duration: 400,
@@ -494,6 +496,7 @@ export const WormView = {
     this.barGhost.width = HP_BAR_W * (this.shownHealth / CFG.MAX_HEALTH);
     this._trail();
     if (this.hat) placeHat(this.scene, this.hat, this.view, this.sheet);
+    this.bag?.setPosition(rx - this.facing * 17, ry - 11).setVisible(this.view.visible);
     this._syncBubble(rx, ry);
 
     if (this.marker.visible) {

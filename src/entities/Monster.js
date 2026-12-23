@@ -104,10 +104,10 @@ const KINDS = {
   winter_frost: { boss: true, hp: 300, w: 100, h: 140, image: 'mon_winter_frost', down: 'mon_winter_frost_down', size: 156, name: 'Дед Отморозок',
     brain: 'winter_frost', fallback: 'mon_yeti', tint: 0x9fc8ff },
   winter_gift: { hp: 1, w: 30, h: 30, image: 'mon_winter_gift', size: 40, name: 'Подарок', color: 0xe0404a, brain: 'winter_gift' },
-  // Чудища «Осады» (entities/siegeMobs.js) — слизень в своём цвете
-  siege_spit: { hp: 36, w: 34, h: 30, image: 'mon_slime', size: 50, name: 'Плевун', brain: 'siege_spit', color: 0xc080ff },
-  siege_heal: { hp: 40, w: 34, h: 30, image: 'mon_slime', size: 48, name: 'Лекарь', brain: 'siege_heal', color: 0xff9ac8 },
-  siege_big: { hp: 70, w: 52, h: 42, image: 'mon_slime', size: 74, name: 'Толстяк', brain: 'siege_big', crawl: true, step: 80, color: 0xffb050,
+  // Чудища «Осады» (entities/siegeMobs.js); нет картинки — слизень в своём цвете
+  siege_spit: { hp: 36, w: 34, h: 30, image: 'mon_spitter', fallback: 'mon_slime', size: 50, name: 'Плевун', brain: 'siege_spit', color: 0xc080ff },
+  siege_heal: { hp: 40, w: 34, h: 30, image: 'mon_healer', fallback: 'mon_slime', size: 50, name: 'Лекарь', brain: 'siege_heal', color: 0xff9ac8 },
+  siege_big: { hp: 70, w: 52, h: 42, image: 'mon_fatso', fallback: 'mon_slime', size: 74, name: 'Толстяк', brain: 'siege_big', crawl: true, step: 80, color: 0xffb050,
     burst: { radius: 28, damageRadius: 70, damage: 34, knockback: 320, shake: 0.006 } },
   totem: { hp: 40, w: 30, h: 70, image: 'mon_totem', size: 80, name: 'Тотем', color: 0x9a6a3a },
   drone: {

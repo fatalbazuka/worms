@@ -1,6 +1,7 @@
 /**
  * Чудища «Осады» (core/siege.js, scenes/game/siege.js): решения для BRAINS
- * (storyBosses.js), тело — KINDS в Monster.js. Рисунок — слизень в своём цвете.
+ * (storyBosses.js), тело — KINDS в Monster.js. Рисунки —
+ * mon_spitter, mon_healer, mon_fatso; нет их — слизень в своём цвете.
  *
  *   siege_spit — «Плевун»: каждый круг плюёт в ближнего, целится в обход земли;
  *   siege_heal — «Лекарь»: каждый круг лечит соседей в HEAL_R на HEAL;
@@ -18,10 +19,13 @@ const SPIT = new Weapon({
   explosion: { radius: 20, damageRadius: 50, damage: 14, knockback: 190, shake: 0.004 },
 });
 
+/** Краска — только запасному слизню: у своих картинок цвет уже есть. */
+const paint = (color) => (m) => (m.imageKey === m.def.image ? null : color);
+
 export function makeSiegeBrains({ nearest, label, roundEnds }) {
   return {
     siege_spit: {
-      tint: () => 0xc080ff,
+      tint: paint(0xc080ff),
       init(m) { m._applyTint(); },
       act(m) {
         const t = nearest(m);
@@ -31,7 +35,7 @@ export function makeSiegeBrains({ nearest, label, roundEnds }) {
       },
     },
     siege_heal: {
-      tint: () => 0xff9ac8,
+      tint: paint(0xff9ac8),
       init(m) { m._applyTint(); label(m, 'лечит соседей', '#ffb0d8'); },
       act(m) {
         const s = m.scene;
@@ -48,7 +52,7 @@ export function makeSiegeBrains({ nearest, label, roundEnds }) {
       },
     },
     siege_big: {
-      tint: () => 0xffb050,
+      tint: paint(0xffb050),
       init(m) { m._applyTint(); },
       act(m) {
         const t = nearest(m);
