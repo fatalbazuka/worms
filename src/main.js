@@ -35,6 +35,7 @@ import { apiBase, loggedIn, telegramLogin, syncMe, track, fetchShop, onAccountCh
 import { applyUiClass } from './platform/device.js';
 import { installErrorReports, reportProblem } from './platform/report.js';
 import { installUpdateCheck } from './platform/update.js';
+import { installTouchGuard } from './platform/touchGuard.js';
 import { mountSiteAuth, siteAuthStyles } from './ui/SiteAuth.js';
 import { prefetchServerSave, serverSaveRead } from './platform/cloud.js';
 import { syncAllClouds, resyncServerSave } from './platform/sync.js';
@@ -202,6 +203,7 @@ const game = new Phaser.Game({
 });
 
 window.__WORMS__ = game;
+installTouchGuard(game);
 
 /*
  * Страховка от «замёрзшего экрана». Цикл Phaser заказывает следующий кадр
