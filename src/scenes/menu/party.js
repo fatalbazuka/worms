@@ -175,10 +175,10 @@ export class PartyPart {
 
     this.items.push(this.add.text(cx, 146, room, font(this.fz(56), 800, UI.accent)).setOrigin(0.5, 0));
     this.items.push(this.add.text(cx, 212, 'код для друзей', font(this.fz(this.fs(12)), 700, UI.textDim)).setOrigin(0.5, 0));
-    this._button('party-invite', cx, 268, 'Позвать', 'ссылка в чат — друзья зайдут прямо сюда', () => {
+    this._button('party-invite', cx, 278, 'Позвать', 'ссылка в чат — друзья зайдут прямо сюда', () => {
       shareParty(room).then((shared) => {
         if (shared || this.copiedLabel || this.section !== this.showPartyRoom) return;
-        this.copiedLabel = this.add.text(cx, 304, 'ссылка скопирована', font(this.fz(this.fs(12)), 700, '#8ef0a0')).setOrigin(0.5, 0);
+        this.copiedLabel = this.add.text(cx, 312, 'ссылка скопирована', font(this.fz(this.fs(12)), 700, '#8ef0a0')).setOrigin(0.5, 0);
         this.items.push(this.copiedLabel);
       });
     }, { w, h: 64, variant: 'primary' });
@@ -241,19 +241,29 @@ export class PartyPart {
   }
 
   /**
-   * Создатель выбирает бой: друг с другом или на босса. В портрете — под
-   * «Начать», в ландшафте места под ним нет — столбиком справа.
+   * Создатель выбирает бой: друг с другом или на босса, и какого — стрелками.
+   * В портрете — под «Начать», в ландшафте места под ним нет — справа.
    */
   _partyRaidPick(party, raid, y, w) {
-    const picks = [[null, 'Друг с другом'], ['random', 'Любой босс'], ...RAID_BOSS_IDS.map((id) => [id, RAID_BOSSES[id].title])];
-    const cols = this.portrait ? 2 : 1;
     const right = this.W / 2 + w / 2 + 24;
-    const bw = this.portrait ? (w - 14) / 2 : Math.min(300, this.W - right - 24);
-    const x0 = this.portrait ? this.W / 2 - w / 2 + bw / 2 : right + bw / 2;
+    const bw = this.portrait ? w : Math.min(340, this.W - right - 24);
+    const cx = this.portrait ? this.W / 2 : right + bw / 2;
     const y0 = this.portrait ? y : 268;
-    picks.forEach(([id, title], i) => {
-      this._button(`party-raid-${id ?? 'off'}`, x0 + (i % cols) * (bw + 14), y0 + Math.floor(i / cols) * 60, title, '',
-        () => party.setRaid(id), { w: bw, h: 50, titleSize: 20, variant: raid === id ? 'active' : 'normal' });
+    const half = (bw - 14) / 2;
+    [[false, 'Кто кого'], [true, 'На босса']].forEach(([on, title], i) => {
+      this._button(`party-raid-${on ? 'on' : 'off'}`, cx + (i ? 1 : -1) * (half + 14) / 2, y0, title, '',
+        () => party.setRaid(on ? raid ?? 'random' : null), { w: half, h: 50, titleSize: this.portrait ? 20 : 15, variant: Boolean(raid) === on ? 'active' : 'normal' });
     });
+    if (!raid) return;
+    const ids = ['random', ...RAID_BOSS_IDS];
+    const turn = (d) => () => party.setRaid(ids[(ids.indexOf(raid) + d + ids.length) % ids.length]);
+    const b = RAID_BOSSES[raid];
+    this._button('party-raid-prev', cx - bw / 2 + 28, y0 + 66, '‹', '', turn(-1), { w: 56, h: 56, titleSize: 30 });
+    this._button('party-raid-next', cx + bw / 2 - 28, y0 + 66, '›', '', turn(1), { w: 56, h: 56, titleSize: 30 });
+    this.items.push(this.add.text(cx, y0 + 66, b?.title ?? 'Любой босс', font(this.fz(this.fs(this.portrait ? 17 : 12)), 800, UI.accent)).setOrigin(0.5));
+    if (b) {
+      this.items.push(this.add.text(cx, y0 + 102, b.hint, font(this.fz(this.fs(13)), 700, UI.textDim))
+        .setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(bw));
+    }
   }
 }

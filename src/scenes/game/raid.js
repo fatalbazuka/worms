@@ -73,7 +73,8 @@ export const Raid = {
 
   /** Патроны спасателя: поверх «Арсенала боя», всем одинаково (setup, до первого хода). */
   _raidKit() {
-    const all = RAID_BOSSES[this.raid.boss].arsenal;     // Джинну нужен весь арсенал
+    const all = RAID_BOSSES[this.raid.boss].arsenal;     // Джинну нужен весь арсенал — особых «гостей» нет
+    if (all) this.loadout = this.loadoutIdx = [];
     for (const row of this.turn.ammo) {
       if (all) for (let i = 0; i < WORKSHOP_WEAPON_COUNT; i++) if (row[i] !== null) row[i] = Math.max(row[i], 3);
       for (const [id, n] of Object.entries(KIT)) {
@@ -702,12 +703,14 @@ export const Raid = {
   _raidLayout() {
     if (!this.raid) return;
     for (const o of Object.values(this.raidUi ?? {})) o.destroy?.();
-    const W = CFG.VIEW_W, w = Math.min(W - 28, 640), y = TOP_H + 5;
+    // В портрете справа — смайлики и меню боя
+    const W = CFG.VIEW_W, tall = CFG.VIEW_H > W, w = tall ? W - 190 : Math.min(W * 0.5, 640), y = TOP_H + 6, h = 34;
+    const x = tall ? 14 : (W - w) / 2;
     const ui = (o, d) => this.rig.ui(o.setScrollFactor(0).setDepth(DEPTH.HUD + d));
     this.raidUi = {
-      bg: ui(this.add.rectangle(W / 2, y, w, 20, 0x10131a, 0.92).setOrigin(0.5, 0).setStrokeStyle(2, 0xffb84a, 0.8), 2),
-      bar: ui(this.add.rectangle(W / 2 - w / 2 + 2, y + 2, w - 4, 16, 0xd9483b).setOrigin(0, 0), 3),
-      text: ui(this.add.text(W / 2, y + 10, '', font(15, 900)).setOrigin(0.5).setStroke('#10131a', 4), 4),
+      bg: ui(this.add.rectangle(x, y, w, h, 0x10131a, 0.92).setOrigin(0).setStrokeStyle(2, 0xffb84a, 0.8), 2),
+      bar: ui(this.add.rectangle(x + 2, y + 2, w - 4, h - 4, 0xd9483b).setOrigin(0), 3),
+      text: ui(this.add.text(x + w / 2, y + h / 2, '', font(22, 900)).setOrigin(0.5).setStroke('#10131a', 5), 4),
       w: { v: w - 4 }, key: { v: '' },
     };
   },

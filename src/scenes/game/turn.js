@@ -225,7 +225,7 @@ export const Turn = {
     }
     // В дуэли плашку показываем только в начале партии: открывают её десятки раз
     if (this.match.mode === 'duel' && (this.registry.get('duel')?.turns?.length ?? 0) >= 2) return;
-    this.time.delayedCall(this.variant?.intro || this.isleLayout ? 3300 : 700, () => this._announceLoadout());
+    this.time.delayedCall(this.raid ? 3700 : this.variant?.intro || this.isleLayout ? 3300 : 700, () => this._announceLoadout());
     this._cardsWait = true;   // подсказки «один раз» ждут, пока плашка покажется (_tipsTick)
   },
 
@@ -241,7 +241,7 @@ export const Turn = {
     const parts = [];
     const add = (o, d = 6) => { this.rig.ui(o.setScrollFactor(0).setDepth(DEPTH.HUD + d)); parts.push(o); return o; };
     const g = add(this.add.graphics(), 5);
-    const title = add(this.add.text(0, y - 30, 'Арсенал боя — у обеих сторон', font(20, 800, '#ffe27a')).setOrigin(0.5));
+    const title = add(this.add.text(0, y - 30, this.raid ? 'Арсенал боя — у всей пати' : 'Арсенал боя — у обеих сторон', font(20, 800, '#ffe27a')).setOrigin(0.5));
     // Ряд: иконка и название каждого оружия
     const row = this.loadoutIdx.map((i) => {
       const wpn = WEAPONS[i];
