@@ -395,6 +395,7 @@ export class Monster {
 
   /** Поваленный босс: сидит, оглушённый, со звёздочками — и тает. */
   _fallView() {
+    this.brain?.fall?.(this);
     const { x } = this;
     const ownDown = this.foundryView ? foundryDown(this.def.image) : this.def.down;
     const k = ownDown && (has(this.scene, ownDown) ? ownDown

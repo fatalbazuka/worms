@@ -27,7 +27,7 @@ export const RAID_SHOTS = {
 
   genie: shot('raid_bolt', 'Шаровая молния', 0x4ac8ff, 'shot_raid_bolt', { pointed: true }),
 
-  dragon: shot('raid_fireball', 'Огненный шар', 0xff7a2a, 'shot_raid_fireball', { pointed: true }),
+  dragon: shot('raid_fireball', 'Огненный шар', 0xff7a2a, 'shot_raid_fireball', { pointed: true }, { damage: 37, damageRadius: 80, fx: 'fire' }),
 
   /** Удар с неба по метке: шире и больнее, зато виден целый круг. */
   strike: shot('raid_strike', 'Удар с неба', 0xff5a3a, 'shot_airmissile', { radius: 9, windScale: 0, pointed: true },

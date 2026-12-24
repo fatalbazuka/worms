@@ -24,7 +24,8 @@
  *                      свои картинки сверх view; их уберёт Monster.destroyView;
  *   holdAt(m)        — {x, y} ног пленника (def.grips);
  *   release(m)       — отпустить пленника, не погибая; нет метода — гибнет сама;
- *   onDie(m).
+ *   onDie(m);
+ *   fall(m)          — повержен, у всех: свои картинки к поваленной позе def.down.
  *
  * Правила: память — целые от нуля, меньше размера в pack; случайность —
  * только subRng(зерно, соль + ход); act, hurt, roundEnd и specials зовёт один
@@ -37,7 +38,7 @@ import { RAID_BOSSES, SPECIAL_NAMES, RAGE } from '../core/raid.js';
 import { RAID_SHOTS } from '../weapons/raidShots.js';
 import { Projectile } from './Projectile.js';
 
-const HOOKS = ['aimable', 'rank', 'bar', 'frame', 'onDie', 'holdAt', 'release', 'cost'];
+const HOOKS = ['aimable', 'rank', 'bar', 'frame', 'onDie', 'holdAt', 'release', 'cost', 'fall'];
 
 /** Углы броска по порядку: обычный навес, круче, полого, почти в зенит. */
 const ANGLES = [55, 70, 38, 80, 20];
@@ -92,7 +93,7 @@ export function throwAt(m, t, weapon, pose) {
  *                  scenes/game/raid.js _raidSpecial;
  *   shoot(m, t)  — свой бросок в цель t вместо обычного снаряда;
  *   guard(m,src) — множитель урона по боссу, 0 — неуязвим;
- *   aimable(m), rank(m, worm), bar(m), frame(m), onDie(m), holdAt(m), release(m), cost(…) — см. шапку;
+ *   aimable(m), rank(m, worm), bar(m), frame(m), onDie(m), holdAt(m), release(m), cost(…), fall(m) — см. шапку;
  *   look, color, label — поза, краска и подпись по памяти.
  */
 export function bossBrain(id, pack, own) {

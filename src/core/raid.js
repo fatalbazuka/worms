@@ -56,7 +56,7 @@ export const RAID_BOSSES = {
   },
 
   dragon: {
-    kind: 'raid_dragon', hp: 165, draft: true, title: 'Дракон', hint: 'вдохнул — заткните пасть, взлетел — рвите крылья',
+    kind: 'raid_dragon', hp: 285, title: 'Дракон', hint: 'вдохнул — заткните пасть, взлетел — рвите крылья',
     special: ['breath', 'fly'],
   },
 };
@@ -119,6 +119,18 @@ export const TOTEM_OPEN = 2;
 export const TENT = {
   hp: 60, more: 10, max: 5, head: 0.4, open: 3, soft: 1.25, base: 12, grip: 8, bite: 18, reach: 62, push: 420,
   slam: { radius: 22, damageRadius: 86, damage: 44, knockback: 120, shake: 0.012 },
+};
+/**
+ * Дракон. Сидит на высоте sit (доля до воды). burn — урон пламени каждому, кого
+ * оно достало, ember — от огня, что остаётся на земле; choke — доля всего
+ * здоровья за заткнутую пасть. open — кругов с открытым рубином, считая этот,
+ * soft — урон по нему. air — кругов в воздухе, lift — на сколько взлетает, high —
+ * урон по летящему; wing — здоровье крыла и more за каждого сверх двоих (weak —
+ * столько снимает хороший выстрел, расчёт ботов); crowd — во сколько раз
+ * больше здоровья самому против двоих, троих и четверых: толпой бьют куда больнее.
+ */
+export const DRAKE = {
+  sit: 0.85, burn: 45, ember: 6, choke: 0.12, open: 2, soft: 1.5, air: 2, lift: 120, high: 0.2, wing: 36, more: 20, weak: 28, crowd: [1, 1.38, 1.48],
 };
 /** С этого круга босс бьёт всё сильнее: бой не бесконечен. */
 export const ENRAGE = { from: 10, step: 0.15 };
