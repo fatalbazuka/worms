@@ -217,7 +217,8 @@ export const Tactics = {
     if (this.net?.isDuel && this.net.phase !== 'play' && t.busy) t.cancel(TURN_TIPS);
     // Плашка (вводная башни, «Ход: …») висит на том же месте под рядом
     // оружия — карточка подождёт, иначе закрыла бы её
-    if (this._introPending > 0 || (this.fx?.bannerUntil ?? 0) > this.time.now) return;
+    if (this._introPending > 0 || this._cardsWait
+      || Math.max(this.fx?.bannerUntil ?? 0, this.cardsUntil ?? 0) > this.time.now) return;
     const n = this.net;
     if (n?.isDuel) {
       if (n.showing) t.show('duel_replay', '👀 Это повтор хода соперника — смотри, куда он стрелял. Надоело — «Пропустить повтор» внизу');

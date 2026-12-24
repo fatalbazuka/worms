@@ -261,6 +261,9 @@ export const Setup = {
     this._lastMove = '';
     this._lastNow = 0;   // отметка системных часов для realDt
     this.gameOverUi = null;
+    // Карточки начала боя: ждут показа / висят до (подсказки молчат, _tipsTick)
+    this._cardsWait = false;
+    this.cardsUntil = 0;
   },
 
   /** Системы боя: эффекты, HUD, очередь ходов, прицел, журналы, подсказки, обучение. */
@@ -320,9 +323,10 @@ export const Setup = {
     if (!id) return;
     this.battleAffix = new BattleAffix(this, id);
     this.battleAffix.setup();
-    // Карточка — после плашки места и «Арсенала боя»; дуэль — только в начале
+    // Карточка — после плашки места, вместе с «Арсеналом боя»: по очереди
+    // они закрывали поле первые десять секунд. Дуэль — только в начале
     if (this.match.mode === 'duel' && (this.registry.get('duel')?.turns?.length ?? 0) >= 2) return;
-    this.battleAffix.announce(this.variant?.intro || this.isleLayout ? 6200 : 3600);
+    this.battleAffix.announce(this.variant?.intro || this.isleLayout ? 3300 : 700);
   },
 
   /**

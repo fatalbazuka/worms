@@ -225,13 +225,18 @@ export const Turn = {
     // В дуэли плашку показываем только в начале партии: открывают её десятки раз
     if (this.match.mode === 'duel' && (this.registry.get('duel')?.turns?.length ?? 0) >= 2) return;
     this.time.delayedCall(this.variant?.intro || this.isleLayout ? 3300 : 700, () => this._announceLoadout());
+    this._cardsWait = true;   // подсказки «один раз» ждут, пока плашка покажется (_tipsTick)
   },
 
   /** Плашка «Арсенал боя: …» с иконками — на пару секунд, бою не мешает. */
   _announceLoadout() {
+    this._cardsWait = false;
     if (!this.loadout.length || this.gameOverUi || !this.sys.isActive()) return;
     const W = CFG.VIEW_W, H = CFG.VIEW_H;
-    const y = Math.round(H * (H > W ? 0.4 : 0.44));
+    // Карточка аффикса выходит тогда же, над плашкой (BattleAffix.showCard):
+    // в портрете им тесно не бывает, в ландшафте плашка встаёт ниже
+    const y = Math.round(H * (H > W ? 0.4 : this.battleAffix ? 0.62 : 0.44));
+    this.cardsUntil = this.time.now + 2700;
     const parts = [];
     const add = (o, d = 6) => { this.rig.ui(o.setScrollFactor(0).setDepth(DEPTH.HUD + d)); parts.push(o); return o; };
     const g = add(this.add.graphics(), 5);
