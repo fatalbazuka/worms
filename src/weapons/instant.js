@@ -22,7 +22,7 @@ import { rangeBlast } from '../core/rangeBalance.js';
  */
 import { Weapon } from './base.js';
 import { CFG } from '../config.js';
-import { bodies } from '../core/bodies.js';
+import { bodies, sameSide } from '../core/bodies.js';
 
 /** Искра рикошета лазера и ожог там, где луч кончился в стене (урон — плюс за рикошеты). */
 export const LASER_SPARK = { radius: 8, damageRadius: 40, damage: 12, knockback: 90, shake: 0.002 };
@@ -291,11 +291,15 @@ export class BatWeapon extends InstantWeapon {
     if (!owner.grounded || owner.hang || owner.zip) return null;
     let gap = Infinity;
     for (const w of bodies(scene)) {
-      if (!w.alive || w.down || w === owner || w.team === owner.team) continue;
-      const half = w.isMonster ? w.def.w / 2 : 0, tall = w.isMonster ? w.def.h / 2 : 0;
-      const g = (w.x - owner.x) * side - half;
-      if (g <= 0 || Math.abs(w.centerY - owner.centerY) - tall > this.range * 0.8) continue;
-      gap = Math.min(gap, g);
+      if (!w.alive || w.down || w === owner || sameSide(scene, w.team, owner.team)) continue;
+      // Тот же сектор, что у удара (fire): за спиной — не цель; кто уже вплотную,
+      // тому зазор 0 — рывка мимо него к дальнему не будет
+      const cx = (w.x - owner.x) * side;
+      if (cx < -6) continue;
+      const big = w.isMonster && cx >= 0;
+      const half = big ? w.def.w / 2 : 0, tall = big ? w.def.h / 2 : 0;
+      if (Math.abs(w.centerY - owner.centerY) - tall > this.range * 0.8) continue;
+      gap = Math.min(gap, Math.max(0, cx - half));
     }
     if (gap <= this.range || gap > this.range + LUNGE) return null;
     let x = owner.x, y = owner.y;

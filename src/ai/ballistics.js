@@ -1,5 +1,5 @@
 import { storyHomingTarget, storyTargets } from '../core/storyTargets.js';
-import { bodies, gapTo } from '../core/bodies.js';
+import { bodies, gapTo, sameSide } from '../core/bodies.js';
 import { DIG_SPEED, DIG_SENSE } from '../entities/ProjectileMotion.js';
 import { CFG } from '../config.js';
 
@@ -216,7 +216,7 @@ export function simulateFlight(scene, x0, y0, vx, vy, weapon, owner = null, opts
         let foe = null, bd = 700;
         for (let i = 0; i < boxes.length; i += 5) {
           const w = boxes[i];
-          if (team != null && w.team === team) continue;
+          if (team != null && sameSide(scene, w.team, team)) continue;
           const d = Math.hypot(w.x - x, w.centerY - y);
           if (d < bd) { bd = d; foe = w; }
         }
@@ -369,7 +369,7 @@ function digEnd(scene, hx, hy, vx, vy, p, owner, age) {
   const ux = vx / speed, uy = vy / speed;
   const dt = DT / CFG.SUBSTEPS;
   const step = Math.min(Math.min(speed, DIG_SPEED) * dt, 6);
-  const foes = bodies(scene).filter((w) => w.alive && (owner == null || w.team !== owner.team));
+  const foes = bodies(scene).filter((w) => w.alive && (owner == null || !sameSide(scene, w.team, owner.team)));
   const a = p.digRadius + 3, b = p.digRadius + 8;
   let x = hx, y = hy, last = Infinity, time = 0;
   while (time < (p.digTime || 0.5)) {

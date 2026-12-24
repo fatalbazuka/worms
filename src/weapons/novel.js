@@ -31,7 +31,7 @@ import { rangeBlast, rangeBalance } from '../core/rangeBalance.js';
  * механику здесь — проверь оценку бота.
  */
 import { CFG } from '../config.js';
-import { bodies, gapTo } from '../core/bodies.js';
+import { bodies, gapTo, sameSide } from '../core/bodies.js';
 import { Projectile } from '../entities/Projectile.js';
 import { Weapon } from './base.js';
 import { InstantWeapon } from './instant.js';
@@ -86,7 +86,7 @@ export class BeaconWeapon extends Weapon {
 
   /** К кому прицепится маяк, упавший в (x, y): задетый враг, иначе ближайший не дальше BEACON_STICK. */
   stickTo(scene, x, y, owner, hit = null) {
-    const foe = (w) => live(w) && !w.isMonster && w.team !== owner?.team && !(owner && scene.allied?.(w.team, owner.team));
+    const foe = (w) => live(w) && !w.isMonster && !(owner && sameSide(scene, w.team, owner.team));
     if (foe(hit)) return hit;
     let best = null, bd = BEACON_STICK;
     for (const w of scene.worms) {
@@ -156,7 +156,7 @@ export class EarthWeapon extends Weapon {
     scene.fx?.flare(Math.round(cx), Math.round(cy) - this.build, 'earth', 1);
     // Сначала насыпь (она гасит скорость тем, кого подняла), потом удар
     const w = projectile.hitWorm, owner = projectile.owner;
-    if (this.hit > 0 && live(w) && w.team !== owner?.team) {
+    if (this.hit > 0 && live(w) && !(owner && sameSide(scene, w.team, owner.team))) {
       scene.fx?.callout?.(w.x, w.centerY - 40, 'Шмяк!', '#e0b98a', 30);
       w.applyImpulse((Math.sign(projectile.vx) || 1) * 220, -160);
       w.damage(this.hit, 'ком');
@@ -179,7 +179,7 @@ export class VampireWeapon extends Weapon {
 
   onDetonate(scene, projectile, x, y) {
     const owner = projectile.owner;
-    const foes = bodies(scene).filter((w) => live(w) && owner && w.team !== owner.team)
+    const foes = bodies(scene).filter((w) => live(w) && owner && !sameSide(scene, w.team, owner.team))
       .map((w) => ({ w, hp: w.health, x: w.x, y: w.centerY }));
     scene.explode(x, y, rangeBlast(scene, this.explosion, this), owner);
     let lost = 0;
@@ -243,7 +243,7 @@ export class VoodooWeapon extends InstantWeapon {
     scene.fx.flare(owner.x, owner.centerY, 'voodoo', 1);
     scene.fx.flare(w.isMonster ? h.x : w.x, w.isMonster ? h.y : w.centerY, 'voodoo', 1);
     if (!w.isMonster) scene.tagHit?.(w, owner);
-    if (!w.isMonster && (w.team === owner.team || scene.allied?.(w.team, owner.team))) {
+    if (!w.isMonster && sameSide(scene, w.team, owner.team)) {
       // Со своим — делим здоровье поровну, без уколов
       const sum = owner.health + w.health, mine = Math.ceil(sum / 2);
       VoodooWeapon.setHealth(scene, owner, mine);

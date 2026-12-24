@@ -251,7 +251,7 @@ export const specialMethods = {
     const overWater = this.deepWater(hx, hy);
     let gain = 0;
     for (const w of this.scene.worms) {
-      if (!w.alive || (self && w.team === self.team)) continue;
+      if (!w.alive || (self && this.isOwn(w, self))) continue;
       const d = Math.hypot(res.x - w.x, res.y - w.centerY);
       if (d > f.radius) continue;
       const hp = Math.max(1, w.health ?? 100);

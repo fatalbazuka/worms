@@ -183,9 +183,9 @@ const r = await np.evaluate(async () => {
       t.stamp([{ kind: 'rect', x: b.x + 110, y: b.y - 90, w: 40, h: 92 }]);
       const m = WEAPONS_BY_ID.mole.fire(s, shooter.x + 8, shooter.centerY, 700, -120, shooter)[0];
       s.projectiles.push(m);
-      let through = false;
-      for (let i = 0; i < 120 && m.alive; i++) { frame(); through ||= Boolean(m.dug); }
-      out.wall = through;
+      for (let i = 0; i < 200 && m.alive; i++) frame();
+      // Мало выйти из земли: взрыв — заметно за стеной, а не о корку на выходе
+      out.wall = Boolean(m.dug) && m.x > b.x + 170;
       settle();
     }
     const c = flat(200);

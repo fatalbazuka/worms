@@ -1,6 +1,6 @@
 import { CFG, DEPTH } from '../config.js';
 import { has, fitScale } from '../core/assets.js';
-import { gapTo } from '../core/bodies.js';
+import { gapTo, sameSide } from '../core/bodies.js';
 
 /**
  * Мина.
@@ -56,7 +56,7 @@ export class Mine {
   _crawl(dt) {
     let best = null, bd = 190;
     for (const w of this.scene.worms) {
-      if (!w.alive || w.down || (this.owner && w.team === this.owner.team)) continue;
+      if (!w.alive || w.down || (this.owner && sameSide(this.scene, w.team, this.owner.team))) continue;
       const d = Math.hypot(w.x - this.x, w.centerY - this.y);
       if (d < bd) { bd = d; best = w; }
     }
@@ -112,7 +112,7 @@ export class Mine {
       // Писк чаще к концу — секунда, чтобы понять и отбежать. Только у
       // мины, на которую наступили: подорванная взрывом рвётся сразу
       if (this.beepAt != null && this.fuse <= this.beepAt && this.fuse > 0) {
-        this.scene.fx.sound('beacon', { gain: 0.5 });
+        this.scene.fx.sound('mineBeep', { gain: 0.8 });
         this.beepAt = this.fuse - (this.fuse < 0.4 ? 0.1 : 0.2);
       }
       if (this.fuse <= 0) { this.explode(); return; }

@@ -1,4 +1,4 @@
-import { bodies, gapTo } from '../core/bodies.js';
+import { bodies, gapTo, sameSide } from '../core/bodies.js';
 /**
  * Правила движения снаряда — методы Projectile, примешанные к
  * Projectile.prototype (Projectile.js, там же порядок их вызова в _substep).
@@ -90,7 +90,7 @@ export const ProjectileMotion = {
     for (const w of s.worms) {
       if (!w.alive || w.down) continue;
       // Своих не тянет: «магнит на свалку» не должен ронять своих же
-      if (team != null && w.team === team) continue;
+      if (team != null && sameSide(s, w.team, team)) continue;
       if (!this.caught.has(w)) {
         // Ловит в радиусе вокруг самого магнита; пойманного уже не отпускает
         if (Math.hypot(this.x - w.x, this.y - w.centerY) > R) continue;
@@ -401,7 +401,7 @@ export const ProjectileMotion = {
       }
     } else if (vn < -60) {
       // Граната стучит по земле: слышно, сколько отскоков и где легла
-      this.scene.fx?.sound('thunk', { gain: Math.min(0.6, Math.max(0.12, -vn / 700)) });
+      this.scene.fx?.sound('bounce', { gain: Math.min(0.6, Math.max(0.12, -vn / 700)) });
       if (vn < -260) this.scene.fx?.dust?.(ray.x, ray.y, 3);
     }
     // Отодвигаем от поверхности, чтобы не залипнуть внутри пикселя
@@ -510,7 +510,7 @@ export const ProjectileMotion = {
   _nearestFoe(range) {
     let best = null, bd = range;
     for (const w of this.scene.worms) {
-      if (!w.alive || (this.owner && w.team === this.owner.team)) continue;
+      if (!w.alive || (this.owner && sameSide(this.scene, w.team, this.owner.team))) continue;
       const d = Math.hypot(w.x - this.x, w.centerY - this.y);
       if (d < bd) { bd = d; best = w; }
     }
@@ -596,6 +596,12 @@ export const ProjectileMotion = {
     this.digNear = near;
     const a = p.digRadius + 3, b = p.digRadius + 8;
     if (this.y < CFG.WATER_Y && !t.solidAt(this.x + ux * a, this.y + uy * a) && !t.solidAt(this.x + ux * b, this.y + uy * b)) {
+      // Между ходом (digRadius) и пробой (a) осталась корка в пару px: прорыть её
+      // и встать в проверенную пустую точку (как digEnd в ai/ballistics.js), иначе
+      // следующий же подшаг рвётся о неё у самой стены
+      this._carve(Math.round(this.x + (ux * a) / 2), Math.round(this.y + (uy * a) / 2), p.digRadius);
+      this.x += ux * b;
+      this.y += uy * b;
       this.digging = false;
       this.dug = true;
       this.scene.fx?.dust(this.x, this.y, 8);
@@ -607,7 +613,7 @@ export const ProjectileMotion = {
     let best = Infinity;
     const team = this.owner?.team;
     for (const w of bodies(this.scene)) {
-      if (!w.alive || w.down || (team != null && w.team === team)) continue;
+      if (!w.alive || w.down || (team != null && sameSide(this.scene, w.team, team))) continue;
       const d = gapTo(w, this.x, this.y);
       if (d <= DIG_SENSE && d < best) best = d;
     }
