@@ -25,7 +25,9 @@ export const RAID_SHOTS = {
   /** Ложка малютки: бьёт слабее, зато швыряет далеко. */
   spoon: shot('raid_spoon', 'Ложка', 0xc98a4a, 'shot_raid_spoon', { radius: 7, pointed: true }, { radius: 24, damage: 16, knockback: 380 }),
 
-  clock: shot('raid_cog', 'Шестерня', 0xe0a030, 'shot_raid_cog', { pointed: true }),
+  clock: shot('raid_cog', 'Шестерня', 0xe0a030, 'shot_raid_cog', { pointed: true }, { damage: 12 }),
+  /** Будильник кукушки: падает прямо вниз. */
+  bell: shot('raid_bell', 'Будильник', 0xe8d8b0, 'shot_raid_bell', { radius: 9, windScale: 0 }, { radius: 38, damageRadius: 84, damage: 30, knockback: 340, shake: 0.01 }),
 
   genie: shot('raid_bolt', 'Шаровая молния', 0x4ac8ff, 'shot_raid_bolt', { pointed: true }),
 

@@ -46,8 +46,8 @@ export const RAID_BOSSES = {
   },
 
   clock: {
-    kind: 'raid_clock', hp: 150, draft: true, title: 'Злые Ходики', hint: 'стрелка выбирает жертву — делите удар на всех',
-    special: ['cuckoo', 'cage'],
+    kind: 'raid_clock', hp: 100, title: 'Злые Ходики', hint: 'стрелка выбирает жертву — делите удар на всех',
+    special: ['cuckoo', 'rest', 'cage'],
   },
 
   genie: {
@@ -72,7 +72,7 @@ export const SPECIAL_NAMES = {
 
   eggs: 'яйца-бомбы',
 
-  cuckoo: 'кукушка',
+  cuckoo: 'кукушка', rest: 'передышка',
 
   fist: 'кулак',
 
@@ -118,6 +118,15 @@ export const TOTEM_OPEN = 2;
  * Малютка: ниже scared напугана, прыгает не ближе hop px, летит air секунд.
  */
 export const DOLLS = { crowd: 0.3, half: 0.2, heal: 0.4, splash: 0.5, weak: 40, scared: 0.5, hop: 260, air: 0.9 };
+/**
+ * Злые Ходики. Полночь: hit урона (за каждого сверх двоих ещё more) поровну на
+ * всех, кто стоит не дальше near от того, на кого показывает стрелка; на ногах
+ * один — бьют на долю alone. crowd — надбавка здоровья за каждого сверх двоих.
+ * open — множитель урона по часам, пока дверцы открыты. Кукушка: здоровье bird,
+ * висит в hover px над бойцом; сбили — каждому стоящему heal здоровья.
+ * after — секунд от боя часов до кукушки и клетки.
+ */
+export const CLOCKS = { hit: 50, more: 13, crowd: 0.55, near: 120, alone: 0.5, open: 1.5, bird: 30, hover: 150, heal: 40, after: 1.1 };
 /** С этого круга босс бьёт всё сильнее: бой не бесконечен. */
 export const ENRAGE = { from: 10, step: 0.15 };
 /** Ниже этой доли здоровья босс злится: урон ×RAGE.mul. */
