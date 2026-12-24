@@ -166,7 +166,6 @@ const body = bossBrain('dragon', [['cyc', 2], ['aim', 5], ['rage', 2], ['breath'
   setup(m) {
     const s = m.scene, extra = s.match.teams.length - 2;
     perch(m);
-    m.hp = m.maxHp = Math.round(m.hp * DRAKE.crowd[extra]);
     s.addMonster('raid_dragon_head', m.x, m.y);
     for (const far of [0, 1]) s.addMonster('raid_dragon_wing', m.x, m.y, DRAKE.wing + DRAKE.more * extra).mem.far = far;
   },

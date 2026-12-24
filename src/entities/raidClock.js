@@ -202,9 +202,6 @@ function draw(m) {
 const base = bossBrain('clock', [['cyc', 3], ['aim', 5], ['rage', 2], ['hand', 5], ['bong', 2], ['open', 2]], {
   pose: 'mon_raid_clock_attack',
   mem: { hand: 0, bong: 0, open: 0 },
-  setup(m) {
-    m.hp = m.maxHp = Math.round(m.maxHp * (1 + CLOCKS.crowd * crowd(m.scene)));
-  },
   /** Попали по часам — стрелка пошла дальше: раз за ход. */
   guard(m) {
     const s = m.scene, n = s.turn.turnNumber;

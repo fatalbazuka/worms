@@ -170,7 +170,6 @@ const head = bossBrain('kraken', [['cyc', 4], ['aim', 5], ['rage', 2], ['open', 
     const s = m.scene;
     m.x = digBay(s);
     m.y = CFG.WATER_Y + SIT + DIVE;
-    m.hp = m.maxHp = Math.round(m.hp * (1 + TENT.head * (s.match.teams.length - 2)));
     for (let i = 0; i < Math.min(TENT.max, s.worms.length + 1); i++) {
       const p = spotBy(s, s.worms[i % s.worms.length]);
       if (p) grow(s, p);
