@@ -2,13 +2,13 @@
  * Игроки-боты: временное оживление, пока живых игроков мало.
  *
  * Двенадцать аккаунтов (player.sim = weak | mid | strong, по четыре) — с
- * именами, скинами и рейтингом, как у людей. Каждый играет 8–11 партий в
- * день, днём (с 9 до 23 по поясу бота), равномерно по дню:
+ * именами, скинами и рейтингом, как у людей. Каждый играет от 10 до 23 партий
+ * в день (SIM_LEVELS[].games: сильные — чаще), днём (с 9 до 23 по поясу бота),
+ * равномерно по дню:
  *
- *   — между собой: партия не разыгрывается, считается только итог — по
- *     силе уровня и рейтингу, как обычная дуэль (Эло, победы, серии).
- *     Соперник — бот с запасом партий, ближайший по рейтингу (с небольшим
- *     разбросом), а не случайный: сильные не набирают очки на слабых;
+ *   — между собой: партия не разыгрывается, считается только итог (рейтинг,
+ *     победы, серии). Соперник — бот с запасом партий, ближайший по рейтингу
+ *     (с небольшим разбросом), а не случайный: сильные не набирают очки на слабых;
  *   — с людьми: бот вызывает на дуэль новичка или того, у кого нет ни одной
  *     идущей дуэли, не чаще раза в сутки на человека и не больше
  *     BOT_CHALLENGES_PER_DAY (одного) вызова людям в день от каждого бота. Слабый бот — новичку,
@@ -16,16 +16,24 @@
  *     (server/duels.mjs): ход бота наступает через несколько минут, и его
  *     разыгрывает у себя игра соперника — тем же ИИ, что в бою с ботом.
  *
- * Потолок рейтинга (SIM_LEVELS[].cap): выше бот своего уровня не поднимается
- * ни в партии с ботом, ни после дуэли с человеком (duels.rateDuel — cappedWin);
- * clampRatings() при запуске и каждый такт опускает уже задранные. Потолки высокие
- * (1150 / 1350 / 1600): боты растут по таблице, но не бесконечно.
+ * Погоня за лидером. У бота на каждый день своя цель (goalOf): рейтинг первого
+ * из людей плюс отступ уровня (gap), но не ниже base — сильные держатся вокруг
+ * лидера и время от времени обходят, средние и слабые идут следом. Кто кого
+ * победит, решают цели. Обычное Эло только перекладывает очки из рук в руки, и
+ * все боты топтались бы на месте (сильные — около 1250 весь сезон), поэтому до
+ * цели бот теряет за поражение половину, а перебрав её — половину получает за
+ * победу. Ушёл лидер вперёд — цели сдвинулись, за несколько дней боты догонят.
+ *
+ * Потолок рейтинга (simCap): выше бот своего уровня не поднимается ни в партии
+ * с ботом, ни после дуэли с человеком (duels.rateDuel — cappedWin); у сильных
+ * он отступает вверх вместе с лидером (lead). clampRatings() при запуске и
+ * каждый такт опускает уже задранные.
  *
  * Чем выше рейтинг бота, тем сильнее он играет с человеком: simSweat(sim,
  * rating) — не ниже своего уровня (weak 1 «Новичок», mid 2 «Боец», strong 3
  * «Снайпер»), а с рейтингом растёт: от 1100 — 2, от 1250 — 3, от 1400 — 4
  * («Ас»: рука почти без промаха). duels.mjs отдаёт это число в view.relay.k.
- * Уровень sim — «талант»: стартовый рейтинг, потолок и сила в партиях бот-бот.
+ * Уровень sim — «талант»: стартовый рейтинг, сколько играет, цель и потолок.
  *
  * Слоты дуэлей с ботами у человека — отдельные (server/duels.mjs, MAX_BOT_DUELS).
  *
@@ -40,7 +48,7 @@
  * часов. Боты заводятся при запуске сервера (SIM_BOTS=0 — нет).
  */
 import { createHash } from 'node:crypto';
-import { settle } from './lib/elo.js';
+import { MIN_RATING, settle } from './lib/elo.js';
 import { SKIN_IDS } from './shop.mjs';
 import { DAY_FROM, DAY_TO } from './analytics.mjs';
 
@@ -51,11 +59,14 @@ import { DAY_FROM, DAY_TO } from './analytics.mjs';
  */
 export const SIMBOTS_HIDDEN_SQL = "exists (select 1 from setting where key = 'simbots' and value = 'hide')";
 
-/** Сила уровня для партий бот-бот и уровень ИИ в игре (src/ai/Bot.js). */
+/**
+ * Уровни: сколько партий в день (games), цель рейтинга — от лидера людей (gap)
+ * и не ниже base, потолок cap; lead — на сколько потолок выше лидера.
+ */
 export const SIM_LEVELS = {
-  weak: { strength: 0.6, ai: 'rookie', cap: 1150 },
-  mid: { strength: 1.0, ai: 'fighter', cap: 1350 },
-  strong: { strength: 1.6, ai: 'sniper', cap: 1600 },
+  weak: { games: [10, 13], base: [1000, 1060], gap: [-420, -260], cap: 1150 },
+  mid: { games: [13, 17], base: [1060, 1150], gap: [-240, -110], cap: 1350 },
+  strong: { games: [18, 23], base: [1180, 1300], gap: [-70, 50], cap: 1600, lead: 60 },
 };
 /**
  * Сила ИИ бота в дуэли с человеком, 1..4: 1 «Новичок», 2 «Боец», 3 «Снайпер»,
@@ -66,10 +77,13 @@ export const SWEAT_AT = [1100, 1250, 1400];
 const SWEAT_BASE = { weak: 1, mid: 2, strong: 3 };
 export const simSweat = (sim, rating) => Math.max(SWEAT_BASE[sim] ?? 2,
   1 + SWEAT_AT.filter((r) => rating >= r).length);
-/** Потолок рейтинга бота уровня sim (у человека, sim = null, — нет). */
-export const simCap = (sim) => SIM_LEVELS[sim]?.cap ?? Infinity;
+/** Потолок рейтинга бота уровня sim при лидере людей leader (у человека, sim = null, — нет). */
+export const simCap = (sim, leader = 0) => {
+  const l = SIM_LEVELS[sim];
+  return l ? Math.max(l.cap, l.lead ? leader + l.lead : 0) : Infinity;
+};
 /** Рейтинг победителя-бота после партии: не выше потолка, но и не ниже, чем был. */
-export const cappedWin = (sim, before, after) => Math.max(before, Math.min(after, simCap(sim)));
+export const cappedWin = (sim, before, after, leader = 0) => Math.max(before, Math.min(after, simCap(sim, leader)));
 
 // Десять русских имён и два дагестанских
 const ROSTER = [
@@ -126,18 +140,33 @@ export function createSimBots({ db, players, duels, analytics, social = null, no
   const mode = () => q.setting.get('simbots')?.value ?? 'on';
   const enabled = () => mode() === 'on';
 
-  /** Сколько партий бот сыграет сегодня: 8–11, у каждого своё, от дня. */
-  function quota(id, day) {
-    const h = createHash('sha1').update(`${id}:${day}`).digest();
-    return 8 + (h[0] % 4);
+  /** Байт бота на этот день: k = 0 — сколько играет, 1 — в какой он форме. */
+  const luck = (id, day, k) => createHash('sha1').update(`${id}:${day}`).digest()[k];
+
+  /** Сколько партий бот сыграет сегодня: по уровню, у каждого своё, от дня. */
+  function quota({ id, sim }, day) {
+    const [from, to] = (SIM_LEVELS[sim] ?? SIM_LEVELS.mid).games;
+    return from + (luck(id, day, 0) % (to - from + 1));
+  }
+
+  /** К какому рейтингу бот идёт сегодня, когда у первого из людей leader. */
+  function goalOf({ id, sim }, day, leader) {
+    const l = SIM_LEVELS[sim] ?? SIM_LEVELS.mid, form = luck(id, day, 1) / 255;
+    const at = ([a, b]) => a + (b - a) * form;
+    // Под потолком цели тоже разные: иначе у всего уровня стояло бы одно и то же число
+    return Math.round(Math.min(simCap(sim, leader) + at([-90, -10]), Math.max(at(l.base), leader + at(l.gap))));
   }
 
   const between = ([a, b]) => Math.round(a + random() * (b - a));
 
   /** Опустить рейтинг ботов до потолка уровня. @returns {number} скольких опустили */
   function clampRatings() {
+    const leader = players.leaderRating();
     let n = 0;
-    for (const [level, { cap }] of Object.entries(SIM_LEVELS)) n += Number(q.clamp.run(cap, level, cap).changes);
+    for (const level of Object.keys(SIM_LEVELS)) {
+      const cap = simCap(level, leader);
+      n += Number(q.clamp.run(cap, level, cap).changes);
+    }
     return n;
   }
 
@@ -164,16 +193,16 @@ export function createSimBots({ db, players, duels, analytics, social = null, no
     return ROSTER.length;
   }
 
-  /** Итог партии двух ботов: по силе уровня, с поправкой на рейтинг. */
+  /** Итог партии двух ботов: шансы — по целям дня, рейтинг — Эло с поправкой на цель (см. шапку). */
   function playBots(a, b) {
-    const sa = SIM_LEVELS[a.sim]?.strength ?? 1, sb = SIM_LEVELS[b.sim]?.strength ?? 1;
-    const byLevel = sa / (sa + sb);
-    const byRating = 1 / (1 + 10 ** ((b.rating - a.rating) / 400));
-    const p = 0.7 * byLevel + 0.3 * byRating;
+    const day = analytics.dayOf(now()), leader = players.leaderRating();
+    const goal = new Map([a, b].map((x) => [x, goalOf(x, day, leader)]));
+    const p = 1 / (1 + 10 ** ((goal.get(b) - goal.get(a)) / 400));
     const [w, l] = random() < p ? [a, b] : [b, a];
-    const r = settle(w.rating, l.rating);
-    const after = cappedWin(w.sim, w.rating, r.winner);
-    players.rate(w.id, after, l.id, r.loser);
+    const { delta } = settle(w.rating, l.rating);
+    const half = Math.max(1, Math.round(delta / 2));
+    const after = cappedWin(w.sim, w.rating, w.rating + (w.rating < goal.get(w) ? delta : half), leader);
+    players.rate(w.id, after, l.id, Math.max(MIN_RATING, l.rating - (l.rating < goal.get(l) ? half : delta)));
     social?.onRated({ winnerId: w.id, loserId: l.id, before: w.rating, after, delta: after - w.rating });
     const t = now();
     q.played.run(t, a.id);
@@ -229,7 +258,7 @@ export function createSimBots({ db, players, duels, analytics, social = null, no
     const day = analytics.dayOf(now());
     const bots = q.bots.all().map((b) => {
       if (b.sim_day !== day) { q.day.run(day, b.id); b.sim_games = 0; }
-      return { ...b, left: quota(b.id, day) - (b.sim_day === day ? b.sim_games : 0) };
+      return { ...b, left: quota(b, day) - (b.sim_day === day ? b.sim_games : 0) };
     });
     const minutesLeft = Math.max(1, (PLAY_TO - hour) * 60 - new Date(now()).getUTCMinutes());
     const ticksLeft = Math.max(1, (minutesLeft * 60_000) / TICK_MS);
@@ -257,10 +286,10 @@ export function createSimBots({ db, players, duels, analytics, social = null, no
 
   /** Сводка для админа. */
   function report() {
-    const list = q.bots.all();
+    const list = q.bots.all(), leader = players.leaderRating(), day = analytics.dayOf(now());
     const lines = list.sort((a, b) => b.rating - a.rating)
-      .map((b) => `${b.name} · ${b.sim} · ${b.rating} · ${b.wins}/${b.losses} · сегодня ${b.sim_games}`);
-    return `Боты: ${mode()}\n${lines.join('\n') || 'нет'}\n\n/simbots on · off · hide`;
+      .map((b) => `${b.name} · ${b.sim} · ${b.rating} → ${goalOf(b, day, leader)} · ${b.wins}/${b.losses} · сегодня ${b.sim_day === day ? b.sim_games : 0}`);
+    return `Боты: ${mode()} · первый из людей ${leader}\n${lines.join('\n') || 'нет'}\n\n/simbots on · off · hide`;
   }
 
   function setMode(m) {
@@ -269,5 +298,5 @@ export function createSimBots({ db, players, duels, analytics, social = null, no
     return true;
   }
 
-  return { ensure, tick, report, setMode, mode, enabled, playBots, quota, clampRatings };
+  return { ensure, tick, report, setMode, mode, enabled, playBots, quota, goalOf, clampRatings };
 }
