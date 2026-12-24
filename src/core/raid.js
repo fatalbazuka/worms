@@ -36,7 +36,7 @@ export const RAID_BOSSES = {
   },
 
   kraken: {
-    kind: 'raid_kraken', hp: 120, draft: true, title: 'Кракен', hint: 'рубите щупальца, вытаскивайте схваченных',
+    kind: 'raid_kraken', hp: 95, title: 'Кракен', hint: 'рубите щупальца, вытаскивайте схваченных',
     special: ['grab', 'slam'],
   },
 
@@ -67,8 +67,6 @@ export const RAID_BOSS_IDS = Object.keys(RAID_BOSSES).filter((id) => !RAID_BOSSE
 export const SPECIAL_NAMES = {
   cage: 'клетка', marks: 'удары с неба', shell: 'панцирь', totems: 'тотемы',
   curse: 'проклятие', drones: 'дроны',
-
-  grab: 'захват', slam: 'удар щупальцем',
 
   eggs: 'яйца-бомбы',
 
@@ -110,6 +108,18 @@ export const CURSE = { near: 120, hit: 34 };
 export const SHELL = { mul: 0.15, open: 1.5 };
 /** Тотемы сломаны — столько кругов босс открыт. */
 export const TOTEM_OPEN = 2;
+/**
+ * Кракен. Щупалец — по одному на игрока и ещё одно, не больше max; здоровья в
+ * каждом hp, а за третьего и четвёртого игрока — на more больше; у головы — на
+ * долю head: на виду она open кругов (считая этот), и толпой её бьют всю сразу.
+ * soft — урон по всплывшей. Щупальце отпустит, когда с него снимут base и ещё
+ * grip за каждого друга; bite — душит за круг. Удар — в reach px от щупальца:
+ * slam — взрыв, push — отброс вбок.
+ */
+export const TENT = {
+  hp: 60, more: 10, max: 5, head: 0.4, open: 3, soft: 1.25, base: 12, grip: 8, bite: 18, reach: 62, push: 420,
+  slam: { radius: 22, damageRadius: 86, damage: 44, knockback: 120, shake: 0.012 },
+};
 /** С этого круга босс бьёт всё сильнее: бой не бесконечен. */
 export const ENRAGE = { from: 10, step: 0.15 };
 /** Ниже этой доли здоровья босс злится: урон ×RAGE.mul. */

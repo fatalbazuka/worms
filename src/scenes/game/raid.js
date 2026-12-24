@@ -325,6 +325,7 @@ export const Raid = {
         const p = m.brain.holdAt(m);
         w.x = p.x; w.y = w.fallStartY = p.y;
         w.vx = 0; w.vy = 0;
+        w.grounded = true;      // висит спокойно — ход его не ждёт (Worm.settled)
       }
     }
     if (this.turn.state !== STATE.AIM || !this._raidCage(this.turn.activeWorm)) return;
@@ -341,10 +342,11 @@ export const Raid = {
     this._raidClock = 0;
     const w = this.turn.activeWorm;
     if (!w) return;
-    if (this._raidCage(w)) {
+    const held = this._raidCage(w);
+    if (held) {
       this._raidShakes = CAGE.shakes;
       this.turn.timeLeft = CAGE.time;
-      if (w.team === this.myTeamIndex) this.fx.banner('Ты в клетке! Тапай — тряси прутья', '#ffb15a', 2200);
+      if (w.team === this.myTeamIndex) this.fx.banner(held.def.plea ?? 'Ты в клетке! Тапай — тряси прутья', '#ffb15a', 2200);
     } else if (w.ko) {
       this.walkLeft = 0;
       this.hooksLeft = 0;
@@ -570,6 +572,7 @@ export const Raid = {
     const cursed = this.raid.curse >= 0 && this.raid.curse !== worm.team && this.worms.find((w) => w.team === this.raid.curse && w.alive);
     if (cursed && !down.length) cost += Math.max(0, far(cursed) - CURSE.near + 20) * 0.6;
     for (const k of this.raid.marks) if (Math.hypot(k.x - x, k.y - y) < 104) cost += 500;
+    for (const m of this.monsters) if (m.alive) cost += m.brain?.cost?.(m, worm, x, y) ?? 0;
     return cost;
   },
 

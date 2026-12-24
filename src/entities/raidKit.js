@@ -12,11 +12,13 @@
  *            никого. Поле обязательно в pack;
  *   grips  — держит на весу: каждый кадр ставит пленника в brain.holdAt(m);
  *   hides  — пленника не видно и взрывом не достать (проглочен);
- *   bite, cause — укус пленника в конце круга и его причина.
+ *   bite, cause — укус пленника в конце круга и его причина;
+ *   plea   — плашка пленнику в его ход вместо «Ты в клетке!…».
  *
  * Мозг (brain) — методы, которые зовёт сцена, все необязательны (HOOKS):
  *   aimable(m, team) — цель ли для самонаводки; нет метода — цель;
  *   rank(m, worm)    — очередь цели для бота: меньше — важнее, -1 — не стрелять;
+ *   cost(m, worm, x, y) — насколько плохо боту стоять в точке: 0 — всё равно;
  *   bar(m)           — {hp, max} для полосы сверху, если жизнь босса — в частях;
  *   frame(m)         — каждый кадр у всех (и у зрителя): расставить m.extras —
  *                      свои картинки сверх view; их уберёт Monster.destroyView;
@@ -35,7 +37,7 @@ import { RAID_BOSSES, SPECIAL_NAMES, RAGE } from '../core/raid.js';
 import { RAID_SHOTS } from '../weapons/raidShots.js';
 import { Projectile } from './Projectile.js';
 
-const HOOKS = ['aimable', 'rank', 'bar', 'frame', 'onDie', 'holdAt', 'release'];
+const HOOKS = ['aimable', 'rank', 'bar', 'frame', 'onDie', 'holdAt', 'release', 'cost'];
 
 /** Углы броска по порядку: обычный навес, круче, полого, почти в зенит. */
 const ANGLES = [55, 70, 38, 80, 20];
@@ -90,7 +92,7 @@ export function throwAt(m, t, weapon, pose) {
  *                  scenes/game/raid.js _raidSpecial;
  *   shoot(m, t)  — свой бросок в цель t вместо обычного снаряда;
  *   guard(m,src) — множитель урона по боссу, 0 — неуязвим;
- *   aimable(m), rank(m, worm), bar(m), frame(m), onDie(m), holdAt(m), release(m) — см. шапку;
+ *   aimable(m), rank(m, worm), bar(m), frame(m), onDie(m), holdAt(m), release(m), cost(…) — см. шапку;
  *   look, color, label — поза, краска и подпись по памяти.
  */
 export function bossBrain(id, pack, own) {

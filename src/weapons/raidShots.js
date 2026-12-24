@@ -19,7 +19,7 @@ export const RAID_SHOTS = {
   shaman: shot('raid_skull', 'Череп', 0xd8d0b8, 'shot_skull', {}, { damage: 19 }),
   robot: shot('raid_rocket', 'Ракета', 0xb0b8c8, 'shot_homing', { pointed: true }, { damage: 21 }),
 
-  kraken: shot('raid_ink', 'Чернильный плевок', 0x3a2a7a, 'shot_raid_ink', { pointed: true }),
+  kraken: shot('raid_ink', 'Чернильный плевок', 0x3a2a7a, 'shot_raid_ink', { pointed: true }, { damage: 28, damageRadius: 74 }),
 
   doll: shot('raid_egg', 'Яйцо-бомба', 0xd9402a, 'shot_raid_egg', { pointed: true }),
 
