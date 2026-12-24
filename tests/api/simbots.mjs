@@ -47,10 +47,11 @@ import { check, fakeTg, BOT, ADMIN, clock, setClock, mediaDir, callAt, calls } f
   check('боты: за такт — партии между собой (рейтинг и счёт побед) и один вызов человеку',
     out.bots >= 4 && out.humans === 1 && sum() > games0 && duel?.p1 === H.player.id
       && toH.length === 1 && /зовёт тебя на дуэль/.test(toH[0].params.text), `${JSON.stringify(out)} ${toH.length}`);
-  // Лимит: 8–11 партий в день на бота — много тактов подряд больше не дают
+  // Лимит: 10–23 партии в день на бота (по уровню) — много тактов подряд больше не дают
   for (let i = 0; i < 20; i++) sapp.simbots.tick();
-  const perBot = sdb.prepare('select sim_games as n from player where sim is not null').all().map((r) => r.n);
-  check('боты: не больше 8–11 партий в день на каждого', perBot.every((n) => n >= 1 && n <= 11), perBot.join());
+  const perBot = sdb.prepare('select sim, sim_games as n from player where sim is not null').all();
+  check('боты: партий в день не больше лимита уровня', perBot.every((b) => b.n >= 1 && b.n <= { weak: 13, mid: 17, strong: 23 }[b.sim]),
+    perBot.map((b) => `${b.sim} ${b.n}`).join());
   // Человек ходит первым, потом очередь бота: он «думает», потом ход у человека
   const turn = (n) => ({ turn: n, cmds: [{ k: 'shot', at: 900, cmd: { type: 'shot', turn: n, worm: 0, vx: 300, vy: -200 } }],
     state: { turn: n + 1, team: n % 2, worms: [{ x: 1, y: 2, hp: 100, alive: true }] }, hash: `h${n}` });
@@ -131,6 +132,29 @@ import { check, fakeTg, BOT, ADMIN, clock, setClock, mediaDir, callAt, calls } f
   // Потолок: задранный рейтинг бота опускается до потолка уровня
   const strong = bots.find((b) => b.sim === 'strong');
   sdb.prepare('update player set rating = 1900 where id = ?').run(strong.id);
+  {
+    // Лидер-человек ушёл далеко вперёд: сильные боты догоняют его, потолок отступает вместе с ним,
+    // а слабые за ним не лезут. Считаем только партии сильных между собой — десять дней по 40
+    const today = clock, all = () => sdb.prepare('select * from player where sim is not null order by rating desc').all();
+    const kept = all(), hero = sdb.prepare('select rating, wins from player where id = ?').get(H.player.id);
+    sdb.prepare('update player set rating = 1700, wins = 5 where id = ?').run(H.player.id);
+    sapp.simbots.clampRatings();
+    sdb.prepare("update player set rating = 1250 where sim = 'strong'").run();
+    for (let day = 0; day < 10; day++) {
+      setClock(clock + 86_400_000);
+      for (let i = 0; i < 40; i++) {
+        const s = all().filter((b) => b.sim === 'strong');
+        sapp.simbots.playBots(s[i % 4], s[(i + 1 + (i >> 2) % 3) % 4]);
+      }
+    }
+    const strongs = all().filter((b) => b.sim === 'strong').map((b) => b.rating);
+    const far = Math.max(...all().filter((b) => b.sim !== 'strong').map((b) => sapp.simbots.goalOf(b, '2026-12-01', 1700)));
+    check('боты: сильные догоняют лидера-человека и не убегают от него, остальные держатся ниже',
+      strongs[0] >= 1620 && strongs[0] <= 1760 && far < 1350, `${strongs} · ${far}`);
+    setClock(today);
+    sdb.prepare('update player set rating = ?, wins = ? where id = ?').run(hero.rating, hero.wins, H.player.id);
+    for (const b of kept) sdb.prepare('update player set rating = ? where id = ?').run(b.rating, b.id);
+  }
   // Выключатель у админа: hide — боты не играют и не видны в топе
   await shook({ message: { from: { id: ADMIN }, chat: { id: ADMIN, type: 'private' }, text: '/simbots hide' } });
   const rep = calls('sendMessage').at(-1)?.params.text ?? '';
