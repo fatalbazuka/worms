@@ -10,6 +10,7 @@
  *   GET  /api/me/history                       → {items}           бои: по сети, турниры, дуэли
  *   GET  /api/save · PUT /api/save {key, value} → {items} · {ok}   прогресс игры (тело PUT — до 80 КБ)
  *   POST /api/event {name, props}              → {ok}              статистика: open | battle | step
+ *   POST /api/guest {step, source}             → {ok}              гость сайта (без входа): счётчик шага за день
  *   POST /api/boot {outcome, stage, …}         → {ok}              журнал запусков, без входа (тело до 8 КБ) · лимит boot по IP
  *   POST /api/report {kind, message, …}        → {ok}              ошибка игры или рассинхрон, без входа · лимит report по IP
  *   POST /api/bug {text, screen, version, …}   → {ok}              жалоба игрока, сразу админу · лимит bug по IP
@@ -63,6 +64,12 @@ export function accountRoutes({ auth, limits, players, saves, matches, analytics
       const me = auth.me(req);
       const body = await readJson(req);
       return { ok: analytics.record(me, body.name, body.props) };
+    } },
+    // Гость сайта: входа нет и не нужен — в базе только счётчик дня
+    // (analytics.guest). Свой лимит по адресу, сверх него молча не пишется
+    { method: 'POST', path: '/api/guest', run: async ({ req, ip }) => {
+      const body = await readJson(req, 1024);
+      return { ok: limits.guest.hit(ip) && analytics.guest(body.step, body.source) };
     } },
     // Журнал запусков: без входа — застревают как раз до него. Свой лимит
     // по адресу (limits.boot): сверх него отчёт молча не пишется — страница

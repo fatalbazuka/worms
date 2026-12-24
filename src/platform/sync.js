@@ -21,7 +21,7 @@
  *       (menu.js: расширенный интерфейс, режим «ИГРАТЬ»), worms.sound.v1,
  *       worms.music.v1 (audio/), worms.lang.v1 (i18n);
  *     вход и сеть — worms.account.v1 (токен), worms.steps.v1
- *       (net/server.js), worms.session.v1, worms.duels.v1, worms.guest.v1,
+ *       и worms.guestday.v1 (net/server.js), worms.session.v1, worms.duels.v1, worms.guest.v1,
  *       worms.duelTime.v1 (net/duelTime.js: последний выбранный срок хода дуэли),
  *       worms.writeAsk.v1 (telegram.js: разрешение писать в личку уже спрашивали);
  *     меню — worms.quick.v1, worms.online.queue, worms.leagueParty,

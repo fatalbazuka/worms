@@ -697,6 +697,14 @@ export const MIGRATIONS = [
     where cmds like '%"k":"track"%' and json_valid(cmds)
       and n < (select max(t.n) from duel_turn t where t.duel_id = duel_turn.duel_id);
   `,
+  // 45: гости сайта (играют без входа): счётчики по дням, источнику и шагу
+  // (analytics.mjs guest). Ни адресов, ни меток устройства — только числа
+  `
+  create table if not exists guest_day (
+    day text not null, source text not null, step text not null, n integer not null default 0,
+    primary key (day, source, step)
+  ) without rowid;
+  `,
 ];
 
 /**

@@ -11,6 +11,12 @@
  * сколько новых, сколько боёв, где новички отваливаются, возвращаются ли
  * через день, три и семь. Отчёт — команда бота /metrics, только админу.
  *
+ * Гости сайта (guest, POST /api/guest): играют без входа, поэтому в event их
+ * нет. Игра шлёт шаг (GUEST_STEPS) раз в день с устройства, сервер прибавляет
+ * единицу к счётчику «день · источник · шаг» (guest_day) — ни адресов, ни
+ * меток устройства не хранит. Источник — метка ссылки (?src= или utm_source)
+ * или сайт, с которого пришли. Отчёт — в /growth.
+ *
  * Напоминание. Вечером (с REMIND_HOUR до DAY_TO по часовому поясу бота)
  * бот пишет тем, кто вчера заходил, а сегодня ещё нет: серия сгорит в
  * полночь. Не чаще раза в день, только с серией и только тем, кто не
@@ -98,6 +104,17 @@ export const STEPS = {
   ach_first: 'первое достижение', ach_10: '10 достижений',
 };
 
+/** Шаги гостя сайта и подписи в отчёте — по порядку. */
+export const GUEST_STEPS = { gate: 'увидели вход', open: 'играют', first_shot: 'выстрелили', battle: 'доиграли бой', login: 'вошли' };
+/** Разных источников гостей за день: сверх — в «other», чтобы мусорные метки не раздули таблицу. */
+const GUEST_SOURCES = 40;
+
+/** Источник гостя: латиница, цифры, точка, _ и -, до 40 знаков; пусто — organic (пришли без метки). */
+export function guestSource(raw) {
+  const s = String(raw ?? '').toLowerCase().replace(/^www\./, '');
+  return !s ? 'organic' : /^[a-z0-9._-]{1,40}$/.test(s) ? s : 'other';
+}
+
 export function createAnalytics({ db, now = () => Date.now(), tz = 'Europe/Moscow' }) {
   const q = {
     add: db.prepare('insert into event (player_id, day, name, props, created_at) values (?, ?, ?, ?, ?)'),
@@ -127,6 +144,10 @@ export function createAnalytics({ db, now = () => Date.now(), tz = 'Europe/Mosco
     // меняет ответ, но пускает запрос по индексу, а не по всей таблице event
     // (раньше — 15 обходов, по запросу на шаг: секунда на каждом /metrics)
     // Люди, впервые открывшие игру в [from, to) — по индексу player_app_at (миграция 40)
+    guestAdd: db.prepare(`insert into guest_day (day, source, step, n) values (?, ?, ?, 1)
+                          on conflict (day, source, step) do update set n = n + 1`),
+    guestSources: db.prepare('select distinct source from guest_day where day = ?'),
+    guestSince: db.prepare('select source, step, sum(n) as n from guest_day where day >= ? group by source, step'),
     humansIn: db.prepare('select id, app_at, source from player where app_at >= ? and app_at < ? and sim is null'),
     firstEvent: db.prepare('select min(day) as d from event'),
     // Активные люди за окно: было событие
@@ -240,6 +261,7 @@ export function createAnalytics({ db, now = () => Date.now(), tz = 'Europe/Mosco
         sourcesSince: t ? dayOf(t) : null,
         sources: { d7: sourcesFor(7, today), d30: sourcesFor(30, today) },
         cohorts: cohortsFor(today),
+        guests: guests(),
         // С какого дня пишутся заходы (event): раньше этого дня возврат не посчитать
         eventsSince: q.firstEvent.get().d ?? null,
       };
@@ -275,6 +297,30 @@ export function createAnalytics({ db, now = () => Date.now(), tz = 'Europe/Mosco
     }, fresh);
   }
 
+  /** Шаг гостя сайта: +1 к счётчику дня. @returns {boolean} принят ли */
+  function guest(step, source) {
+    if (!Object.hasOwn(GUEST_STEPS, step)) return false;
+    const day = dayOf();
+    let src = guestSource(source);
+    const known = q.guestSources.all(day).map((r) => r.source);
+    if (!known.includes(src) && known.length >= GUEST_SOURCES) src = 'other';
+    q.guestAdd.run(day, src, step);
+    return true;
+  }
+
+  /** Гости сайта за 7 дней: по шагам всего и по источникам (больше пришедших — выше). */
+  function guests() {
+    const steps = () => Object.fromEntries(Object.keys(GUEST_STEPS).map((k) => [k, 0]));
+    const total = steps(), by = new Map();
+    for (const r of q.guestSince.all(shiftDay(dayOf(), -6))) {
+      if (!(r.step in total)) continue;
+      total[r.step] += r.n;
+      if (!by.has(r.source)) by.set(r.source, { source: r.source, ...steps() });
+      by.get(r.source)[r.step] += r.n;
+    }
+    return { total, sources: [...by.values()].sort((a, b) => b.gate + b.open - a.gate - a.open) };
+  }
+
   /** Рост текстом — команда /growth. */
   function growthReport(opts) {
     const g = growth(opts);
@@ -289,6 +335,11 @@ export function createAnalytics({ db, now = () => Date.now(), tz = 'Europe/Mosco
     }
     lines.push(g.sourcesSince ? `Источник пишется с ${g.sourcesSince}; раньше — «не записан».`
       : 'Источник ещё ни у кого не записан.');
+    const row = (r) => Object.entries(GUEST_STEPS).map(([k, label]) => `${label} ${r[k]}`).join(' · ');
+    lines.push('', `Гости сайта за 7 дней (без входа): ${row(g.guests.total)}`);
+    for (const s of g.guests.sources.slice(0, 8)) {
+      lines.push(`  ${s.source === 'organic' ? 'без метки' : s.source === 'other' ? 'другое' : s.source}: ${row(s)}`);
+    }
     lines.push('', 'Когорты по неделям прихода: новых · D1 · D7 · D30');
     for (const c of g.cohorts) {
       lines.push(`  с ${c.week.slice(5)}: ${c.n} · ${pct(c.d1)} · ${pct(c.d7)} · ${pct(c.d30)}`);
@@ -440,5 +491,5 @@ export function createAnalytics({ db, now = () => Date.now(), tz = 'Europe/Mosco
     };
   }
 
-  return { record, report, stats, growth, growthReport, duelHealth, remindDue, markReminded, setRemind, dayOf, hourOf, isDaytime };
+  return { record, guest, report, stats, growth, growthReport, duelHealth, remindDue, markReminded, setRemind, dayOf, hourOf, isDaytime };
 }

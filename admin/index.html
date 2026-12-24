@@ -269,6 +269,15 @@ function growthCards(g) {
         : 'Источник ещё ни у кого не записан. ')
         + 'D1/D7 — зашли в игру на 1-й/7-й день после дня прихода; в знаменателе только те, чей день уже прошёл. '
         + 'Метка для каталогов и постов: ссылка ?startapp=src_метка.')),
+    ...(g.guests ? [h('section', { class: 'card' }, h('h3', {}, 'Гости сайта за 7 дней (играют без входа)'),
+      h('table', {},
+        h('tr', {}, ['источник', 'увидели вход', 'играют', 'выстрелили', 'доиграли бой', 'вошли']
+          .map((t, i) => h('th', i ? { style: 'text-align:right' } : {}, t))),
+        [{ source: 'всего', ...g.guests.total }, ...g.guests.sources.slice(0, 12)].map((r) => h('tr', {},
+          h('td', {}, r.source === 'organic' ? 'без метки' : r.source === 'other' ? 'другое' : r.source),
+          ['gate', 'open', 'first_shot', 'battle', 'login'].map((k) => h('td', { style: 'text-align:right' }, String(r[k])))))),
+      h('div', { class: 'sub', style: 'margin-top:6px' },
+        'Устройство считается раз в день на каждый шаг. Метка для постов со ссылкой на сайт: ?src=метка.'))] : []),
     h('section', { class: 'card' }, h('h3', {}, 'Удержание по неделям прихода (только люди)'),
       h('table', {},
         h('tr', {}, h('th', {}, 'неделя с'), h('th', { style: 'text-align:right' }, 'новых'),

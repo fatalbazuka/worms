@@ -32,7 +32,7 @@ import BootScene from './scenes/BootScene.js';
 import MenuScene from './scenes/MenuScene.js';
 import GameScene from './scenes/GameScene.js';
 import { initTelegram, startRoom, screenInsets, inTelegram, botLink } from './platform/telegram.js';
-import { apiBase, loggedIn, telegramLogin, syncMe, track, fetchShop, onAccountChange } from './net/server.js';
+import { apiBase, loggedIn, telegramLogin, syncMe, track, guestStep, fetchShop, onAccountChange } from './net/server.js';
 import { applyUiClass } from './platform/device.js';
 import { installErrorReports, reportProblem } from './platform/report.js';
 import { installUpdateCheck } from './platform/update.js';
@@ -69,6 +69,7 @@ if (globalThis.WORMS_TELEGRAM_ONLY && !inTelegram() && !loggedIn() && !guestChos
 
 async function showTelegramGate() {
   globalThis.__BOOT?.cancel();   // экран входа — не зависание
+  guestStep('gate');
   const gate = document.getElementById('gate');
   if (!gate) { await new Promise(() => {}); return; }
   gate.style.display = 'flex';
