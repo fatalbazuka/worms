@@ -20,6 +20,8 @@
  *   bar(m)           — {hp, max} для полосы сверху, если жизнь босса — в частях;
  *   frame(m)         — каждый кадр у всех (и у зрителя): расставить m.extras —
  *                      свои картинки сверх view; их уберёт Monster.destroyView;
+ *   move(m, dt)      — каждый шаг у того, кто ведёт ход, вместо падения: сдвинул
+ *                      тело сам (прыжок) — true; m.busy держит ход;
  *   holdAt(m)        — {x, y} ног пленника (def.grips);
  *   release(m)       — отпустить пленника, не погибая; нет метода — гибнет сама;
  *   onDie(m).
@@ -35,7 +37,7 @@ import { RAID_BOSSES, SPECIAL_NAMES, RAGE } from '../core/raid.js';
 import { RAID_SHOTS } from '../weapons/raidShots.js';
 import { Projectile } from './Projectile.js';
 
-const HOOKS = ['aimable', 'rank', 'bar', 'frame', 'onDie', 'holdAt', 'release'];
+const HOOKS = ['aimable', 'rank', 'bar', 'frame', 'onDie', 'move', 'holdAt', 'release'];
 
 /** Углы броска по порядку: обычный навес, круче, полого, почти в зенит. */
 const ANGLES = [55, 70, 38, 80, 20];
@@ -90,7 +92,7 @@ export function throwAt(m, t, weapon, pose) {
  *                  scenes/game/raid.js _raidSpecial;
  *   shoot(m, t)  — свой бросок в цель t вместо обычного снаряда;
  *   guard(m,src) — множитель урона по боссу, 0 — неуязвим;
- *   aimable(m), rank(m, worm), bar(m), frame(m), onDie(m), holdAt(m), release(m) — см. шапку;
+ *   aimable(m), rank(m, worm), bar(m), frame(m), onDie(m), move(m, dt), holdAt(m), release(m) — см. шапку;
  *   look, color, label — поза, краска и подпись по памяти.
  */
 export function bossBrain(id, pack, own) {
@@ -106,7 +108,8 @@ export function bossBrain(id, pack, own) {
       const s = m.scene;
       const end = s._raidRoundEnds();
       if (end) s._raidRoundEnd();
-      if (!m.mem.rage && m.hp < m.maxHp * RAGE.at) {
+      const { hp, max } = this.bar?.(m) ?? { hp: m.hp, max: m.maxHp };
+      if (!m.mem.rage && hp < max * RAGE.at) {
         m.mem.rage = 1;
         s.raidSay(`${m.name} в ярости — бьёт больнее!`, '#ff7a5a', 1600);
       }
