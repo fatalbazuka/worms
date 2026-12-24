@@ -301,6 +301,9 @@ export function captureState(scene) {
     // Аффикс боя (entities/BattleAffix.js): метки ударов, ход островков — поле
     // только когда аффикс есть; в свёртку не идёт, сверяется по следствиям
     ...(scene.battleAffix ? { affix: scene.battleAffix.capture() } : {}),
+    // «Пати на босса» (game/raid.js): чудища, нокауты, связка, метки — поле только
+    // в этом режиме; в свёртку не идёт, сверяется по следствиям
+    ...(scene.raid ? { raid: scene.captureRaid() } : {}),
   };
 }
 
@@ -437,6 +440,7 @@ export function applyState(scene, state) {
 
   // Метки и лёд — так же (старый снимок без поля: меток и льда нет)
   scene.applyNovel?.(state.novel);
+  if (state.raid) scene.applyRaid?.(state.raid);
 
   scene.replaying = false;
   scene.explosionLog = [];

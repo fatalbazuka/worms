@@ -8,6 +8,7 @@ import { solverMethods } from './solvers.js';
 import { scoringMethods, SCORE } from './scoring.js';
 import { specialMethods } from './special.js';
 import { styleMethods } from './styles.js';
+import { raidMethods } from './raid.js';
 import { mixin } from '../core/mixin.js';
 
 export { BOT_LEVELS };
@@ -150,6 +151,7 @@ export class Bot {
     this._mind = null;
     this.job = null;          // идущее раздумье (_decide)
     this.whim = null;         // захотелось ли любимого ствола (styles.js fondness)
+    this.errands = 0;         // сколько раз за ход уже ходил выручать (raid.js)
     this.coverTo = null;      // куда отойти после выстрела (styles.js wantsCover); null — стоять
   }
 
@@ -207,15 +209,16 @@ export class Bot {
       // Ранен, а выстрел в никуда — осторожный лучше окопается
       if (this.plan.miss && this.style && worm.health <= this.style.dig && this.canDigIn()
         && !(this.scene.battleAffix?.danger(worm.x, worm.y) > 0)) { this._toGiveUp(); return; }
-      if (this.plan.moveTo != null) {
-        this.phase = 'walk';
-        this.timer = 0;
-        this.lastX = worm.x;
-        this.stuck = 0;
-        return;
-      }
+      if (this.plan.moveTo != null) { this._startWalk(worm); return; }
       this._toAim(worm);
     }, wait);
+  }
+
+  _startWalk(worm) {
+    this.phase = 'walk';
+    this.timer = 0;
+    this.lastX = worm.x;
+    this.stuck = 0;
   }
 
   /** По кусочкам — только вживую: симуляция подменяет decide, перемотка не ждёт кадров. */
@@ -275,6 +278,7 @@ export class Bot {
         // Пока шли, подошла вода: план — только трос наверх (без ствола),
         // целиться им нечем. Пускаем трос, как из раздумья
         if (this.plan.hookTo) { this._startHook(); return; }
+        if (this.plan.errand) { this._startWalk(worm); return; }    // ещё не дошли до друга (raid.js)
         this._toAim(worm);
       });
       return;
@@ -287,9 +291,10 @@ export class Bot {
     if (worm.zip || this.timer < 0.35) return;
     const scene = this.scene;
     // Крюки ещё есть — можно подтянуться и второй раз, ногами уже не идём
-    this.noWalk = true;
+    this.noWalk = !scene.raid;       // к лежащему другу последние шаги — ногами
     this._decide(worm, { allowMove: scene.hooksLeft > 0 }, () => {
       if (!this.plan) { this._toGiveUp(); return; }
+      if (this.plan.moveTo != null) { this._startWalk(worm); return; }
       if (!this.plan.hookTo) { this._toAim(worm); return; }
       const ok = scene.tryHook(this.plan.hookTo.x, this.plan.hookTo.y);
       if (ok) { this.phase = 'zip'; this.timer = 0; return; }
@@ -297,7 +302,9 @@ export class Bot {
       // вернул бы план «только трос», а целиться им нечем
       this.noHook = true;
       this._decide(worm, { allowMove: false }, () => {
-        if (this.plan) this._toAim(worm); else this._toGiveUp();
+        if (!this.plan) this._toGiveUp();
+        else if (this.plan.errand) this._startWalk(worm);
+        else this._toAim(worm);
       });
     });
   }
@@ -428,6 +435,9 @@ export class Bot {
 
   /** То же по шагам: yield — где можно прерваться до следующего кадра. */
   * decideSteps(worm, { allowMove = false } = {}) {
+    // «Пати на босса»: сперва выручить друга и уйти с метки, потом стрелять
+    const errand = this.raidErrand(worm);
+    if (errand) return errand;
     // Вода подходит к ногам — сперва наверх, стрелять потом
     const flood = this.scene.rules?.flood;
     const drowning = !!flood && this.floodNear() && worm.y > CFG.WATER_Y - flood.step * 2 - 40;
@@ -521,6 +531,7 @@ export class Bot {
    * первым: победа — когда он упал, а слизни подходят без конца.
    */
   foes(worm) {
+    if (this.scene.raid) return this.scene._raidFoes(worm);
     const list = this.scene.worms.filter((w) => w.alive && !this.isOwn(w, worm));
     const mons = this.scene.storyMonsterFoes?.(worm);
     if (mons?.length) {
@@ -752,4 +763,4 @@ const plainBestShot = Bot.prototype.bestShot;
 // Группы методов — на Bot.prototype, как если бы они были в теле класса:
 // this, переопределения в наследниках (SimBot) и подмены на прототипе
 // (tools/sim/agent.js оборачивает decide) работают как прежде (core/mixin.js)
-mixin(Bot, positionMethods, solverMethods, scoringMethods, specialMethods, styleMethods);
+mixin(Bot, positionMethods, solverMethods, scoringMethods, specialMethods, styleMethods, raidMethods);

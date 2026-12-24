@@ -5,6 +5,7 @@ import { InstantWeapon } from './instant.js';
 import { TargetedWeapon } from './targeted.js';
 import { Projectile } from '../entities/Projectile.js';
 import { CFG } from '../config.js';
+import { sameSide } from '../core/bodies.js';
 
 const live = (w) => w?.alive && !w.down;
 const air = (terrain, x, y) => x >= 2 && x < terrain.width - 2 && y >= 20 && y < CFG.WATER_Y - 8;
@@ -153,7 +154,7 @@ export class FirstAid extends Weapon {
   onDetonate(scene, p, x, y) {
     if (!p.owner) return null;
     for (const w of scene.worms) {
-      if (!live(w) || w.team !== p.owner.team || Math.hypot(w.x - x, w.centerY - y) > 96) continue;
+      if (!live(w) || !sameSide(scene, w.team, p.owner.team) || Math.hypot(w.x - x, w.centerY - y) > 96) continue;
       const before = w.health;
       w.heal(rangeBalance(scene) ? 32 : 24);
       w.iced = false;

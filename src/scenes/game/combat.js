@@ -228,7 +228,7 @@ export const Combat = {
       const d = Math.max(0, Math.hypot(m.x - x, m.centerY - y) - m.def.w / 4);
       if (d > cfg.damageRadius) continue;
       const dmg = Math.round(cfg.damage * (1 - d / cfg.damageRadius));
-      if (!m.def.boss && cfg.knockback > 0) m.vy = -Math.min(320, cfg.knockback * 0.6);
+      if (!m.def.boss && !m.def.still && cfg.knockback > 0) m.vy = -Math.min(320, cfg.knockback * 0.6);
       // Попал в монстра — это не промах: без дразнилки (turn.js)
       if (dmg > 0 && owner && this._turnShot) this._turnShot.hits++;
       const hp = m.hp;
@@ -306,12 +306,15 @@ export const Combat = {
       const kf = (cfg.pull ? Math.max(0.45, f) : f) * (cfg.pull ? 1 : knock);
       w.applyImpulse(nx * cfg.knockback * kf, ny * cfg.knockback * kf - 70 * kf);
 
+      const hp0 = w.health;
       w.damage(dmg, 'взрыв');
+      // «Пати на босса»: друга взрыв не ранит — считаем снятое на деле
+      if (this.raid) dmg = Math.max(0, hp0 - w.health);
       if (dmg > 0) {
         hits.push([this.worms.indexOf(w), dmg]);
         felt = Math.max(felt, this.isLocalTeam(w.team) ? 2 : 1);
         this._countHit(w, dmg);
-        if (w.team !== shooter) {
+        if (w.team !== shooter && !this.raid) {
           foesHit++;
           if (this._turnShot) this._turnShot.hits++;
         }
@@ -583,6 +586,7 @@ export const Combat = {
    * Worm.kill) повторяет её у соперника.
    */
   onWormDied(worm, cause = '') {
+    if (this.raid) { this._raidDied(worm, cause); return; }
     // Своя запись хода: у зрителя гибель покажется в этот миг (net/trackRec.js)
     this.trackRec?.died(worm, cause);
     this._noteKo(worm, cause);

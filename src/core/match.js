@@ -23,7 +23,7 @@ import { isTowerRoom } from '../net/rooms.js';
  *
  * СХЕМА ОПИСАНИЯ (что читают GameScene, net/*, loadout, аналитика):
  *   mode      — 'quick' | 'campaign' | 'ascent' | 'daily' | 'challenge' |
- *               'puzzle' | 'story' | 'siege' | 'roulette' | 'online' | 'duel'; строки ходят в server/analytics.mjs
+ *               'puzzle' | 'story' | 'siege' | 'roulette' | 'raid' | 'online' | 'duel'; строки ходят в server/analytics.mjs
  *               (MODES), core/loadout.js loadoutApplies и GameScene;
  *   teams     — [{ worms, control: 'human' | 'bot', level? (id BOT_LEVELS) }];
  *   rules     — { turnTime, hook (тросов за ход), walk (запас шагов),
@@ -46,6 +46,7 @@ import { isTowerRoom } from '../net/rooms.js';
  *               расстановки от зерна (spawn.js); rules.sling (рогатка без
  *               троса), rules.still (ни шагу), rules.waterY (вода выше);
  *   tutorial, party, fallback — флаги особых режимов;
+ *   raid      — «Пати на босса»: { boss: id | 'random', seats } (core/raid.js);
  *   partyRoom, partySeats, partyTeam — живая «Лобби»: код комнаты,
  *               места [{id,name,skin,cos}|null] (null — бот) и своё место
  *               этого клиента (только вид: скины, «моя команда» до сессии).
@@ -259,6 +260,32 @@ export function siegeMatch(week = null) {
     teams: [{ worms: 3, control: 'human' }],
     rules: { ...m.rules, turnTime: 40, flood: null, affix: false, crateChance: 0.25,
       ammo: { grenade: 4, shotgun: 3, homing: 1, sticky: 1 } },
+  };
+}
+
+/**
+ * «Пати на босса»: 2–4 игрока одной стороной против босса, у каждого — один
+ * боец. Правила — core/raid.js, бой — scenes/game/raid.js.
+ * @param {object} o
+ * @param {string} [o.boss] — id босса или 'random' (от зерна)
+ * @param {string[]} [o.seats] — на одном телефоне: 'human' | 'bot' на место
+ * @param {object} [o.game] — живая «Лобби»: {seed, seats, raid} из net/party.js,
+ *   тогда же room и myTeam (как в partyOnlineMatch)
+ */
+export function raidMatch({ boss = 'random', seats = null, game = null, room = null, myTeam = null } = {}) {
+  const list = (game ? game.seats.map((s) => (s ? 'human' : 'bot')) : seats ?? ['human', 'bot']).slice(0, 4);
+  const m = islandsMatch(null);
+  return {
+    ...m,
+    mode: 'raid', layout: 'large',
+    raid: { boss: game?.raid ?? boss, seats: list },
+    teams: list.map((s) => (s === 'human' ? { worms: 1, control: 'human' } : { worms: 1, control: 'bot', level: 'fighter' })),
+    rules: { ...m.rules, turnTime: 40, hook: 3, walk: 440, flood: null, affix: false, crateChance: 0.35,
+      allies: [list.map((_, i) => i)] },
+    ...(game ? {
+      seed: game.seed, partyRoom: room, partyTeam: myTeam,
+      partySeats: game.seats.map((s) => (s ? { ...s } : null)),
+    } : {}),
   };
 }
 

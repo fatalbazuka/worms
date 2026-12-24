@@ -148,6 +148,7 @@ export const scoringMethods = {
     const k = this.level.selfRisk * 10 * Math.max(0.5, ex.damage / 45);
     for (const w of this.scene.worms) {
       if (!w.alive || !me || !this.isOwn(w, me) || w === placer) continue;
+      if (this.scene.raid && w !== me) continue;      // в пати взрыв друга не ранит
       for (const r of impacts) {
         if (!r || r.kind === 'out') continue;
         const d = Math.hypot(r.x - w.x, r.y - w.centerY);

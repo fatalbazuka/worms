@@ -51,6 +51,7 @@ export const Turn = {
     if (this.unsyncedPeer) return false;
     if (this.landing()) return false;          // десант ещё в воздухе
     if (this.turn.activeWorm?.skipping) return false;  // замёрз — ход пропускает
+    if (this.raid && this._raidCage(this.turn.activeWorm)) return false;   // в клетке — только трясёт прутья
     // В сетевой партии ходит только тот, чья команда сейчас на очереди
     // (в дуэли с ботом его ход разыгрывается здесь — тогда на очереди он)
     if (this.net?.connected && (this.net.recTeam ?? this.net.myTeam) !== this.turn.currentTeam) return false;
@@ -157,7 +158,7 @@ export const Turn = {
     this.clip?.finish();
     // Свой ход отыгран: трюк, если вышел, — плашкой, пока помнится выстрел
     this._finishTrick();
-    if (shot && shot.team === actedTeam && shot.hits === 0 && !this.gameOverUi) {
+    if (shot && shot.team === actedTeam && shot.hits === 0 && !this.gameOverUi && !this.raid) {
       const mockers = this.worms.filter((w) => w.alive && w.team !== actedTeam);
       for (const w of mockers) w.taunt();
       if (mockers.length) voice.say('laugh', { team: mockers[0].team });
@@ -214,7 +215,7 @@ export const Turn = {
     if (!loadoutApplies(this.match)) return;
     // С человеком (онлайн, дуэль) арсенал шире
     // (и вдвоём на одном телефоне: бота в партии нет)
-    const pvp = this.match.mode === 'online' || this.match.mode === 'duel'
+    const pvp = this.match.mode === 'online' || this.match.mode === 'duel' || this.match.mode === 'raid'
       || !this.match.teams.some((t) => t.control === 'bot');
     const ars = arsenalOf(this.rules);
     this.loadout = battleLoadout(this.seed, WEAPONS, pvp ? ars.pvp : ars.size, ars.count);
@@ -320,6 +321,8 @@ export const Turn = {
     if (this.match.mode === 'story') return this.storyVictory(atTurnEnd);
     // «Осада» (game/siege.js): конец — только когда свои кончились
     if (this.match.mode === 'siege') return this.siegeVictory();
+    // «Пати на босса» (game/raid.js): повалили — победа всем, все лежат — конец
+    if (this.raid) return this.raidVictory();
     // Бой с Великаном: повалил — победа, выбили своих — поражение
     if (this.match.boss) {
       const mine = this.myTeamIndex;
@@ -345,7 +348,7 @@ export const Turn = {
   runMonsters() {
     // Аффикс боя — и в сети: фазу считает ходивший, итог уходит снимком
     let any = Boolean(this.battleAffix?.endTurn(this.turn.turnNumber));
-    if (this.net) return any;
+    if (this.net && !this.raid) return any;
     for (const m of [...this.monsters]) if (m.alive && m.act()) any = true;
     // Событие места: метель, извержение, метеориты (ui/Ambience.js)
     if (this.affixes?.run(this.turn.turnNumber)) any = true;

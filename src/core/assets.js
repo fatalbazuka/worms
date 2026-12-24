@@ -298,7 +298,7 @@ export function forBosses(key) {
     && /^(story_|fx_(fair|winter)_|shot_(cannonball|skull|mirror_|flyer_|winter_)|mon_(crab|shaman|totem|robot|drone|foundry|fair|winter|spitter|healer|fatso))/.test(key);
 }
 /** Режимы, где боссы и чудища бывают: эти бои ждут всех картинок. */
-export const NEEDS_ALL = new Set(['campaign', 'ascent', 'story', 'siege']);
+export const NEEDS_ALL = new Set(['campaign', 'ascent', 'story', 'siege', 'raid']);
 
 /** Фон места: 7 МБ видеопамяти каждый, а бою нужен один — его грузит сам бой (game/world.js). */
 export function onDemand(key) { return key.startsWith('bg_') && key !== 'bg_classic'; }

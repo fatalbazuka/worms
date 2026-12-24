@@ -8,7 +8,8 @@
  * Экспорт: PartyPart — методы для MenuScene.prototype (src/core/mixin.js).
  * Зовут: карточка «Лобби 3–4» на главном и «Онлайн» (кнопка «👥 Лобби
  * (3–4)») → showCompany, «по коду»
- * (askCode: код ZP… → joinParty), ссылка-приглашение startapp=party_КОД
+ * (askCode: код ZP… → joinParty), «Пати на босса» (menu/raid.js: createParty с
+ * боссом), ссылка-приглашение startapp=party_КОД
  * или ?party=КОД (MenuScene._routeLink → joinParty), возврат из боя
  * (RETURN_TO 'party' → showPartyRoom), тесты (createParty, joinParty,
  * startParty, party, showPartyRoom).
@@ -23,7 +24,8 @@
  */
 import { UI, font } from '../../ui/theme.js';
 import { TEAM_COLORS } from '../../config.js';
-import { partyOnlineMatch } from '../../core/match.js';
+import { partyOnlineMatch, raidMatch } from '../../core/match.js';
+import { RAID_BOSSES, RAID_BOSS_IDS } from '../../core/raid.js';
 import { isPartyRoom, randomPartyRoom } from '../../net/rooms.js';
 import { makeTransport } from '../../net/connect.js';
 import { PartySession, PARTY_MAX } from '../../net/party.js';
@@ -52,7 +54,9 @@ export class PartyPart {
       () => this.createParty(), { w, h: 104, variant: 'primary', titleSize: 32, hintSize: 26 });
     this._button('party-join', cx, 362, 'Войти по коду', 'код — у того, кто создал',
       () => this.askPartyCode(), { w, h: 104, titleSize: 32, hintSize: 26 });
-    this.items.push(this.add.text(cx, 448,
+    this._button('party-raid', cx, 488, '👹 Пати на босса', 'вместе против босса · 2–4 игрока',
+      () => this.showRaid(), { w, h: 104, titleSize: 32, hintSize: 26, variant: 'red' });
+    this.items.push(this.add.text(cx, 566,
       ['Пустые места займут боты.', 'Вылетел — доиграет бот.'],
       font(this.fz(this.fs(13)), 700, UI.textDim)).setOrigin(0.5, 0).setAlign('center').setLineSpacing(6));
     // С главного (карточка «Лобби») — внизу вкладки, возврат — «Играть»
@@ -68,9 +72,11 @@ export class PartyPart {
     }).then((code) => { if (code) this.joinParty(code); });
   }
 
-  /** Своя комната: случайный код, я — создатель. */
-  createParty() {
-    return this._openParty(randomPartyRoom(), true);
+  /** Своя комната: случайный код, я — создатель. raid — сразу «Пати на босса» (id или 'random'). */
+  async createParty(raid = null) {
+    const party = await this._openParty(randomPartyRoom(), true);
+    if (party && raid) { party.setRaid(raid); party.setSeats(2); }
+    return party;
   }
 
   /** Войти в чужую комнату по коду (вручную или по ссылке). */
@@ -133,7 +139,9 @@ export class PartyPart {
     return () => {
       const party = game.registry.get('party');
       if (!party?.game || party.myTeam === null) return;
-      game.registry.set('match', partyOnlineMatch(party.game, party.room, party.myTeam));
+      game.registry.set('match', party.game.raid
+        ? raidMatch({ game: party.game, room: party.room, myTeam: party.myTeam })
+        : partyOnlineMatch(party.game, party.room, party.myTeam));
       game.registry.set('seed', party.game.seed);
       game.registry.set('forceBiome', null);
       party.sceneReady = false;
@@ -160,7 +168,8 @@ export class PartyPart {
     this._clear();
     const room = party?.room ?? this.partyPending;
     const host = Boolean(party?.host);
-    this._title('👥 Лобби', 'без рейтинга · пустые места — боты «Боец»');
+    const raid = party?.raid ?? null;
+    this._title(raid ? '👹 Пати на босса' : '👥 Лобби', 'без рейтинга · пустые места — боты «Боец»');
     const cx = this.W / 2;
     const w = Math.min(this.W - 64, 560);
 
@@ -200,21 +209,28 @@ export class PartyPart {
     if (!party) {
       this.items.push(this.add.text(cx, yb, this.partyNote || 'подключаемся…', font(this.fz(this.fs(14)), 800, UI.accent)).setOrigin(0.5, 0));
     } else if (host) {
-      const bw = (w - 14) / 2;
       const humans = people.length;
-      this._button('party-n3', cx - bw / 2 - 7, yb, '3 места', '', () => party.setSeats(3),
-        { w: bw, h: 48, titleSize: 20, variant: n === 3 ? 'active' : 'normal', enabled: humans <= 3 });
-      this._button('party-n4', cx + bw / 2 + 7, yb, '4 места', '', () => party.setSeats(4),
-        { w: bw, h: 48, titleSize: 20, variant: n === 4 ? 'active' : 'normal' });
+      const counts = raid ? [2, 3, 4] : [3, 4];
+      const bw = (w - 14 * (counts.length - 1)) / counts.length;
+      counts.forEach((k, i) => {
+        this._button(`party-n${k}`, cx - w / 2 + bw / 2 + i * (bw + 14), yb, k === 2 ? '2 места' : k === 3 ? '3 места' : '4 места', '',
+          () => party.setSeats(k), { w: bw, h: 48, titleSize: 20, variant: n === k ? 'active' : 'normal', enabled: humans <= k });
+      });
       this._button('party-start', cx, yb + 74, 'Начать',
         party.canStart ? `людей: ${humans} · ботов: ${n - humans}` : 'нужно хотя бы двое — позови друзей',
         () => this.startParty(), { w, h: 76, variant: 'primary', enabled: party.canStart });
+      this._partyRaidPick(party, raid, yb + 146, w);
     } else {
       const text = party.full ? 'комната заполнена — мест больше нет'
         : party.game && !party.game.over && party.myTeam === null ? 'бой уже идёт — сыграешь в следующем'
           : !people.some((p) => p.me) ? 'ищем создателя комнаты…'
             : 'ждём, когда создатель начнёт…';
       this.items.push(this.add.text(cx, yb, text, font(this.fz(this.fs(15)), 800, UI.accent)).setOrigin(0.5, 0));
+      if (raid) {
+        const b = RAID_BOSSES[raid];
+        this.items.push(this.add.text(cx, yb + 44, b ? `Босс: ${b.title} — ${b.hint}` : 'Босс: случайный',
+          { ...font(this.fz(this.fs(13)), 700, UI.textDim), align: 'center', wordWrap: { width: w } }).setOrigin(0.5, 0));
+      }
     }
     // Кто-то стучится со старой версией игры (net/party.js) — его не берём
     if (party?.outdated) {
@@ -222,5 +238,22 @@ export class PartyPart {
         font(this.fz(this.fs(14)), 700, UI.accent)).setOrigin(0.5, 1));
     }
     this._back(() => this._leaveParty());
+  }
+
+  /**
+   * Создатель выбирает бой: друг с другом или на босса. В портрете — под
+   * «Начать», в ландшафте места под ним нет — столбиком справа.
+   */
+  _partyRaidPick(party, raid, y, w) {
+    const picks = [[null, 'Друг с другом'], ['random', 'Любой босс'], ...RAID_BOSS_IDS.map((id) => [id, RAID_BOSSES[id].title])];
+    const cols = this.portrait ? 2 : 1;
+    const right = this.W / 2 + w / 2 + 24;
+    const bw = this.portrait ? (w - 14) / 2 : Math.min(300, this.W - right - 24);
+    const x0 = this.portrait ? this.W / 2 - w / 2 + bw / 2 : right + bw / 2;
+    const y0 = this.portrait ? y : 268;
+    picks.forEach(([id, title], i) => {
+      this._button(`party-raid-${id ?? 'off'}`, x0 + (i % cols) * (bw + 14), y0 + Math.floor(i / cols) * 60, title, '',
+        () => party.setRaid(id), { w: bw, h: 50, titleSize: 20, variant: raid === id ? 'active' : 'normal' });
+    });
   }
 }

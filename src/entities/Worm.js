@@ -73,6 +73,7 @@ export class Worm {
 
     this.health = CFG.MAX_HEALTH;
     this.alive = true;
+    this.ko = 0;                // «Пати на босса»: сбит и ждёт друга столько кругов (game/raid.js)
     this.grounded = false;
     this.facing = 1;
     this.walking = false;
@@ -210,7 +211,7 @@ export class Worm {
    * не бесконечен.
    */
   startZip(ax, ay) {
-    if (!this.alive) return;
+    if (!this.alive || this.ko) return;
     this.foldChute();
     const d = Math.hypot(ax - this.x, ay - this.centerY);
     this.zip = { ax, ay, budget: d * 1.6 + 40 };
@@ -388,6 +389,7 @@ export class Worm {
    * кончился — стоит; иначе идёт не дальше остатка и списывает пройденное.
    */
   walk(dir, dt) {
+    if (this.ko) return false;
     const left = this.scene.walkBudget?.(this);
     if (left == null || this.hang) return this._walk(dir, dt);
     if (left <= 0) { this.walking = false; return false; }
@@ -446,7 +448,7 @@ export class Worm {
 
   /** Прыжок вперёд-вверх (CFG.JUMP_VX/JUMP_VY); висящего — отцепляет. */
   jump(dir = this.facing) {
-    if (!this.alive) return;
+    if (!this.alive || this.ko) return;
     if (this.hang) { this.scene.fx?.sound('jump'); this.letGo(); return; }
     if (!this.grounded) return;
     this.scene.fx?.sound('jump');
@@ -527,6 +529,8 @@ export class Worm {
   /** Импульс от взрыва (px/с, прибавляется к скорости). Срывает с троса и стены. */
   applyImpulse(ix, iy) {
     if (!this.alive) return;
+    // «Пати на босса»: из клетки не вытолкнуть — её ломают
+    if (this.scene.raid && this.scene._raidCage(this)) return;
     // Взрыв или удар лопает пузырь
     if (this.bubble) this.popBubble();
     // Окопался — почти не сдвинуть
@@ -660,6 +664,11 @@ export class Worm {
     if (this.scene.match?.tutorial && this.team === this.scene.myTeamIndex) return;
     // Окопался — вдвое меньше (вода топит мимо урона, через kill)
     if (this.guard && cause !== 'вуду') amount = Math.ceil(amount / 2);
+    // «Пати на босса»: друг не ранит, сбитому урона нет (game/raid.js)
+    if (this.scene.raid) {
+      amount = this.scene._raidHurt(this, amount, cause);
+      if (amount <= 0) return;
+    }
     this.health = Math.max(0, this.health - amount);
     // Показ чужого хода: урон по-настоящему, но гибель — только по снимку
     // (kill необратим, а снимок мёртвого не воскрешает): _downInShow ниже
@@ -680,6 +689,7 @@ export class Worm {
 
   heal(amount) {
     if (!this.alive) return;
+    if (this.ko) { this.scene._raidHeal(this); return; }
     this.health = Math.min(CFG.MAX_HEALTH, this.health + amount);
   }
 
@@ -690,6 +700,8 @@ export class Worm {
   kill(cause = '') {
     this.foldChute();
     if (!this.alive) return;
+    // «Пати на босса»: вместо гибели — сбит и ждёт друга
+    if (this.scene.raid && this.scene._raidCatch(this, cause)) return;
     this.zip = null;
     this.hang = null;
     this.bubble = null;

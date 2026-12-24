@@ -92,7 +92,7 @@ const NOT_IN_LOADOUT = new Set(['teleport', 'spring']);
  */
 export function loadoutApplies(match) {
   if (!match || match.tutorial) return false;
-  if (!['quick', 'daily', 'online', 'duel'].includes(match.mode)) return false;
+  if (!['quick', 'daily', 'online', 'duel', 'raid'].includes(match.mode)) return false;
   const r = match.rules ?? {};
   if (r.loadout === false) return false;
   // Бой со своим набором оружия — не трогаем

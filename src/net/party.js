@@ -8,6 +8,7 @@ import { myCosmetics } from '../platform/cosmetics.js';
 import { cleanEquipped } from '../core/cosmetics.js';
 import { CFG } from '../config.js';
 import { COMPAT } from './compat.js';
+import { RAID_BOSSES } from '../core/raid.js';
 import { mustUpdate } from '../platform/update.js';
 
 /**
@@ -20,7 +21,8 @@ import { mustUpdate } from '../platform/update.js';
  *   КОМНАТА ОЖИДАНИЯ (меню, menu/party.js). Каждый, кто не в бою, раз в
  *   полторы секунды шлёт hi (кто я). Создатель (host) ведёт состав —
  *   roster: порядок прихода, не больше PARTY_MAX людей — и число мест n
- *   (3 или 4), рассылает его. «Начать» — у создателя, от двух людей:
+ *   (3 или 4; в «Пати на босса» — от 2) и бой (raid: null — друг с другом,
+ *   иначе босс или 'random'), рассылает его. «Начать» — у создателя, от двух людей:
  *   start{seed, seats} — места по порядку состава, пустые (null) до n —
  *   боты «Боец». Каждый получивший запускает бой (launch — ставит меню).
  *   БОЙ. Правила partyMatch (core/match.js partyOnlineMatch), зерно общее,
@@ -48,8 +50,8 @@ import { mustUpdate } from '../platform/update.js';
  *
  * Сообщения (у каждого id отправителя и g — номер партии, Date.now()
  * создателя на старте):
- *   hi{name,skin,cos,pid,host}  roster{ids,members,n}  full{to}
- *   start{no,seed,seats,n,ctl,gone,fresh,live}  bye{}
+ *   hi{name,skin,cos,pid,host}  roster{ids,members,n,raid}  full{to}
+ *   start{no,seed,seats,n,raid,ctl,gone,fresh,live}  bye{}
  *   ping{turn,over,ctl?,gone?}  sync{to?}  state{state,hash,tend?}
  *   trk{turn,src,seq,key,d}  emote{emote,team}
  * Сменился ведущий посреди хода (ушедшего доигрывает бот старшего) —
@@ -77,6 +79,11 @@ import { mustUpdate } from '../platform/update.js';
 
 /** Больше людей в комнате не берём: мест на башне четыре. */
 export const PARTY_MAX = 4;
+
+/** Босс «Пати на босса» из чужого сообщения: id, 'random' или null — обычный бой. */
+const cleanRaid = (v) => (v === 'random' || (typeof v === 'string' && Object.hasOwn(RAID_BOSSES, v)) ? v : null);
+/** Мест в бою: друг с другом — 3 или 4, на босса — от двух. */
+const cleanSeats = (n, raid) => (n === 4 ? 4 : raid && n === 2 ? 2 : 3);
 
 const KEY = 'worms.party.v1';
 /** Дольше этого запись о комнате не живёт. */
@@ -127,6 +134,7 @@ export class PartySession {
     this.roster = this.host ? [this.id] : [];   // люди комнаты по порядку прихода (ведёт создатель)
     this.hostId = this.host ? this.id : null;
     this.n = 3;                     // мест в бою (выбирает создатель)
+    this.raid = null;               // «Пати на босса»: id босса или 'random'; null — друг с другом
     this.full = false;              // комната полна, нас не взяли
     this.outdated = false;          // стучался игрок со старой версией игры (_onMessage)
     this.game = null;               // {no, seed, seats, n} — текущая или последняя партия
@@ -260,7 +268,7 @@ export class PartySession {
       const m = this.members.get(id) ?? { id, name: '…' };
       return { id, name: m.name, skin: m.skin ?? null, cos: m.cos ?? null, pid: m.pid ?? null };
     });
-    this._send({ type: 'roster', ids: this.roster.slice(), members, n: this.n });
+    this._send({ type: 'roster', ids: this.roster.slice(), members, n: this.n, raid: this.raid });
   }
 
   /** Раз в полторы секунды: присутствие, состав, кто ушёл, кто ведёт. */
@@ -300,7 +308,7 @@ export class PartySession {
 
   /** Меню перерисовывает комнату, только когда видимое поменялось. */
   _changed() {
-    const key = JSON.stringify([this.roster, this.n, this.full, this.outdated, this.game?.no, this.game?.over, this.myTeam,
+    const key = JSON.stringify([this.roster, this.n, this.raid, this.full, this.outdated, this.game?.no, this.game?.over, this.myTeam,
       [...this.gone], this.roster.map((id) => this.members.get(id)?.name)]);
     if (key === this._viewKey) return;
     this._viewKey = key;
@@ -391,7 +399,8 @@ export class PartySession {
     for (const m of msg.members ?? []) {
       if (m?.id && m.id !== this.id) this.members.set(m.id, this._memberFrom(m, this.members.get(m.id)));
     }
-    this.n = msg.n === 4 ? 4 : 3;
+    this.raid = cleanRaid(msg.raid);
+    this.n = cleanSeats(msg.n, this.raid);
     if (this.roster.includes(this.id)) this.full = false;
     this._changed();
   }
@@ -408,16 +417,23 @@ export class PartySession {
 
   // ------------------------------------------------------------ старт партии
 
-  /** Создатель: сколько мест (3 или 4). */
+  /** Создатель: сколько мест (3 или 4, на босса — и двое). */
   setSeats(n) {
     if (!this.host) return;
-    this.n = n === 4 ? 4 : 3;
+    this.n = cleanSeats(n, this.raid);
     this._sendRoster();
     this._changed();
   }
 
-  /** Можно ли начинать: создатель и хотя бы двое людей. */
-  get canStart() { return this.host && this.roster.length >= 2; }
+  /** Создатель: бой на босса (id или 'random') или друг с другом (null). */
+  setRaid(boss) {
+    if (!this.host) return;
+    this.raid = cleanRaid(boss);
+    this.setSeats(this.n);
+  }
+
+  /** Можно ли начинать: друг с другом — от двоих, на босса — и одному с ботами. */
+  get canStart() { return this.host && this.roster.length >= (this.raid ? 1 : 2); }
 
   /**
    * «Начать» (создатель): места — люди по порядку прихода, пустые до n —
@@ -436,7 +452,7 @@ export class PartySession {
       seats.push(m ? { id, name: m.name, skin: m.skin ?? null, cos: m.cos ?? null } : null);
     }
     const seed = (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
-    this._adopt({ no: Date.now(), seed, seats, n }, { fresh: true });
+    this._adopt({ no: Date.now(), seed, seats, n, raid: this.raid }, { fresh: true });
     this._sendStart(true);
     this.launch?.();
     return true;
@@ -451,7 +467,7 @@ export class PartySession {
     const g = this.game;
     if (!g) return;
     this._send({
-      type: 'start', seed: g.seed, seats: g.seats, n: g.n, ctl: this.ctl.slice(),
+      type: 'start', seed: g.seed, seats: g.seats, n: g.n, raid: g.raid ?? null, ctl: this.ctl.slice(),
       gone: [...this.gone], fresh, no: g.no,
       // Партия ещё идёт: доигранную вернувшемуся запускать незачем
       live: Boolean(fresh || (this.sceneReady && this.scene?.turn?.state !== 'over')),
@@ -487,7 +503,7 @@ export class PartySession {
     const seats = msg.seats.slice(0, PARTY_MAX).map((s) => (s?.id
       ? { id: s.id, name: String(s.name ?? 'Игрок').slice(0, 32), skin: s.skin ?? null, cos: s.cos ? cleanEquipped(s.cos) : null }
       : null));
-    this._adopt({ no, seed: Number(msg.seed) >>> 0, seats, n: seats.length },
+    this._adopt({ no, seed: Number(msg.seed) >>> 0, seats, n: seats.length, raid: cleanRaid(msg.raid) },
       { fresh: Boolean(msg.fresh), ctl: msg.ctl, gone: msg.gone ?? [] });
     this._changed();
     if (this.myTeam !== null) this.launch?.();

@@ -4,6 +4,7 @@ import { Projectile } from './Projectile.js';
 import { Weapon } from '../weapons/Weapon.js';
 import { BRAINS } from './storyBosses.js';
 import { createFoundryView, foundryDown } from './foundryBossView.js';
+import { cageView, RAID_KINDS } from './raidBosses.js';
 
 /**
  * Монстры кампании «Подъём»: слизень, кактус-мина и босс-великан.
@@ -114,6 +115,7 @@ const KINDS = {
     hp: 20, w: 30, h: 24, image: 'mon_drone', size: 40, name: 'Дрон', crawl: true, step: 130, color: 0x9aa4b8,
     burst: { radius: 22, damageRadius: 58, damage: 24, knockback: 260, shake: 0.005 },
   },
+  ...RAID_KINDS,    // «Пати на босса»
 };
 
 /** Это босс — его повалить и есть победа. */
@@ -173,7 +175,8 @@ export class Monster {
 
     // Нет своей картинки — запасная в цвете босса
     this.imageKey = has(scene, k.image) ? k.image : (k.fallback && has(scene, k.fallback) ? k.fallback : k.image);
-    if (has(scene, this.imageKey)) {
+    if (kind === 'raid_cage') this.view = cageView(scene, x, y);
+    else if (has(scene, this.imageKey)) {
       const key = this.imageKey;
       const sheet = scene.textures.get(key).frameTotal > 2;
       this.view = sheet
@@ -214,7 +217,7 @@ export class Monster {
 
   /** Толчок: монстра подбрасывает, босса — нет (как от взрыва). */
   applyImpulse(ix, iy) {
-    if (!this.def.boss && iy < 0) this.vy = -Math.min(320, -iy * 0.6);
+    if (!this.def.boss && !this.def.still && iy < 0) this.vy = -Math.min(320, -iy * 0.6);
   }
 
   containsPoint(px, py) {
@@ -242,7 +245,7 @@ export class Monster {
   _nearest() {
     let best = null, bd = Infinity;
     for (const w of this.scene.worms) {
-      if (!w.alive) continue;
+      if (!w.alive || w.ko) continue;
       const d = Math.hypot(w.x - this.x, w.centerY - this.centerY);
       if (d < bd) { bd = d; best = w; }
     }
@@ -341,11 +344,13 @@ export class Monster {
     }
     // «Осада»: «Заточка» усиливает любой удар, а урон идёт в опыт и задания
     if (this.scene.siege) amount = this.scene._siegeHit(amount, src);
+    // «Пати на босса»: чудищам без мозгов (дрон) урон считает сцена, остальным — brain.hurt
+    if (this.scene.raid && !this.brain) amount = this.scene._raidHit(this, amount, src);
     // Панцирь краба, тотемы шамана (storyBosses.js), память Отражателя (fairBosses.js)
     if (this.brain?.hurt) {
       amount = this.brain.hurt(this, amount, src);
-      if (amount <= 0) return;
     }
+    if (amount <= 0) return;
     this.hp = Math.max(0, this.hp - amount);
     this.scene.fx.damageNumber(this.x, this.centerY - 10, amount);
     this.foundryView?.play('hurt', 210);
@@ -373,33 +378,55 @@ export class Monster {
     else if (this.kind === 'slime') this.scene.fx.splash?.(x, this.y);
     else if (this.def.boss) {
       this.scene.fx.banner(`${this.def.name} повержен!`, '#ffe27a', 2000);
-      // Сидит, оглушённый, со звёздочками — и тает
-      const ownDown = this.foundryView ? foundryDown(this.def.image) : this.def.down;
-      const k = ownDown && (has(this.scene, ownDown) ? ownDown
-        : this.imageKey === 'mon_boss' ? 'mon_boss_down' : null);
-      if (k && has(this.scene, k)) {
-        const down = this.scene.rig.world(this.scene.add.image(x, this.y, k).setOrigin(0.5, 1)
-          .setScale((this.def.size * (this.foundryView ? 1 : 0.82)) / (this.scene.textures.get(k).getSourceImage().height || 1))
-          .setDepth(DEPTH.WORM).setFlipX(this.facing > 0));
-        if (k !== ownDown && this.def.tint) down.setTint(this.def.tint);
-        if (this.foundryView) {
-          const scale = down.scaleY;
-          this.scene.tweens.add({ targets: down, scaleY: { from: scale * 1.14, to: scale },
-            duration: 290, ease: 'Back.easeOut' });
-        }
-        this.scene.tweens.add({ targets: down, alpha: 0, delay: 2600, duration: 900, onComplete: () => down.destroy() });
-      }
+      this._fallView();
       this.scene.explode(x, y, { radius: 50, damageRadius: 0, damage: 0, knockback: 0, shake: 0.014 }, null);
     }
     this.scene.onMonsterDied?.(this);
   }
 
+  /** Поваленный босс: сидит, оглушённый, со звёздочками — и тает. */
+  _fallView() {
+    const { x } = this;
+    const ownDown = this.foundryView ? foundryDown(this.def.image) : this.def.down;
+    const k = ownDown && (has(this.scene, ownDown) ? ownDown
+      : this.imageKey === 'mon_boss' ? 'mon_boss_down' : null);
+    if (k && has(this.scene, k)) {
+      const down = this.scene.rig.world(this.scene.add.image(x, this.y, k).setOrigin(0.5, 1)
+        .setScale((this.def.size * (this.foundryView ? 1 : 0.82)) / (this.scene.textures.get(k).getSourceImage().height || 1))
+        .setDepth(DEPTH.WORM).setFlipX(this.facing > 0));
+      if (k !== ownDown && this.def.tint) down.setTint(this.def.tint);
+      if (this.foundryView) {
+        const scale = down.scaleY;
+        this.scene.tweens.add({ targets: down, scaleY: { from: scale * 1.14, to: scale },
+          duration: 290, ease: 'Back.easeOut' });
+      }
+      this.scene.tweens.add({ targets: down, alpha: 0, delay: 2600, duration: 900, onComplete: () => down.destroy() });
+    }
+  }
+
+  /** Убрать молча: в чужом снимке «Пати на босса» такого уже нет (game/raid.js applyRaid). */
+  vanish() {
+    this.alive = false;
+    this.busy = false;
+    this.destroyView();
+  }
+
+  /** Погиб в записи чужого хода (net/trackPlay.js): взрывы в ней есть, вид павшего босса — здесь. */
+  destroy() {
+    if (!this.alive) return;
+    this.vanish();
+    if (this.def.boss) this._fallView();
+  }
+
   /** Шаг физики: падение, ползание слизня, уколы кактуса. */
   update(dt) {
     if (!this.alive) return;
+    if (this.def.fixed) { this._sync(); return; }       // стоит в воде (Кракен)
     // Вода поднялась до монстра — тонет и стоя, как боец (Worm.update)
     if (this.y > CFG.DROWN_Y) {
       this.scene.fx.splash?.(this.x, CFG.WATER_Y);
+      // «Пати на босса»: столкнуть в воду — не победа, босс вылезет на берег
+      if (this.def.boss && this.scene.raid && this.scene._raidBossSwim(this)) return;
       this.die();
       return;
     }
@@ -440,7 +467,7 @@ export class Monster {
 
   _checkBurst() {
     for (const w of this.scene.worms) {
-      if (!w.alive) continue;
+      if (!w.alive || w.ko) continue;
       if (Math.abs(w.x - this.x) < 26 && Math.abs(w.y - this.y) < 26) {
         const { x } = this;
         const y = this.centerY;
@@ -472,6 +499,7 @@ export class Monster {
 
   _sync() {
     if (!this.view?.active) return;
+    this.brain?.frame?.(this);
     this.foundryView?.update();
     this.view.setPosition(Math.round(this.x), Math.round(this.y));
     if (this.view.setFlipX) this.view.setFlipX(this.facing > 0);
@@ -489,6 +517,7 @@ export class Monster {
 
   destroyView() {
     this.view?.destroy();
+    for (const o of this.extras ?? []) o.destroy();     // свои картинки разборного босса (raidKit.js)
     this.label?.destroy();
     this.barBg?.destroy();
     this.bar?.destroy();
