@@ -32,6 +32,13 @@ import { TENT } from '../core/raid.js';
 import { subRng } from '../core/rng.js';
 import { bossBrain, partImage, partLabel } from './raidKit.js';
 
+const TENTACLE = {
+  part: true, still: true, holds: true, grips: true, bite: TENT.bite, cause: 'щупальце', plea: 'Тебя душит щупальце! Тапай — ослабь его',
+  hp: TENT.hp, w: 44, h: 108, image: 'mon_raid_tent', size: 127, name: 'Щупальце', brain: 'raid_tent', color: 0x8a2a9a,
+};
+/** Обрубок и росток: урона им нет, поэтому и снаряд летит сквозь, а не рвётся о пустоту. */
+const LOW = { ...TENTACLE, w: 0, h: 0 };
+
 const [WHOLE, STUMP, SPROUT, HALF] = [0, 1, 2, 3];
 const GROW_POSE = [null, 'mon_raid_tent_stump', 'mon_raid_tent_sprout', 'mon_raid_tent_half'];
 /** Полуширина залива; ноги головы ниже воды, когда всплыла, и насколько глубже под водой. */
@@ -79,13 +86,13 @@ function digBay(s) {
   return x;
 }
 
-/** Место для щупальца в шаге от p: просторно и врозь с остальными. */
+/** Место для щупальца в шаге от p: просторно и врозь с остальными, но рядом с обрубком — можно. */
 function spotBy(s, p, me = null) {
   const rest = tents(s).filter((t) => t !== me);
   let best = null, cost = Infinity;
   for (const q of s._siegeSpots()) {
     const c = Math.abs(dist(q, p) - TENT.reach);
-    if (c >= cost || rest.some((t) => dist(t, q) < 110)
+    if (c >= cost || rest.some((t) => dist(t, q) < (t.mem.grow === STUMP ? 50 : 110))
       || s.terrain.solidInRect(q.x - 26, q.y - 108, q.x + 26, q.y - 6)) continue;
     best = q; cost = c;
   }
@@ -95,12 +102,12 @@ function spotBy(s, p, me = null) {
 /** Новое щупальце: чем больше пати, тем крепче. */
 const grow = (s, p) => s.addMonster('raid_tent', p.x, p.y, TENT.hp + TENT.more * (s.match.teams.length - 2));
 
-/** Далеко от бойца — нырнуть и вылезти рядом. @returns {boolean} достаёт ли теперь */
+/** Далеко от бойца — нырнуть и вылезти рядом, а тесно — хоть ближе. @returns {boolean} достаёт ли теперь */
 function comeTo(t, w) {
   const near = (p) => dist(p, w) <= TENT.reach + 50 && Math.abs(p.y - w.y) < 60;
   if (!near(t)) {
     const p = spotBy(t.scene, w, t);
-    if (p && near(p)) { t.x = p.x; t.y = p.y; t.vy = 0; t.scene.fx.dust(p.x, p.y, 8); }
+    if (p && dist(p, w) < dist(t, w)) { t.x = p.x; t.y = p.y; t.vy = 0; t.scene.fx.dust(p.x, p.y, 8); }
   }
   t.facing = w.x >= t.x ? 1 : -1;
   return near(t);
@@ -193,10 +200,12 @@ const head = bossBrain('kraken', [['cyc', 4], ['aim', 5], ['rage', 2], ['open', 
   },
   specials: {
     grab(m, { helped, free }) {
-      // Кого только что отбросило ударом — того не ловит
-      const s = m.scene, w = shuffled(s, free.filter((o) => o.settled))[0], t = w && freeTent(s, w);
-      if (!helped || !t || tents(s).some((o) => o.mem.held)) return false;
-      comeTo(t, w);
+      const s = m.scene;
+      if (!helped || tents(s).some((o) => o.mem.held)) return false;
+      // Кого только что отбросило ударом или не достать — того не ловит
+      let t = null;
+      const w = shuffled(s, free.filter((o) => o.settled)).find((o) => { t = freeTent(s, o); return t && comeTo(t, o); });
+      if (!w) return false;
       s._raidGrab(t, w);
       t.mem.let = Math.max(0, t.hp - TENT.base - TENT.grip * s.worms.filter((o) => o !== w && o.alive).length);
       s.fx.sound('splat');
@@ -316,6 +325,7 @@ const tent = {
       if (m.warn) s.rig.world(m.warn.setOrigin(0.5, 0.85).setDepth(DEPTH.FX));
       m.extras = [m.coil, m.warn].filter(Boolean);
     }
+    m.def = up ? TENTACLE : LOW;
     // На новом месте растёт из земли, раненое — дёргается
     if (m.seenX !== m.x) { m.seenX = m.x; m.rise = 0; }
     m.rise = Math.min(1, m.rise + 0.05);
@@ -348,10 +358,7 @@ export const KRAKEN = {
       boss: true, fixed: true, hp: 240, w: 170, h: 185, scale: 1.15, image: 'mon_raid_kraken', size: 260, name: 'Кракен', brain: 'raid_kraken',
       down: 'mon_raid_kraken_down', fallback: 'mon_boss', tint: 0xb060c8,
     },
-    raid_tent: {
-      part: true, still: true, holds: true, grips: true, bite: TENT.bite, cause: 'щупальце', plea: 'Тебя душит щупальце! Тапай — ослабь его',
-      hp: TENT.hp, w: 44, h: 108, image: 'mon_raid_tent', size: 127, name: 'Щупальце', brain: 'raid_tent', color: 0x8a2a9a,
-    },
+    raid_tent: TENTACLE,
   },
   brains: { raid_kraken: head, raid_tent: tent },
 };
