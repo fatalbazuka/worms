@@ -105,33 +105,40 @@ export class OffscreenMarkers {
     const top = strip ? hud.stripBottom : TOP_H;
     // Снизу — запас под кнопки и рычаг HUD, сверху — под верхнюю панель (под
     // лентой — ещё и под строку подсказки hintText, она на TOP_H + 96)
-    const x0 = 26, x1 = W - 26, y0 = top + (strip ? 70 : 26), y1 = H - 150;
+    const x0 = 36, x1 = W - 36, y0 = top + (strip ? 84 : 40), y1 = H - 180;
     let used = 0;
+    const placed = [];
     for (const w of this._who()) {
       if (!w.alive) continue;
       const sx = rig.uiX(w.x);
       const sy = rig.uiY(w.centerY);
       if (sx >= 0 && sx <= W && sy >= top && sy <= H) continue;
-      const x = Phaser.Math.Clamp(sx, x0, x1), y = Phaser.Math.Clamp(sy, y0, y1);
+      let x = Phaser.Math.Clamp(sx, x0, x1), y = Phaser.Math.Clamp(sy, y0, y1);
+      // Соседи за одним краем вставали друг на друга: встаём рядом, вдоль края
+      const along = x === x0 || x === x1 ? 'y' : 'x';
+      const step = (along === 'y' ? y > (y0 + y1) / 2 : x > W / 2) ? -54 : 54;
+      while (placed.some((p) => Math.hypot(p.x - x, p.y - y) < 52)) {
+        if (along === 'y') y += step; else x += step;
+      }
+      placed.push({ x, y });
       const a = Math.atan2(sy - y, sx - x);
       const color = colorOf(w);
       const c = Math.cos(a), sn = Math.sin(a);
-      this.gfx.fillStyle(color, 0.95);
-      this.gfx.beginPath();
-      this.gfx.moveTo(x + c * 14, y + sn * 14);
-      this.gfx.lineTo(x - c * 8 - sn * 11, y - sn * 8 + c * 11);
-      this.gfx.lineTo(x - c * 8 + sn * 11, y - sn * 8 - c * 11);
-      this.gfx.closePath();
-      this.gfx.fillPath();
-      if (w === scene.turn.activeWorm) { this.gfx.lineStyle(2, 0xffffff, 0.9); this.gfx.strokePath(); }
-      this._label(used++, x - c * 26, y - sn * 26, `${w.health}`, color, 0.5);
+      // Кружок с числом и остриё наружу: голая стрелка с цифрой в 13 точек
+      // (7 CSS-пикселей) терялась на пёстрой карте
+      const bx = x - c * 14, by = y - sn * 14, r = 24;
+      const tip = (px, py) => [bx + c * px - sn * py, by + sn * px + c * py];
+      this.gfx.fillStyle(color, 1).fillTriangle(...tip(r + 16, 0), ...tip(r - 5, 15), ...tip(r - 5, -15));
+      this.gfx.fillStyle(0x10131a, 0.88).fillCircle(bx, by, r);
+      this.gfx.lineStyle(4, w === scene.turn.activeWorm ? 0xffffff : color, 1).strokeCircle(bx, by, r);
+      this._label(used++, bx, by, `${Math.ceil(w.health)}`, 0xffffff, 0.5, 20);
     }
     for (let i = used; i < this.labels.length; i++) this.labels[i].setVisible(false);
   }
 
-  _label(i, x, y, text, color, originX) {
+  _label(i, x, y, text, color, originX, size = 13) {
     if (!this.labels[i]) {
-      this.labels[i] = this.scene.add.text(0, 0, '', font(13, 800))
+      this.labels[i] = this.scene.add.text(0, 0, '', font(size, 800))
         .setScrollFactor(0).setDepth(DEPTH.HUD - 1);
       this.scene.rig.ui(this.labels[i]);
     }

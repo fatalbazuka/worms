@@ -7,10 +7,15 @@
  * без имени бойца, крупнее; там же строка подсказки hintText). Таймер и
  * полосы команд у них общие (_buildTimer, _buildTeamBars) — отличаются мерки.
  *
+ * Чей ход видно и без баннеров: сторона ходящего подсвечена цветом команды, у
+ * таймера — стрелка к ней (_drawActive). Подписи — «Ты» и имя соперника, а
+ * не «Красные/Синие» (_teamLabel): вспоминать свой цвет незачем. Число —
+ * сумма здоровья, точки — бойцы (погасшая — выбыл).
+ *
  * Наружу: turnText и windText читают тесты (tests/telegram.mjs).
  */
 import { CFG, DEPTH, TEAM_COLORS, TEAM_NAMES } from '../../config.js';
-import { UI, font, setTextColor, cssColor } from '../theme.js';
+import { UI, font, inkFont, setTextColor, cssColor } from '../theme.js';
 import { TOP_H } from './layout.js';
 
 /**
@@ -24,8 +29,8 @@ const BARS = {
     many: { cntY: 6, cntSize: 12, barY: 26, imgH: 8, barH: 5 },
   },
   compact: {
-    gap: 46, nameY: 4, nameSize: 17, rowH: 28,
-    one: { cntY: 5, cntSize: 15, barY: 40, imgH: 14, barH: 10 },
+    gap: 46, nameY: 2, nameSize: 20, rowH: 28,
+    one: { cntY: 3, cntSize: 19, barY: 42, imgH: 14, barH: 10 },
     many: { cntY: 4, cntSize: 13, barY: 24, imgH: 10, barH: 6 },
   },
 };
@@ -99,7 +104,7 @@ export const topBar = {
 
     // Подсказка новичку под панелью: гаснет сама после трёх тросов (_updateHint)
     this.hintText = this.fix(s.add.text(Math.round(W / 2), TOP_H + 96,
-      'коснись светящейся точки — трос подтянет туда', font(22, 800, UI.ink))
+      'коснись светящейся точки — трос подтянет туда', inkFont(23))
       .setOrigin(0.5, 0).setPadding(12, 6, 12, 6).setBackgroundColor(UI.hint), DEPTH.HUD + 1)
       .setVisible(false);
   },
@@ -121,6 +126,8 @@ export const topBar = {
   _buildTeamBars(barW, M) {
     const s = this.scene;
     this.teamBars = [];
+    this.activeGfx = this.fix(s.add.graphics());
+    this.activeTeam = -1;
     const many = CFG.TEAMS > 2;
     const m = many ? M.many : M.one;
     for (let t = 0; t < CFG.TEAMS; t++) {
@@ -129,7 +136,7 @@ export const topBar = {
       const row = many ? Math.floor(t / 2) : 0;
       let name = null;
       if (!many) {
-        name = this.fix(s.add.text(right ? x : x + barW, M.nameY, TEAM_NAMES[t],
+        name = this.fix(s.add.text(right ? x : x + barW, M.nameY, '',
           font(M.nameSize, 800, cssColor(TEAM_COLORS[t]))).setOrigin(right ? 0 : 1, 0));
       }
       const cnt = this.fix(s.add.text(right ? x + barW : x, m.cntY + row * M.rowH, '',
@@ -138,8 +145,48 @@ export const topBar = {
       this.fix(this._barImage(x, by, barW, m.imgH));
       const bar = this.fix(s.add.rectangle(right ? x + 2 : x + barW - 2, by,
         barW - 4, m.barH, TEAM_COLORS[t]).setOrigin(right ? 0 : 1, 0.5), DEPTH.HUD + 1);
-      this.teamBars.push({ bar, cnt, name, width: barW - 4 });
+      const pips = many ? null : this.fix(s.add.graphics(), DEPTH.HUD + 1);
+      this.teamBars.push({ bar, cnt, name, pips, right, x, barW, width: barW - 4,
+        zone: many ? [m.cntY + row * M.rowH - 3, M.rowH] : [1, TOP_H - 4] });
     }
+  },
+
+  /** Подпись стороны: «Ты», имя соперника; двое на одном телефоне — цвета команд. */
+  _teamLabel(scene, t) {
+    if (!scene._vsOpponent) return TEAM_NAMES[t];
+    if (t === scene.myTeamIndex) return 'Ты';
+    return scene.net?.opponent?.name || 'Соперник';
+  },
+
+  /** Подсветка стороны, чей ход: подложка цвета команды и стрелка у таймера. */
+  _drawActive(team) {
+    const b = this.teamBars[team];
+    if (!b || this.activeTeam === team) return;
+    this.activeTeam = team;
+    const g = this.activeGfx, dir = b.right ? 1 : -1;
+    const [y, h] = b.zone;
+    g.clear();
+    g.fillStyle(TEAM_COLORS[team], 0.26).fillRoundedRect(b.x - 8, y, b.barW + 16, h, 10);
+    g.lineStyle(2, TEAM_COLORS[team], 0.9).strokeRoundedRect(b.x - 8, y, b.barW + 16, h, 10);
+    const ax = this.timerCx + dir * 36, ay = b.pips ? this.timerCy : y + h / 2;
+    g.fillStyle(0xffffff, 0.95).fillTriangle(ax - dir * 5, ay - 8, ax - dir * 5, ay + 8, ax + dir * 5, ay);
+  },
+
+  /** Точки бойцов рядом с числом здоровья: горит — жив, погасла — выбыл. */
+  _drawPips(b, t, living, size) {
+    const g = b.pips, r = 5, step = 15;
+    g.clear();
+    const y = b.cnt.y + b.cnt.height / 2 + 1;
+    for (let i = 0; i < size; i++) {
+      const off = b.cnt.width + 14 + i * step;
+      const x = b.right ? b.x + b.barW - off : b.x + off;
+      if (i < living) g.fillStyle(TEAM_COLORS[t], 1).fillCircle(x, y, r);
+      g.lineStyle(2, i < living ? 0xffffff : 0x6b7488, 0.9).strokeCircle(x, y, r);
+    }
+    // Имя соперника бывает длинным: место — что осталось от числа и точек
+    const room = b.barW - b.cnt.width - 14 - size * step - 4;
+    b.name.setScale(1);
+    if (b.name.width > room) b.name.setScale(Math.max(0.5, room / b.name.width));
   },
 
   /** Тёмный жёлоб полосы здоровья w×h (текстура на размер). */
@@ -198,18 +245,27 @@ export const topBar = {
     }
   },
 
-  /** Шкала ветра: от середины вправо (голубая) или влево (оранжевая). */
+  /**
+   * Ветер: стрелка туда, куда дует, длиной и цветом — сила; число — та же
+   * сила по десятибалльной шкале. Прежняя полоска без наконечника и число
+   * до трёхсот не говорили ни куда сносит, ни много ли это.
+   */
   _updateWind(wind) {
+    if (wind === this.windShown) return;
+    this.windShown = wind;
     const g = this.windGfx;
     const half = this.windHalf ?? 52, cy = this.windCy, cx = this.windCx;
-    this.windText.setText(`${Math.abs(Math.round(wind))}`);
+    const k = Phaser.Math.Clamp(wind / CFG.WIND_MAX, -1, 1), a = Math.abs(k);
+    this.windText.setText(String(Math.round(a * 10)));
     g.clear();
-    g.fillStyle(0x11151d, 0.9).fillRect(cx - half, cy - 6, half * 2, 12);
-    const k = Phaser.Math.Clamp(wind / CFG.WIND_MAX, -1, 1);
-    g.fillStyle(k >= 0 ? 0x6ecbff : 0xffa46e, 1);
-    if (k >= 0) g.fillRect(cx, cy - 5, half * k, 10);
-    else g.fillRect(cx + half * k, cy - 5, -half * k, 10);
-    g.fillStyle(0xffffff, 0.85).fillRect(cx - 1, cy - 9, 2, 18);
+    g.fillStyle(0x11151d, 0.9).fillRoundedRect(cx - half, cy - 7, half * 2, 14, 7);
+    const color = a < 0.05 ? 0x8b95a8 : a < 0.4 ? 0x6ecbff : a < 0.75 ? 0xffd166 : 0xff7b5c;
+    g.fillStyle(color, 1);
+    if (a < 0.05) { g.fillCircle(cx, cy, 4); return; }
+    // Стрелка — от середины дорожки; самый слабый ветер тоже с наконечником
+    const dir = Math.sign(k), len = Math.max(16, half * 2 * a), x0 = cx - dir * len / 2, x1 = cx + dir * len / 2;
+    g.fillRect(Math.min(x0, x1 - dir * 10), cy - 2.5, Math.abs(x1 - dir * 10 - x0), 5);
+    g.fillTriangle(x1 - dir * 13, cy - 9, x1 - dir * 13, cy + 9, x1, cy);
   },
 
   /** Против бойцов — босс, а не команда: полоса и число — его здоровье. @returns {boolean} */
@@ -245,6 +301,7 @@ export const topBar = {
   },
 
   _updateTeams(scene) {
+    this._drawActive(scene.turn.currentTeam);
     for (let t = 0; t < CFG.TEAMS; t++) {
       // Состав команды — из самой партии: в миссиях и в настройках быстрой
       // игры бойцов бывает и один, и четыре, а не всегда по два
@@ -258,7 +315,14 @@ export const topBar = {
       const want = b.width * Phaser.Math.Clamp(total / (CFG.MAX_HEALTH * size), 0, 1);
       b.shown = b.shown == null ? want : b.shown + (want - b.shown) * 0.12;
       b.bar.width = Math.abs(want - b.shown) < 0.5 ? want : b.shown;
-      b.cnt.setText(`${living.length}/${size}`);
+      // Вечеринка: места мало — только сколько бойцов в строю
+      if (!b.pips) { b.cnt.setText(`${living.length}/${size}`); continue; }
+      const key = `${Math.ceil(total)}|${living.length}|${size}|${this._teamLabel(scene, t)}`;
+      if (key === b.key) continue;
+      b.key = key;
+      b.cnt.setText(String(Math.ceil(total)));
+      b.name.setText(this._teamLabel(scene, t));
+      this._drawPips(b, t, living.length, size);
     }
   },
 };

@@ -43,7 +43,7 @@
  */
 import { CFG, DEPTH } from '../config.js';
 import { WEAPONS } from '../weapons/index.js';
-import { font, drawHintCard, UI } from './theme.js';
+import { font, inkFont, drawHintCard, UI } from './theme.js';
 import { haptic } from '../platform/telegram.js';
 import { solveShot, placeTarget } from './coachAim.js';
 import { markLesson, skipTutorial } from '../platform/onboard.js';
@@ -101,8 +101,8 @@ export class Coach {
     const y = L.y;
     const fix = (o, d = DEPTH.HUD + 6) => { s.rig.ui(o.setScrollFactor(0).setDepth(d)); this.items.push(o); return o; };
     this.panel = fix(s.add.graphics());
-    this.titleText = fix(s.add.text(L.cx, y + L.titleY, '', font(L.title, 800, '#5a4413')).setOrigin(0.5, 0), DEPTH.HUD + 7);
-    this.bodyText = fix(s.add.text(L.cx, y + L.bodyY, '', font(L.body, 800, UI.ink))
+    this.titleText = fix(s.add.text(L.cx, y + L.titleY, '', inkFont(L.title, 800, '#5a4413')).setOrigin(0.5, 0), DEPTH.HUD + 7);
+    this.bodyText = fix(s.add.text(L.cx, y + L.bodyY, '', inkFont(L.body))
       .setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(L.w - L.pad * 2), DEPTH.HUD + 7);
     this.arrow = fix(s.add.graphics(), DEPTH.HUD + 8);
     this.cheer = fix(s.add.text(L.cx, L.cheerY, '', font(40, 800, '#8ef0a0')).setOrigin(0.5).setStroke('#10131a', 6).setAlpha(0), DEPTH.HUD + 8);
@@ -113,6 +113,9 @@ export class Coach {
     // В уроке оружия лента сверху нужна — её не закрываем
     this.dimTop = this.lesson === 3 ? null
       : fix(s.add.rectangle(0, -400, W, topH + 400, 0x0b1021, DIM).setOrigin(0, 0), DEPTH.HUD + 5);
+    // Карточка ствола внизу — тоже только в уроке оружия: до него арсенал ни
+    // к чему. Прятать, а не затенять: иначе она бы нажималась
+    if (hud.hand) hud.hand.hidden = this.lesson !== 3;
     const hp = hud.hookPlate;
     this.dimHook = hp
       ? fix(s.add.rectangle(hp.x, hp.y, hp.displayWidth + 8, hp.displayHeight + 8, 0x0b1021, DIM), DEPTH.HUD + 5)
@@ -148,8 +151,8 @@ export class Coach {
     const port = { y: 214, x: 28, w: W - 56, title: 23, body: 28, titleY: 14, bodyY: 50, pad: 17, tail: 18 };
     if (W <= CFG.VIEW_H) return { ...port, cx: W / 2, cheerY: port.y + 190 };
     const st = hud.strip;
-    // Между кнопкой арсенала (плашка 60, buttons.arsenal — её центр) и «☺ ⋯»
-    const left = (hud.buttons?.arsenal?.x ?? 0) + 30 + 16;
+    // Между лентой оружия и «☺ ⋯»
+    const left = (hud.stripRight ?? 0) + 16;
     const right = hud.serviceLeft - 18;
     const land = { title: 18, body: 24, titleY: 7, bodyY: 29, pad: 22, tail: 9 };
     // Полосы не хватает (узкий экран) — под ней, но тоже компактно
@@ -420,8 +423,8 @@ export class Coach {
     const cx = W / 2, top = Math.round(H / 2 - ch / 2);
     const g = fix(s.add.graphics(), D + 1);
     drawHintCard(g, cx - cw / 2, top, cw, ch, 22, 1);
-    fix(s.add.text(cx, top + 30, `Урок ${this.lesson} из ${LESSON_COUNT} пройден!`, font(34, 800, UI.ink)).setOrigin(0.5, 0), D + 2);
-    fix(s.add.text(cx, top + 92, LESSONS[this.lesson].next, font(26, 800, '#5a4413'))
+    fix(s.add.text(cx, top + 30, `Урок ${this.lesson} из ${LESSON_COUNT} пройден!`, inkFont(34)).setOrigin(0.5, 0), D + 2);
+    fix(s.add.text(cx, top + 92, LESSONS[this.lesson].next, inkFont(26, 800, '#5a4413'))
       .setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(cw - 56), D + 2);
     const bw = cw - 80, bh = 92, by = top + ch - 34 - bh / 2;
     g.fillStyle(0x1a1408, 1).fillRoundedRect(cx - bw / 2 - 4, by - bh / 2 - 4, bw + 8, bh + 12, 22);
@@ -450,6 +453,7 @@ export class Coach {
 
   destroy() {
     this._drop();
+    if (this.scene.hud?.hand) this.scene.hud.hand.hidden = false;
     this.closed = true;
   }
 }
