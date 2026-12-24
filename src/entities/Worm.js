@@ -639,11 +639,11 @@ export class Worm {
   _drown() {
     if (this.scene.replaying) {
       if (this.down) return;
-      this.scene.fx?.splash(this.x, CFG.WATER_Y);
+      this.scene.fx?.splash(this.x, CFG.WATER_Y, 1.35);
       this._downInShow('утонул');
       return;
     }
-    this.scene.fx.splash(this.x, CFG.WATER_Y);
+    this.scene.fx.splash(this.x, CFG.WATER_Y, 1.35);
     this.health = 0;
     this.kill('утонул');
   }
@@ -672,6 +672,7 @@ export class Worm {
     this.flashUntil = this.scene.time.now + 110;     // белая вспышка: «попали»
     this.squash = 0.8;
     this.scene.fx.damageNumber(this.x, this.centerY - 10, amount);
+    if (this.guard) this.scene.fx.flare(this.x, this.centerY, 'guard', 1);
     // Сцене — для достижений: кого задел выстрел, досталось ли своим
     this.scene.onWormHurt?.(this, amount, cause);
     if (downInShow) this._downInShow(cause || 'взрыв');

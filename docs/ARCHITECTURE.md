@@ -78,7 +78,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | core/ledger.js | журнал прихода и расхода монет и коробок по устройствам: сведение копий без возврата потраченного |
 | core/{achievements,daily,levels,skins,cosmetics,dailytower,nextgoal,knockouts,emotes,loadout,biomes}.js | правила меты без хранилищ (хранят platform/*); loadout — арсенал боя |
 | core/puzzles.js, campaign/puzzleSet.js | «Задачи дня»: выбор по дню, цель, попытки, монеты, серия; набор позиций (генерирует tools/puzzles.mjs) |
-| core/assets.js, sprite-meta.js | манифест картинок; sprite-meta генерирует tools/build_assets.py |
+| core/assets.js | манифест картинок и размеры кадров лент |
 | campaign/missions.js | «Компостная куча» (широкие карты) |
 | campaign/ascent.js | «Подъём»: 20 боёв на башне, 4 главы, боссы |
 | campaign/story.js | «История»: 26 миссий в 6 главах — постановки под оружие, аффиксы, союзы, боссы (матч — core/match.js storyMatch, прогресс — platform/storyProgress.js) |

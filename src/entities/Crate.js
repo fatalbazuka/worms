@@ -36,13 +36,11 @@ export class Crate {
     this.w = CFG.CRATE_W;
     this.h = CFG.CRATE_H;
 
-    const old = kind === 'health' ? 'crate_health' : 'crate_weapon';
     const s = scene;
-    // Свой ящик, если загрузился; рисуется чуть шире своей коробки
-    const key = has(s, `shot_${old}`) ? `shot_${old}` : old;
+    // Рисуется чуть шире своей коробки
+    const key = kind === 'health' ? 'shot_crate_health' : 'shot_crate_weapon';
     if (has(s, key)) {
-      this.view = s.add.image(x, this.y, key);
-      if (key !== old) this.view.setScale(fitScale(s, key, this.w + 8));
+      this.view = s.add.image(x, this.y, key).setScale(fitScale(s, key, this.w + 8));
     } else {
       this.view = s.add.rectangle(x, this.y, this.w, this.h,
         kind === 'health' ? 0xff6b6b : 0xc79a52);
@@ -73,11 +71,9 @@ export class Crate {
         .setOrigin(0.5, 1).setStroke('#1a1410', 4).setDepth(DEPTH.WORM + 1));
     }
 
-    const chute = has(s, 'shot_chute') ? 'shot_chute' : 'crate_chute';
-    if (has(s, chute)) {
-      this.chute = s.rig.world(s.add.image(x, this.y - this.h + 6, chute)
-        .setOrigin(0.5, 1).setDepth(DEPTH.WORM - 2));
-      if (chute === 'shot_chute') this.chute.setScale(fitScale(s, chute, 46));
+    if (has(s, 'shot_chute')) {
+      this.chute = s.rig.world(s.add.image(x, this.y - this.h + 6, 'shot_chute')
+        .setOrigin(0.5, 1).setDepth(DEPTH.WORM - 2).setScale(fitScale(s, 'shot_chute', 46)));
     }
   }
 

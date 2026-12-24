@@ -41,6 +41,9 @@ import { haptic } from '../../platform/telegram.js';
 import { voice } from '../../audio/Voice.js';
 import { COMBO_CAP, COMBO_COINS } from '../../core/daily.js';
 
+/** Звуки порохового выстрела: у ствола — вспышка (fx.muzzle). */
+const POWDER = new Set(['shot', 'launch', 'whistle']);
+
 export const Combat = {
   /**
    * Выстрел активного бойца скоростью (vx, vy). Ход сразу переходит
@@ -94,6 +97,7 @@ export const Combat = {
     // взмах; '' — у оружия свой звук в fire
     const snd = this.turn.weapon.sound ?? 'shot';
     if (snd) this.fx.sound(snd);
+    if (POWDER.has(snd)) this.fx.muzzle(sx, sy, Math.atan2(ny, nx));
     // Иногда стрелок подаёт голос — каждый раз приелось бы за пять ходов.
     // Только украшение: случайность здесь на ход боя не влияет.
     if (Math.random() < 0.3) voice.say('shot', { team: w.team });

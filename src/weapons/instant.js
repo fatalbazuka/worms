@@ -271,7 +271,8 @@ export class BatWeapon extends InstantWeapon {
   /** Вид удара: след взмаха и вспышка у кулака. */
   swingFx(scene, ox, oy, side, hit) {
     scene.drawBeam(ox, oy, ox + side * this.range, oy - this.range * 0.3, this.color);
-    scene.fx.explosion(ox + side * 18, oy - 6, hit ? 16 : 8);
+    if (hit) scene.fx.flare(ox + side * 22, oy - 6, 'smack', 1);
+    else scene.fx.dust(ox + side * 18, oy - 6, 4);
   }
 
   /**

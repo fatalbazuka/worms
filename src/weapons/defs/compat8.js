@@ -31,8 +31,7 @@ export const BEACON_SHELL = new Weapon({
   name: 'Удар по метке',
   icon: '·',
   color: 0xff6a4a,
-  spriteKey: 'proj_airmissile',
-  rotational: true,
+  viewSize: 30,
   projectile: { radius: 5, windScale: 0, gravityScale: 0.6, pointed: true, tilt: -Math.PI / 4 },
 });
 BEACON_SHELL.explosion = BEACON_BLAST;

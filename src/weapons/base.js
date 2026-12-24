@@ -106,7 +106,8 @@ export class Weapon {
     this.name = cfg.name;
     this.icon = cfg.icon ?? '•';
     this.color = cfg.color ?? 0xffffff;
-    this.spriteKey = cfg.spriteKey ?? null;
+    // Размер картинки снаряда на экране, px (нет — от радиуса снаряда)
+    this.viewSize = cfg.viewSize ?? null;
     this.iconKey = cfg.iconKey ?? null;
     // Эмодзи-значок: пока нет нарисованной иконки, BootScene рисует её из
     // эмодзи (icon_<id>), а снаряд — shot_<id>
@@ -131,8 +132,6 @@ export class Weapon {
     // кладётся под ноги: иначе ход кончается там же, где лежит заряд
     // (обычно CFG.RETREAT_TIME).
     this.retreat = cfg.retreat ?? 0;
-    // Кадры спрайтшита — предрассчитанные повороты, а не анимация
-    this.rotational = cfg.rotational ?? false;
     // Без отхода после выстрела (тактика): «Окопаться» кончает ход сразу
     this.noRetreat = cfg.noRetreat ?? false;
     // Что оружие делает — одной строкой: игрок видит её, когда берёт ствол

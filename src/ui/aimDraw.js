@@ -12,9 +12,9 @@ import { rangeProjectile } from '../core/rangeBalance.js';
  * Наружу: crosshair (тесты), padHint/padHintDir (Hud: рычаг тянется так
  * же, как «палец» подсказки), _hints (Coach: стрелка к точке троса).
  */
-import { CFG, DEPTH } from '../config.js';
+import { CFG, DEPTH, TEAM_COLORS } from '../config.js';
 import { font, UI } from './theme.js';
-import { has } from '../core/assets.js';
+import { has, fitScale } from '../core/assets.js';
 import { SPRING_LAUNCH } from '../entities/Spring.js';
 
 /**
@@ -268,17 +268,15 @@ export const aimDraw = {
 
   _ensureCrosshair() {
     const s = this.scene;
-    const team = s.turn.currentTeam % 2;
+    const team = s.turn.currentTeam;
     if (this.crosshair && this.crosshairTeam === team) return;
 
-    const key = `crosshair_${team}`;
     if (!this.crosshair) {
-      this.crosshair = s.rig.world(has(s, key)
-        ? s.add.image(0, 0, key).setDepth(DEPTH.AIM)
+      this.crosshair = s.rig.world(has(s, 'mk_aim')
+        ? s.add.image(0, 0, 'mk_aim').setScale(fitScale(s, 'mk_aim', 34)).setDepth(DEPTH.AIM)
         : s.add.circle(0, 0, 6).setStrokeStyle(2, 0xffffff, 0.8).setDepth(DEPTH.AIM));
-    } else if (this.crosshair.setTexture && has(s, key)) {
-      this.crosshair.setTexture(key); // прицел перекрашивается под команду
     }
+    this.crosshair.setTint?.(TEAM_COLORS[team] ?? 0xffffff); // прицел — под цвет команды
     this.crosshairTeam = team;
   },
 
