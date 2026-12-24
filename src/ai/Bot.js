@@ -8,6 +8,7 @@ import { solverMethods } from './solvers.js';
 import { scoringMethods, SCORE } from './scoring.js';
 import { specialMethods } from './special.js';
 import { styleMethods } from './styles.js';
+import { raidMethods } from './raid.js';
 import { proMethods } from './pro.js';
 import { mixin } from '../core/mixin.js';
 
@@ -153,6 +154,7 @@ export class Bot {
     this.job = null;          // идущее раздумье (_decide)
     this.grid = null;         // грубая сетка решателя на время прикидки (pro.js)
     this.whim = null;         // захотелось ли любимого ствола (styles.js fondness)
+    this.errands = 0;         // сколько раз за ход уже ходил выручать (raid.js)
     this.leaving = 0;         // сколько раз выбирал, куда отойти (pro.js proLeave)
     this.looking = null;      // выбирает прямо сейчас (генератор proLook)
     this.coverTo = null;      // куда отойти после выстрела (styles.js wantsCover); null — стоять
@@ -212,15 +214,16 @@ export class Bot {
       // Ранен, а выстрел в никуда — осторожный лучше окопается
       if (this.plan.miss && this.style && worm.health <= this.style.dig && this.canDigIn()
         && !(this.scene.battleAffix?.danger(worm.x, worm.y) > 0)) { this._toGiveUp(); return; }
-      if (this.plan.moveTo != null) {
-        this.phase = 'walk';
-        this.timer = 0;
-        this.lastX = worm.x;
-        this.stuck = 0;
-        return;
-      }
+      if (this.plan.moveTo != null) { this._startWalk(worm); return; }
       this._toAim(worm);
     }, wait);
+  }
+
+  _startWalk(worm) {
+    this.phase = 'walk';
+    this.timer = 0;
+    this.lastX = worm.x;
+    this.stuck = 0;
   }
 
   /**
@@ -285,11 +288,19 @@ export class Bot {
         // Пока шли, подошла вода: план — только трос наверх (без ствола),
         // целиться им нечем. Пускаем трос, как из раздумья
         if (this.plan.hookTo) { this._startHook(); return; }
+        if (this.plan.errand) { this._startWalk(worm); return; }    // ещё не дошли до друга (raid.js)
         this._toAim(worm);
       });
       return;
     }
-    worm.walk(dx > 0 ? 1 : -1, walkDt);
+    const dir = dx > 0 ? 1 : -1;
+    const hop = this.plan.jumpAt?.[0];      // через яму — прыжком (raid.js)
+    if (hop !== undefined && (hop - worm.x) * dir <= 1) {
+      this.plan.jumpAt = this.plan.jumpAt.slice(1);
+      worm.jump(dir);
+      return;
+    }
+    worm.walk(dir, walkDt);
   }
 
   /** Летим по тросу; долетели — короткая пауза и целимся с нового места. */
@@ -297,9 +308,10 @@ export class Bot {
     if (worm.zip || this.timer < 0.35) return;
     const scene = this.scene;
     // Крюки ещё есть — можно подтянуться и второй раз, ногами уже не идём
-    this.noWalk = true;
+    this.noWalk = !scene.raid;       // к лежащему другу последние шаги — ногами
     this._decide(worm, { allowMove: scene.hooksLeft > 0 }, () => {
       if (!this.plan) { this._toGiveUp(); return; }
+      if (this.plan.moveTo != null) { this._startWalk(worm); return; }
       if (!this.plan.hookTo) { this._toAim(worm); return; }
       const ok = scene.tryHook(this.plan.hookTo.x, this.plan.hookTo.y);
       if (ok) { this.phase = 'zip'; this.timer = 0; return; }
@@ -307,7 +319,9 @@ export class Bot {
       // вернул бы план «только трос», а целиться им нечем
       this.noHook = true;
       this._decide(worm, { allowMove: false }, () => {
-        if (this.plan) this._toAim(worm); else this._toGiveUp();
+        if (!this.plan) this._toGiveUp();
+        else if (this.plan.errand) this._startWalk(worm);
+        else this._toAim(worm);
       });
     });
   }
@@ -441,6 +455,9 @@ export class Bot {
 
   /** То же по шагам: yield — где можно прерваться до следующего кадра. */
   * decideSteps(worm, { allowMove = false } = {}) {
+    // «Пати на босса»: сперва выручить друга и уйти с метки, потом стрелять
+    const errand = this.raidErrand(worm);
+    if (errand) return errand;
     if (this.level.pro) {
       const plan = yield* this.proSteps(worm, allowMove);
       if (plan) return plan;
@@ -459,7 +476,8 @@ export class Bot {
     const here = yield* this._shotSteps(worm);
     // Аффикс боя: метка удара под ногами — плохо, источник рядом — хорошо
     // (entities/BattleAffix.danger); оценка места прибавляется к оценке выстрела
-    const risk = (x, y) => this.scene.battleAffix?.danger(x, y) ?? 0;
+    // («Пати на босса»: уходить с кнопки или от друга ради выстрела — тоже)
+    const risk = (x, y) => (this.scene.battleAffix?.danger(x, y) ?? 0) + (this.scene.raid ? this.scene._raidCost(worm, x, y) * 0.5 : 0);
     const hereRisk = risk(worm.x, worm.y);
     const hs = here ? here.score + hereRisk : Infinity;
     const rush = allowMove ? this.rushWeapons(worm, here) : null;
@@ -538,6 +556,7 @@ export class Bot {
    * первым: победа — когда он упал, а слизни подходят без конца.
    */
   foes(worm) {
+    if (this.scene.raid) return this.scene._raidFoes(worm);
     const list = this.scene.worms.filter((w) => w.alive && !this.isOwn(w, worm));
     const mons = this.scene.storyMonsterFoes?.(worm);
     if (mons?.length) {
@@ -595,7 +614,7 @@ export class Bot {
     const mind = this.mind();
     const ctx = this.situation(worm, target);
     let best = null;
-    for (const wi of this.weaponChoices(opts.weapons)) {
+    for (const wi of this.weaponChoices(target.only ?? opts.weapons, Boolean(target.only))) {
       if (best && !this.worthTrying(wi, ctx, best.score)) continue;
       const shot = this.solve(worm, target, wi);
       yield;
@@ -713,14 +732,13 @@ export class Bot {
    * Доступное оружие этого уровня с патронами, базука первой. Не-базучные
    * стволы слабый уровень «вспоминает» не каждый ход (level.sense), и
    * решение держится весь ход — иначе бот передумывал бы на каждом
-   * пересчёте. only — ограничить список.
+   * пересчёте. only — ограничить список; forced — брать и незнакомое
+   * (Джинн пускает к себе один ствол, entities/raidGenie.js).
    * @returns {number[]} индексы в WEAPONS
    */
-  weaponChoices(only = null) {
+  weaponChoices(only = null, forced = Boolean(this.scene.rules?.roulette)) {
     const mind = this.mind();
     const out = [];
-    // «Рулетка»: выбора нет — любой уровень бьёт тем, что выпало
-    const forced = Boolean(this.scene.rules?.roulette);
     for (let i = 0; i < WEAPONS.length; i++) {
       const w = WEAPONS[i];
       if (!forced && !this.knows(w)) continue;
@@ -769,4 +787,4 @@ const plainBestShot = Bot.prototype.bestShot;
 // Группы методов — на Bot.prototype, как если бы они были в теле класса:
 // this, переопределения в наследниках (SimBot) и подмены на прототипе
 // (tools/sim/agent.js оборачивает decide) работают как прежде (core/mixin.js)
-mixin(Bot, positionMethods, solverMethods, scoringMethods, specialMethods, styleMethods, proMethods);
+mixin(Bot, positionMethods, solverMethods, scoringMethods, specialMethods, styleMethods, proMethods, raidMethods);

@@ -147,7 +147,6 @@ export class TurnManager {
     this.currentTeam = team;
     this.activeWorm = worm;
     this.turnNumber++;
-    this.monstersActed = false;
     this._resetTurn(team);
 
     // У команды — её оружие; могло кончиться — откатываемся на доступное
@@ -167,10 +166,10 @@ export class TurnManager {
 
   /**
    * Сбросить часы и флаги нового хода (общая часть _activate и forceTurn).
-   * monstersActed сбрасывает только _activate, holdTimer — только forceTurn:
-   * монстры бывают лишь без сети, а ждать соперника в свой ход некого.
+   * holdTimer сбрасывает только forceTurn: ждать соперника в свой ход некого.
    */
   _resetTurn(team) {
+    this.monstersActed = false;
     this.hazardsActed = false;
     this.retreated = false;
     this.scene.clearGuard?.(team);
@@ -206,7 +205,7 @@ export class TurnManager {
     const mine = this.scene.isLocalTeam?.(team);
     // Лобби 3–4: соперников несколько — называем, чей ход
     const party = this.scene.net?.isParty ? this.scene.net : null;
-    const title = solo ? (mine ? 'Твой ход!' : party ? `Ход: ${party.nameOf(team)}` : 'Ход соперника') : TEAM_NAMES[team];
+    const title = solo ? (mine ? 'Твой ход!' : party ? `Ход: ${party.nameOf(team)}` : this.scene.raid ? 'Ход друга' : 'Ход соперника') : TEAM_NAMES[team];
     if (this.scene.fx.turnPlate) this.scene.fx.turnPlate(worm, title, `${worm.name} · ход ${this.turnNumber}`, hex(TEAM_COLORS[team]));
     else this.scene.fx.banner(`${TEAM_NAMES[team]} — ход ${this.turnNumber}`, hex(TEAM_COLORS[team]), 1200);
   }
@@ -379,7 +378,7 @@ export class TurnManager {
           // долго не приходится: дошёл — ход кончен.
           // Бой уже решён — отходить не от кого: сразу к итогу
           // (down — стрелок выбыл в показе чужого хода: у ходившего отхода нет)
-          if (scene.tactics && !this.retreated && !this.weapon.noRetreat && this.activeWorm?.alive && !this.activeWorm.down
+          if (scene.tactics && !this.retreated && !this.weapon.noRetreat && this.activeWorm?.alive && !this.activeWorm.down && !this.activeWorm.ko
             && !scene.fastForward && scene.checkVictory() === null
             && (scene.botFor?.(this.currentTeam)?.wantsCover() ?? true)) {
             this.retreated = true;

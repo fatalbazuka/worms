@@ -96,11 +96,12 @@ import { check, fakeTg, BOT, clock, setClock, mediaDir, callAt, calls } from './
   const sentBefore = calls('sendMessage').length;
   let ch = await call('POST', '/api/friends/challenge', { id: guest.player.publicId, room: 'ZWFR12' }, host.token);
   // Сообщение бот шлёт фоном — под нагрузкой оно уходит чуть позже ответа
-  for (let i = 0; i < 40 && calls('sendMessage').length <= sentBefore; i++) await new Promise((r) => setTimeout(r, 25));
-  const inv = calls('sendMessage').at(-1)?.params;
+  // и вперемешку с чужими, отправленными без ожидания: ищем своё, а не последнее
+  const called = () => calls('sendMessage').slice(sentBefore)
+    .find((c) => c.params.reply_markup?.inline_keyboard?.[0]?.[0]?.web_app?.url?.endsWith('?room=ZWFR12'))?.params;
+  for (let i = 0; i < 40 && !called(); i++) await new Promise((r) => setTimeout(r, 25));
   check('«Вызвать»: бот пишет другу, кнопка — сразу в комнату башни',
-    ch.data?.sent === true && inv?.chat_id === 6002 && inv.reply_markup.inline_keyboard[0][0].web_app.url.endsWith('?room=ZWFR12'),
-    JSON.stringify(ch.data));
+    ch.data?.sent === true && called()?.chat_id === 6002, JSON.stringify(ch.data));
   const again = await call('POST', '/api/friends/challenge', { id: guest.player.id, room: 'ZWFR13' }, host.token);
   const stranger = await call('POST', '/api/friends/challenge', { id: far.player.id, room: 'ZWFR14' }, host.token);
   check('«Вызвать»: повтор сразу — нет (игра позовёт карточкой), не другу — отказ',

@@ -679,7 +679,7 @@ export class RootPart {
     if (areaH <= 110 || !this.textures.exists(sheet)) return;
     const k = Phaser.Math.Clamp(areaH / 175, 1, maxK);
     const fy = areaTop + areaH * 0.6;
-    this.items.push(this.add.ellipse(cx, fy + 6 * k, 130 * k, 20 * k, 0x000000, 0.28));
+    this.items.push(this.add.ellipse(cx, fy + 2 * k, 84 * k, 14 * k, 0x000000, 0.28));   // тень — по ширине бойца
     const hero = this.add.sprite(cx, fy, sheet, 0).setOrigin(0.5, 0.92).setScale(k).setFlipX(true);
     hero.play(`${sheet}_idle`);
     hero.setInteractive({ useHandCursor: true });

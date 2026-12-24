@@ -15,8 +15,11 @@
  *                 ярус выше. Снял за круг FLYER_STUN и больше — оглушён и
  *                 круг не летит. Выше некуда — бьёт двумя снарядами;
  *   fair_spray  — «Кукловод» (по рисунку; механика метателя): залп веером в одну сторону, в другую или во
- *                 все — что будет, подписано над ним заранее. Снаряды летят
- *                 почти прямо: закрывайся насыпью («Ком земли») или щитом.
+ *                 все — что будет и сколько шаров, подписано над ним заранее.
+ *                 Каждый его ход шаров вдвое больше прошлого (sprayCount):
+ *                 летят очередью, волна за волной (step), почти прямо, и
+ *                 выгрызают землю — насыпь держит первые залпы, дальше
+ *                 только успеть добить.
  *
  * ДЕТЕРМИНИЗМ: ГПСЧ не тратится — всё от положения, здоровья и счётчиков
  * (места — Terrain.standSpots по порядку, выбор — по расстоянию). «История»
@@ -56,6 +59,15 @@ const SPRAY = new Weapon({
   explosion: { radius: 16, damageRadius: 46, damage: 15, knockback: 220, shake: 0.004 },
 });
 const SPRAY_SPEED = 620;
+/** Первый залп и потолок (седьмой): до него и так почти никто не доживает, а слабому телефону хватит. */
+const SPRAY_FIRST = 5, SPRAY_MAX = 320;
+/**
+ * Волна очереди: шаров в одну сторону, секунд до следующей и на весь залп —
+ * большой летит чаще, а не дольше: ход ждёт не больше CFG.RESOLVE_TIMEOUT.
+ */
+const SPRAY_WAVE = 5, SPRAY_GAP = 0.08, SPRAY_SPAN = 2;
+/** Сколько шаров в залпе n (с нуля): каждый следующий вдвое больше. */
+export const sprayCount = (n) => Math.min(SPRAY_MAX, SPRAY_FIRST * 2 ** Math.max(0, n));
 
 /** Место, где боссу хватает простора над головой. */
 function roomySpots(t) {
@@ -252,34 +264,56 @@ export function makeFairBrains({ nearest, lob, label, roundEnds, warnMark }) {
 
     // ------------------------------------------------------------ Кукловод
     fair_spray: {
-      init(m) { m.sprayN = 0; this.tell(m); },
+      init(m) { m.sprayN = 0; m.sprayLeft = null; this.tell(m); },
       /** Залп круга n: 0 — влево, 1 — вправо, 2 — во все стороны; злой — всегда во все. */
       side(m, n) { return m.hp * 2 <= m.maxHp ? 2 : n % 3; },
       /** Объявить залп: что сказано над ним, то и вылетит, даже если его разозлили. */
       tell(m) {
-        const k = this.side(m, m.sprayN);
-        m.sprayPlan = { k, angry: m.hp * 2 <= m.maxHp };
-        label(m, k === 0 ? 'Залп влево ←' : k === 1 ? 'Залп вправо →' : 'Залп во все стороны!', '#ff9ae6');
+        const k = this.side(m, m.sprayN), count = sprayCount(m.sprayN);
+        m.sprayPlan = { k, count };
+        label(m, k === 0 ? `Залп влево ← · шаров: ${count}` : k === 1 ? `Залп вправо → · шаров: ${count}` : `Залп во все стороны! Шаров: ${count}`,
+          count > 20 ? '#ff7a5a' : '#ff9ae6');
         // Злой — своя поза (красные нити) на весь остаток боя
         if (m.hp * 2 <= m.maxHp) m.showPose('mon_fair_spray_rage', null);
       },
       act(m) {
         const s = m.scene;
         if (!nearest(m) || !roundEnds(m)) return false;
-        const { k, angry } = m.sprayPlan;
+        const { k, count } = m.sprayPlan;
         const dirs = k === 0 ? [-1] : k === 1 ? [1] : [-1, 1];
-        for (const dir of dirs) this.fan(m, dir, angry ? 7 : 5);
+        // Поровну на стороны; нечётный шар — туда, где ближний боец
+        const near = Math.sign(nearest(m).x - m.x) || 1;
+        m.sprayLeft = dirs.map((dir) => ({ dir, n: Math.floor(count / dirs.length) + (dirs.length > 1 && dir === near ? count % 2 : 0) }));
+        m.sprayGap = Math.min(SPRAY_GAP, SPRAY_SPAN / Math.ceil(Math.max(...m.sprayLeft.map((side) => side.n)) / SPRAY_WAVE));
+        m.sprayWait = 0;
+        m.sprayWave = 0;
+        m.busy = true;                       // ход ждёт, пока не вылетит последний
         m.sprayN += 1;
         if (has(s, 'mon_fair_spray_attack')) m._pose('mon_fair_spray_attack', 650); else m._squish();
-        s.fx.sound('shot');
-        this.tell(m);
         return true;
+      },
+      /** Очередь: волна каждые sprayGap секунд игрового времени, пока залп не кончится. */
+      step(m, dt) {
+        if (!m.sprayLeft) return;
+        m.sprayWait -= dt;
+        while (m.sprayLeft && m.sprayWait <= 0) {
+          m.sprayWait += m.sprayGap;
+          for (const side of m.sprayLeft) {
+            const n = Math.min(SPRAY_WAVE, side.n);
+            if (n) this.fan(m, side.dir, n, m.sprayWave);
+            side.n -= n;
+          }
+          m.sprayWave += 1;
+          m.scene.fx.sound('shot');
+          if (m.sprayLeft.every((side) => !side.n)) { m.sprayLeft = null; m.busy = false; this.tell(m); }
+        }
       },
       /**
        * Веер в сторону dir: середина — на ближнего бойца с той стороны (с
-       * поправкой на падение), нет такого — 25° вверх; лучи через 11°.
+       * поправкой на падение), нет такого — 25° вверх; лучи через 11°. Каждая
+       * волна очереди (wave) чуть повёрнута: щелей между лучами не остаётся.
        */
-      fan(m, dir, n) {
+      fan(m, dir, n, wave) {
         const s = m.scene;
         const x0 = m.x + dir * (m.def.w / 2 + 12), y0 = m.top + 20;
         let t = null, bd = Infinity;
@@ -297,7 +331,7 @@ export function makeFairBrains({ nearest, lob, label, roundEnds, warnMark }) {
         }
         const step = (11 * Math.PI) / 180;
         for (let i = 0; i < n; i++) {
-          const a = mid + (i - (n - 1) / 2) * step;
+          const a = mid + (i - (n - 1) / 2) * step + ((wave * 4) % 11 - (wave ? 5 : 0)) * (Math.PI / 180);
           const p = new Projectile(s, x0, y0, dir * SPRAY_SPEED * Math.cos(a), SPRAY_SPEED * Math.sin(a), SPRAY, null);
           s.projectiles.push(p);
         }

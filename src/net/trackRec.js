@@ -1,4 +1,5 @@
 import { voice } from '../audio/Voice.js';
+import { packMem } from '../core/raid.js';
 import { TRACK_V, TRACK_STEP, TrackWriter, WF, HANG_SHIFT, HANGS, ST, POSES, sameState, fitTrack } from './track.js';
 
 /**
@@ -41,12 +42,12 @@ export const TAPS = {
   rig: ['shake', 'punch'],
   terrain: ['destroyCircle', 'fillCircle', 'moveIsle'],
   props: ['hit'],
-  scene: ['_pullFx', 'drawBeam'],
+  scene: ['_pullFx', 'drawBeam', 'raidSay'],
 };
 /** Звуки только для своего экрана: у зрителя они свои или ни к чему. */
 const QUIET = new Set(['tick', 'select', 'stretch', 'achievement']);
 /** Плашки, которые и зрителю — про ход (остальные: объявление хода, подсказки — свои). */
-const BANNERS = /^(Уходи!|Поздно|Время вышло|ещё выстрел|Рикошет|Авиаудар|Лёд|Удар по метке)/;
+const BANNERS = /^(Уходи!|Поздно|Время вышло|ещё выстрел|Рикошет|Авиаудар|Лёд|Удар по метке)|повержен!$/;
 /** Голоса хода (эмоции идут своим сообщением, итог боя у каждого свой). */
 export const VOICES = new Set(['shot', 'hurt', 'laugh']);
 
@@ -217,6 +218,7 @@ export class TrackRecorder {
     add(s.springs, 's');
     add(s.gas, 'g');
     add(s.fire, 'f');
+    if (s.raid) add(s.monsters, 'o');
     const t = s.turn;
     const h = [
       Math.round((s.aimAngle ?? 0) * 1000), s.charging ? Math.round((s.charge ?? 0) * 100) : 0,
@@ -235,7 +237,7 @@ export class TrackRecorder {
     const flags = (o.facing > 0 ? WF.RIGHT : 0) | (o.grounded ? WF.GROUND : 0) | WF.ALIVE
       | (o.parachuting ? WF.CHUTE : 0) | (o.guard ? WF.GUARD : 0) | (o.frozen || o.iced ? WF.FROZEN : 0)
       | (o.marker?.visible ? WF.MARKER : 0) | (o.held?.visible ? WF.HELD : 0) | (o.zip ? WF.ZIP : 0)
-      | (hang << HANG_SHIFT) | (o.bubble ? WF.BUBBLE : 0);
+      | (hang << HANG_SHIFT) | (o.bubble ? WF.BUBBLE : 0) | (o.ko ? WF.KO : 0);
     // Поза — анимация вида, без листа скина (у зрителя он может быть другим)
     const a = String(o.anim ?? '');
     const anim = a ? `worm_${o.smiley && a.startsWith(`${o.sheet}_`) ? a.slice(o.sheet.length + 1) : a.replace(/^worm_/, '')}` : null;
@@ -259,6 +261,10 @@ export class TrackRecorder {
       v.a = o.uses ?? 0;
     } else if (kind === 'g' || kind === 'f') {
       v.a = o.turns ?? 0;
+    } else if (kind === 'o') {
+      v.f = o.hp;
+      v.g = o.facing > 0 ? 1 : 0;
+      v.a = packMem(o.brain?.pack ?? [], o.mem);
     }
     return v;
   }
@@ -266,6 +272,7 @@ export class TrackRecorder {
   _info(o, kind) {
     const owner = this.scene.worms.indexOf(o.owner);
     if (kind === 'p') return ['p', o.weapon?.id ?? '', owner];
+    if (kind === 'o') return ['o', o.kind, o.maxHp, o.rid ?? 0];
     if (kind === 'm') return ['m', o.weapon?.id ?? 'mine', owner, o.magnetic ? 1 : 0];
     if (kind === 'c') return ['c', o.kind, o.weaponIndex ?? -1, o.rarity ?? '', o.extraIndex ?? -1];
     if (kind === 's') return ['s', o.launch ? Math.round(o.launch.vx) : 0, o.launch ? Math.round(o.launch.vy) : 0, o.launch ? 1 : 0];

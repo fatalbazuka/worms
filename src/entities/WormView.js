@@ -156,6 +156,13 @@ export const WormView = {
     this.scene.fx?.damageNumber?.(this.x, this.centerY - 10, amount);
   },
 
+  /** Не видно (проглочен боссом пати): тело прячем, число здоровья остаётся. */
+  setHidden(on) {
+    for (const o of this._fadeParts()) {
+      if (o !== this.label && o !== this.bar && o !== this.barBg && o !== this.barGhost) o.setAlpha(on ? 0 : 1);
+    }
+  },
+
   /** Части вида, которые гаснут, когда боец уходит под воду или гибнет. */
   _fadeParts() {
     return [this.view, this.halo, this.label, this.bar, this.barBg, this.barGhost, this.eye, this.ring, this.guardIcon, this.held, this.hat, this.bag,
@@ -417,6 +424,8 @@ export const WormView = {
     if (this.view.setFlipX) this.view.setFlipX(this.hang === 'ceil' ? !flip : flip);
 
     if (this.smiley) this._syncSmiley(rx);
+    // «Пати на босса»: сбитый лежит
+    if (this.ko) this.view.setRotation(this.facing > 0 ? -1.35 : 1.35);
     if (this.halo) syncHalo(this.halo, this.view);
 
     if (this.eye) this.eye.setPosition(rx + this.facing * 6, ry - CFG.WORM_H + 9);
@@ -440,7 +449,7 @@ export const WormView = {
     const ly = ceil ? ry + 30 : ry - CFG.WORM_H - 20 - lift;
     const by = ceil ? ry + 17 : ry - CFG.WORM_H - 7 - lift;
     this.label.setPosition(rx + shake, ly);
-    this.label.setText(`${Math.round(this.shownHealth)}`);
+    this.label.setText(this.ko ? `SOS ${this.ko}` : `${Math.round(this.shownHealth)}`);
     // Окопался — щит у числа здоровья, до своего следующего хода:
     // рисованный значок st_shield, эмодзи 🛡 или текст
     if (this.guard && !this.guardIcon) {
@@ -501,6 +510,7 @@ export const WormView = {
     // posed — поза из записи хода (net/trackPlay.js): у ходившего была эта
     if (this.posed) this._setAnim(this.posed);
     else if (this.mood) this._setAnim(this.mood);
+    else if (this.ko) this._setAnim('worm_dizzy');
     else if (now < (this.hurtUntil ?? 0)) this._setAnim(this.hurtPose);
     else if (now < (this.startleUntil ?? 0) && this.grounded) this._setAnim('worm_surprised');
     else if (now < (this.tauntUntil ?? 0) && this.grounded) this._setAnim('worm_win');

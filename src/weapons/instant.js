@@ -408,8 +408,9 @@ export class PlungerWeapon extends Weapon {
 
   onDetonate(scene, projectile, x, y) {
     scene.fx?.sound('plop');
-    const w = projectile.hitWorm;
     const owner = projectile.owner;
+    // «Пати на босса»: вантуз выдёргивает друга из клетки
+    const w = scene._raidPluck?.(projectile.hitWorm) ?? projectile.hitWorm;
     // Мимо, в стрелка или в монстра кампании (его не дёрнуть) — только чпок
     if (!w || w === owner || !w.alive || w.down || typeof w.applyImpulse !== 'function') {
       scene.fx?.dust(x, y, 4);
@@ -448,8 +449,8 @@ export class SwapWeapon extends InstantWeapon {
     const h = this.beam(scene, x, y, vx / len, vy / len, owner);
     scene.drawBeam(x, y, h.x, h.y, this.color, 420);
     // Монстра с места не сдвинуть
-    if (!h.worm || h.worm.isMonster || !owner) { scene.fx.dust(h.x, h.y, 4); scene.fx.sound('thunk'); return []; }
-    const w = h.worm;
+    const w = scene._raidPluck?.(h.worm) ?? h.worm;     // пленника клетки — можно
+    if (!w || w.isMonster || !owner) { scene.fx.dust(h.x, h.y, 4); scene.fx.sound('thunk'); return []; }
     const a = { x: owner.x, y: owner.y, hang: owner.hang ?? null };
     const b = { x: w.x, y: w.y, hang: w.hang ?? null };
     scene.fx.warp(a.x, owner.centerY, false, 'swap');

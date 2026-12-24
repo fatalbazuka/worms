@@ -76,6 +76,7 @@ export class ModesPart {
       ['online', 'Бой по сети', 'живой соперник · на рейтинг', () => this.showOnline()],
       ['roulette', 'Рулетка', 'каждый круг — случайный ствол', () => this.showRoulette()],
       ['party', 'Вечеринка', '3–4 команды · один телефон', () => this.showParty()],
+      ['raid', 'Пати на босса', '2–4 игрока · выручай друзей', () => this.showRaid()],
       'Кампании',
       ['story', 'Кампания', this._storyModeHint(), () => this.showStory()],
       ['ascent', 'Кампания «Подъём»', `пройдено ${done} из ${ASCENT.length}`, () => this.showAscent()],
@@ -109,7 +110,7 @@ export class ModesPart {
       const y = top + h / 2;
       if (++col === cols) { col = 0; top += step; }
       const look = { story: ['red', this._storyEmblem()], tower: ['green', 'ui_ic_quick'], online: ['blue', 'ui_ic_duel'], siege: ['purple', 'ui_ic_tours'], roulette: ['orange', 'ui_ic_quick'], ascent: ['wood', 'ui_ic_modes'],
-        daily: ['wood', 'ui_ic_tours'], puzzles: ['orange', 'ui_ic_tasks'], challenges: ['wood', 'ui_ic_tasks'], range: ['green', 'ui_ic_modes'], balance: ['orange', 'ui_ic_modes'], 'balance-islands': ['orange', 'ui_ic_modes'], party: ['purple', 'ui_ic_friend'] }[key];
+        daily: ['wood', 'ui_ic_tours'], puzzles: ['orange', 'ui_ic_tasks'], challenges: ['wood', 'ui_ic_tasks'], range: ['green', 'ui_ic_modes'], balance: ['orange', 'ui_ic_modes'], 'balance-islands': ['orange', 'ui_ic_modes'], party: ['purple', 'ui_ic_friend'], raid: ['red', 'ui_ic_friend'] }[key];
       this._button(key, x, y, title, hint, go,
         { w, h, titleSize: 30, hintSize: 26, variant: look[0], icon: look[1] });
     });

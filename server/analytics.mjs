@@ -93,7 +93,7 @@ export function sourceLabel(source) {
   if (source.startsWith('src_')) return `метка ${source.slice(4)}`;
   return names[source] ?? source;
 }
-const MODES = new Set(['quick', 'campaign', 'ascent', 'daily', 'challenge', 'online', 'duel', 'fallback', 'hotseat', 'party', 'story', 'siege', 'roulette']);
+const MODES = new Set(['quick', 'campaign', 'ascent', 'daily', 'challenge', 'online', 'duel', 'fallback', 'hotseat', 'party', 'story', 'siege', 'roulette', 'raid']);
 
 /** Шаги воронки и их подписи в отчёте — по порядку, как их проходит новичок. */
 export const STEPS = {
@@ -408,7 +408,7 @@ export function createAnalytics({ db, now = () => Date.now(), tz = 'Europe/Mosco
       .map(([id, label]) => `${label} ${weekSteps[id] ?? 0}`).join(' · ');
     const todaySteps = Object.fromEntries(q.steps.all(today).map((r) => [r.step, r.n]));
     const names = {
-      siege: 'осада', roulette: 'рулетка', quick: 'с ботом', campaign: 'классика', ascent: 'подъём', daily: 'башня дня', challenge: 'испытания', online: 'по сети',
+      raid: 'пати на босса', siege: 'осада', roulette: 'рулетка', quick: 'с ботом', campaign: 'классика', ascent: 'подъём', daily: 'башня дня', challenge: 'испытания', online: 'по сети',
       fallback: 'бот вместо соперника', hotseat: 'вдвоём',
     };
     const modes = t.rows.length

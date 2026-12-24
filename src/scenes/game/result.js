@@ -68,6 +68,7 @@ export const Result = {
     // «Полигон» — тоже свой: только «Ещё раз» и «В меню», без наград
     if (this.match.mode === 'range') { this._rangeOver(); return; }
     if (this.match.mode === 'siege') { this._siegeOver(); return; }
+    if (this.raid) { this._raidOver(winner === this.myTeamIndex); return; }
     if (this.net?.isDuel && !this.fastForward) {
       this.time.delayedCall(1800, () => this.tips?.show('duel_rating',
         '🏆 За победы в дуэлях растёт рейтинг: лига и место в топе — в разделе «Рейтинг»'));
@@ -709,6 +710,7 @@ export const Result = {
     else if (this.match.mode === 'ascent') this.registry.set('returnTo', 'ascent');
     else if (this.match.mode === 'story') this.registry.set('returnTo', 'story');
     else if (this.match.mode === 'siege') this.registry.set('returnTo', 'siege');
+    else if (this.match.mode === 'raid') this.registry.set('returnTo', 'raid');
     else if (this.match.mode === 'daily') this.registry.set('returnTo', 'daily');
     else if (this.match.mode === 'puzzle') this.registry.set('returnTo', 'puzzles');
     if (new URLSearchParams(location.search).has('room')) {

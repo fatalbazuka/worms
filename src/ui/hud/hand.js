@@ -88,7 +88,7 @@ export const hand = {
     if (!mine && !this._handReplay(scene)) {
       const party = scene.net?.isParty ? scene.net : null;
       const who = party ? party.nameOf(turn.currentTeam) : scene.net?.opponent?.name;
-      return ['foe', who ? `Ходит ${who}` : 'Ход соперника',
+      return ['foe', who ? `Ходит ${who}` : scene.raid ? 'Ход друга' : 'Ход соперника',
         turn.state === STATE.AIM ? (turn.retreating ? 'отходит в укрытие' : 'целится…') : 'смотри, куда летит'];
     }
     if (mine && turn.retreating && scene.canPlayerAct()) {

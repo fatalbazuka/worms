@@ -11,7 +11,8 @@
  *     worms.skins.v1, worms.daily.v1, worms.challenges.v1, worms.ascent.v1,
  *     worms.ascentstars.v1, worms.cosmetics.v1, worms.level.v1,
  *     worms.ach.v1, worms.dailytower.v1, worms.puzzles.v1, worms.story.v1,
- *     worms.storystars.v1 («История», storyProgress.js), worms.siege.v1 (рекорд «Осады»)
+ *     worms.storystars.v1 («История», storyProgress.js), worms.siege.v1 (рекорд «Осады»),
+ *     worms.raid.v1 (победы «Пати на босса»)
  *   на устройстве + облако Telegram, на сервер НЕ уходит:
  *     worms.player.v1 (player.js; для аккаунта источник — /me на сервере)
  *   только на устройстве (на ноябрь 2026; искать — grep "'worms\."):
@@ -42,6 +43,7 @@ import { syncAchCloud } from './achievements.js';
 import { syncDailyTowerCloud } from './dailytower.js';
 import { syncPuzzlesCloud } from './puzzles.js';
 import { syncSiegeCloud } from './siege.js';
+import { syncRaidCloud } from './raid.js';
 import { storyDone, syncStoryCloud, syncStoryStarsCloud } from './storyProgress.js';
 import { prefetchServerSave, serverSaveRead, serverSaveMerged, markServerSaveMerged } from './cloud.js';
 
@@ -56,7 +58,7 @@ export async function syncAllClouds() {
   await Promise.all([
     syncSkinsCloud(), syncDailyCloud(), syncChallengesCloud(), syncAscentCloud(), syncCosmeticsCloud(),
     syncLevelCloud(), syncAchCloud(), syncDailyTowerCloud(), syncAscentStarsCloud(), syncPuzzlesCloud(),
-    syncStoryCloud(), syncStoryStarsCloud(), syncSiegeCloud(),
+    syncStoryCloud(), syncStoryStarsCloud(), syncSiegeCloud(), syncRaidCloud(),
   ]);
   grantStorySkins(storyDone());
   if (read && serverSaveRead()) markServerSaveMerged();

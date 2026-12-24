@@ -398,9 +398,19 @@ export async function fetchFeed(limit = 12) {
   return Array.isArray(data.items) ? data.items : [];
 }
 
-/** Сезон рейтинга: сроки, награды, моё место, итог прошлого (server/seasons.mjs). */
-export async function fetchSeason() {
-  return (await call('GET', '/season')).season ?? null;
+let seasonWait = null;   // {token, p} — запрос в пути
+
+/**
+ * Сезон рейтинга: сроки, награды, моё место, итог прошлого (server/seasons.mjs).
+ * На входе его спрашивают сразу двое (плашка главного и итог сезона) — запрос один.
+ */
+export function fetchSeason() {
+  if (seasonWait?.token === token) return seasonWait.p;
+  const wait = { token, p: call('GET', '/season').then((d) => d.season ?? null) };
+  const free = () => { if (seasonWait === wait) seasonWait = null; };
+  seasonWait = wait;
+  wait.p.then(free, free);
+  return wait.p;
 }
 
 /**

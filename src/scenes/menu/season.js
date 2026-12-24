@@ -25,6 +25,7 @@ import { sfx } from '../../audio/Sfx.js';
 import { applyServerOwned } from '../../platform/skins.js';
 import { fitScale } from '../../core/assets.js';
 import { SUB_Y } from './widgets.js';
+import { TOP_FRESH } from './format.js';
 import { tr } from '../../i18n/index.js';
 
 /** «победа», «победы» или «побед» после числа n. */
@@ -74,22 +75,34 @@ export class SeasonPart {
    * на месте подзаголовка. Тап — окно с наградами и тем, где игрок сейчас.
    */
   _seasonLine(still) {
-    fetchSeason().then((s) => {
-      if (!s || !still()) return;
+    let cur = null, line = null;
+    const show = (s) => {
+      cur = s;
+      // Сезон со сроком (server/seasons.mjs SEASON_DAYS): «до конца 5 д 3 ч»;
+      // старый сервер без срока — как раньше
+      const left = seasonLeft(s, Date.now(), this.seasonData.at);
+      const label = left ? `🏁 Сезон ${s.n} · до конца ${left} · награды ›` : `🏁 Сезон ${s.n} · награды и медали ›`;
+      if (line) { line.setText(label); return; }
       // Подзаголовок «рейтинг по боям…» уступает место сезону (_title
       // запомнил его в titleSub); теперь подзаголовок — строка сезона
       this.titleSub?.destroy();
-      // Сезон со сроком (server/seasons.mjs SEASON_DAYS): «до конца 5 д 3 ч»;
-      // старый сервер без срока — как раньше
-      const left = seasonLeft(s);
-      const t = this.add.text(this.W / 2, SUB_Y, left ? `🏁 Сезон ${s.n} · до конца ${left} · награды ›` : `🏁 Сезон ${s.n} · награды и медали ›`,
+      const t = line = this.add.text(this.W / 2, SUB_Y, label,
         font(this.fz(this.fs(16)), 800, '#ffd166')).setOrigin(0.5, 0);
       this.titleSub = t;
       this.items.push(t);
       // Строка тонкая — ловим касание и выше неё (ниже сразу вкладки)
       t.setInteractive({ useHandCursor: true, hitArea: new Phaser.Geom.Rectangle(-20, -44, t.width + 40, t.height + 44),
         hitAreaCallback: Phaser.Geom.Rectangle.Contains });
-      t.on('pointerup', () => { if (!this._dragging) { haptic('tap'); this._seasonPanel(s); } });
+      t.on('pointerup', () => { if (!this._dragging) { haptic('tap'); this._seasonPanel(cur); } });
+    };
+    // Прошлый ответ (часто его уже спросила плашка главного) — сразу, свежий — следом
+    const old = this.seasonData;
+    if (old?.s) show(old.s);
+    if (old && Date.now() - old.at < TOP_FRESH) return;
+    fetchSeason().then((s) => {
+      if (!s) return;
+      this.seasonData = { at: Date.now(), s };
+      if (still()) show(s);
     }).catch(() => {});
   }
 

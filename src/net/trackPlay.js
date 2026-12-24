@@ -5,6 +5,8 @@ import { Spring } from '../entities/Spring.js';
 import { GasCloud } from '../entities/Gas.js';
 import { FirePatch } from '../entities/Fire.js';
 import { WEAPONS, WEAPONS_BY_ID } from '../weapons/index.js';
+import { RAID_SHOTS } from '../weapons/raidShots.js';
+import { KO_ROUNDS, unpackMem } from '../core/raid.js';
 import { voice } from '../audio/Voice.js';
 import { WF, HANG_SHIFT, HANGS, ST, POSES } from './track.js';
 import { TAPS, VOICES } from './trackRec.js';
@@ -74,11 +76,12 @@ function weaponById(id) {
       add(w.projectile.split);
     };
     WEAPONS.forEach(add);
+    Object.values(RAID_SHOTS).forEach(add);     // снаряды боссов пати
   }
   return BY_ID.get(id) ?? WEAPONS[0];
 }
 
-const LISTS = { m: 'mines', c: 'crates', s: 'springs', g: 'gas', f: 'fire' };
+const LISTS = { m: 'mines', c: 'crates', s: 'springs', g: 'gas', f: 'fire', o: 'monsters' };
 
 export class TrackPlayer {
   /** @param opts.live — живой бой; opts.turn — чей ход (номер) */
@@ -244,6 +247,7 @@ export class TrackPlayer {
     if (fr.db.length) {
       s.gas = (s.gas ?? []).filter((g) => g.alive);
       s.fire = (s.fire ?? []).filter((f) => f.alive);
+      if (s.raid) s.monsters = s.monsters.filter((m) => m.alive);
     }
     const h = fr.h, t = s.turn;
     if (h[2] !== this._h?.[2] && WEAPONS[h[2]]) {
@@ -268,6 +272,7 @@ export class TrackPlayer {
     }
     for (const [id, o] of this.objs) if (!keep.has(o)) { o.destroy(); this.objs.delete(id); }
     for (const name of ['projectiles', ...Object.values(LISTS)]) {
+      if (name === 'monsters' && !s.raid) continue;    // чудища в записи — только у «Пати на босса»
       for (const o of s[name] ?? []) if (o.alive && !keep.has(o)) o.destroy();
       if (s[name]) s[name] = s[name].filter((o) => o.alive);
     }
@@ -333,6 +338,10 @@ export class TrackPlayer {
           s.worms[info[4]] ?? null);
         (s.fire ??= []).push(o);
       }
+    } else if (kind === 'o') {
+      o = s._raidTrackBorn?.(info, v);
+      if (!o) return null;
+      o.trackMem = null;
     } else return null;
     o.trackKind = kind;
     this.objs.set(id, o);
@@ -447,6 +456,8 @@ export class TrackPlayer {
     // В пузыре — только вид: физики у зрителя нет (shown — снять в stop)
     if (f & WF.BUBBLE) o.bubble ??= { t: 0, time: 1e9, rise: 0, drift: 0, shown: true };
     else if (o.bubble) o.bubble = null;
+    // Сбит: сколько кругов осталось — в снимке, в миг падения — все
+    o.ko = f & WF.KO ? o.ko || KO_ROUNDS : 0;
     o.posed = POSES[v[4]] ?? null;
     o._syncView();
     o.marker?.setVisible(Boolean(f & WF.MARKER));
@@ -510,6 +521,18 @@ export class TrackPlayer {
         o.x = x;
         o.y = y;
         o.turns = v.a;
+        break;
+      case 'o':
+        // Место и полоску ставит кадр сцены (Monster._sync), подпись и позу — память
+        o.x = x;
+        o.y = y;
+        o.hp = v.f;
+        o.facing = v.g & 1 ? 1 : -1;
+        if (v.a !== o.trackMem) {
+          o.trackMem = v.a;
+          o.mem = unpackMem(o.brain?.pack ?? [], v.a, o.mem ?? {});
+          o.brain?.sync?.(o);
+        }
         break;
       default:
         break;

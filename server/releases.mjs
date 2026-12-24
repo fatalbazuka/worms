@@ -11,43 +11,29 @@
  * дописывает news.mjs.
  */
 export const RELEASE = {
-  id: '2026-12-24',
-  ru: `🎄 Вышло обновление Smiles!
+  id: '2026-12-25',
+  ru: `👹 Новый режим — «Пати на босса»!
 
-Переделали оружие, которое редко брали в бой:
-• Снежный ком катится и растёт, Крот роет стену насквозь
-• Маяк цепляется к врагу, Липучка взрывается быстрее
-• Цепная молния бьёт дугой из земли, Лазер жжёт искрами
-• Вампир прямым попаданием пьёт досуха, Кукла вуду колет слабых
-• с Битой боец сам делает рывок к врагу
+Соберись вдвоём, втроём или вчетвером против одного босса: по коду комнаты, на одном телефоне или с ботами.
 
-Бой стал понятнее:
-• внизу карточка: что в руках и что делать
-• в арсенале — описание каждого оружия
-• после выстрела можно нажать «ГОТОВО» и не ждать
+• восемь боссов, к каждому свой подход: Кракен душит щупальцами, Дракон жжёт пол-арены, Джинн загадывает, чем его бить
+• сбитый не выбывает: подойди и подними друга
+• бьёте по боссу все за один круг — урон растёт
+• первая победа дня над каждым боссом — 60 монет
 
-Ещё:
-• у ботов в обычном бою теперь свой характер
-• новые взрывы, дым и брызги, у оружия — свои звуки
-• бой идёт плавнее, игра открывается быстрее
-• поправили «Осаду» и бой вживую`,
-  en: `🎄 Smiles has been updated!
+И ещё: игра и рейтинг загружаются быстрее, а скины за кампанию больше не мельче остальных.
 
-We reworked the weapons people rarely picked:
-• the Snowball rolls and grows, the Mole digs right through walls
-• the Beacon sticks to an enemy, the Sticky Bomb goes off sooner
-• Chain Lightning arcs from the ground, the Laser burns with sparks
-• a direct Vampire hit drinks it all, the Voodoo Doll pricks the weak
-• with the Bat your fighter dashes at the enemy
+Где искать: «Режимы» → «Пати на босса».`,
+  en: `👹 New mode: Boss party!
 
-Battles are easier to read:
-• a card at the bottom shows your weapon and what to do
-• the arsenal now describes every weapon
-• after a shot, tap DONE instead of waiting
+Team up with one, two or three friends against a single boss: by room code, on one phone or with bots.
 
-Also:
-• bots in regular battles now have their own style
-• new explosions, smoke and splashes, and weapons with their own sounds
-• smoother battles and faster loading
-• fixes for Siege and live battles`,
+• eight bosses, each needs its own trick: the Kraken chokes with tentacles, the Dragon burns half the arena, the Genie picks the weapon that can hurt it
+• a downed fighter is not out: walk up and lift your friend
+• hit the boss with everyone in one round and the damage grows
+• the first win of the day over each boss pays 60 coins
+
+Also: the game and the rating load faster, and campaign skins are no longer smaller than the rest.
+
+Where to find it: Modes → Boss party.`,
 };

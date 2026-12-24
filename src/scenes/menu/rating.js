@@ -14,6 +14,9 @@
  *     лобби. Его ставят те, кто открывает топ (_openRating ставит 'tab').
  *   - Ответ сервера рисуется, только если экран тот же (still: раздел,
  *     вид и охват), иначе он лёг бы поверх другого раздела.
+ *   - Прошлые ответы лежат в localStorage (CACHE_KEY): таблица видна сразу,
+ *     а свежая сменяет её, только если отличается (_topData). Изменил форму
+ *     ответа — смени номер в ключе, иначе старая копия уронит отрисовку.
  */
 import { UI, font } from '../../ui/theme.js';
 import { fetchTop, myRank, loggedIn, fetchFriends } from '../../net/server.js';
@@ -21,7 +24,9 @@ import { closeOverlay, openOverlay, closeButton, el } from '../../ui/Overlay.js'
 import { player } from '../../platform/player.js';
 import { leagueOf, leagueLabel } from '../../platform/league.js';
 import { fitScale } from '../../core/assets.js';
-import { seenText, ellipsize } from './format.js';
+import { seenText, ellipsize, TOP_FRESH } from './format.js';
+
+const CACHE_KEY = 'worms.topcache.v1';
 
 export class RatingPart {
   /** Открыть рейтинг как вкладку (снизу вкладки, а не «назад»): scope — all | friends. */
@@ -72,26 +77,56 @@ export class RatingPart {
         this._renderFriends(null);
         return;
       }
-      fetchFriends().then((data) => {
-        if (!still()) return;
-        note.destroy();
-        this._renderFriends(data);
-      }).catch((e) => {
-        if (still()) note.setText(`сервер недоступен: ${e.message}`);
-      });
+      this._topData('friends', fetchFriends, (data) => this._renderFriends(data), note, still);
       return;
     }
 
     if (kind === 'rating') this._seasonLine(still);
-    fetchTop(10, kind).then((rows) => {
-      if (!still()) return;
-      this.topRows = rows;
-      note.destroy();
-      this._renderTop(rows, kind);
+    this._topData(kind, () => fetchTop(10, kind).then((rows) => ({ rows: [...rows], me: rows.me })), ({ rows, me }) => {
+      this.topRows = Object.assign([...rows], { me });   // как отдаёт fetchTop
+      this._renderTop(this.topRows, kind);
+    }, note, still);
+  }
+
+  /**
+   * Прошлый ответ — на экран сразу, без «загружаю…»; свежий — следом, и
+   * экран меняется, только если в нём что-то другое. Прошлого нет — ждём
+   * сервер, как раньше; нет связи — остаётся прошлый.
+   */
+  _topData(key, load, draw, note, still) {
+    const old = this._topCache()[key];
+    const age = old ? Date.now() - old.at : Infinity;
+    if (old) { note.destroy(); draw(old.data); }
+    if (age >= 0 && age < TOP_FRESH) return;
+    load().then((data) => {
+      const same = old && JSON.stringify(old.data) === JSON.stringify(data);
+      const all = this._topCache();
+      all[key] = { at: Date.now(), data };
+      try { localStorage.setItem(CACHE_KEY, JSON.stringify({ id: this.topCacheId, all })); } catch { /* инкогнито или нет места */ }
+      if (same || !still()) return;
+      if (!old) { note.destroy(); draw(data); return; }
+      const y = this.scrollY;
+      this.showTop(this.topKind, this.topScope);   // копия уже свежая — рисуется из неё
+      if (this.scrollMax > 0) this._setScroll(y);
     }).catch((e) => {
-      if (!still()) return;
-      note.setText(`сервер недоступен: ${e.message}`);
+      if (!old && still()) note.setText(e.status ? `сервер недоступен: ${e.message}` : 'сервер недоступен');
     });
+  }
+
+  /** Прошлые ответы этого игрока: {rating, tourney, friends}; вошёл другой — пусто. */
+  _topCache() {
+    const id = player().id ?? null;
+    if (this.topCache && this.topCacheId === id) return this.topCache;
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(CACHE_KEY) ?? 'null'); } catch { saved = null; }
+    this.topCacheId = id;
+    this.topCache = saved?.id === id && saved.all ? saved.all : {};
+    return this.topCache;
+  }
+
+  /** Аккаунт или рейтинг сменился: прошлые ответы показать можно, но спросить заново. */
+  _topExpire() {
+    for (const c of Object.values(this._topCache())) c.at = 0;
   }
 
   /**

@@ -1,3 +1,4 @@
+import { RAID_ART } from './raidArt.js';
 import { BIOMES } from './biomes.js';
 import { SKINS } from './skins.js';
 
@@ -27,15 +28,18 @@ import { SKINS } from './skins.js';
  */
 
 /**
- * Адрес файла из assets/ с отпечатком сборки картинок (?v=…): своим у каждой
- * папки (window.WORMS_ASSET_DIRS из env.js; пишут deploy/40-worms-env.sh и
- * tools/build.mjs), запасной — общий WORMS_ASSETS. Картинки кэшируются на год,
+ * Адрес файла из assets/ с отпечатком (?v=…): у скинов (прямо в assets/, папка
+ * 'root') и в items/ — своим у каждого файла (window.WORMS_ASSET_FILES: новая
+ * картинка не должна заставлять качать заново все), в остальных — своим у папки
+ * (window.WORMS_ASSET_DIRS), запасной — общий WORMS_ASSETS. Их пишут в env.js
+ * deploy/40-worms-env.sh и tools/build.mjs. Картинки кэшируются на год,
  * а имена у них без хэшей: без отпечатка перерисованный скин оставался бы у
  * игроков старым. Отпечатка нет (npm run dev, тесты) — адрес как есть.
  */
 export function assetUrl(path) {
-  const dir = path.split('/')[1] ?? '';
-  const v = globalThis.WORMS_ASSET_DIRS?.[dir.includes('.') ? 'root' : dir] ?? globalThis.WORMS_ASSETS;
+  const at = path.split('/').slice(1);
+  const file = at.pop() ?? '', dir = at[0] ?? 'root';
+  const v = globalThis.WORMS_ASSET_FILES?.[dir]?.[file] ?? globalThis.WORMS_ASSET_DIRS?.[dir] ?? globalThis.WORMS_ASSETS;
   return v ? `${path}${path.includes('?') ? '&' : '?'}v=${encodeURIComponent(v)}` : path;
 }
 
@@ -113,6 +117,8 @@ for (const id of ['mon_winter_gift', 'mon_winter_gift_green', 'fx_winter_fire', 
   'shot_winter_bauble', 'shot_winter_ice', 'shot_winter_walnut',
   // чудища «Осады» (entities/siegeMobs.js)
   'mon_spitter', 'mon_healer', 'mon_fatso']) IMAGES[id] = `assets/items/${id}.png`;
+// Разборные боссы «Пати на босса» (tools/build_raid.py, entities/raidKit.js)
+for (const id of Object.keys(RAID_ART)) IMAGES[id] = `assets/items/${id}.png`;
 for (const id of ['lock', 'star', 'star_off']) IMAGES[`story_${id}`] = `assets/story/${id}.png`;
 
 /**
@@ -295,10 +301,10 @@ export function forMenuLate(key) { return MENU_LATE.has(key) && !MENU_KEYS.has(k
  */
 export function forBosses(key) {
   return !MENU_KEYS.has(key)
-    && /^(story_|fx_(fair|winter)_|shot_(cannonball|skull|mirror_|flyer_|winter_)|mon_(crab|shaman|totem|robot|drone|foundry|fair|winter|spitter|healer|fatso))/.test(key);
+    && /^(story_|fx_(fair|winter|raid)_|shot_(cannonball|skull|mirror_|flyer_|winter_|raid_)|mon_(raid_|crab|shaman|totem|robot|drone|foundry|fair|winter|spitter|healer|fatso))/.test(key);
 }
 /** Режимы, где боссы и чудища бывают: эти бои ждут всех картинок. */
-export const NEEDS_ALL = new Set(['campaign', 'ascent', 'story', 'siege']);
+export const NEEDS_ALL = new Set(['campaign', 'ascent', 'story', 'siege', 'raid']);
 
 /** Фон места: 7 МБ видеопамяти каждый, а бою нужен один — его грузит сам бой (game/world.js). */
 export function onDemand(key) { return key.startsWith('bg_') && key !== 'bg_classic'; }

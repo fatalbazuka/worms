@@ -19,6 +19,7 @@ import { subRng } from '../../core/rng.js';
 import { Worm } from '../../entities/Worm.js';
 import { Monster, isBoss } from '../../entities/Monster.js';
 import { pickIslandStarts } from '../../core/islandsLayout.js';
+import { RAID_BOSSES, raidBossHp } from '../../core/raid.js';
 
 /**
  * Перемешать массив на месте (Фишер — Йетс) генератором rng: по одному
@@ -196,7 +197,10 @@ export const Spawn = {
    */
   _spawnMonsters() {
     const want = this.match.monsters ?? {};
-    if (!this.terrain.tops || (!this.match.boss && !Object.keys(want).length)) return;
+    // «Пати на босса»: босс — посередине, до него всем одинаково
+    const raid = this.raid ? RAID_BOSSES[this.raid.boss].kind : null;
+    const boss = raid ?? this.match.boss;
+    if (!this.terrain.tops || (!boss && !Object.keys(want).length)) return;
     const rng = subRng(this.seed >>> 0, 0xb055);
     const spots = shuffleInPlace(this.terrain.standSpots(10, 40), rng);
     const taken = this.worms.map((w) => ({ x: w.x, y: w.y, r: 150 }));
@@ -204,19 +208,21 @@ export const Spawn = {
     // её постепенно ослабляем, чтобы все монстры нашли место
     let k = 1;
     const free = (p, r) => taken.every((q) => Math.hypot(q.x - p.x, q.y - p.y) >= Math.max(r, q.r) * k);
-    if (this.match.boss) {
+    if (boss) {
       // Великан — на самом верхнем месте, где хватает простора над головой
       const roomy = spots.filter((p) => !this.terrain.solidInRect(p.x - 46, p.y - 104, p.x + 46, p.y - 6)
         && free(p, 260));
       // match.bossAt («История», campaign/story.js) — место ближе всего к
       // точке миссии; без него — как было (ГПСЧ не тратится ни там, ни там)
-      const at = this.match.bossAt;
+      const at = raid ? { x: this.terrain.width / 2, y: CFG.WATER_Y * 0.5 } : this.match.bossAt;
       const near = (p) => Math.hypot(p.x - at.x, p.y - at.y);
       const top = (roomy.length ? roomy : spots).reduce(at
         ? (a, b) => (near(b) < near(a) ? b : a)
         : (a, b) => (b.y < a.y ? b : a));
       // boss: true — тролль; иначе имя босса главы (yeti, golem, slimeking)
-      this.addMonster(isBoss(this.match.boss) ? this.match.boss : 'boss', top.x, top.y, this.match.bossHp ?? null);
+      const hp = raid ? raidBossHp(this.raid.boss, this.match.teams.length) : this.match.bossHp ?? null;
+      const b = this.addMonster(isBoss(boss) ? boss : 'boss', top.x, top.y, hp);
+      if (raid) b.brain.setup(b);       // части тела — сразу
       taken.push({ x: top.x, y: top.y, r: 160 });
     }
     for (const [kind, n] of Object.entries(want)) {
@@ -236,6 +242,8 @@ export const Spawn = {
   /** Монстр в сцене (kind — entities/Monster.js); hp — своё здоровье вместо обычного. */
   addMonster(kind, x, y, hp = null) {
     const m = new Monster(this, kind, x, y, hp);
+    // Номер чудища в «Пати на босса» — по нему снимок и запись находят его у зрителя
+    if (this.raid) m.rid = ++this.raid.ids;
     this.monsters.push(m);
     return m;
   },

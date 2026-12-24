@@ -8,6 +8,7 @@ import { makeFoundryBrains } from './foundryBosses.js';
 import { makeFairBrains } from './fairBosses.js';
 import { makeWinterBrains } from './winterBosses.js';
 import { makeSiegeBrains } from './siegeMobs.js';
+import { RAID_BRAINS } from './raidBosses.js';
 
 /**
  * Боссы «Истории» (campaign/story.js): у каждого своя механика. Monster
@@ -143,6 +144,7 @@ export const BRAINS = {
   ...makeFairBrains({ nearest, lob, label, roundEnds, warnMark }),
   ...makeWinterBrains({ nearest, label, roundEnds }),
   ...makeSiegeBrains({ nearest, label, roundEnds }),
+  ...RAID_BRAINS,
   // ------------------------------------------------------------ Капитан Краб
   crab: {
     init(m) { m.round = 0; m.shell = false; this.sync(m); },

@@ -26,6 +26,7 @@
  *   rewards.js     строки итога: KO, звёзды, Башня дня, опыт, цель, уровень
  *   puzzle.js      «Задача дня»: цель, подсказки, показ решения, свой итог
  *   story.js       «История»: союзы, правка земли миссии, итог, звёзды
+ *   raid.js        «Пати на босса»: нокаут и спасение, клетка, ход босса       [ДЕТ]
  *
  * ЖИЗНЕННЫЙ ЦИКЛ. Экземпляр один на вкладку: scene.restart() и
  * scene.start('Game') зовут create() на том же объекте, а Phaser на
@@ -119,6 +120,7 @@ import { Puzzle } from './game/puzzle.js';
 import { Novel } from './game/novel.js';
 import { Story } from './game/story.js';
 import { Siege } from './game/siege.js';
+import { Raid } from './game/raid.js';
 
 export default class GameScene extends Phaser.Scene {
   /** Через сколько секунд ожидания соперника предложить выход. */
@@ -177,6 +179,7 @@ export default class GameScene extends Phaser.Scene {
     this._setupBots();
     this._applyAmmoRules();
     this._applyLoadout();
+    if (this.raid) this._raidKit();
 
     this._startFirstTurn(biome);
     this._setupNet();
@@ -217,6 +220,7 @@ export default class GameScene extends Phaser.Scene {
     this.waitStage = null;
     this._moveResult();
     this._siegeLayout();
+    this._raidLayout();
     this.coach?.relayout();
   }
 
@@ -298,7 +302,8 @@ export default class GameScene extends Phaser.Scene {
     }
     if (!this.coach) this._tipsTick();
     this.ambience?.update(dt);
-    for (const m of this.monsters) m.update(dt);
+    // Чужой ход в «Пати на босса»: чудищ двигает запись, здесь — только вид
+    for (const m of this.monsters) { if (show || watch) m._sync(); else m.update(dt); }
     if (this.monsters.some((m) => !m.alive)) this.monsters = this.monsters.filter((m) => m.alive);
     for (const g of this.gas) g.update(dt);
     // Огонь перчика: вид — всегда, ожоги — только у ходящего (не в показе
@@ -307,6 +312,7 @@ export default class GameScene extends Phaser.Scene {
     if (!show && !this.replaying) this._burnStep();
     // Метки «Маяка» и лёд «Ледышки» (game/novel.js)
     this._novelStep();
+    if (this.raid) this._raidStep(dt, !show && !watch);
     if (!show) for (const sp of this.springs) sp.update(dt);
     if (this.springs.some((sp) => !sp.alive)) {
       this.springs = this.springs.filter((sp) => sp.alive);
@@ -434,4 +440,4 @@ export default class GameScene extends Phaser.Scene {
 }
 
 mixin(GameScene, Setup, World, Spawn, Teams, Turn, Crates, Input, Camera, Combat, Tactics,
-  Net, Track, DuelUi, Emotes, Share, BattleStats, Result, Rewards, Puzzle, Novel, Story, Siege);
+  Net, Track, DuelUi, Emotes, Share, BattleStats, Result, Rewards, Puzzle, Novel, Story, Siege, Raid);
