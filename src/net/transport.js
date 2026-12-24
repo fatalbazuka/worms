@@ -46,6 +46,9 @@ export class ChannelTransport {
     this.channel?.postMessage({ ...msg, from: this.id });
   }
 
+  /** Есть ли связь у нас самих (session.js: молчит соперник или пропала своя сеть). */
+  alive() { return Boolean(this.channel); }
+
   close() {
     if (this.channel) {
       this.channel.onmessage = null;
@@ -124,6 +127,12 @@ export class SupabaseTransport {
 
   send(msg) {
     this.channel?.send({ type: 'broadcast', event: 'msg', payload: { ...msg, from: this.id } });
+  }
+
+  /** Жив ли свой сокет: сердцебиение Realtime замечает обрыв за минуту. */
+  alive() {
+    const rt = this.client?.realtime;
+    return typeof rt?.isConnected === 'function' ? rt.isConnected() : Boolean(rt);
   }
 
   /**

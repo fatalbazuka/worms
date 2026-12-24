@@ -48,7 +48,7 @@ import { onAchievement } from '../../platform/achievements.js';
 import { ClipRecorder, canClip } from '../../platform/clip.js';
 import { setBattle } from '../../platform/telegram.js';
 import { isDesktop, aimScheme } from '../../platform/device.js';
-import { battleAssets, watchBattleAssets } from '../../core/assets.js';
+import { battleAssets, watchBattleAssets, NEEDS_ALL } from '../../core/assets.js';
 
 // Тяжесть и длина троса без правил партии: космос их меняет на один бой
 const BASE_GRAVITY = CFG.GRAVITY;
@@ -66,8 +66,9 @@ const LOADING_FONT = '"Worms UI", system-ui, sans-serif';
 let WaitFile = null;
 function waitFileClass() {
   WaitFile ??= class extends Phaser.Loader.File {
-    constructor(loader, onProgress) {
+    constructor(loader, all, onProgress) {
       super(loader, { type: 'battleAssets', key: 'battleAssets', url: '' });
+      this.all = all;   // ждать и боссов (NEEDS_ALL)
       this.onProgress = onProgress;
     }
 
@@ -77,8 +78,8 @@ function waitFileClass() {
       stop = watchBattleAssets((st) => {
         // Сцену выключили, пока ждали: загрузчик сброшен, файл уже не в пути
         if (!this.loader?.inflight?.contains(this)) { stop?.(); return; }
-        this.onProgress(st.progress);
-        if (st.ready) { stop?.(); this.loader.nextFile(this, true); }
+        this.onProgress(this.all ? st.allProgress : st.progress);
+        if (this.all ? st.all : st.ready) { stop?.(); this.loader.nextFile(this, true); }
       });
     }
   };
@@ -91,15 +92,16 @@ export const Setup = {
    * загрузчике сцены, с надписью «Загрузка… N%» (как у BootScene).
    */
   _awaitBattleAssets() {
-    if (battleAssets.ready) return;
+    const all = NEEDS_ALL.has(this.registry.get('match')?.mode);
+    if (all ? battleAssets.all : battleAssets.ready) return;
     const W = this.scale.width, H = this.scale.height;
     const label = this.add.text(W / 2, H / 2, 'Загрузка…', {
       fontFamily: LOADING_FONT, fontSize: '22px', fontStyle: '800', color: '#93a4bd',
     }).setOrigin(0.5);
     const show = (p) => label.setText(`Загрузка… ${Math.round(p * 100)}%`);
-    show(battleAssets.progress);
+    show(all ? battleAssets.allProgress : battleAssets.progress);
     const Wait = waitFileClass();
-    this.load.addFile(new Wait(this.load, show));
+    this.load.addFile(new Wait(this.load, all, show));
     // До create(): риг камер create() строит заново, надпись ему не нужна
     this.load.once('complete', () => label.destroy());
   },
@@ -187,6 +189,9 @@ export const Setup = {
   _initState() {
     this.overButtons = null;
     this.overHandlers = null;
+    // «Осада» прошлого боя: иначе её волны пошли бы в обычной партии
+    this.siege = null;
+    this.siegeCards = null;
     // Phaser на рестарте уничтожает все объекты сцены — ссылка на прошлую
     // полоску шагов (walkGfx) вела бы на мёртвый объект, и полоска пропадала
     this.walkGfx = null;
@@ -376,6 +381,7 @@ export const Setup = {
     // уехала панель браузера. Логический размер тогда пересчитывается, и
     // интерфейс надо разложить заново.
     this.game.events.on('worms-resize', this.relayout, this);
+    this.game.events.on('worms-skins', this._dressUp, this);
     this._viewSize = [CFG.VIEW_W, CFG.VIEW_H];   // под этот экран разложен итог (_moveResult)
     this.events.once('shutdown', this._shutdown, this);
     // Открытое достижение — плашкой сверху, сбоку от главного; после боя —

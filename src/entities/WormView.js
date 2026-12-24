@@ -22,6 +22,7 @@ import { item } from '../core/cosmetics.js';
 import { has, meta, fitScale, weaponIcon, AIMED } from '../core/assets.js';
 import { font } from '../ui/theme.js';
 import { holidayHat, placeHat } from '../ui/holiday.js';
+import { addHalo, syncHalo } from './wormHalo.js';
 
 /** Ширина полоски здоровья над бойцом, px. */
 const HP_BAR_W = 26;
@@ -51,13 +52,9 @@ export const WormView = {
       this.view.play(`${this.sheet}_idle`);
       this.anim = `${this.sheet}_idle`;
       // Смайлики одинаковые, поэтому команду красим контуром: цветное
-      // свечение видно и на земле, и на стене, и в полёте. Нет WebGL —
-      // нет свечения, тогда остаётся кольцо у ног (ниже)
-      if (this.view.preFX) {
-        this.view.preFX.setPadding(10);
-        this.view.preFX.addGlow(color, 3.2, 0, false, 0.12, 9);
-        this.glow = true;
-      }
+      // свечение видно и на земле, и на стене, и в полёте. Без WebGL
+      // (Canvas не красит картинки) — кольцо у ног (ниже)
+      if (s.renderer?.gl) this.halo = addHalo(s, this.sheet, color);
     } else {
       this.view = s.add.rectangle(this.x, this.y, CFG.WORM_W, CFG.WORM_H, color);
       this.view.setStrokeStyle(2, 0x141821, 0.85);
@@ -69,7 +66,7 @@ export const WormView = {
     if (this.eye) s.rig.world(this.eye);
     if (this.smiley) this.hat = holidayHat(s, this.sheet);
     if (this.hat) s.rig.world(this.hat.setDepth(DEPTH.WORM));
-    if (this.smiley && !this.glow) {
+    if (this.smiley && !this.halo) {
       this.ring = s.rig.world(s.add.ellipse(this.x, this.y, 34, 11)
         .setStrokeStyle(3, color, 0.95).setDepth(DEPTH.WORM - 1));
     }
@@ -102,6 +99,18 @@ export const WormView = {
       this.marker = s.rig.world(s.add.triangle(this.x, this.y - CFG.WORM_H - 40, 0, 0, 14, 0, 7, 12, color)
         .setDepth(DEPTH.WORM + 2).setVisible(false));
     }
+  },
+
+  /** Лист скина доехал уже во время боя ('worms-skins'): переодеть смайлика. */
+  dressUp() {
+    const s = this.scene, wanted = s.skinFor?.(this.team);
+    if (!this.smiley || !this.alive || !wanted || wanted === this.sheet || !has(s, wanted)) return;
+    this.sheet = wanted;
+    this.anim = null;   // следующий кадр (_syncSmiley) включит позу нового листа
+    this.view.setTexture(wanted, 0);
+    if (!this.halo) return;
+    this.halo.destroy();
+    this.halo = addHalo(s, wanted, TEAM_COLORS[this.team % TEAM_COLORS.length]);
   },
 
   /** Переключить анимацию, если она отличается от текущей. */
@@ -149,7 +158,7 @@ export const WormView = {
 
   /** Части вида, которые гаснут, когда боец уходит под воду или гибнет. */
   _fadeParts() {
-    return [this.view, this.label, this.bar, this.barBg, this.barGhost, this.eye, this.ring, this.guardIcon, this.held, this.hat, this.bag,
+    return [this.view, this.halo, this.label, this.bar, this.barBg, this.barGhost, this.eye, this.ring, this.guardIcon, this.held, this.hat, this.bag,
       ...this._statusParts()].filter(Boolean);
   },
 
@@ -227,6 +236,8 @@ export const WormView = {
     const gx = Math.round(this.x), gy = Math.round(this.y);
     const remove = () => {
       this.view.destroy();
+      this.halo?.destroy();
+      this.halo = null;
       this.label.destroy();
       this.guardIcon?.destroy();
       for (const o of this._statusParts()) o.destroy();
@@ -249,7 +260,7 @@ export const WormView = {
     if (this.smiley && !grave?.emoji) this._ghost();
     s.fx?.knockout(this.x, this.centerY);
     s.tweens.add({
-      targets: [this.view, this.label, this.bar, this.barBg, this.barGhost, this.eye, this.ring, this.hat, this.bag].filter(Boolean),
+      targets: [this.view, this.halo, this.label, this.bar, this.barBg, this.barGhost, this.eye, this.ring, this.hat, this.bag].filter(Boolean),
       alpha: 0,
       y: '+=6',
       duration: 400,
@@ -406,6 +417,7 @@ export const WormView = {
     if (this.view.setFlipX) this.view.setFlipX(this.hang === 'ceil' ? !flip : flip);
 
     if (this.smiley) this._syncSmiley(rx);
+    if (this.halo) syncHalo(this.halo, this.view);
 
     if (this.eye) this.eye.setPosition(rx + this.facing * 6, ry - CFG.WORM_H + 9);
     if (this.ring) this.ring.setPosition(rx, ry).setVisible(this.grounded && !this.zip);

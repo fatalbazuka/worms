@@ -19,7 +19,7 @@ import { subRng } from '../../core/rng.js';
 import { BIOMES, pickBiome } from '../../core/biomes.js';
 import { shapeRng } from '../../core/shapes.js';
 import { Terrain } from '../../core/Terrain.js';
-import { has } from '../../core/assets.js';
+import { has, IMAGES, assetUrl, onDemand } from '../../core/assets.js';
 import { TOP_H } from '../../ui/Hud.js';
 
 /** Тема земли → нарисованный фон места (assets/bg): острова, каньон и прочее без вида места. */
@@ -67,16 +67,39 @@ export const World = {
     // Нарисованный фон места; у карты без вида места — по теме земли
     const bgKey = `bg_${this.variant?.id ?? BIOME_BG[biome.id]}`;
     this.bgImage = null;
-    if (has(this, bgKey)) {
-      this.bgImage = this.rig.bg(this.add.image(0, 0, bgKey).setOrigin(0.5, 0)
-        .setScrollFactor(0).setDepth(DEPTH.SKY + 0.5));
-      this._fitBg();
-      // Фон — непрозрачный jpg и всегда шире и выше экрана (_fitBg): небо под
-      // ним не видно ни в одном кадре. Не рисуем его — минус целый экран
-      // заливки каждый кадр (на телефоне бой упирается именно в заливку)
-      this.skyImage?.setVisible(false);
+    // Фон прошлого места больше не нужен (7 МБ видеопамяти); classic — и меню
+    for (const key of Object.keys(IMAGES)) {
+      if (onDemand(key) && key !== bgKey && this.textures.exists(key)) this.textures.remove(key);
+    }
+    this._bgWant = bgKey;
+    if (has(this, bgKey)) this._showBg(bgKey);
+    else if (IMAGES[bgKey]) {
+      // Ещё не грузили: пока едет (20–30 КБ), видно небо, потом фон проступает.
+      // Мимо загрузчика сцены: рестарт посреди загрузки грузил бы его дважды
+      const img = new Image();
+      const sky = this.skyImage;
+      img.onload = () => {
+        if (!sky.active || this._bgWant !== bgKey || this.textures.exists(bgKey)) return;
+        this.textures.addImage(bgKey, img);
+        this._showBg(bgKey, true);
+      };
+      img.src = assetUrl(IMAGES[bgKey]);
     }
     this._buildBarBacking();
+  },
+
+  /** Поставить фон места. fade — проступить поверх уже видного неба. */
+  _showBg(key, fade = false) {
+    this.bgImage = this.rig.bg(this.add.image(0, 0, key).setOrigin(0.5, 0)
+      .setScrollFactor(0).setDepth(DEPTH.SKY + 0.5));
+    this._fitBg();
+    // Фон — непрозрачный jpg и всегда шире и выше экрана (_fitBg): небо под
+    // ним не видно ни в одном кадре. Не рисуем его — минус целый экран
+    // заливки каждый кадр (на телефоне бой упирается именно в заливку)
+    const hideSky = () => this.skyImage?.setVisible(false);
+    if (!fade) { hideSky(); return; }
+    this.bgImage.setAlpha(0);
+    this.tweens.add({ targets: this.bgImage, alpha: 1, duration: 350, onComplete: hideSky });
   },
 
   /**
@@ -187,7 +210,8 @@ export const World = {
     const r = subRng(this.seed >>> 0, 0x57a2);
     const g = this.rig.bg(this.add.graphics().setScrollFactor(0).setDepth(DEPTH.SKY + 1));
     for (let i = 0; i < 140; i++) {
-      g.fillStyle(0xffffff, 0.35 + r() * 0.6).fillCircle(r() * cw, r() * ch, r() < 0.15 ? 2 : 1);
+      g.fillStyle(0xffffff, 0.35 + r() * 0.6)
+        .fillRect(r() * cw, r() * ch, ...(r() < 0.15 ? [3, 3] : [2, 2]));   // точка 2 px: квадрат от круга не отличить
     }
   },
 

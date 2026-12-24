@@ -279,7 +279,10 @@ export default class GameScene extends Phaser.Scene {
     if (!show) for (const w of this.worms) w.update(dt);
 
     if (!show) for (const c of this.crates) c.update(dt);
-    if (!show) for (const m of this.mines) m.update(dt);
+    // Живой бой, чужой ход: мину взрывает тот, кто ход ведёт, — снимок о её
+    // фитиле не знает, и у ждущего она убила бы бойца всерьёз ещё до записи
+    const watch = this.net?.connected && !this.net.isDuel && this.awaitingPeer();
+    if (!show && !watch) for (const m of this.mines) m.update(dt);
     if (this.mines.some((m) => !m.alive)) {
       this.mines = this.mines.filter((m) => m.alive);
     }
@@ -319,8 +322,16 @@ export default class GameScene extends Phaser.Scene {
     }
 
     if (this.terrain.dirtyChunks.size) {
-      for (const i of this.terrain.dirtyChunks) this.terrainTextures[i].refresh();
-      this.terrain.dirtyChunks.clear();
+      // Кусок уходит в видеопамять целиком (640 × высота карты). Крот и плывущий
+      // островок меняют его каждый кадр — им хватит и через кадр
+      this._chunkFrame = (this._chunkFrame ?? 0) + 1;
+      for (const i of [...this.terrain.dirtyChunks]) {
+        const tex = this.terrainTextures[i];
+        if (this._chunkFrame - (tex.sentAt ?? -9) < 2) continue;
+        tex.sentAt = this._chunkFrame;
+        tex.refresh();
+        this.terrain.dirtyChunks.delete(i);
+      }
     }
 
     this._updateCamera(dt, realDt);
@@ -360,10 +371,14 @@ export default class GameScene extends Phaser.Scene {
     return Math.min(realDt, Math.max(physDt, realDt / CFG.TURN_CLOCK_STRETCH));
   }
 
+  /** Скины доехали посреди боя (BootScene): переодеть тех, кого заменял обычный смайлик. */
+  _dressUp() { for (const w of this.worms) w.dressUp(); }
+
   /** Сцена выключается (рестарт, выход в меню): отпустить то, что живёт вне её объектов. */
   _shutdown() {
     // Сессия дуэли живёт одну сцену: перезапуск собирает её заново
     if (this.net?.isDuel) { this.net.destroy(); this.net = null; }
+    if (this.siege) this._siegeLeave();
     this.trackRec?.stop();
     this.trackRec = null;
     this.trackPlay?.stop();
@@ -374,6 +389,7 @@ export default class GameScene extends Phaser.Scene {
     this.clip?.destroy();
     this.clip = null;
     this.game.events.off('worms-resize', this.relayout, this);
+    this.game.events.off('worms-skins', this._dressUp, this);
     globalThis.document?.body.classList.remove('in-battle');
     setBattle(false);
     closeOverlay();
@@ -398,6 +414,22 @@ export default class GameScene extends Phaser.Scene {
     this.offscreen?.destroy();
     this.projectiles = [];
     this.worms = [];
+    this._freeTerrain();
+  }
+
+  /**
+   * Земля боя — самое тяжёлое в памяти (холсты и текстуры карты, 25–40 МБ):
+   * отдаём сразу, а не к следующему бою. Сам объект остаётся: запоздалый
+   * ответ сети ещё может спросить у него землю.
+   */
+  _freeTerrain() {
+    for (const tex of this.terrainTextures ?? []) this.textures.remove(tex.key);
+    this.terrainTextures = [];
+    const t = this.terrain;
+    if (!t) return;
+    t.dirtyChunks.clear();
+    // Safari отдаёт память холста, только когда он сам стал маленьким
+    for (const c of [t.maskCanvas, ...t.chunks.map((k) => k.canvas)]) { c.width = 1; c.height = 1; }
   }
 }
 

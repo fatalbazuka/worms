@@ -3,14 +3,17 @@
  * потом старт Menu — или сразу Game, если открыли по ссылке на комнату
  * (?room= или startapp=КОД, platform/telegram.js startRoom).
  *
- * ДВА ЗАХОДА. До меню грузится только то, что рисует меню (assets.js
- * forMenu: UI-кит, эмодзи, задник, обычный смайлик) и надетый скин.
- * Остальные скины и портреты боссов — первыми в фоне (forMenuLate, событие
- * 'worms-skins'), следом боевое (земля, фоны мест, оружие, снаряды, эффекты) догружается
- * фоном, уже при показанном меню: Boot на это время остаётся запущенной,
- * но невидимой, а в конце сама выключается. Бой (GameScene.preload) ждёт
- * эту догрузку — экран «Загрузка…», если игрок нажал «в бой» раньше.
- * Вход прямо в комнату грузит всё сразу, как раньше: бою нужно всё.
+ * ЗАХОДЫ. До меню грузится только то, что рисует меню (assets.js forMenu:
+ * UI-кит, эмодзи, задник, обычный смайлик) и надетый скин. Остальное —
+ * фоном, уже при показанном меню, по очереди (_loadNext):
+ *   1) боевое: земля, оружие, снаряды, эффекты (2 МБ) — готов обычный бой;
+ *   2) остальные скины и портреты боссов (forMenuLate) — событие 'worms-skins';
+ *   3) позы боссов, чудища, «Кампания» (forBosses) — готовы все бои.
+ * Boot на это время остаётся запущенной, но невидимой, а в конце сама
+ * выключается. Бой (GameScene.preload) ждёт свой заход — экран «Загрузка…»,
+ * если игрок нажал «в бой» раньше. Вход прямо в комнату: боевое грузится
+ * до боя, скины и боссы — так же фоном. Фоны мест здесь не грузятся
+ * (onDemand).
  *
  * Отсутствие любого файла не ломает игру: ключ попадает в общий Set
  * missing (core/assets.js), и вместо спрайта рисуется плейсхолдер. Что не
@@ -26,7 +29,7 @@
  * (_makeAnims зовётся после каждого захода); этап журнала запуска
  * 'boot_scene' — из server/bootlog.mjs STAGES.
  */
-import { IMAGES, SHEETS, EMOJI, assetUrl, meta, missing, forMenu, forMenuLate, reportBattleAssets } from '../core/assets.js';
+import { IMAGES, SHEETS, EMOJI, assetUrl, meta, missing, forMenu, forMenuLate, forBosses, onDemand, battleAssets, reportBattleAssets } from '../core/assets.js';
 import { onlineMatch } from '../core/match.js';
 import { startRoom } from '../platform/telegram.js';
 import { equippedSkin } from '../platform/skins.js';
@@ -82,13 +85,22 @@ export default class BootScene extends Phaser.Scene {
     this.load.on('progress', (p) => label.setText(`Загрузка… ${Math.round(p * 100)}%`));
     this.label = label;
 
-    // Прямо в комнату — бою нужно всё, грузим разом. Иначе — то, что
-    // рисует меню; боевое догрузит _loadBattle при показанном меню
-    const all = manifestKeys();
+    // Прямо в комнату — к картинкам меню сразу и боевые
+    const all = manifestKeys().filter((key) => !onDemand(key));
     this.direct = Boolean(startRoom());
     const mine = equippedSkin().sheet;
-    const first = (key) => this.direct || key === mine || forMenu(key);
-    this.battleKeys = all.filter((key) => !first(key));
+    const first = (key) => key === mine || forMenu(key) || (this.direct && !forMenuLate(key) && !forBosses(key));
+    const rest = all.filter((key) => !first(key));
+    const skins = rest.filter(forMenuLate);
+    const bosses = rest.filter((key) => !forMenuLate(key) && forBosses(key));
+    const battle = rest.filter((key) => !forMenuLate(key) && !forBosses(key));
+    this.total = rest.length;
+    this.loaded = 0;
+    this.queues = [
+      { keys: battle, done: () => reportBattleAssets({ ready: true, progress: 1 }) },
+      { keys: skins, done: () => this.game.events.emit('worms-skins') },
+      { keys: bosses, done: () => reportBattleAssets({ all: true, allProgress: 1 }) },
+    ];
     for (const key of all.filter(first)) this._queue(key);
   }
 
@@ -143,49 +155,37 @@ export default class BootScene extends Phaser.Scene {
     const room = startRoom();
     const online = Boolean(room);
     if (online) this.registry.set('match', onlineMatch(room));
-    if (!this.battleKeys.length) {
-      this._reportMissing();
-      reportBattleAssets(1, true);
-      this.scene.start(online ? 'Game' : 'Menu');
-      return;
-    }
-    // Меню — поверх, Boot остаётся грузить боевое (невидимой: под меню
+    if (this.direct) this._endQueue();   // боевое приехало с первым заходом
+    // Меню (или бой) — поверх, Boot остаётся догружать (невидимой: под меню
     // её прямоугольник только зря рисовался бы). Первый кадр меню — без
     // соперников за сеть и разбор картинок, догрузка — со следующего
-    this.scene.launch('Menu');   // в комнату (online) всё грузилось разом — выше
+    this.scene.launch(online ? 'Game' : 'Menu');
     this.scene.setVisible(false);
     this.input.enabled = false;   // кнопки экрана сбоя бойцов — уже под меню
-    this.time.delayedCall(0, () => this._loadSkins());
+    this.time.delayedCall(0, () => this._loadNext());
   }
 
-  /** Первый фоновый заход: скины и боссы для разделов меню. Не доехавшее повторит _loadBattle. */
-  _loadSkins() {
-    const late = this.battleKeys.filter(forMenuLate);
-    const share = late.length / this.battleKeys.length;
-    const onProgress = (p) => reportBattleAssets(p * share);
-    this.load.on('progress', onProgress);
-    for (const key of late) this._queue(key);
-    this.load.once('complete', () => {
-      this.load.off('progress', onProgress);
-      this._makeAnims();
-      this.game.events.emit('worms-skins');
-      const failed = late.filter((key) => missing.has(key));
-      for (const key of failed) missing.delete(key);
-      this.battleKeys = this.battleKeys.filter((key) => !forMenuLate(key)).concat(failed);
-      this.time.delayedCall(0, () => this._loadBattle(share));
-    });
-    this.load.start();
+  /** Заход окончен: его сигнал — и в очередь следующий. */
+  _endQueue() {
+    const q = this.queues.shift();
+    this.loaded += q.keys.length;
+    q.done();
   }
 
   /**
-   * Второй фоновый заход: боевые картинки, со своими повторами того, что не
-   * доехало (до двух, с паузой RETRY_DELAYS). В конце — анимации их листов, сигнал «готово» для
-   * GameScene.preload (reportBattleAssets) и выключение Boot.
+   * Следующий фоновый заход, со своими повторами того, что не доехало (до
+   * двух, с паузой RETRY_DELAYS). В конце захода — анимации его листов и
+   * сигнал; после последнего Boot выключается.
    */
-  _loadBattle(from = 0) {
-    const keys = this.battleKeys;
+  _loadNext() {
+    if (!this.queues.length) { this._reportMissing(); this.scene.stop(); return; }
+    const { keys } = this.queues[0];
     let tries = 0;
-    const onProgress = (p) => reportBattleAssets(tries ? 0.99 : Math.min(from + p * (1 - from), 0.99));
+    const onProgress = (p) => {
+      const part = tries ? 0.99 : Math.min(p, 0.99);
+      reportBattleAssets({ allProgress: (this.loaded + part * keys.length) / this.total,
+        ...(battleAssets.ready ? {} : { progress: part }) });
+    };
     const done = () => {
       const failed = keys.filter((key) => missing.has(key));
       if (failed.length && tries < RETRY_DELAYS.length) {
@@ -198,10 +198,10 @@ export default class BootScene extends Phaser.Scene {
       }
       this.load.off('progress', onProgress);
       this._makeAnims();
-      this._reportMissing();
-      reportBattleAssets(1, true);
-      this.scene.stop();
+      this._endQueue();
+      this.time.delayedCall(0, () => this._loadNext());
     };
+    if (!keys.length) { done(); return; }
     this.load.on('progress', onProgress);
     for (const key of keys) this._queue(key);
     this.load.once('complete', done);

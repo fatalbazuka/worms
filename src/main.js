@@ -27,6 +27,7 @@
  *   — сигналы 'worms-safearea' и 'worms-viewport' шлёт platform/telegram.js.
  */
 import { CFG, fitViewToScreen, canvasSize } from './config.js';
+import { tunePhaser } from './core/phaserTune.js';
 import BootScene from './scenes/BootScene.js';
 import MenuScene from './scenes/MenuScene.js';
 import GameScene from './scenes/GameScene.js';
@@ -138,6 +139,14 @@ if (loggedIn()) { syncMe(); openEvent(); } else telegramLogin().then(openEvent);
 // сервер не пишется (cloud.js), иначе затёр бы сыгранное на другом устройстве
 if (loggedIn() && !serverSaveRead()) resyncServerSave(15000);
 onAccountChange(() => { if (loggedIn() && !serverSaveRead()) resyncServerSave(15000); });
+// Игра открыта на телефоне и на компьютере: вернулись к ней — сперва узнать,
+// что забрано там, иначе бонус серии и задания выдались бы второй раз
+let awayAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { awayAt = Date.now(); return; }
+  if (awayAt && Date.now() - awayAt > 60_000 && loggedIn() && serverSaveRead()) resyncServerSave(15000, { fresh: true });
+  awayAt = 0;
+});
 
 async function loadUiFont() {
   if (!document.fonts) return;
@@ -174,6 +183,7 @@ const [canvasW, canvasH] = canvasSize();
  * Ни Arcade, ни Matter, ни Impact — блок `physics` в конфиге отсутствует
  * намеренно. Вся физика в src/entities и src/core написана вручную.
  */
+tunePhaser(Phaser);
 const game = new Phaser.Game({
   type: Phaser.AUTO,
   parent: 'game',

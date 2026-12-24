@@ -440,7 +440,9 @@ export class TrackPlayer {
     o.zip = f & WF.ZIP ? { ax: v[5], ay: v[6], budget: 0 } : null;
     if (f & WF.CHUTE) { if (!o.parachuting) o.deployChute(); } else if (o.parachuting) o.foldChute();
     o.guard = Boolean(f & WF.GUARD);
-    o.frozen = Boolean(f & WF.FROZEN);
+    // Именно iced: его приводит к правде снимок (applyNovel), а frozen в живом
+    // бою не снял бы никто — и боец вечно «пропускал бы ход»
+    o.iced = Boolean(f & WF.FROZEN);
     // В пузыре — только вид: физики у зрителя нет (shown — снять в stop)
     if (f & WF.BUBBLE) o.bubble ??= { t: 0, time: 1e9, rise: 0, drift: 0, shown: true };
     else if (o.bubble) o.bubble = null;

@@ -281,34 +281,49 @@ export function forMenu(key) {
 }
 
 /**
- * Первая очередь фоновой догрузки: скины и боссы (1,5 МБ — на слабой сети
- * это секунды до меню). Доехали — событие игры 'worms-skins', меню
- * перерисует экран, если на нём кого-то заменял обычный смайлик.
+ * Вторая очередь фоновой догрузки: скины и портреты боссов (1,5 МБ).
+ * Доехали — событие игры 'worms-skins': меню и бой переоденут тех, кого
+ * заменял обычный смайлик.
  */
 export function forMenuLate(key) { return MENU_LATE.has(key) && !MENU_KEYS.has(key); }
 
 /**
- * Фоновая догрузка боевых картинок (ведёт BootScene). ready — загружено
- * всё, что могло: что не доехало и со второго раза, лежит в missing и
- * рисуется плейсхолдером, как раньше; progress — доля от 0 до 1.
+ * Последняя очередь: позы боссов, их снаряды, чудища «Осады» и экран
+ * «Кампании» — больше половины боевых картинок. Обычному бою их не ждать
+ * (NEEDS_ALL).
  */
-export const battleAssets = { ready: false, progress: 0 };
+export function forBosses(key) {
+  return !MENU_KEYS.has(key)
+    && /^(story_|fx_(fair|winter)_|shot_(cannonball|skull|mirror_|flyer_|winter_)|mon_(crab|shaman|totem|robot|drone|foundry|fair|winter|spitter|healer|fatso))/.test(key);
+}
+/** Режимы, где боссы и чудища бывают: эти бои ждут всех картинок. */
+export const NEEDS_ALL = new Set(['campaign', 'ascent', 'story', 'siege']);
+
+/** Фон места: 7 МБ видеопамяти каждый, а бою нужен один — его грузит сам бой (game/world.js). */
+export function onDemand(key) { return key.startsWith('bg_') && key !== 'bg_classic'; }
+
+/**
+ * Фоновая догрузка боевых картинок (ведёт BootScene). ready — есть всё
+ * для обычного боя, all — ещё скины и боссы. Что не доехало и со второго
+ * раза, лежит в missing и рисуется плейсхолдером; progress и allProgress —
+ * доли от 0 до 1.
+ */
+export const battleAssets = { ready: false, all: false, progress: 0, allProgress: 0 };
 const battleWatchers = new Set();
 
-/** BootScene: новый прогресс догрузки; done — догрузка закончена. */
-export function reportBattleAssets(progress, done = false) {
-  battleAssets.progress = progress;
-  if (done) battleAssets.ready = true;
+/** BootScene: новое состояние догрузки (поля battleAssets). */
+export function reportBattleAssets(state) {
+  Object.assign(battleAssets, state);
   for (const fn of [...battleWatchers]) fn(battleAssets);
-  if (done) battleWatchers.clear();
+  if (battleAssets.all) battleWatchers.clear();
 }
 
 /**
  * Следить за догрузкой: fn(battleAssets) на каждом шаге прогресса и в
- * конце (уже готово — сразу). Возвращает отписку.
+ * конце (уже всё загружено — сразу). Возвращает отписку.
  */
 export function watchBattleAssets(fn) {
-  if (battleAssets.ready) { fn(battleAssets); return () => {}; }
+  if (battleAssets.all) { fn(battleAssets); return () => {}; }
   battleWatchers.add(fn);
   return () => battleWatchers.delete(fn);
 }
