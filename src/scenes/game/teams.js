@@ -128,4 +128,12 @@ export const Teams = {
 
   /** Вибрация — через сцену, чтобы модулям без импорта Telegram было чем звать. */
   haptic(kind) { tgHaptic(kind); },
+
+  /** Отдача за урон бойцу w: своему — сильно, чужому — коротко; залп не сливается в гул. */
+  hapticHurt(w) {
+    const now = performance.now();
+    if (this.fastForward || now - (this._hapAt ?? 0) < 120) return;
+    this._hapAt = now;
+    tgHaptic(this.isLocalTeam(w.team) ? 'hurt' : 'hit');
+  },
 };

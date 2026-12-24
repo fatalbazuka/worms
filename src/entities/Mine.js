@@ -101,16 +101,24 @@ export class Mine {
       if (this.armTimer <= 0) {
         this.armed = true;
         this._armView();
+        this.scene.fx?.sound('thunk', { gain: 0.25 });   // щёлк: взвелась
       }
     } else if (this.fuse > 0) {
       this.fuse -= dt;
       // Мигаем всё быстрее — это единственное предупреждение, которое есть
       const blink = this.fuse < 0.35 ? 12 : 6;
       this.view.setAlpha(Math.sin(this.fuse * blink * Math.PI) > 0 ? 1 : 0.35);
+      // Писк чаще к концу — секунда, чтобы понять и отбежать. Только у
+      // мины, на которую наступили: подорванная взрывом рвётся сразу
+      if (this.beepAt != null && this.fuse <= this.beepAt && this.fuse > 0) {
+        this.scene.fx.sound('beacon', { gain: 0.5 });
+        this.beepAt = this.fuse - (this.fuse < 0.4 ? 0.1 : 0.2);
+      }
       if (this.fuse <= 0) { this.explode(); return; }
     } else if (this._someoneClose()) {
       this.fuse = CFG.MINE_FUSE;
-      this.scene.fx.pickup(this.x, this.y - 14, 'мина!', '#ff8a8a');
+      this.beepAt = CFG.MINE_FUSE;
+      this.scene.fx.callout(this.x, this.y - 26, 'мина!', '#ff8a8a', 26);
     } else if (this.magnetic) {
       this._crawl(dt);
     }

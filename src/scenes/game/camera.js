@@ -7,7 +7,8 @@
  * Hud/клавиша F — focusCamera; выстрел и трос — setCameraManual(false).
  *
  * Подводные камни:
- * - Цель после взрыва (RESOLVE, отход) — снова activeWorm, то есть стрелок:
+ * - Цель после взрыва (RESOLVE, отход) — сначала место взрыва и кого оттуда
+ *   сдуло (_blastHold, до 1,5 с), потом снова activeWorm, то есть стрелок:
  *   activeWorm сменяется только началом следующего хода (TurnManager
  *   _activate) и обнуляется в конце боя. followTarget — лишь когда бойца
  *   хода нет.
@@ -57,12 +58,37 @@ export const Camera = {
     // Кто-то в пузыре (оружие «Пузырь») — смотрим, как он всплывает и где лопнет
     const bubbled = this.worms.find((w) => w.alive && w.bubble);
     if (bubbled) return bubbled;
+    const blast = this._blastHold();
+    if (blast) return blast;
     if (this.turn.activeWorm) return this.turn.activeWorm;
     return this.followTarget;
   },
 
+  /**
+   * После взрыва камера не уезжает сразу: кого-то сдуло — летит за ним,
+   * нет — ещё 0,9 с стоит на месте попадания, чтобы увидеть урон. Там, где
+   * игрок уже действует (второй выстрел, отход), не мешает.
+   */
+  _blastHold() {
+    const b = this.fx?.lastBlast;
+    if (!b || this.fastForward || this._turbo) return null;
+    const age = performance.now() - b.at;
+    if (age > 1500) return null;
+    const show = this.replaying || this.trackShow;
+    if (!show && this.turn.state === STATE.AIM) {
+      // Пошёл сам — камера сразу к нему
+      const x = this.turn.activeWorm?.x ?? 0;
+      b.from ??= x;
+      if (!this.turn.retreating || age > 600 || Math.abs(x - b.from) > 2) return null;
+    }
+    const flown = this.worms.find((w) => w.alive && !w.down && !w.grounded && !w.hang && !w.zip
+      && w !== this.turn.activeWorm && Math.hypot(w.x - b.x, w.centerY - b.y) < 320);
+    return flown ?? (age < 900 ? b : null);
+  },
+
   /** Кнопка «к бойцу»: снимает ручной режим и мгновенно наводится на цель. */
   focusCamera() {
+    if (this.fx) this.fx.lastBlast = null;
     this.rig.focus(this._cameraTarget());
   },
 

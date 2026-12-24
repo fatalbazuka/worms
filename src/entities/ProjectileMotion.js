@@ -378,6 +378,10 @@ export const ProjectileMotion = {
         this.detonate(this.x, this.y);
         return;
       }
+    } else if (vn < -60) {
+      // Граната стучит по земле: слышно, сколько отскоков и где легла
+      this.scene.fx?.sound('thunk', { gain: Math.min(0.6, Math.max(0.12, -vn / 700)) });
+      if (vn < -260) this.scene.fx?.dust?.(ray.x, ray.y, 3);
     }
     // Отодвигаем от поверхности, чтобы не залипнуть внутри пикселя
     this.x = ray.freeX + n.x * 1.5;

@@ -71,6 +71,13 @@ export { BOT_LEVELS };
  *   special.js   — оружие со своим лицом: лучи цепной молнии, вуду и лазера,
  *                  оценки пчёл, магнита, газа, ледышки и маяка.
  *
+ * РАЗДУМЬЕ ПО КУСОЧКАМ. Полный перебор на слабом телефоне — до секунды, и
+ * игра замирала перед ходом бота. Поэтому decideSteps, bestShotSteps и
+ * bestAgainstSteps — генераторы: в бою _decide крутит их по несколько
+ * миллисекунд за кадр (фаза plan), начиная сразу, а не после паузы.
+ * decide, bestShot и bestAgainst докручивают их разом — так зовут
+ * симуляция, тесты и перемотка. Порядок вызовов turnRng тот же.
+ *
  * КТО ЗОВЁТ. GameScene создаёт Bot(scene, level) на команду бота и каждый
  * кадр его хода зовёт update(realDt, dt); в начале хода — reset().
  * net/duel.js _botTurn — так же для хода соперника-бота в дуэли (его
@@ -114,6 +121,12 @@ export { BOT_LEVELS };
  *     (scene.storyMonsterFoes). Союзы команд (scene.allied) — там же, isOwn.
  */
 
+/** Сколько миллисекунд кадра отдать раздумью: пока идёт пауза и когда уже пора ходить. */
+const THINK_MS = 6;
+const LATE_MS = 12;
+/** Докрутить генератор до конца. */
+const drain = (steps) => { for (;;) { const r = steps.next(); if (r.done) return r.value; } };
+
 export class Bot {
   constructor(scene, level = 'fighter') {
     this.scene = scene;
@@ -131,6 +144,7 @@ export class Bot {
     this.lastX = 0;           // где стоял кадр назад (фаза walk)
     this.stuck = 0;           // сколько секунд не сдвинулся с места (фаза walk)
     this._mind = null;
+    this.job = null;          // идущее раздумье (_decide)
   }
 
   // ------------------------------------------------------------ ход по фазам
@@ -140,7 +154,8 @@ export class Bot {
    * на раздумье, потом видимый доворот прицела, потом сам выстрел.
    *
    * Фазы (строки читает tools/sim/agent.js): idle → think → (walk | zip)* →
-   * aim → charge → done; give-up — стрелять некуда, ход отдаётся.
+   * aim → charge → done; give-up — стрелять некуда, ход отдаётся; plan —
+   * раздумье по кусочкам (_decide), вместо think и после walk и zip.
    *
    * dt — системные часы (пауза, доворот, заряд), walkDt — игровые: ноги
    * идут той же физикой, что у игрока, и на медленном телефоне не бегут.
@@ -154,7 +169,12 @@ export class Bot {
     this.timer += dt;
 
     switch (this.phase) {
-      case 'idle': this.phase = 'think'; this.timer = 0; break;
+      case 'idle':
+        this.phase = 'think';
+        this.timer = 0;
+        if (this._sliced() && !this.level.passive) this._decideMove(worm, CFG.BOT_THINK);
+        break;
+      case 'plan': this._tickPlan(worm); break;
       case 'think': this._think(worm); break;
       case 'walk': this._walk(worm, dt, walkDt); break;
       case 'zip': this._zip(worm); break;
@@ -170,17 +190,64 @@ export class Bot {
   _think(worm) {
     if (this.timer < CFG.BOT_THINK) return;
     if (this.level.passive) { this._toGiveUp(); return; }
-    this.plan = this.decide(worm, { allowMove: this.level.moves });
-    if (!this.plan) { this._toGiveUp(); return; }
-    if (this.plan.hookTo) { this._startHook(); return; }
-    if (this.plan.moveTo != null) {
-      this.phase = 'walk';
-      this.timer = 0;
-      this.lastX = worm.x;
-      this.stuck = 0;
-      return;
+    this._decideMove(worm, 0);
+  }
+
+  /** Главное решение хода: трос, ноги или сразу целиться. wait — сколько секунд делать вид, что думает. */
+  _decideMove(worm, wait) {
+    this._decide(worm, { allowMove: this.level.moves }, () => {
+      if (!this.plan) { this._toGiveUp(); return; }
+      if (this.plan.hookTo) { this._startHook(); return; }
+      if (this.plan.moveTo != null) {
+        this.phase = 'walk';
+        this.timer = 0;
+        this.lastX = worm.x;
+        this.stuck = 0;
+        return;
+      }
+      this._toAim(worm);
+    }, wait);
+  }
+
+  /** По кусочкам — только вживую: симуляция подменяет decide, перемотка не ждёт кадров. */
+  _sliced() { return this.decide === plainDecide && this.bestShot === plainBestShot && !this.scene._turbo; }
+
+  /**
+   * Решить (plan) и продолжить then. Вживую — фаза plan: по THINK_MS за
+   * кадр, и then — не раньше, чем через wait секунд от начала фазы.
+   */
+  _decide(worm, opts, then, wait = 0) {
+    if (!this._sliced()) { this.plan = this.decide(worm, opts); then(); return; }
+    this.job = { opts, then, wait, x: worm.x, y: worm.y, steps: this.decideSteps(worm, opts), at: null, done: false };
+    this.phase = 'plan';
+    this.timer = 0;
+  }
+
+  _tickPlan(worm) {
+    const job = this.job;
+    if (!job) { this._toGiveUp(); return; }
+    // Боец сдвинулся (осыпалась земля) — думать заново
+    if (worm.x !== job.x || worm.y !== job.y) {
+      Object.assign(job, { x: worm.x, y: worm.y, steps: this.decideSteps(worm, job.opts), at: null, done: false });
     }
-    this._toAim(worm);
+    if (!job.done) {
+      const until = performance.now() + (this.timer < job.wait ? THINK_MS : LATE_MS);
+      // Прикидка ставит бойца в чужие точки: на кадр он возвращается к себе
+      if (job.at) { worm.x = job.at.x; worm.y = job.at.y; }
+      try {
+        do {
+          const r = job.steps.next();
+          if (r.done) { job.done = true; this.plan = r.value; }
+        } while (!job.done && performance.now() < until);
+      } finally {
+        job.at = { x: worm.x, y: worm.y };
+        worm.x = job.x;
+        worm.y = job.y;
+      }
+    }
+    if (!job.done || this.timer < job.wait) return;
+    this.job = null;
+    job.then();
   }
 
   /**
@@ -194,12 +261,13 @@ export class Bot {
     this.stuck = moved < 0.2 ? this.stuck + dt : 0;
     if (Math.abs(dx) <= 3 || this.stuck > 0.5 || this.timer > 3.5 || !worm.grounded) {
       if (!worm.grounded && this.timer < 4.5) return;     // докатимся — тогда целимся
-      this.plan = this.decide(worm, { allowMove: false });
-      if (!this.plan) { this._toGiveUp(); return; }
-      // Пока шли, подошла вода: план — только трос наверх (без ствола),
-      // целиться им нечем. Пускаем трос, как из раздумья
-      if (this.plan.hookTo) { this._startHook(); return; }
-      this._toAim(worm);
+      this._decide(worm, { allowMove: false }, () => {
+        if (!this.plan) { this._toGiveUp(); return; }
+        // Пока шли, подошла вода: план — только трос наверх (без ствола),
+        // целиться им нечем. Пускаем трос, как из раздумья
+        if (this.plan.hookTo) { this._startHook(); return; }
+        this._toAim(worm);
+      });
       return;
     }
     worm.walk(dx > 0 ? 1 : -1, walkDt);
@@ -211,18 +279,18 @@ export class Bot {
     const scene = this.scene;
     // Крюки ещё есть — можно подтянуться и второй раз, ногами уже не идём
     this.noWalk = true;
-    this.plan = this.decide(worm, { allowMove: scene.hooksLeft > 0 });
-    if (!this.plan) { this._toGiveUp(); return; }
-    if (this.plan.hookTo) {
+    this._decide(worm, { allowMove: scene.hooksLeft > 0 }, () => {
+      if (!this.plan) { this._toGiveUp(); return; }
+      if (!this.plan.hookTo) { this._toAim(worm); return; }
       const ok = scene.tryHook(this.plan.hookTo.x, this.plan.hookTo.y);
-      if (ok) { this.timer = 0; return; }
+      if (ok) { this.phase = 'zip'; this.timer = 0; return; }
       // Не зацепился — трос больше не пробуем: иначе у воды decide снова
       // вернул бы план «только трос», а целиться им нечем
       this.noHook = true;
-      this.plan = this.decide(worm, { allowMove: false });
-      if (!this.plan) { this._toGiveUp(); return; }
-    }
-    this._toAim(worm);
+      this._decide(worm, { allowMove: false }, () => {
+        if (this.plan) this._toAim(worm); else this._toGiveUp();
+      });
+    });
   }
 
   /** Доводим ствол с той же скоростью, с какой это делает игрок. */
@@ -341,7 +409,10 @@ export class Bot {
    *            moveTo?:number, hookTo?:object, retreatTo?:number, splitAt?:number}
    *           |{hookTo:object}|null}
    */
-  decide(worm, { allowMove = false } = {}) {
+  decide(worm, opts = {}) { return drain(this.decideSteps(worm, opts)); }
+
+  /** То же по шагам: yield — где можно прерваться до следующего кадра. */
+  * decideSteps(worm, { allowMove = false } = {}) {
     // Вода подходит к ногам — сперва наверх, стрелять потом
     const flood = this.scene.rules?.flood;
     const drowning = !!flood && this.floodNear() && worm.y > CFG.WATER_Y - flood.step * 2 - 40;
@@ -353,7 +424,7 @@ export class Bot {
       }
       if (up) return { hookTo: up.anchor };
     }
-    const here = this.bestShot(worm);
+    const here = yield* this._shotSteps(worm);
     // Аффикс боя: метка удара под ногами — плохо, источник рядом — хорошо
     // (entities/BattleAffix.danger); оценка места прибавляется к оценке выстрела
     const risk = (x, y) => this.scene.battleAffix?.danger(x, y) ?? 0;
@@ -372,7 +443,7 @@ export class Bot {
     const walkBudget = local && Number.isFinite(this.scene.walkLeft) ? this.scene.walkLeft : 120;
     for (const spot of this.noWalk || walkBudget < 45 ? [] : this.walkableSpots(worm, Math.min(120, walkBudget))) {
       worm.x = spot.x; worm.y = spot.y;
-      const shot = this.bestShot(worm, 1, quick);
+      const shot = yield* this._shotSteps(worm, 1, quick);
       const sc = shot ? shot.score + risk(spot.x, spot.y) : Infinity;
       if (shot && (!move || sc < move.s)) move = { x: spot.x, shot, s: sc };
     }
@@ -387,7 +458,7 @@ export class Bot {
       const far = (x, y) => (target ? Math.hypot(target.x - x, target.y - y) : 0);
       for (const h of this.hookSpots(worm)) {
         worm.x = h.end.x; worm.y = h.end.y;
-        const shot = this.bestShot(worm, 1, quick);
+        const shot = yield* this._shotSteps(worm, 1, quick);
         const sc = shot ? shot.score + risk(h.end.x, h.end.y) : Infinity;
         if (shot && (!hook || sc < hook.s)) hook = { at: h.anchor, shot, s: sc };
         const d = far(h.end.x, h.end.y);
@@ -460,7 +531,15 @@ export class Bot {
    * opts.weapons — ограничить список стволов (прикидка с чужой точки).
    * Переопределяет SimBot (tools/sim/agent.js): добавляет монстров в цели.
    */
-  bestShot(worm, maxTargets = 2, opts = {}) {
+  bestShot(worm, maxTargets = 2, opts = {}) { return drain(this.bestShotSteps(worm, maxTargets, opts)); }
+
+  /** Подменённый bestShot (SimBot) — как есть, свой — по шагам. */
+  * _shotSteps(worm, maxTargets = 2, opts = {}) {
+    if (this.bestShot !== plainBestShot) return this.bestShot(worm, maxTargets, opts);
+    return yield* this.bestShotSteps(worm, maxTargets, opts);
+  }
+
+  * bestShotSteps(worm, maxTargets = 2, opts = {}) {
     const targets = this.foes(worm);
     if (!targets.length) return null;
 
@@ -470,7 +549,7 @@ export class Bot {
       // приличный выстрел: полный перебор стволов дважды — это лишний
       // кадр раздумий на слабом телефоне
       const o = i > 0 && best && best.score < 40 && !opts.weapons ? { ...opts, weapons: ['bazooka', 'grenade'] } : opts;
-      const shot = this.bestAgainst(worm, target, o);
+      const shot = yield* this.bestAgainstSteps(worm, target, o);
       if (shot && (!best || shot.score < best.score)) best = shot;
       // Хорошее попадание искать дальше незачем
       if (best && best.score < 12) break;
@@ -479,13 +558,16 @@ export class Bot {
   }
 
   /** Лучший ствол против одной цели: сначала базука, потом то, что к месту. */
-  bestAgainst(worm, target, opts = {}) {
+  bestAgainst(worm, target, opts = {}) { return drain(this.bestAgainstSteps(worm, target, opts)); }
+
+  * bestAgainstSteps(worm, target, opts = {}) {
     const mind = this.mind();
     const ctx = this.situation(worm, target);
     let best = null;
     for (const wi of this.weaponChoices(opts.weapons)) {
       if (best && !this.worthTrying(wi, ctx, best.score)) continue;
       const shot = this.solve(worm, target, wi);
+      yield;
       if (!shot) continue;
       // Слабый бот путается в стволах: оценка с шумом, свой на каждый ствол,
       // — иногда хватается не за лучший
@@ -636,6 +718,10 @@ export class Bot {
     return this._mind;
   }
 }
+
+// Настоящие, не подменённые симуляцией (tools/sim/agent.js) — см. _sliced
+const plainDecide = Bot.prototype.decide;
+const plainBestShot = Bot.prototype.bestShot;
 
 // Группы методов — на Bot.prototype, как если бы они были в теле класса:
 // this, переопределения в наследниках (SimBot) и подмены на прототипе

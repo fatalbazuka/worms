@@ -72,6 +72,7 @@ export const World = {
       if (onDemand(key) && key !== bgKey && this.textures.exists(key)) this.textures.remove(key);
     }
     this._bgWant = bgKey;
+    this.bgPainted = Boolean(IMAGES[bgKey]);   // рисованный фон есть (пусть ещё и едет) — см. _buildTowerExtras
     if (has(this, bgKey)) this._showBg(bgKey);
     else if (IMAGES[bgKey]) {
       // Ещё не грузили: пока едет (20–30 КБ), видно небо, потом фон проступает.

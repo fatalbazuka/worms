@@ -366,10 +366,11 @@ export class TrackPlayer {
           if (Number.isFinite(e[3]) && Number.isFinite(e[4])) { o.x = e[3]; o.y = e[4]; }
           o._syncView();
           o._downInShow(String(e[2] || 'взрыв'), { quiet: true });
+          s.hapticHurt?.(o);
         }
         break;
       case 'h':
-        if (o?.alive) o.flashUntil = s.time.now + 110;
+        if (o?.alive) { o.flashUntil = s.time.now + 110; s.hapticHurt?.(o); }
         break;
       case 'st':
         o?.startle?.();

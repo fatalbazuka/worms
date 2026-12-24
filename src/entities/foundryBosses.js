@@ -43,7 +43,7 @@ function strike(m, spec) {
       w.damage(spec.damage, 'взрыв');
       if (!w.alive) continue;
       // Магнит тянет к центру, звон и удар отталкивают.
-      if (spec.chill) w.frozen = true;
+      if (spec.chill) { if (!w.frozen) s.fx.flare?.(w.x, w.centerY, 'ice', 1); w.frozen = true; }
       const direction = spec.pull ? Math.sign(m.x - w.x) || 1 : Math.sign(dx) || 1;
       w.applyImpulse(direction * spec.push, -70);
     }

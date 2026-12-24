@@ -101,14 +101,18 @@ verHash.update(readFileSync(join(out, 'index.html')));
 const version = `window.WORMS_VERSION = '${verHash.digest('hex').slice(0, 8)}';\n`;
 // Отпечаток assets/ — сброс кэша картинок (как deploy/40-worms-env.sh)
 const assetHash = createHash('md5');
-const walkAssets = (dir) => {
+const dirHash = { root: createHash('md5') };   // и по папкам: правка одной не сбрасывает кэш остальных
+const walkAssets = (dir, own) => {
   for (const e of readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
     const p = join(dir, e.name);
-    if (e.isDirectory()) walkAssets(p); else assetHash.update(readFileSync(p));
+    if (e.isDirectory()) walkAssets(p, own ?? (dirHash[e.name] = createHash('md5')));
+    else for (const h of [assetHash, own ?? dirHash.root]) h.update(readFileSync(p));
   }
 };
-walkAssets(join(out, 'assets'));
-const assets = `window.WORMS_ASSETS = ${str(assetHash.digest('hex').slice(0, 8))};\n`;
+walkAssets(join(out, 'assets'), null);
+const short = (h) => h.digest('hex').slice(0, 8);
+const assets = `window.WORMS_ASSETS = ${str(short(assetHash))};\n`
+  + `window.WORMS_ASSET_DIRS = ${JSON.stringify(Object.fromEntries(Object.entries(dirHash).map(([k, h]) => [k, short(h)])))};\n`;
 
 writeFileSync(join(out, 'env.js'), [
   `// Сгенерировано npm run build (${new Date().toISOString()}).`,
@@ -116,7 +120,7 @@ writeFileSync(join(out, 'env.js'), [
   'window.WORMS_TG = Object.assign({', tg, '}, window.WORMS_TG || {});',
   '',
 ].filter((l) => l !== '').join('\n') + '\n' + ui + version + assets
-  + (bundled ? 'window.WORMS_BUNDLE = true;\n' : ''));
+  + (bundled ? `window.WORMS_BUNDLE = true;\nwindow.WORMS_GAME = '${createHash('md5').update(readFileSync(join(out, 'game.js'))).digest('hex').slice(0, 8)}';\n` : ''));
 
 if (!existsSync(join(out, 'vendor', 'phaser.min.js'))) {
   console.error('нет vendor/phaser.min.js — игра не запустится без CDN');

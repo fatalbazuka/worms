@@ -149,7 +149,9 @@ export class NetSession {
    * наша сеть. Иначе победу получал бы и тот, кто включил авиарежим.
    */
   get peerGone() {
-    return this.peerLost && !this.ownDown && this.peerSilence >= CFG.NET_GONE;
+    // tickAt: ноутбук спал — кадр может прийти раньше своего пинга, а с ним и _checkOwn
+    return this.peerLost && !this.ownDown && Date.now() - this.tickAt < CFG.NET_LOST * 1000
+      && this.peerSilence >= CFG.NET_GONE;
   }
 
   /**

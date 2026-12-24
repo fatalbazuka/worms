@@ -110,6 +110,7 @@ export const Turn = {
    */
   onTurnBegin() {
     for (const b of this.bots ?? []) b?.reset();
+    this.fx.lastBlast = null;      // камера — к новому бойцу
     if (this.rules.roulette) this._spinRoulette();
     // Замёрзший боец ход пропускает — и оттаивает
     const fw = this.turn.activeWorm;
@@ -117,6 +118,7 @@ export const Turn = {
       fw.frozen = false;
       fw.skipping = true;
       this.fx.banner('Заморожен — ход пропущен', '#9fd8ff', 1300);
+      this.fx.flare(fw.x, fw.centerY, 'ice', 1);
       const turn = this.turn.turnNumber;
       this.time.delayedCall(1100, () => {
         fw.skipping = false;
@@ -356,6 +358,7 @@ export const Turn = {
   /** Монстр погиб (Monster): босс — победная вибрация. */
   onMonsterDied(m) {
     if (m.def.boss) haptic('win');
-    if (this.siege) { if (m.hp <= 0) this.siege.kills += 1; }
+    // В «Осаде» чудища — вместо бойцов: идут и в задания дня
+    if (this.siege && m.hp <= 0) { this.siege.kills += 1; this.battleStats.kills++; }
   },
 };

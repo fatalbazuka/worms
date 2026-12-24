@@ -289,7 +289,8 @@ export class TurnManager {
     if (weapon.retreat > 0) {
       this.retreating = true;
       this.timeLeft = weapon.retreat;
-      this.scene.fx.banner('Уходи!', '#ff8a8a', 1200);
+      // Батут безопасен — от него бежать не надо
+      if (weapon.explosion?.damage > 0) this.scene.fx.banner('Уходи!', '#ff8a8a', 1200);
       return;
     }
 
@@ -342,14 +343,22 @@ export class TurnManager {
         this.timeLeft = Math.max(0, this.timeLeft - clockDt);
         // Последние пять секунд тикаем — по разу на секунду
         const now = Math.ceil(this.timeLeft);
-        if (now !== was && now <= 5 && now > 0) scene.fx?.sound('tick');
+        // Свои — громко и в руку, чужие — еле слышно. В отходе телефон не жужжит
+        const mine = !scene.replaying && scene.isLocalTeam?.(this.currentTeam);
+        if (now !== was && now <= 5 && now > 0) {
+          scene.fx?.sound('tick', mine ? undefined : { gain: 0.25 });
+          if (mine && !this.retreating) scene.haptic?.(now <= 3 ? 'tap' : 'select');
+        }
         // Чужой ход кончает сам соперник: наши часы могут отстать от его на
         // доли секунды, и обрывать ход по ним — значит сбить чужой выстрел.
         if (this._holding(dt)) break;
         if (!this.activeWorm || !this.activeWorm.alive) { this.endTurn(); break; }
         if (this.timeLeft <= 0) {
           // Отход после выстрела кончился — это не «поздно», а просто конец хода
-          if (!this.retreated) scene.fx.banner(this.retreating ? 'Поздно' : 'Время вышло', '#ffd166', 1000);
+          if (!this.retreating) {
+            scene.fx.banner('Время вышло', '#ffd166', 1000);
+            if (mine) scene.haptic?.('warn');
+          }
           this.endTurn();
         }
         break;

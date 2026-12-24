@@ -144,7 +144,7 @@ onAccountChange(() => { if (loggedIn() && !serverSaveRead()) resyncServerSave(15
 let awayAt = 0;
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { awayAt = Date.now(); return; }
-  if (awayAt && Date.now() - awayAt > 60_000 && loggedIn() && serverSaveRead()) resyncServerSave(15000, { fresh: true });
+  if (awayAt && Date.now() - awayAt > 60_000 && loggedIn()) resyncServerSave(15000, { fresh: true });
   awayAt = 0;
 });
 

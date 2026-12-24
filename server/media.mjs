@@ -79,7 +79,7 @@ function toMp4(src, dst) {
     // протоколы — только файл. Иначе ffmpeg узнаёт формат по содержимому, и
     // плейлист/concat вместо клипа мог бы читать другие файлы или сеть
     const p = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-protocol_whitelist', 'file', '-f', 'matroska,webm', '-i', src,
-      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '24', '-pix_fmt', 'yuv420p',
+      '-threads', '1', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '24', '-pix_fmt', 'yuv420p',
       // Сторис требует чётные стороны
       '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2', '-movflags', '+faststart', '-an', dst],
     { stdio: 'ignore' });
@@ -109,6 +109,8 @@ export function createMedia({ dir, now = () => Date.now(), maxMb = MEDIA_MAX_MB 
     return used;
   }
 
+  let chain = Promise.resolve(), converting = 0;   // очередь ffmpeg
+
   /** Принять файл. @returns {{id, ext, path}} */
   async function upload(req) {
     if (!dir) throw new HttpError(503, 'хранилище не настроено');
@@ -122,9 +124,14 @@ export function createMedia({ dir, now = () => Date.now(), maxMb = MEDIA_MAX_MB 
     const id = randomBytes(12).toString('hex');
     const file = join(dir, `${id}.${ext}`);
     await writeFile(file, body);
-    if (ext === 'webm' && await hasFfmpeg()) {
+    // Перекодируем по одному: ffmpeg занимает процессор, а сервер один на
+    // всех. Очередь длиннее двух — отдаём WebM как есть, не держим игрока
+    if (ext === 'webm' && converting < 2 && await hasFfmpeg()) {
       const tmp = join(dir, `${id}.tmp.mp4`);
-      if (await toMp4(file, tmp)) {
+      converting++;
+      const job = chain.then(() => toMp4(file, tmp));
+      chain = job.catch(noop).finally(() => { converting--; });
+      if (await job) {
         await rename(tmp, join(dir, `${id}.mp4`));
         try { unlinkSync(file); } catch { /* ладно */ }
         return { id, ext: 'mp4', path: `/api/media/${id}.mp4` };

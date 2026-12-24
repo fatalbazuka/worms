@@ -289,10 +289,10 @@ export const Setup = {
    */
   _buildTowerExtras() {
     if (!this.terrain.tops) return;
-    this.props = new Props(this, this.seed, this.variant?.id ?? 'classic', { painted: !!this.bgImage })
+    this.props = new Props(this, this.seed, this.variant?.id ?? 'classic', { painted: this.bgPainted })
       .build([...this.worms, ...this.monsters].map((w) => ({ x: w.x, y: w.y })));
     // Атмосфера вида башни: дальний фон, частицы, события между ходами
-    this.ambience = new Ambience(this, this.variant?.id ?? 'classic', this.seed, { painted: !!this.bgImage });
+    this.ambience = new Ambience(this, this.variant?.id ?? 'classic', this.seed, { painted: this.bgPainted });
     // Аффиксы: свои у уровня, иначе — по виду башни. Только без сети
     const ids = this.match.affixes ?? DEFAULT_AFFIXES[this.variant?.id] ?? [];
     this.affixes = new Affixes(this, ids, this.seed);

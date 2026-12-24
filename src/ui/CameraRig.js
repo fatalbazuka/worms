@@ -105,9 +105,14 @@ export class CameraRig {
   /**
    * Короткий «наезд» на взрыв: мир на мгновение приближается и отпускает.
    * Меняется только зум самой камеры, расчёты вида идут по прежнему
-   * масштабу — доли секунды картинка чуть крупнее, и только.
+   * масштабу — доли секунды картинка чуть крупнее, и только. Слабый наезд
+   * не перебивает идущий сильный: на добивании их приходит три подряд.
    */
   punch(amount = 0.03, ms = 170) {
+    const now = performance.now();
+    if (now < (this._punchTill ?? 0) && amount < this._punchAmp) return;
+    this._punchTill = now + ms;
+    this._punchAmp = amount;
     const cam = this.worldCam;
     const st = { k: 1 + amount };
     this.punchTween?.stop();
@@ -118,8 +123,11 @@ export class CameraRig {
     });
   }
 
-  /** Трясём только мир — интерфейс при взрывах теперь стоит на месте. */
-  shake(duration, intensity) { this.worldCam.shake(duration, intensity); }
+  /** Трясём только мир — интерфейс стоит на месте. Сильная тряска перебивает слабую, слабая сильную — нет. */
+  shake(duration, intensity) {
+    const e = this.worldCam.shakeEffect;
+    this.worldCam.shake(duration, intensity, !e?.isRunning || intensity >= e.intensity.x);
+  }
 
   /**
    * Мировая точка под указателем.

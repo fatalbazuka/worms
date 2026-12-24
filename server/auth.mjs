@@ -17,7 +17,7 @@
  * (раз в сутки из ticker.mjs). Смена пароля гасит все прежние входы игрока,
  * кроме того, с которого его меняли (players.setEmail, setLogin); в Telegram
  * игрок войдёт заново сам, по подписи. seen_at сессии и игрока обновляется
- * не чаще раза в час (побочный эффект me()).
+ * не чаще раза в две минуты (побочный эффект me()).
  *
  * Тексты HttpError — ключи перевода в src/i18n/en.js: не менять ни на символ.
  * Лимиты частоты на вход — в маршрутах (server/routes/account.mjs).
@@ -27,7 +27,8 @@ import { verifyInitData, verifyLoginWidget } from './lib/telegram.js';
 import { HttpError } from './http.mjs';
 import { sourceOf } from './analytics.mjs';
 
-const SEEN_EVERY = 3600_000;
+/** Подбор короткой дуэли ищет тех, кого видели за 10 минут (duels.mjs): отметка нужна свежая. */
+const SEEN_EVERY = 2 * 60_000;
 /** Вход, которым не пользовались столько, больше не действует. */
 const SESSION_IDLE = 180 * 86400_000;
 const PRUNE_EVERY = 86400_000;

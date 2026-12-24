@@ -92,6 +92,11 @@ export class Crate {
       if (ray.hit) {
         this.y = ray.freeY;
         this._land();
+        // Не внутри _land: его зовут и снимок хода, и показ по записи
+        if (!this.scene.fastForward) {
+          this.scene.fx?.sound('crateDrop');
+          this.scene.fx?.dust?.(this.x, this.y, 8);
+        }
       } else {
         this.y += step;
         if (this.y > CFG.DROWN_Y) { this.destroy(); return; }
@@ -117,6 +122,15 @@ export class Crate {
     this.frame?.setPosition(Math.round(this.x), Math.round(this.y) + 4);
     this.badge?.setPosition(Math.round(this.x) + this.w / 2, Math.round(this.y) - this.h + 4);
     if (this.chute) this.chute.setPosition(Math.round(this.x), Math.round(this.y) - this.h);
+  }
+
+  /** Разбит взрывом: щепки и стук — видно, что ящик пропал, а не взят. */
+  smash() {
+    const { fx } = this.scene, x = this.x, y = this.y - this.h / 2;
+    fx.burst?.(x, y, { count: 12, colors: [0xc79a52, 0x8a5a2b, 0xe8c98a], speed: [110, 300], angle: [200, 340], gravity: 900, life: [450, 850], scale: [0.9, 0.3] });
+    fx.dust?.(x, y, 5);
+    fx.sound?.('thunk');
+    this.destroy();
   }
 
   _land() {

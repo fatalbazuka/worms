@@ -293,6 +293,8 @@ export class Fx {
     const s = this.scene;
     const st = BLAST_STYLE[style] ?? null;
     sfx.play(radius <= SMALL_BLAST ? 'smallExplosion' : 'explosion', { radius });
+    // Камера задержится на месте взрыва (game/camera.js); искры и дробины — нет
+    if (radius > 10) this.lastBlast = { x, y, at: performance.now() };
     // Волна, обломки и короткий «наезд» камеры — взрыв должен ощущаться
     this.shockwave(x, y, radius, st?.ring);
     if (radius > SMALL_BLAST) {
@@ -584,9 +586,17 @@ export class Fx {
   /**
    * Выкрик в мире над местом события: «Бабах!», «Дуплет!», «Решающий!».
    * Выпрыгивает, чуть подлетает и тает. Слева — значок по тексту (CALLOUT_ICON).
+   * Два выкрика в одном месте («Прямое!» и «Бабах!») встают друг над другом.
    */
   callout(x, y, text, color = '#ffd166', size = 34) {
     const s = this.scene;
+    const now = performance.now();
+    this._calls = (this._calls ?? []).filter((c) => now - c.at < 900);
+    for (const c of [...this._calls].sort((a, b) => b.y - a.y)) {
+      const gap = (c.size + size) * 0.6;
+      if (Math.abs(c.x - x) < 170 && Math.abs(c.y - y) < gap) y = c.y - gap;
+    }
+    this._calls.push({ x, y, size, at: now });
     const t = s.rig.world(s.add.text(x, y, text, font(size, 800, color))
       .setOrigin(0.5).setDepth(DEPTH.HUD - 6).setStroke('#10131a', 7).setScale(0.3).setAngle(-6));
     s.tweens.add({ targets: t, scale: 1, angle: 0, duration: 260, ease: 'Back.easeOut' });

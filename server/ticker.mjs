@@ -22,12 +22,37 @@
  * keepSetupBot: настроить бота (вебхук, меню, команды); Telegram мог быть
  * недоступен при запуске — пробуем снова каждые RETRY_MS, пока не выйдет.
  */
+import { tx } from './db.mjs';
+
 export const TICK_MS = 30_000;
+/** Простой короче — обычная выкладка, сроки не трогаем. */
+const GAP_MIN = 2 * 60_000;
 const RETRY_MS = 5 * 60_000;
 
-/** @returns {() => void} остановить тикер */
-export function startTicker(handle, { log = console, every = TICK_MS } = {}) {
+/**
+ * Сервер лежал — ходить было нельзя, а первый же проход закрыл бы всё, что
+ * истекло за простой: пропуск, поражение, вылет из турнира. Сроки, которые
+ * ещё шли, когда сервер встал (setting 'alive_at'), сдвигаются на простой.
+ * Срок бота (bot_due) не трогаем: он значит «уже сходил».
+ * @returns {number} на сколько сдвинули, мс
+ */
+export function shiftDeadlines(db, now = Date.now()) {
+  const was = Number(db.prepare("select value from setting where key = 'alive_at'").get()?.value) || 0;
+  const gap = was ? now - was : 0;
+  if (gap < GAP_MIN) return 0;
+  tx(db, () => {
+    db.prepare("update duel set deadline = deadline + ? where status = 'active' and deadline > ?").run(gap, was);
+    db.prepare("update tournament_match set deadline = deadline + ? where status = 'pending' and deadline > ?").run(gap, was);
+    db.prepare("insert or replace into setting (key, value) values ('alive_at', ?)").run(String(now));
+  });
+  return gap;
+}
+
+/** db — отмечать, что сервер жив (shiftDeadlines). @returns {() => void} остановить тикер */
+export function startTicker(handle, { log = console, every = TICK_MS, db = null } = {}) {
+  const alive = db?.prepare("insert or replace into setting (key, value) values ('alive_at', ?)");
   const timer = setInterval(() => {
+    try { alive?.run(String(Date.now())); } catch (e) { log.error('[ticker] отметка', e); }
     try { handle.tournaments.tick(); } catch (e) { log.error('[tournaments] tick', e); }
     if (handle.bot.username) {
       try { handle.weekly.tick(); } catch (e) { log.error('[weekly] tick', e); }

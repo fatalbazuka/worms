@@ -27,14 +27,15 @@ import { SKINS } from './skins.js';
  */
 
 /**
- * Адрес файла из assets/ с отпечатком сборки картинок (?v=…, window.WORMS_ASSETS
- * из env.js; пишут deploy/40-worms-env.sh и tools/build.mjs). Картинки
- * кэшируются на неделю, а имена у них без хэшей: без отпечатка
- * перерисованный скин неделю оставался у игроков старым. Отпечатка нет
- * (npm run dev, тесты) — адрес как есть.
+ * Адрес файла из assets/ с отпечатком сборки картинок (?v=…): своим у каждой
+ * папки (window.WORMS_ASSET_DIRS из env.js; пишут deploy/40-worms-env.sh и
+ * tools/build.mjs), запасной — общий WORMS_ASSETS. Картинки кэшируются на год,
+ * а имена у них без хэшей: без отпечатка перерисованный скин оставался бы у
+ * игроков старым. Отпечатка нет (npm run dev, тесты) — адрес как есть.
  */
 export function assetUrl(path) {
-  const v = globalThis.WORMS_ASSETS;
+  const dir = path.split('/')[1] ?? '';
+  const v = globalThis.WORMS_ASSET_DIRS?.[dir.includes('.') ? 'root' : dir] ?? globalThis.WORMS_ASSETS;
   return v ? `${path}${path.includes('?') ? '&' : '?'}v=${encodeURIComponent(v)}` : path;
 }
 
