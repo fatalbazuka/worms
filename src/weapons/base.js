@@ -145,6 +145,7 @@ export class Weapon {
     // запуска, у гранаты — бросок, у биты — взмах. '' — молчит (у оружия
     // свой звук в fire), не задан — обычный 'shot'. Только звук
     this.sound = cfg.sound ?? 'shot';
+    this.landSound = cfg.landSound ?? 'thunk';   // удар о землю без взрыва: липучка, гиря, мина, истукан
 
     /** @type {ProjectileCfg} */
     this.projectile = Object.assign({

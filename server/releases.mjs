@@ -28,7 +28,7 @@ export const RELEASE = {
 
 Ещё:
 • у ботов в обычном бою теперь свой характер
-• новые взрывы, дым и брызги, больше своих звуков
+• новые взрывы, дым и брызги, у оружия — свои звуки
 • бой идёт плавнее, игра открывается быстрее
 • поправили «Осаду» и бой вживую`,
   en: `🎄 Smiles has been updated!
@@ -47,7 +47,7 @@ Battles are easier to read:
 
 Also:
 • bots in regular battles now have their own style
-• new explosions, smoke and splashes, more unique sounds
+• new explosions, smoke and splashes, and weapons with their own sounds
 • smoother battles and faster loading
 • fixes for Siege and live battles`,
 };

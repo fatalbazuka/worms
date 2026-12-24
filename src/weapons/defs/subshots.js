@@ -105,6 +105,7 @@ export const STATUE = new Weapon({
   emojiIcon: '🗿',
   shotKey: 'emoji_moai',
   color: 0xa7a39a,
+  landSound: 'statue',
   projectile: { radius: 13, windScale: 0, gravityScale: 1.3, smash: 2, trail: true, trailStyle: 'dust' },
   explosion: { radius: 28, damageRadius: 54, damage: 30, knockback: 240, shake: 0.012, fx: 'stone' },
 });

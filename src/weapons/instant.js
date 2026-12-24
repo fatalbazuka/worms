@@ -452,8 +452,8 @@ export class SwapWeapon extends InstantWeapon {
     const w = h.worm;
     const a = { x: owner.x, y: owner.y, hang: owner.hang ?? null };
     const b = { x: w.x, y: w.y, hang: w.hang ?? null };
-    scene.fx.warp(a.x, owner.centerY, false);
-    scene.fx.warp(b.x, w.centerY, false);
+    scene.fx.warp(a.x, owner.centerY, false, 'swap');
+    scene.fx.warp(b.x, w.centerY, false, 'swap');
     SwapWeapon.place(owner, b);
     SwapWeapon.place(w, a);
     // Сбит рокировкой и утонул — выбывание за стрелком (combat._noteHit)
@@ -493,7 +493,7 @@ export class GuardWeapon extends InstantWeapon {
       scene.fx?.dust(owner.x, owner.y, 8);
       if (!scene.replaying) scene.fx?.callout?.(Math.max(110, Math.min(scene.terrain.width - 110, owner.x)), owner.y - 60, 'Окопался!', '#9fd2ff', 30);
     }
-    scene.fx?.sound('thunk');
+    scene.fx?.sound('digIn');
     return [];
   }
 }

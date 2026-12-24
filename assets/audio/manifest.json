@@ -1300,10 +1300,582 @@
     "seconds": 1.123,
     "bytes": 9194,
     "gain_db": 4.2
+   },
+   "grenade_throw": {
+    "take": 1,
+    "why": "у дубля 2 хуже: поздняя атака (+0.18)",
+    "takes": [
+     {
+      "dur": 0.8,
+      "peak": -1.6,
+      "mean": -31.4,
+      "lead": 0.152,
+      "trail": 0.36,
+      "body": 0.288
+     },
+     {
+      "dur": 0.8,
+      "peak": -1.8,
+      "mean": -31.1,
+      "lead": 0.17,
+      "trail": 0.348,
+      "body": 0.282
+     }
+    ],
+    "file": "sfx/grenade_throw.mp3",
+    "seconds": 0.366,
+    "bytes": 3133,
+    "gain_db": 0.6
+   },
+   "cluster_throw": {
+    "take": 1,
+    "why": "у дубля 2 хуже: длина (+0.28)",
+    "takes": [
+     {
+      "dur": 0.8,
+      "peak": -1.6,
+      "mean": -24.2,
+      "lead": 0.011,
+      "trail": 0.257,
+      "body": 0.532
+     },
+     {
+      "dur": 0.8,
+      "peak": -1.7,
+      "mean": -23.3,
+      "lead": 0.027,
+      "trail": 0.354,
+      "body": 0.419
+     }
+    ],
+    "file": "sfx/cluster_throw.mp3",
+    "seconds": 0.601,
+    "bytes": 5014,
+    "gain_db": 0.6
+   },
+   "mole_dig": {
+    "take": 1,
+    "why": "дубли равны по замерам — берём первый",
+    "takes": [
+     {
+      "dur": 1.2,
+      "peak": -0.6,
+      "mean": -27.8,
+      "lead": 0.02,
+      "trail": 0.522,
+      "body": 0.658
+     },
+     {
+      "dur": 1.2,
+      "peak": -3.0,
+      "mean": -27.2,
+      "lead": 0.022,
+      "trail": 0.498,
+      "body": 0.679
+     }
+    ],
+    "file": "sfx/mole_dig.mp3",
+    "seconds": 0.731,
+    "bytes": 6059,
+    "gain_db": -0.4
+   },
+   "mortar_launch": {
+    "take": 2,
+    "why": "у дубля 1 хуже: обрубок (+5.00)",
+    "takes": [
+     {
+      "dur": 0.88,
+      "peak": -16.6,
+      "mean": -36.3,
+      "lead": 0.0,
+      "trail": 0.569,
+      "body": 0.311
+     },
+     {
+      "dur": 0.88,
+      "peak": -14.1,
+      "mean": -31.8,
+      "lead": 0.0,
+      "trail": 0.558,
+      "body": 0.322
+     }
+    ],
+    "file": "sfx/mortar_launch.mp3",
+    "seconds": 0.392,
+    "bytes": 3342,
+    "gain_db": 13.1
+   },
+   "mine_arm": {
+    "take": 1,
+    "why": "у дубля 2 хуже: поздняя атака (+0.50)",
+    "takes": [
+     {
+      "dur": 0.68,
+      "peak": -4.1,
+      "mean": -24.5,
+      "lead": 0.0,
+      "trail": 0.25,
+      "body": 0.43
+     },
+     {
+      "dur": 0.68,
+      "peak": -8.3,
+      "mean": -30.6,
+      "lead": 0.05,
+      "trail": 0.288,
+      "body": 0.342
+     }
+    ],
+    "file": "sfx/mine_arm.mp3",
+    "seconds": 0.496,
+    "bytes": 4178,
+    "gain_db": 3.1
+   },
+   "weight_clang": {
+    "take": 2,
+    "why": "у дубля 1 хуже: длина (+0.12)",
+    "takes": [
+     {
+      "dur": 1.0,
+      "peak": -1.4,
+      "mean": -24.8,
+      "lead": 0.0,
+      "trail": 0.42,
+      "body": 0.58
+     },
+     {
+      "dur": 1.0,
+      "peak": -1.1,
+      "mean": -25.5,
+      "lead": 0.0,
+      "trail": 0.36,
+      "body": 0.64
+     }
+    ],
+    "file": "sfx/weight_clang.mp3",
+    "seconds": 0.705,
+    "bytes": 5850,
+    "gain_db": 0.1
+   },
+   "sticky_splat": {
+    "take": 1,
+    "why": "у дубля 2 хуже: длина (+0.25)",
+    "takes": [
+     {
+      "dur": 0.6,
+      "peak": -2.3,
+      "mean": -24.5,
+      "lead": 0.0,
+      "trail": 0.291,
+      "body": 0.309
+     },
+     {
+      "dur": 0.6,
+      "peak": -3.1,
+      "mean": -27.3,
+      "lead": 0.0,
+      "trail": 0.365,
+      "body": 0.235
+     }
+    ],
+    "file": "sfx/sticky_splat.mp3",
+    "seconds": 0.366,
+    "bytes": 3133,
+    "gain_db": 1.3
+   },
+   "homing_launch": {
+    "take": 2,
+    "why": "у дубля 1 хуже: тихий (+0.19)",
+    "takes": [
+     {
+      "dur": 1.08,
+      "peak": -7.2,
+      "mean": -22.6,
+      "lead": 0.0,
+      "trail": 0.293,
+      "body": 0.787
+     },
+     {
+      "dur": 1.08,
+      "peak": -2.9,
+      "mean": -18.8,
+      "lead": 0.0,
+      "trail": 0.258,
+      "body": 0.822
+     }
+    ],
+    "file": "sfx/homing_launch.mp3",
+    "seconds": 0.888,
+    "bytes": 7313,
+    "gain_db": 1.9
+   },
+   "pepper_flame": {
+    "take": 1,
+    "why": "у дубля 2 хуже: тихий (+0.10)",
+    "takes": [
+     {
+      "dur": 1.2,
+      "peak": -3.0,
+      "mean": -19.2,
+      "lead": 0.023,
+      "trail": 0.343,
+      "body": 0.834
+     },
+     {
+      "dur": 1.2,
+      "peak": -1.8,
+      "mean": -21.1,
+      "lead": 0.014,
+      "trail": 0.383,
+      "body": 0.803
+     }
+    ],
+    "file": "sfx/pepper_flame.mp3",
+    "seconds": 0.914,
+    "bytes": 7522,
+    "gain_db": 2.0
+   },
+   "plunger_pop": {
+    "take": 2,
+    "why": "у дубля 1 хуже: поздняя атака (+0.77)",
+    "takes": [
+     {
+      "dur": 0.6,
+      "peak": -2.4,
+      "mean": -26.2,
+      "lead": 0.077,
+      "trail": 0.29,
+      "body": 0.232
+     },
+     {
+      "dur": 0.6,
+      "peak": -1.6,
+      "mean": -23.6,
+      "lead": 0.0,
+      "trail": 0.356,
+      "body": 0.244
+     }
+    ],
+    "file": "sfx/plunger_pop.mp3",
+    "seconds": 0.313,
+    "bytes": 2715,
+    "gain_db": 0.6
+   },
+   "swap_zip": {
+    "take": 2,
+    "why": "у дубля 1 хуже: тихий (+0.19)",
+    "takes": [
+     {
+      "dur": 0.88,
+      "peak": -5.7,
+      "mean": -25.9,
+      "lead": 0.025,
+      "trail": 0.367,
+      "body": 0.488
+     },
+     {
+      "dur": 0.88,
+      "peak": -2.3,
+      "mean": -22.0,
+      "lead": 0.017,
+      "trail": 0.37,
+      "body": 0.493
+     }
+    ],
+    "file": "sfx/swap_zip.mp3",
+    "seconds": 0.575,
+    "bytes": 4805,
+    "gain_db": 1.3
+   },
+   "quake_slam": {
+    "take": 2,
+    "why": "у дубля 1 хуже: тихий (+0.06)",
+    "takes": [
+     {
+      "dur": 0.88,
+      "peak": -4.4,
+      "mean": -21.6,
+      "lead": 0.0,
+      "trail": 0.361,
+      "body": 0.519
+     },
+     {
+      "dur": 0.88,
+      "peak": -3.9,
+      "mean": -20.4,
+      "lead": 0.0,
+      "trail": 0.336,
+      "body": 0.544
+     }
+    ],
+    "file": "sfx/quake_slam.mp3",
+    "seconds": 0.601,
+    "bytes": 5014,
+    "gain_db": 2.9
+   },
+   "statue_slam": {
+    "take": 2,
+    "why": "у дубля 1 хуже: поздняя атака (+0.55)",
+    "takes": [
+     {
+      "dur": 1.0,
+      "peak": -3.4,
+      "mean": -30.0,
+      "lead": 0.068,
+      "trail": 0.319,
+      "body": 0.613
+     },
+     {
+      "dur": 1.0,
+      "peak": -1.5,
+      "mean": -29.8,
+      "lead": 0.013,
+      "trail": 0.426,
+      "body": 0.561
+     }
+    ],
+    "file": "sfx/statue_slam.mp3",
+    "seconds": 0.627,
+    "bytes": 5223,
+    "gain_db": 0.5
+   },
+   "uppercut_swing": {
+    "take": 1,
+    "why": "у дубля 2 хуже: поздняя атака (+0.55)",
+    "takes": [
+     {
+      "dur": 0.6,
+      "peak": -6.9,
+      "mean": -21.3,
+      "lead": 0.0,
+      "trail": 0.104,
+      "body": 0.496
+     },
+     {
+      "dur": 0.6,
+      "peak": -7.2,
+      "mean": -23.2,
+      "lead": 0.055,
+      "trail": 0.049,
+      "body": 0.496
+     }
+    ],
+    "file": "sfx/uppercut_swing.mp3",
+    "seconds": 0.575,
+    "bytes": 4805,
+    "gain_db": 5.9
+   },
+   "icicle_throw": {
+    "take": 2,
+    "why": "у дубля 1 хуже: поздняя атака (+0.45)",
+    "takes": [
+     {
+      "dur": 0.8,
+      "peak": -15.8,
+      "mean": -37.8,
+      "lead": 0.083,
+      "trail": 0.319,
+      "body": 0.398
+     },
+     {
+      "dur": 0.8,
+      "peak": -16.2,
+      "mean": -38.7,
+      "lead": 0.038,
+      "trail": 0.225,
+      "body": 0.536
+     }
+    ],
+    "file": "sfx/icicle_throw.mp3",
+    "seconds": 0.601,
+    "bytes": 5014,
+    "gain_db": 15.2
+   },
+   "dirt_toss": {
+    "take": 2,
+    "why": "у дубля 1 хуже: поздняя атака (+0.37)",
+    "takes": [
+     {
+      "dur": 0.8,
+      "peak": -5.1,
+      "mean": -27.4,
+      "lead": 0.037,
+      "trail": 0.342,
+      "body": 0.42
+     },
+     {
+      "dur": 0.8,
+      "peak": -3.3,
+      "mean": -29.1,
+      "lead": 0.0,
+      "trail": 0.456,
+      "body": 0.344
+     }
+    ],
+    "file": "sfx/dirt_toss.mp3",
+    "seconds": 0.418,
+    "bytes": 3551,
+    "gain_db": 2.3
+   },
+   "snow_roll": {
+    "take": 2,
+    "why": "у дубля 1 хуже: тихий (+0.20)",
+    "takes": [
+     {
+      "dur": 1.28,
+      "peak": -11.9,
+      "mean": -28.2,
+      "lead": 0.0,
+      "trail": 0.342,
+      "body": 0.938
+     },
+     {
+      "dur": 1.28,
+      "peak": -6.2,
+      "mean": -24.2,
+      "lead": 0.0,
+      "trail": 0.247,
+      "body": 1.033
+     }
+    ],
+    "file": "sfx/snow_roll.mp3",
+    "seconds": 1.097,
+    "bytes": 8985,
+    "gain_db": 5.2
+   },
+   "spring_twang": {
+    "take": 2,
+    "why": "у дубля 1 хуже: длина (+0.29)",
+    "takes": [
+     {
+      "dur": 0.8,
+      "peak": -6.2,
+      "mean": -30.8,
+      "lead": 0.0,
+      "trail": 0.426,
+      "body": 0.374
+     },
+     {
+      "dur": 0.8,
+      "peak": -4.4,
+      "mean": -26.9,
+      "lead": 0.0,
+      "trail": 0.31,
+      "body": 0.49
+     }
+    ],
+    "file": "sfx/spring_twang.mp3",
+    "seconds": 0.549,
+    "bytes": 4596,
+    "gain_db": 3.4
+   },
+   "bubble_blow": {
+    "take": 1,
+    "why": "у дубля 2 хуже: обрубок (+5.00)",
+    "takes": [
+     {
+      "dur": 0.8,
+      "peak": -4.2,
+      "mean": -17.9,
+      "lead": 0.0,
+      "trail": 0.225,
+      "body": 0.575
+     },
+     {
+      "dur": 0.8,
+      "peak": -0.7,
+      "mean": -16.4,
+      "lead": 0.0,
+      "trail": 0.591,
+      "body": 0.209
+     }
+    ],
+    "file": "sfx/bubble_blow.mp3",
+    "seconds": 0.653,
+    "bytes": 5432,
+    "gain_db": 2.6
+   },
+   "bubble_pop": {
+    "take": 1,
+    "why": "у дубля 2 хуже: обрубок (+5.00)",
+    "takes": [
+     {
+      "dur": 0.48,
+      "peak": -1.5,
+      "mean": -21.7,
+      "lead": 0.0,
+      "trail": 0.095,
+      "body": 0.385
+     },
+     {
+      "dur": 0.48,
+      "peak": -1.6,
+      "mean": -22.9,
+      "lead": 0.0,
+      "trail": 0.332,
+      "body": 0.148
+     }
+    ],
+    "file": "sfx/bubble_pop.mp3",
+    "seconds": 0.444,
+    "bytes": 3760,
+    "gain_db": 0.5
+   },
+   "dig_in": {
+    "take": 2,
+    "why": "у дубля 1 хуже: поздняя атака (+0.49)",
+    "takes": [
+     {
+      "dur": 1.0,
+      "peak": -5.7,
+      "mean": -24.3,
+      "lead": 0.049,
+      "trail": 0.493,
+      "body": 0.458
+     },
+     {
+      "dur": 1.0,
+      "peak": -4.1,
+      "mean": -22.1,
+      "lead": 0.0,
+      "trail": 0.382,
+      "body": 0.618
+     }
+    ],
+    "file": "sfx/dig_in.mp3",
+    "seconds": 0.679,
+    "bytes": 5641,
+    "gain_db": 3.1
+   },
+   "throw_whoosh": {
+    "take": 2,
+    "why": "у дубля 1 хуже: поздняя атака (+0.26)",
+    "takes": [
+     {
+      "dur": 0.48,
+      "peak": -4.7,
+      "mean": -25.9,
+      "lead": 0.026,
+      "trail": 0.333,
+      "body": 0.121
+     },
+     {
+      "dur": 0.48,
+      "peak": -2.0,
+      "mean": -25.8,
+      "lead": 0.0,
+      "trail": 0.319,
+      "body": 0.161
+     }
+    ],
+    "file": "sfx/throw_whoosh.mp3",
+    "seconds": 0.235,
+    "bytes": 2088,
+    "gain_db": 1.0
    }
   },
   "unused": [],
-  "bytes": 363548
+  "bytes": 470721
  },
  "note": "Пишет tools/build_audio.py; игра этот файл не читает. take — взятый дубль, why — причина.",
  "music": {

@@ -226,7 +226,7 @@ export const ProjectileMotion = {
     const s = this.scene, t = this.terrain;
     const dir = k % 2 ? 1 : -1;
     s.rig?.shake(240, 0.011);
-    s.fx?.sound('rumble');
+    s.fx?.sound('quake');
     s.fx?.flare(this.x, this.y + 70, 'quake', 1);
     for (const w of s.worms) {
       if (!w.alive || w.down || w === this.owner) continue;
@@ -250,7 +250,7 @@ export const ProjectileMotion = {
     if (worm) (this.skipWorms ??= new Set()).add(worm);
     this.x = x; this.y = y;
     s.explode(x, y, this.weapon.explosion, this.owner);
-    s.fx?.sound('thunk');
+    s.fx?.sound(this.weapon.landSound);
     this.vx *= 0.3;
     this.vy = Math.max(this.vy * 0.6, 260);
     this.insideGround = this.terrain.solidAt(x, y);
@@ -311,7 +311,7 @@ export const ProjectileMotion = {
     this.alive = false;
     this._cleanupView();
     this.scene.addMine(this.x, this.y, this.weapon, this.owner, { magnetic: true });
-    this.scene.fx?.sound('thunk');
+    this.scene.fx?.sound(this.weapon.landSound);
   },
 
   /** Липучка: встала на месте касания, фитиль stickFuse с этого момента. */
@@ -320,7 +320,7 @@ export const ProjectileMotion = {
     this.vx = 0; this.vy = 0;
     this.stuck = true;
     if (this.fuseLeft <= 0) this.fuseLeft = p.stickFuse || 3;
-    this.scene.fx?.sound('thunk');
+    this.scene.fx?.sound(this.weapon.landSound);
   },
 
   /**
@@ -348,7 +348,7 @@ export const ProjectileMotion = {
     this.vx *= 0.25;
     this.vy = Math.max(this.vy, 260);
     this.scene.rig.shake(120, 0.004);
-    this.scene.fx?.sound('thunk');
+    this.scene.fx?.sound(this.weapon.landSound);
   },
 
   /** Крот: в землю — и роет не дольше digTime секунд (_digStep). */
@@ -358,6 +358,7 @@ export const ProjectileMotion = {
     this.digNear = Infinity;     // как близко к врагу был в прошлый подшаг
     this.x = ray.x; this.y = ray.y;
     this.scene.rig.shake(90, 0.002);
+    this.scene.fx?.sound('dig');
   },
 
   /** Динамит: лёг и ждёт фитиля. */

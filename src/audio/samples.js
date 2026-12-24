@@ -84,6 +84,10 @@ export const SFX_SAMPLES = {
   rumble: { file: 'ground_crumble', gain: 0.8 },
   sizzle: { file: 'fire_crackle', gain: 0.5, gap: 250 },
   achievement: { file: 'achievement', gain: 0.55 },
+  toss: { file: 'throw_whoosh', gain: 0.45, jitter: 0.08 },
+  plop: { file: 'plunger_pop', gain: 0.6, jitter: 0.05 },
+  blub: { file: 'bubble_blow', gain: 0.55, jitter: 0.06 },
+  pop: { file: 'bubble_pop', gain: 0.5, jitter: 0.08 },
 
   // --- новые имена: звук своего ствола или события; synth — прежний звук ---
   teleport: { file: 'teleport', gain: 0.55, synth: 'pickup' },
@@ -115,6 +119,26 @@ export const SFX_SAMPLES = {
   skyStrike: { file: 'sky_strike', gain: 0.5, synth: 'whistle' },
   creak: { file: 'island_creak', gain: 0.7, synth: 'rumble' },
   levelUp: { file: 'level_up', gain: 0.6, synth: 'achievement' },
+  // выстрел своего ствола (sound в weapons/defs)
+  grenade: { file: 'grenade_throw', gain: 0.5, synth: 'toss', jitter: 0.04 },
+  cluster: { file: 'cluster_throw', gain: 0.55, synth: 'toss', jitter: 0.04 },
+  mortar: { file: 'mortar_launch', gain: 0.75, synth: 'launch', jitter: 0.04 },
+  homing: { file: 'homing_launch', gain: 0.65, synth: 'launch' },
+  spring: { file: 'spring_twang', gain: 0.55, synth: 'twang' },
+  uppercut: { file: 'uppercut_swing', gain: 0.6, synth: 'swing' },
+  icicle: { file: 'icicle_throw', gain: 0.55, synth: 'toss' },
+  dirtToss: { file: 'dirt_toss', gain: 0.6, synth: 'toss' },
+  snowRoll: { file: 'snow_roll', gain: 0.6, synth: 'toss' },
+  // удар о землю (landSound) и работа ствола
+  mineArm: { file: 'mine_arm', gain: 0.6, synth: 'thunk' },
+  clang: { file: 'weight_clang', gain: 0.8, synth: 'thunk', jitter: 0.04 },
+  splat: { file: 'sticky_splat', gain: 0.65, synth: 'thunk', jitter: 0.08 },
+  statue: { file: 'statue_slam', gain: 0.8, synth: 'thunk', jitter: 0.05 },
+  quake: { file: 'quake_slam', gain: 0.8, synth: 'rumble', jitter: 0.06 },
+  dig: { file: 'mole_dig', gain: 0.6, synth: 'rumble', gap: 300 },
+  flame: { file: 'pepper_flame', gain: 0.6, synth: 'sizzle', gap: 200 },
+  swap: { file: 'swap_zip', gain: 0.6, synth: 'teleport', gap: 200 },
+  digIn: { file: 'dig_in', gain: 0.6, synth: 'thunk' },
 };
 
 /**

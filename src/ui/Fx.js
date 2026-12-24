@@ -257,9 +257,9 @@ export class Fx {
    * Телепорт: голубое кольцо схлопывается там, где боец был, и
    * разворачивается там, где он появился. Без взрыва и без грохота.
    */
-  warp(x, y, outward = true) {
+  warp(x, y, outward = true, sound = 'teleport') {
     const s = this.scene;
-    sfx.play('teleport');
+    sfx.play(sound);
     this._swirl(x, y, 86, outward);
     for (let i = 0; i < 2; i++) {
       const ring = s.rig.world(s.add.circle(x, y, outward ? 6 : 34)
@@ -413,8 +413,7 @@ export class Fx {
         ring(4, 26, 0xd0834a, 240, 4);
         this.dust(x, y, 4);
         break;
-      case 'swap':
-        sfx.play('teleport');
+      case 'swap':     // звук — у самой рокировки (warp)
         this._swirl(x, y, 80);
         ring(34, 4, 0xc58bff, 380);
         ring(6, 40, 0xffffff, 460, 2);

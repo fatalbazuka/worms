@@ -46,7 +46,7 @@ export const CLASSIC = [
     startAmmo: 3,
     // Секунды до взрыва видны цифрой над ней; тап по экрану — взрыв сразу,
     // где бы ни была: в воздухе над головой врага или докатившись
-    sound: 'toss',
+    sound: 'grenade',
     projectile: {
       radius: 5, windScale: 0.35, bounciness: 0.45, friction: 0.72, fuse: 3, tapBoom: true, trailStyle: 'dots',
     },
@@ -64,7 +64,7 @@ export const CLASSIC = [
     color: 0xff8ad4,
     viewSize: 40,
     startAmmo: 1,
-    sound: 'toss',
+    sound: 'cluster',
     // Тап в полёте — раскрывается в воздухе (tapBoom: тот же сетевой тап, что у
     // гранаты): бомблеты сыплются сверху на того, кто спрятался за бугром
     projectile: { radius: 6, windScale: 0.8, tapBoom: true, trailStyle: 'dots' },
@@ -169,7 +169,7 @@ export const CLASSIC = [
     rarity: 'rare',
     startAmmo: 0,
     crateAmmo: 2,
-    sound: 'launch',
+    sound: 'mortar',
     projectile: { radius: 5, windScale: 0.8, gravityScale: 1, split: SPLITLET, pointed: true, trailStyle: 'smoke' },
     explosion: { radius: 36, damageRadius: 64, damage: 46, knockback: 280, shake: 0.006 },
     hint: 'тапни в полёте — разделится на три',
@@ -208,7 +208,7 @@ export const CLASSIC = [
     category: 'снаряжение',
     startAmmo: 0,
     crateAmmo: 2,
-    sound: 'toss',
+    sound: 'toss', landSound: 'mineArm',
     projectile: { radius: 6, windScale: 0.4, deploy: 'mine' },
     explosion: { radius: 46, damageRadius: 84, damage: 60, knockback: 380, shake: 0.008 },
     hint: 'на земле становится миной и ползёт к врагу; прямое попадание взрывает её',
