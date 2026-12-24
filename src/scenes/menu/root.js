@@ -359,7 +359,7 @@ export class RootPart {
     this.buttons.hero = { x: ax, y: row1 + this.oy, w: av, h: av, enabled: true };
     const st = skinState();
     if (!tutorial && st.boxes > 0 && this.textures.exists(this.boxKey)) {
-      const bx = ax + av / 2 - 4, by = row1 + av / 2 - 2;
+      const bx = ax + av / 2 - 16, by = row1 + av / 2 - 2;
       const box = this.add.image(bx, by, this.boxKey).setOrigin(0.5, 1).setScale(fitScale(this, this.boxKey, 50));
       this.tweens.add({ targets: box, y: by - 8, duration: 420, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
       box.setInteractive({ useHandCursor: true });

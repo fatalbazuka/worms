@@ -325,7 +325,10 @@ export class RatingPart {
     // нечитаемого; вызов по тапу на строке работает и без подсказки
     const foot = rank ? `ты на ${rank} месте` : pin ? `ты на ${rows.me.rank} месте` : !loggedIn() ? 'в таблицу — через Telegram'
       : kind === 'tourney' ? 'выиграй турнир — и ты здесь' : 'побеждай — и ты в десятке';
-    this._fit(add(this.add.text(cx, bottomAll + 8, foot, font(this.fz(this.fs(12)), 700, UI.textDim)).setOrigin(0.5, 0)), W - 32);
+    // Из лобби внизу слева кнопка «назад» (_back, до x = 228) — строка правее неё
+    const fx0 = this.portrait && this.topFrom !== 'tab' ? 240 : 16;
+    this._fit(add(this.add.text(fx0 > 16 ? (fx0 + W - 16) / 2 : cx, bottomAll + 8, foot, font(this.fz(this.fs(12)), 700, UI.textDim))
+      .setOrigin(0.5, 0)), W - 16 - fx0);
   }
 
   /**

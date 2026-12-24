@@ -47,7 +47,7 @@ export const weapons = {
         .setOrigin(0.5).setScale(1.3), DEPTH.HUD + 1),
       name: this.fix(s.add.text(bx + 78, by + 15, '', inkFont(20, 800, '#2a1c06')), DEPTH.HUD + 1),
       ammo: this.fix(s.add.text(bx + 78, by + 43, '', inkFont(16, 800, '#5a4413')), DEPTH.HUD + 1),
-      hint: this.fix(s.add.text(bx + bw - 12, by + 10, 'арсенал',
+      hint: this.fix(s.add.text(bx + bw - 28, by + 18, 'арсенал',
         inkFont(13, 800, '#5a4413')).setOrigin(1, 0), DEPTH.HUD + 1),
       x: bx, y: by, w: bw, h: bh,
     };
@@ -168,6 +168,8 @@ export const weapons = {
     }
     if (!w || !this.slot) return;
     this.slot.name.setText(w.name);
+    // Длинное имя занимает всю строку — слово «арсенал» ему уступает
+    this.slot.hint.setVisible(this.slot.name.x + this.slot.name.width + 8 < this.slot.hint.x - this.slot.hint.width);
     const key = weaponIcon(this.scene, w);
     if (key) {
       this.slot.icon.setTexture(key).setVisible(true)
