@@ -71,10 +71,10 @@ async function battle(boss) {
     window.__look = () => {
       const r = s.captureRaid();
       return {
-        бойцы: s.worms.map((w) => `${w.alive ? w.health : 'x'}${w.ko ? `K${w.ko}` : ''}@${Math.round(w.x)}:${Math.round(w.y)}`).join(' '),
+        бойцы: s.worms.map((w) => `${w.alive ? w.health : 'x'}${w.ko ? `K${w.ko}` : ''}`).join(' '),
         бой: JSON.stringify({ ...r, mon: 0 }),
         чудища: r.mon.map((m) => `${m.k}#${m.id} ${m.hp}/${m.max} ${JSON.stringify(m.mem)}`).sort().join(' | '),
-        места: Object.fromEntries(r.mon.map((m) => [m.id, [m.x, m.y]])),
+        места: Object.fromEntries([...r.mon.map((m) => [m.id, [m.x, m.y]]), ...s.worms.filter((w) => w.alive).map((w, i) => [`боец ${i}`, [w.x, w.y]])]),
         земля: String(s.terrain.hash()),
       };
     };
@@ -89,9 +89,9 @@ async function battle(boss) {
       return (s.turn.turnNumber > n && s.turn.state === 'aim') || s.turn.state === 'over' ? window.__look() : null;
     }, from, { timeout: 90000, polling: 'raf' }).then((h) => h.jsonValue())));
     const poses = await Promise.all(pages.map((p) => p.evaluate(() => new Promise((ok) => { setTimeout(() => ok(window.__poses()), 700); }))));
-    // Место чудища в снимке целое, дальше оно оседает на землю само: пиксель-другой — не расхождение
+    // Места в снимке целые, дальше чудище и боец оседают на землю сами: пиксель-другой — не расхождение
     const [one, two] = at.map((v) => v.места);
-    const near = Object.keys(one).every((id) => two[id] && one[id].every((v, i) => Math.abs(v - two[id][i]) <= 2));
+    const near = Object.keys(one).every((id) => two[id] && one[id].every((v, i) => Math.abs(v - two[id][i]) <= 2.5));
     for (const v of at) v.места = near ? 'рядом' : JSON.stringify(v.места);
     const bad = Object.keys(at[0]).filter((q) => at[0][q] !== at[1][q]);
     check(`${boss} ход ${k}: бой у обоих один`, !bad.length, bad.map((q) => `${q}: ${at[0][q]} ≠ ${at[1][q]}`).join('\n'));

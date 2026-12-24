@@ -254,7 +254,7 @@ export const Raid = {
     if (cause === 'утонул') {
       const p = this._raidShore(w);
       if (!p) return false;
-      w.x = p.x; w.y = p.y; w.fallStartY = p.y;
+      this._raidLand(w, p);
       w.vx = 0; w.vy = 0; w.grounded = true;
     }
     if (w.ko) { if (cause === 'утонул') this._raidFade(w); return true; }
@@ -276,6 +276,13 @@ export const Raid = {
   _raidShore(w) {
     const d = (p) => Math.abs(p.x - w.x) + Math.max(0, w.y - p.y) * 0.5;
     return this._siegeSpots().reduce((a, b) => (!a || d(b) < d(a) ? b : a), null);
+  },
+
+  /** Поставить бойца на берег: место проверено по середине, на склоне край земли достаёт до боков. */
+  _raidLand(w, p) {
+    w.x = p.x; w.y = p.y;
+    for (let i = 0; i < 12 && !w.bodyClear(w.x, w.y); i++) w.y -= 1;
+    w.fallStartY = w.y;
   },
 
   _raidBossSwim(m) {
@@ -525,10 +532,10 @@ export const Raid = {
     return false;
   },
 
-  /** Тотемы-близнецы: по одному на игрока (не больше трёх), врозь — одному не успеть. */
+  /** Тотемы-близнецы: на один меньше, чем игроков (не меньше двух), врозь — одному не успеть. */
   _raidRaiseTotems(m, seats) {
     const rng = subRng(this.seed >>> 0, 0x70e3 + this.turn.turnNumber);
-    const n = Math.min(3, Math.max(2, seats));
+    const n = Math.max(2, seats - 1);     // один игрок запасной: кто-то сбит — остальные справятся
     const busy = [...this.worms.filter((w) => w.alive), ...this.monsters.filter((x) => x.alive)];
     const spots = this._siegeSpots().filter((p) => busy.every((o) => Math.hypot(o.x - p.x, o.y - p.y) > 90)
       && !this.terrain.solidInRect(p.x - 20, p.y - 78, p.x + 20, p.y - 6));

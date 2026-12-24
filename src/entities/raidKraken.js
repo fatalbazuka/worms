@@ -299,7 +299,7 @@ const tent = {
   /** Упало в воду вместе с землёй: пленника — на берег. */
   onDie(m) {
     const s = m.scene, w = s._raidPrisoner(m), p = w && s._raidShore(w);
-    if (p) { s._raidUncaged(m); w.x = p.x; w.y = w.fallStartY = p.y; }
+    if (p) { s._raidUncaged(m); s._raidLand(w, p); }
     m.mem.held = 0;
     surface(s);
   },

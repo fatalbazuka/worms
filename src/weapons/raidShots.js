@@ -15,7 +15,7 @@ const shot = (id, name, color, shotKey, proj, boom) => new Weapon({
 });
 
 export const RAID_SHOTS = {
-  crab: shot('raid_ball', 'Ядро', 0x3a3a44, 'shot_cannonball', { radius: 9 }, { knockback: 320 }),
+  crab: shot('raid_ball', 'Ядро', 0x3a3a44, 'shot_cannonball', { radius: 9 }, { damage: 24, knockback: 320 }),
   shaman: shot('raid_skull', 'Череп', 0xd8d0b8, 'shot_skull', {}, { damage: 19 }),
   robot: shot('raid_rocket', 'Ракета', 0xb0b8c8, 'shot_homing', { pointed: true }, { damage: 21 }),
 

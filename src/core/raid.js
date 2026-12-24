@@ -19,41 +19,42 @@
 /**
  * Боссы пати. special — по кругу, что босс делает в конце каждого круга; hp —
  * здоровье на одного игрока, crowd — поправка к нему для двоих, троих и
- * четверых (raidBossHp; нет — CROWD). draft — ещё не нарисован: в меню и в
+ * четверых (raidBossHp): подобрана боями ботов, чтобы те побеждали в двух боях
+ * из трёх (tools/raid.mjs). draft — ещё не нарисован: в меню и в
  * «любом боссе» его нет, но сыграть можно (node tools/raid.mjs --boss id);
  * arsenal — у пати на этот бой всё оружие игры.
  */
 export const RAID_BOSSES = {
   crab: {
-    kind: 'raid_crab', hp: 225, title: 'Капитан Краб', hint: 'панцирь — вскрывать вдвоём',
+    kind: 'raid_crab', hp: 270, crowd: [1.12, 1.15, 1.38], title: 'Капитан Краб', hint: 'панцирь — вскрывать вдвоём',
     special: ['shell', 'marks'],
   },
   shaman: {
-    kind: 'raid_shaman', hp: 150, title: 'Шаман', hint: 'тотемы-близнецы и проклятие',
+    kind: 'raid_shaman', hp: 150, crowd: [0.88, 1.2, 1.32], title: 'Шаман', hint: 'тотемы-близнецы и проклятие',
     special: ['totems', 'curse', 'marks'],
   },
   robot: {
-    kind: 'raid_robot', hp: 165, title: 'Железный Смайл', hint: 'щит снимают две кнопки — вставайте вдвоём',
+    kind: 'raid_robot', hp: 165, crowd: [0.82, 1, 1.3], title: 'Железный Смайл', hint: 'щит снимают две кнопки — вставайте вдвоём',
     special: ['drones', 'marks'],
   },
 
   kraken: {
-    kind: 'raid_kraken', hp: 95, crowd: [1.05, 1.4, 1.71], title: 'Кракен', hint: 'рубите щупальца, вытаскивайте схваченных',
+    kind: 'raid_kraken', hp: 95, crowd: [1.05, 1.4, 1.65], title: 'Кракен', hint: 'рубите щупальца, вытаскивайте схваченных',
     special: ['grab', 'slam'],
   },
 
   doll: {
-    kind: 'raid_doll', hp: 215, title: 'Матрёна', hint: 'верх и низ — за один круг, внутри ещё одна',
+    kind: 'raid_doll', hp: 255, crowd: [0.81, 0.98, 1.2], title: 'Матрёна', hint: 'верх и низ — за один круг, внутри ещё одна',
     special: ['eggs', 'marks'],
   },
 
   clock: {
-    kind: 'raid_clock', hp: 100, crowd: [1.05, 1.55, 2], title: 'Злые Ходики', hint: 'стрелка выбирает жертву — делите удар на всех',
+    kind: 'raid_clock', hp: 100, crowd: [1.05, 1.78, 2.25], title: 'Злые Ходики', hint: 'стрелка выбирает жертву — делите удар на всех',
     special: ['cuckoo', 'rest', 'cage'],
   },
 
   genie: {
-    kind: 'raid_genie', hp: 160, arsenal: true, title: 'Джинн', hint: 'загадывает оружие — ранит только оно',
+    kind: 'raid_genie', hp: 160, crowd: [0.98, 1.06, 1.14], arsenal: true, title: 'Джинн', hint: 'загадывает оружие — ранит только оно',
     special: ['fist', 'marks'],
   },
 
@@ -85,12 +86,10 @@ export function raidBoss(id, seed = 0) {
   return RAID_BOSS_IDS[(Number(seed) >>> 0) % RAID_BOSS_IDS.length];
 }
 
-/** Вчетвером связка длиннее, а выручать проще — босс крепче. */
-const CROWD = [0.85, 1, 1.12];
 /** Здоровье босса: на каждого игрока, с поправкой на их число. */
 export function raidBossHp(id, seats) {
   const n = Math.max(2, Math.min(4, seats)), b = RAID_BOSSES[id];
-  return Math.round(b.hp * n * (b.crowd ?? CROWD)[n - 2]);
+  return Math.round(b.hp * n * b.crowd[n - 2]);
 }
 
 /** Сбит: сколько кругов ждёт друга; сколько здоровья у поднятого; как близко подойти, px. */

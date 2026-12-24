@@ -5,8 +5,9 @@
  * секунд десять.
  *
  *   node tools/raid.mjs                          — все боссы, вдвоём, по 2 боя
- *   node tools/raid.mjs --boss crab --seats 2,3,4 --runs 6 [--trace] [--port N]
+ *   node tools/raid.mjs --boss crab --seats 2,3,4 --runs 6 [--from 8] [--trace] [--port N]
  *
+ * --from — с какого боя начать: другие карты и раздачи, чтобы не мерить на тех же;
  * --trace — здоровье босса и бойцов по ходам (K3 — сбит, ждать три круга; x — выбыл).
  * Гонять после правок core/raid.js, entities/raid*.js, weapons/raidShots.js, ai/raid.js.
  */
@@ -18,10 +19,10 @@ const browser = await chromium.launch();
 const errors = [];
 const bosses = opt('boss', Object.keys(RAID_BOSSES).join(',')).split(',');
 const seatsL = opt('seats', '2').split(',').map(Number);
-const runs = Number(opt('runs', 2));
+const runs = Number(opt('runs', 2)), from = Number(opt('from', 0));
 const trace = process.argv.includes('--trace');
 const list = [];
-for (const b of bosses) for (const s of seatsL) for (let r = 0; r < runs; r++) list.push({ b, s, r });
+for (const b of bosses) for (const s of seatsL) for (let r = from; r < from + runs; r++) list.push({ b, s, r });
 const worker = async () => {
   let pg = await openSimPage(browser, base, { errors });
   for (let j; (j = list.shift());) {
