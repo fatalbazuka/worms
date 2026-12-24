@@ -89,7 +89,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | core/siege.js | «Осада» — бесконечные волны: состав волны, боссы, усиления, монеты (сцена — scenes/game/siege.js, рекорд — platform/siege.js, экран — scenes/menu/siege.js, таблица недели — server/siege.mjs) |
 | core/raid.js | «Пати на босса» — боссы, здоровье, нокаут, связка, память чудищ одним числом (сцена — scenes/game/raid.js, боты-друзья — ai/raid.js, снаряды — weapons/raidShots.js, рекорд — platform/raid.js, экран — scenes/menu/raid.js) |
 | campaign/challenges.js, objectives.js | испытания на три звезды; цели миссий |
-| ai/Bot.js + position.js, solvers.js, scoring.js, special.js, styles.js | бот: фазы хода (вживую раздумье идёт по кусочкам, фаза `plan`), решатель выстрела, оценка; special.js — оружие со своим лицом (лучи молнии, вуду и лазера, оценки пчёл, магнита, газа, ледышки, маяка); styles.js — характер соперника (любимые стволы, укрытие, «Окопаться») в обычном бою и дуэлях, у кампаний его нет; замер — `node tools/sim/balance.mjs style` |
+| ai/Bot.js + position.js, solvers.js, scoring.js, special.js, styles.js, pro.js | бот: фазы хода (вживую раздумье идёт по кусочкам, фаза `plan`), решатель выстрела, оценка; special.js — оружие со своим лицом (лучи молнии, вуду и лазера, оценки пчёл, магнита, газа, ледышки, маяка); styles.js — характер соперника (любимые стволы, укрытие, «Окопаться») в обычном бою и дуэлях, у кампаний его нет; pro.js — «Профи», сильнейший соперник дуэлей: лучшее место и ствол, толчок в воду, счёт потопа; замер — `node tools/sim/balance.mjs style` |
 | ai/ballistics.js, levels.js | симулятор траектории для бота; уровни бота `BOT_LEVELS` |
 
 ### Интерфейс

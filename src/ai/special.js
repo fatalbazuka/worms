@@ -194,7 +194,8 @@ export const specialMethods = {
       const a = -Math.PI / 2 - BEE_SPREAD / 2 + BEE_SPREAD * (n === 1 ? 0.5 : i / (n - 1));
       const r = simulateFlight(this.scene, res.x, y, Math.cos(a) * weapon.clusterSpeed, Math.sin(a) * weapon.clusterSpeed, bee, self);
       if (r.kind === 'worm' && self && this.isOwn(r.worm, self)) { pen += this.level.selfRisk * 2; continue; }
-      stings.push(r);
+      // Профи считает честно: жалят в среднем четыре из шести
+      if (!this.level.pro || i % 3 !== 1) stings.push(r);
     }
     const sb = stings.length ? this.scoreImpacts(stings, target, self, bee.explosion) : SCORE.OUT;
     return (sb < SCORE.BASE ? Math.min(hive, SCORE.BASE) - (SCORE.BASE - sb) : hive) + pen;

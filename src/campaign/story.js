@@ -286,11 +286,11 @@ export const STORY = [
   },
   {
     id: 'cm-21', chapter: 'fair', title: 'Залпы', boss: 'fair_spray',
-    twist: 'Кукловод мечет шары веером: влево, вправо, во все стороны. Что дальше — написано над ним.',
-    brief: 'Закрывайся насыпью «Кома земли» или щитом, стреляй между залпами.',
-    foes: 'Кукловод', weapons: ['dirtball', 'guard'], stars: { turns: 15 },
+    twist: 'Кукловод мечет шары, и каждый залп вдвое больше прошлого. Куда и сколько — написано над ним.',
+    brief: 'Успей добить: седьмой залп — 320 шаров. Насыпь и щит выручат ненадолго.',
+    foes: 'Кукловод', weapons: ['dirtball', 'guard'], stars: { turns: 7 },
     seed: 2121, shape: 'islands', layout: 'large', variant: 'classic',
-    teams: [human(3)], bossHp: 320, bossAt: { x: 1300, y: 1250 },
+    teams: [human(3)], bossHp: 225, bossAt: { x: 1300, y: 1250 },
     rules: { ...isles, turnTime: 40, ammo: { dirtball: 6, guard: 2, grenade: 4, sticky: 3 } },
   },
   // --- Кража праздника: боссы entities/winterBosses.js ---

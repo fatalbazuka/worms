@@ -30,11 +30,11 @@ import { check, fakeTg, BOT, ADMIN, clock, setClock, mediaDir, callAt, calls } f
   const made = sapp.simbots.ensure();
   const again = sapp.simbots.ensure();
   const bots = sdb.prepare('select * from player where sim is not null').all();
-  const levels = ['weak', 'mid', 'strong'].map((l) => bots.filter((b) => b.sim === l).length);
+  const levels = ['weak', 'mid', 'strong', 'pro'].map((l) => bots.filter((b) => b.sim === l).length);
   const topBefore = (await call('GET', '/api/top', null, H.token)).data;
   const topList = topBefore.top ?? topBefore.items ?? topBefore.players ?? [];
-  check('боты: 12 аккаунтов, по 4 каждого уровня, без Telegram, в топе как игроки, второй раз не заводятся',
-    made === 12 && again === 0 && levels.join() === '4,4,4' && bots.every((b) => b.tg_id === null && b.wins + b.losses > 0)
+  check('боты: 14 аккаунтов — по 4 трёх уровней и двое сильнейших, без Telegram, в топе как игроки, второй раз не заводятся',
+    made === 14 && again === 0 && levels.join() === '4,4,4,2' && bots.every((b) => b.tg_id === null && b.wins + b.losses > 0)
       && topList.filter((p) => bots.some((b) => b.pub_id === p.id)).length >= 10, `${made} ${again} ${levels} ${topList.length}`);
   const msgsBefore = calls('sendMessage').filter((m) => m.params.chat_id === 9101).length;
   const sum = () => sdb.prepare('select sum(wins + losses) as n from player where sim is not null').get().n;
@@ -47,10 +47,10 @@ import { check, fakeTg, BOT, ADMIN, clock, setClock, mediaDir, callAt, calls } f
   check('боты: за такт — партии между собой (рейтинг и счёт побед) и один вызов человеку',
     out.bots >= 4 && out.humans === 1 && sum() > games0 && duel?.p1 === H.player.id
       && toH.length === 1 && /зовёт тебя на дуэль/.test(toH[0].params.text), `${JSON.stringify(out)} ${toH.length}`);
-  // Лимит: 10–23 партии в день на бота (по уровню) — много тактов подряд больше не дают
+  // Лимит: 10–30 партий в день на бота (по уровню) — много тактов подряд больше не дают
   for (let i = 0; i < 20; i++) sapp.simbots.tick();
   const perBot = sdb.prepare('select sim, sim_games as n from player where sim is not null').all();
-  check('боты: партий в день не больше лимита уровня', perBot.every((b) => b.n >= 1 && b.n <= { weak: 13, mid: 17, strong: 23 }[b.sim]),
+  check('боты: партий в день не больше лимита уровня', perBot.every((b) => b.n >= 1 && b.n <= { weak: 13, mid: 17, strong: 23, pro: 30 }[b.sim]),
     perBot.map((b) => `${b.sim} ${b.n}`).join());
   // Человек ходит первым, потом очередь бота: он «думает», потом ход у человека
   const turn = (n) => ({ turn: n, cmds: [{ k: 'shot', at: 900, cmd: { type: 'shot', turn: n, worm: 0, vx: 300, vy: -200 } }],
@@ -69,8 +69,8 @@ import { check, fakeTg, BOT, ADMIN, clock, setClock, mediaDir, callAt, calls } f
   check('дуэль с ботом: ход бота наступает не сразу; потом человеку «твой ход» один раз, и его игра разыгрывает ход бота',
     t1.status === 200 && early.myTurn === false && !early.relay && earlyBot.status === 409
       && pinged.length === 1 && /Твой ход против/.test(pinged[0].params.text)
-      && ready.myTurn === true && ready.relay?.team === 1 && [1, 2, 3, 4].includes(ready.relay.k)
-      && !/bot|level|weak|mid|strong|sim/i.test(Object.keys(ready).join() + JSON.stringify(ready.relay))
+      && ready.myTurn === true && ready.relay?.team === 1 && [1, 2, 3, 4, 5].includes(ready.relay.k)
+      && !/bot|level|weak|mid|strong|pro|sim/i.test(Object.keys(ready).join() + JSON.stringify(ready.relay))
       && bt.status === 200 && bt.data.duel.turn === 3 && bt.data.duel.myTurn === true && row?.player_id === duel.p2,
     `${t1.status} ${early.myTurn} ${earlyBot.status} ${pinged.length} ${JSON.stringify(ready.relay)} ${bt.status}`);
   {
@@ -148,9 +148,20 @@ import { check, fakeTg, BOT, ADMIN, clock, setClock, mediaDir, callAt, calls } f
       }
     }
     const strongs = all().filter((b) => b.sim === 'strong').map((b) => b.rating);
-    const far = Math.max(...all().filter((b) => b.sim !== 'strong').map((b) => sapp.simbots.goalOf(b, '2026-12-01', 1700)));
+    const far = Math.max(...all().filter((b) => ['weak', 'mid'].includes(b.sim)).map((b) => sapp.simbots.goalOf(b, '2026-12-01', 1700)));
     check('боты: сильные догоняют лидера-человека и не убегают от него, остальные держатся ниже',
       strongs[0] >= 1620 && strongs[0] <= 1760 && far < 1350, `${strongs} · ${far}`);
+    // Биба и Боба: цель — выше лидера, и каждый зовёт его раз в день, хотя дуэль у него уже идёт
+    const pros = all().filter((b) => b.sim === 'pro');
+    const above = pros.every((b) => { const g = sapp.simbots.goalOf(b, '2026-12-01', 1700); return g >= 1760 && g <= 1900; });
+    setClock(clock + 86_400_000);
+    sdb.prepare('update player set wins = 20, seen_at = ? where id = ?').run(clock, H.player.id);
+    sdb.prepare("update duel set status = 'cancelled' where status = 'active' and p2 != ? and p1 != ?").run(F.player.id, F.player.id);
+    const hunted = () => sdb.prepare(`select p2 from duel where p1 = ? and created_at >= ? and status = 'active'`).all(H.player.id, clock).map((d) => d.p2)
+      .filter((id) => pros.some((b) => b.id === id)).sort().join();
+    for (let i = 0; i < 3; i++) sapp.simbots.tick();
+    check('Биба и Боба: метят выше лидера и зовут его каждый по разу в день',
+      above && hunted() === pros.map((b) => b.id).sort().join(), `${above} · ${hunted()}`);
     setClock(today);
     sdb.prepare('update player set rating = ?, wins = ? where id = ?').run(hero.rating, hero.wins, H.player.id);
     for (const b of kept) sdb.prepare('update player set rating = ? where id = ?').run(b.rating, b.id);
@@ -166,7 +177,7 @@ import { check, fakeTg, BOT, ADMIN, clock, setClock, mediaDir, callAt, calls } f
     /Боты: hide/.test(rep) && sum() === g1 && !listAfter.some((p) => bots.some((b) => b.id === p.id)), rep.slice(0, 80));
   const caps = sdb.prepare('select sim, max(rating) as r from player where sim is not null group by sim').all();
   check('боты: рейтинг не выше потолка уровня (и при выключенных ботах)',
-    caps.every((c) => c.r <= { weak: 1150, mid: 1350, strong: 1600 }[c.sim]), JSON.stringify(caps));
+    caps.every((c) => c.r <= { weak: 1150, mid: 1350, strong: 1600, pro: 1700 }[c.sim]), JSON.stringify(caps));
   setClock(realNow);
   ssrv.close();
   sdb.close();

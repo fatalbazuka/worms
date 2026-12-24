@@ -2,6 +2,7 @@ import { ClusterWeapon, MagnetWeapon, GasWeapon } from '../weapons/Weapon.js';
 import { BeaconWeapon, IceWeapon } from '../weapons/novel.js';
 import { ARM_DIST } from '../entities/Projectile.js';
 import { storyTargets } from '../core/storyTargets.js';
+import { PRO } from './pro.js';
 
 /**
  * Оценка выстрела ботом: во что обходится исход полёта. Меньше — лучше.
@@ -122,6 +123,7 @@ export const scoringMethods = {
         const direct = r.kind === 'worm' && r.worm === w;
         const d = direct ? 0 : Math.hypot(r.x - w.x, r.y - w.centerY);
         if (w === target) miss = Math.min(miss, d + (r.kind === 'water' ? 300 : 0));
+        if (this.level.pro) { got.set(w, (got.get(w) ?? 0) + this.proHit(r, w, ex, me)); continue; }
         if (d >= ex.damageRadius) continue;
         // Тактика: вплотную ракета не взводится, прямое — сильнее, окопавшемуся вдвое меньше
         let mul = 1;
@@ -134,10 +136,16 @@ export const scoringMethods = {
       }
     }
     if (!any) return SCORE.OUT;
+    if (this.level.pro) this.proShove(got, impacts, ex, me);
+    const kill = this.level.pro ? PRO.KILL : SCORE.KILL;
     let gain = 0;
     for (const [w, dmg] of got) {
       const hp = Math.max(1, (w.monster && story.includes(w.monster) ? w.monster.hp : w.health) ?? 100);
-      gain += Math.min(dmg, hp) + (dmg >= hp ? SCORE.KILL : 0);
+      gain += Math.min(dmg, hp) + (dmg >= hp ? kill : 0);
+    }
+    if (this.level.pro && me) {
+      const killed = [...got].filter(([w, dmg]) => !w.monster && dmg >= w.health).map(([w]) => w);
+      if (killed.length) gain -= this.proDeluge(killed, me);
     }
     let score = SCORE.BASE - gain;
     if (!gain) score += Math.max(0, miss - ex.damageRadius);

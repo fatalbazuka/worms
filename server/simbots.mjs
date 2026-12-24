@@ -1,8 +1,8 @@
 /**
  * Игроки-боты: временное оживление, пока живых игроков мало.
  *
- * Двенадцать аккаунтов (player.sim = weak | mid | strong, по четыре) — с
- * именами, скинами и рейтингом, как у людей. Каждый играет от 10 до 23 партий
+ * Аккаунты player.sim = weak | mid | strong (по четыре) и pro (Биба и Боба) — с
+ * именами, скинами и рейтингом, как у людей. Каждый играет от 10 до 30 партий
  * в день (SIM_LEVELS[].games: сильные — чаще), днём (с 9 до 23 по поясу бота),
  * равномерно по дню:
  *
@@ -14,7 +14,10 @@
  *     BOT_CHALLENGES_PER_DAY (одного) вызова людям в день от каждого бота. Слабый бот — новичку,
  *     иначе — ближайший по рейтингу. Дальше это обычная дуэль на рейтинг
  *     (server/duels.mjs): ход бота наступает через несколько минут, и его
- *     разыгрывает у себя игра соперника — тем же ИИ, что в бою с ботом.
+ *     разыгрывает у себя игра соперника — тем же ИИ, что в бою с ботом;
+ *   — Биба и Боба охотятся на первого из людей (huntLeader): каждый зовёт его
+ *     раз в день, даже если у него уже идут дуэли. Остальных сами не вызывают,
+ *     но в подборе «по силе» попадаются, как все.
  *
  * Погоня за лидером. У бота на каждый день своя цель (goalOf): рейтинг первого
  * из людей плюс отступ уровня (gap), но не ниже base — сильные держатся вокруг
@@ -31,7 +34,7 @@
  *
  * Чем выше рейтинг бота, тем сильнее он играет с человеком: simSweat(sim,
  * rating) — не ниже своего уровня (weak 1 «Новичок», mid 2 «Боец», strong 3
- * «Снайпер»), а с рейтингом растёт: от 1100 — 2, от 1250 — 3, от 1400 — 4
+ * «Снайпер», pro — всегда 5, «Профи», src/ai/pro.js), а с рейтингом растёт: от 1100 — 2, от 1250 — 3, от 1400 — 4
  * («Ас»: рука почти без промаха). duels.mjs отдаёт это число в view.relay.k.
  * Уровень sim — «талант»: стартовый рейтинг, сколько играет, цель и потолок.
  *
@@ -67,14 +70,15 @@ export const SIM_LEVELS = {
   weak: { games: [10, 13], base: [1000, 1060], gap: [-420, -260], cap: 1150 },
   mid: { games: [13, 17], base: [1060, 1150], gap: [-240, -110], cap: 1350 },
   strong: { games: [18, 23], base: [1180, 1300], gap: [-70, 50], cap: 1600, lead: 60 },
+  pro: { games: [24, 30], base: [1380, 1480], gap: [80, 180], cap: 1700, lead: 200 },
 };
 /**
- * Сила ИИ бота в дуэли с человеком, 1..4: 1 «Новичок», 2 «Боец», 3 «Снайпер»,
- * 4 «Ас» (клиент — RELAY_AI в src/net/duel.js). Не ниже своего уровня, а с
+ * Сила ИИ бота в дуэли с человеком, 1..5: 1 «Новичок», 2 «Боец», 3 «Снайпер»,
+ * 4 «Ас», 5 «Профи» — только уровень pro (клиент — RELAY_AI в src/net/duel.js). Не ниже своего уровня, а с
  * рейтингом — выше: пороги SWEAT_AT.
  */
 export const SWEAT_AT = [1100, 1250, 1400];
-const SWEAT_BASE = { weak: 1, mid: 2, strong: 3 };
+const SWEAT_BASE = { weak: 1, mid: 2, strong: 3, pro: 5 };
 export const simSweat = (sim, rating) => Math.max(SWEAT_BASE[sim] ?? 2,
   1 + SWEAT_AT.filter((r) => rating >= r).length);
 /** Потолок рейтинга бота уровня sim при лидере людей leader (у человека, sim = null, — нет). */
@@ -90,11 +94,13 @@ const ROSTER = [
   ['Дима', 'weak'], ['Kirill_99', 'weak'], ['Тёма', 'weak'], ['Саня_77', 'weak'],
   ['Никита 🔥', 'mid'], ['Серый', 'mid'], ['Рамазан', 'mid'], ['Лёха', 'mid'],
   ['Артём К.', 'strong'], ['Вова', 'strong'], ['Магомед', 'strong'], ['Egor_Pro', 'strong'],
+  ['Биба', 'pro'], ['Боба', 'pro'],
 ];
 const START = {
   weak: { rating: [1000, 1040], wins: [3, 8], losses: [5, 10] },
   mid: { rating: [1030, 1090], wins: [8, 15], losses: [6, 12] },
   strong: { rating: [1150, 1240], wins: [15, 25], losses: [5, 10] },
+  pro: { rating: [1240, 1300], wins: [38, 52], losses: [4, 8] },
 };
 
 /** Когда боты играют: днём, как бот пишет людям (analytics.DAY_FROM–DAY_TO). */
@@ -107,6 +113,8 @@ const HUMANS_PER_DAY = 40;
 export const BOT_CHALLENGES_PER_DAY = 1;
 /** Вызванный человек снова может получить вызов от бота через столько. */
 const CHALLENGE_GAP = 24 * 3600_000;
+/** За кем охотятся Биба и Боба: за первым из людей, у кого столько партий уже есть. */
+const PREY_GAMES = 10;
 /** Кого вызывать: заходил в игру за последние столько. */
 const ACTIVE_MS = 3 * 86400_000;
 const TICK_MS = 30_000;
@@ -116,7 +124,7 @@ const FOE_SPREAD = 60;
 export function createSimBots({ db, players, duels, analytics, social = null, now = () => Date.now(), log = console, random = Math.random }) {
   const q = {
     bots: db.prepare('select * from player where sim is not null and banned_at is null'),
-    count: db.prepare('select count(*) as n from player where sim is not null'),
+    levels: db.prepare('select distinct sim from player where sim is not null'),
     add: db.prepare(`insert into player (id, name, name_key, pass_hash, tg_id, rating, wins, losses, best_streak, created_at, seen_at, app_at, sim)
                      values (?, ?, null, null, null, ?, ?, ?, ?, ?, ?, ?, ?)`),
     skin: db.prepare(`insert or replace into save_kv (player_id, key, value, updated_at) values (?, 'worms.skins.v1', ?, ?)`),
@@ -132,6 +140,14 @@ export function createSimBots({ db, players, duels, analytics, social = null, no
         and not exists (select 1 from duel d where d.p2 = p.id and d.status in ('open', 'active'))
         and not exists (select 1 from sim_challenge c where c.player_id = p.id and c.at > $gap)
       order by random() limit 20`),
+    // Первый из людей, кого можно звать: идущие дуэли охоте не помеха
+    prey: db.prepare(`select * from player p
+      where p.sim is null and p.tg_id is not null and p.banned_at is null and p.remind = 1 and p.blocked_at is null
+        and p.app_at is not null and p.seen_at > $active and p.wins + p.losses >= $games
+      order by p.rating desc limit 1`),
+    // Сегодня этот бот его уже звал (или дуэль между ними ещё идёт)
+    met: db.prepare(`select 1 from duel where ((p1 = $a and p2 = $b) or (p1 = $b and p2 = $a))
+      and (created_at >= $since or status in ('open', 'active')) limit 1`),
     challenged: db.prepare('insert or replace into sim_challenge (player_id, at, bot_id) values (?, ?, ?)'),
     botChallengesToday: db.prepare('select count(*) as n from sim_challenge where bot_id = ? and at >= ?'),
     challengesToday: db.prepare('select count(*) as n from sim_challenge where at >= ?'),
@@ -170,14 +186,16 @@ export function createSimBots({ db, players, duels, analytics, social = null, no
     return n;
   }
 
-  /** Завести ботов, если их ещё нет (и опустить рейтинг заведённых до потолка). @returns {number} сколько заведено */
+  /** Завести ботов тех уровней, которых в базе ещё нет (и опустить рейтинг заведённых до потолка). @returns {number} сколько заведено */
   function ensure() {
     const clamped = clampRatings();
     if (clamped) log.info?.(`[simbots] рейтинг опущен до потолка: ${clamped}`);
-    if (q.count.get().n > 0) return 0;
+    const have = new Set(q.levels.all().map((r) => r.sim));
+    const fresh = ROSTER.filter(([, level]) => !have.has(level));
+    if (!fresh.length) return 0;
     const t = now();
     const skins = SKIN_IDS.filter((s) => s !== 'classic');
-    ROSTER.forEach(([name, level], i) => {
+    fresh.forEach(([name, level], i) => {
       const st = START[level];
       const id = `u${createHash('sha1').update(`sim:${name}:${t}`).digest('hex').slice(0, 12)}`;
       // Аккаунт «завёлся» несколько недель назад, заходил недавно
@@ -189,8 +207,8 @@ export function createSimBots({ db, players, duels, analytics, social = null, no
       const skin = i % 5 === 0 || !skins.length ? 'classic' : skins[(i * 7 + between([0, skins.length - 1])) % skins.length];
       q.skin.run(id, JSON.stringify({ owned: [skin], equipped: skin, boxes: 0 }), t);
     });
-    log.info?.(`[simbots] заведено ботов: ${ROSTER.length}`);
-    return ROSTER.length;
+    log.info?.(`[simbots] заведено ботов: ${fresh.length}`);
+    return fresh.length;
   }
 
   /** Итог партии двух ботов: шансы — по целям дня, рейтинг — Эло с поправкой на цель (см. шапку). */
@@ -210,6 +228,17 @@ export function createSimBots({ db, players, duels, analytics, social = null, no
     return { winner: w.id, loser: l.id, delta: after - w.rating };
   }
 
+  /** Биба и Боба зовут первого из людей — каждый раз в день. @returns {boolean} вызвал ли */
+  function huntLeader(bot) {
+    const t = now(), h = q.prey.get({ active: t - ACTIVE_MS, games: PREY_GAMES });
+    if (!h || q.met.get({ a: bot.id, b: h.id, since: dayStartMs() })) return false;
+    const r = duels.create(bot, { opponent: h.id, theyFirst: true });
+    if (!r?.duel || r.existing) return false;
+    q.played.run(t, bot.id);
+    bot.left--;
+    return true;
+  }
+
   /** Бот вызывает человека на дуэль. @returns {boolean} вызвал ли */
   function challengeHuman(bot, bots) {
     if (q.challengesToday.get(dayStartMs()).n >= HUMANS_PER_DAY) return false;
@@ -222,7 +251,7 @@ export function createSimBots({ db, players, duels, analytics, social = null, no
     for (const h of list) {
       const newbie = h.wins + h.losses < 5;
       // Новичку — слабый бот; остальным — ближайший по рейтингу (этот или другой с запасом партий)
-      const pool = bots.filter((b) => b.left > 0 && fresh.has(b.id) && (!newbie || b.sim === 'weak'));
+      const pool = bots.filter((b) => b.left > 0 && b.sim !== 'pro' && fresh.has(b.id) && (!newbie || b.sim === 'weak'));
       if (!pool.length) continue;
       const pick = newbie ? (pool.find((b) => b.id === bot.id) ?? pool[0])
         : pool.reduce((best, b) => (Math.abs(b.rating - h.rating) < Math.abs(best.rating - h.rating) ? b : best));
@@ -265,7 +294,7 @@ export function createSimBots({ db, players, duels, analytics, social = null, no
     for (const bot of bots) {
       if (bot.left <= 0 || random() >= bot.left / ticksLeft) continue;
       try {
-        if (random() < HUMAN_SHARE && challengeHuman(bot, bots)) { out.humans++; continue; }
+        if (random() < HUMAN_SHARE && (bot.sim === 'pro' ? huntLeader(bot) : challengeHuman(bot, bots))) { out.humans++; continue; }
         // Ближайший по рейтингу с разбросом FOE_SPREAD, чтобы пары менялись
         const gap = (b) => Math.abs(b.rating - bot.rating) + random() * FOE_SPREAD;
         const foes = bots.filter((b) => b.id !== bot.id && b.left > 0).map((b) => [gap(b), b]);
