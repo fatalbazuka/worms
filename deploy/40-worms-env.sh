@@ -9,7 +9,7 @@
 # window.WORMS_TELEGRAM_ONLY; window.WORMS_VERSION — отпечаток src/ и
 # index.html (версия сборки для отчётов об ошибках); window.WORMS_ASSETS —
 # отпечаток assets/ (сброс кэша картинок), window.WORMS_ASSET_DIRS — то же по
-# папкам; window.WORMS_BUNDLE = true — рядом
+# папкам, window.WORMS_ASSET_FILES — по файлам items/; window.WORMS_BUNDLE = true — рядом
 # лежит склеенный game.js (стадия bundle в Dockerfile), index.html грузит его
 # вместо src/main.js. WORMS_ENV_FILE — куда писать (для проверки
 # вне контейнера). Сборка без Docker пишет тот же env.js в tools/build.mjs.
@@ -57,6 +57,14 @@ js() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e "s/'/\\\\'/g"; }
       [ -d "$d" ] && printf " '%s': '%s'," "$(js "$(basename "$d")")" "$(find "$d" -type f | sum)"
     done
     printf " root: '%s' };\n" "$(find assets -maxdepth 1 -type f | sum)"
+    # В items/ сотни картинок оружия и боссов — отпечаток у каждой: новая
+    # картинка не заставляет игроков качать заново все остальные
+    printf 'window.WORMS_ASSET_FILES = { items: {'
+    if [ -d assets/items ]; then
+      (cd assets/items && find . -maxdepth 1 -type f -name '[a-z0-9]*' | sort | xargs md5sum) \
+        | awk '{ sub(/^\.\//, "", $2); if ($2 ~ /^[A-Za-z0-9_.-]+$/) printf "\047%s\047:\047%s\047,", $2, substr($1, 1, 6) }'
+    fi
+    printf '} };\n'
   )
   # Склейка есть, только если файл реально на месте и не пустой: без метки
   # игра грузит src/main.js, как без склейки

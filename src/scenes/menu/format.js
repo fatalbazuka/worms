@@ -42,3 +42,9 @@ export function leftText(deadline) {
 export function ellipsize(name, n) {
   return name.length > n ? `${name.slice(0, n - 1)}…` : name;
 }
+
+/**
+ * Рейтинг, друзья, строка сезона: ответ моложе этого — тот же экран просто
+ * перерисовали (доехали скины, поворот), сервер заново не спрашиваем.
+ */
+export const TOP_FRESH = 5000;

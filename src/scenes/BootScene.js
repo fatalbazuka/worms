@@ -42,6 +42,13 @@ const FONT = '"Worms UI", system-ui, sans-serif';
 // длится долю секунды, повтор сразу же попадал в тот же обрыв
 const RETRY_DELAYS = [700, 1500];
 
+// Сколько файлов качать разом. Phaser на Android берёт 6 (остальным — 32):
+// когда-то Chrome там ронял часть запросов. На сотнях мелких картинок это
+// лишние 10 секунд до скинов (замер: 19 с против 9,5). Берём 16, а если
+// что-то всё же не доехало, повторы идут осторожно, по 6
+const PARALLEL = 16;
+const PARALLEL_SAFE = 6;
+
 /** Все ключи манифеста по порядку: картинки, эмодзи, листы (с размерами кадра). */
 function manifestKeys() {
   const keys = [...Object.keys(IMAGES), ...EMOJI.map((name) => `emoji_${name}`)];
@@ -68,6 +75,7 @@ export default class BootScene extends Phaser.Scene {
   }
 
   preload() {
+    this.load.maxParallelDownloads = Math.max(this.load.maxParallelDownloads, PARALLEL);
     const W = this.scale.width, H = this.scale.height;
     this.add.rectangle(0, 0, W, H, 0x0b1021).setOrigin(0, 0);
     const label = this.add.text(W / 2, H / 2, 'Загрузка…', {
@@ -119,6 +127,7 @@ export default class BootScene extends Phaser.Scene {
       this.time.delayedCall(delay, () => {
         const again = [...missing];
         missing.clear();
+        this.load.maxParallelDownloads = PARALLEL_SAFE;
         for (const key of again) this._queue(key);
         this.load.once('complete', () => this.create());
         this.load.start();
@@ -189,6 +198,7 @@ export default class BootScene extends Phaser.Scene {
     const done = () => {
       const failed = keys.filter((key) => missing.has(key));
       if (failed.length && tries < RETRY_DELAYS.length) {
+        this.load.maxParallelDownloads = PARALLEL_SAFE;
         this.time.delayedCall(RETRY_DELAYS[tries++], () => {
           for (const key of failed) { missing.delete(key); this._queue(key); }
           this.load.once('complete', done);
@@ -206,6 +216,31 @@ export default class BootScene extends Phaser.Scene {
     for (const key of keys) this._queue(key);
     this.load.once('complete', done);
     this.load.start();
+  }
+
+  /**
+   * Эти листы уже нужны на экране (бойцы в рейтинге и у друзей —
+   * menu/widgets.js _skinSheet): вперёд очереди, а не после всех боевых
+   * картинок. Доехали все — тот же сигнал 'worms-skins'. Свой заход потом
+   * их пропустит: картинка на месте, Phaser второй раз не качает.
+   */
+  hurry(key) {
+    if (!SHEETS[key] || missing.has(key) || !this.queues?.length || !this.scene.isActive()) return;
+    this.urgent = this.urgent ?? new Set();
+    if (this.urgent.has(key)) return;
+    this._queue(key);
+    // Очередь загрузчика — по порядку добавления: новое — в начало
+    const list = this.load.list.entries;
+    const i = list.findIndex((f) => f.key === key);
+    if (i < 0) return;   // уже качается своим заходом
+    list.unshift(...list.splice(i, 1));
+    this.urgent.add(key);
+    this.load.once(`filecomplete-spritesheet-${key}`, () => {
+      this.urgent.delete(key);
+      if (this.urgent.size) return;
+      this._makeAnims();
+      this.game.events.emit('worms-skins');
+    });
   }
 
   /** Анимации загруженных листов (ещё не созданные): после каждого захода. */

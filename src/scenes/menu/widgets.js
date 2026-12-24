@@ -606,6 +606,7 @@ export class WidgetsPart {
     if (!sheet) return 'smiley';
     if (this.textures.exists(sheet)) return sheet;
     this.lateArt = true;   // ещё едет — перерисуемся по 'worms-skins'
+    this.scene.get('Boot')?.hurry?.(sheet);
     return 'smiley';
   }
 }

@@ -271,6 +271,7 @@ export default class MenuScene extends Phaser.Scene {
     // профилем перерисовываются
     const offAccount = onAccountChange(() => {
       this._flushLive();
+      this._topExpire();
       if ([this.showRoot, this.showOnline, this.showTop].includes(this.section)) this.section.call(this);
     });
     this.events.once('shutdown', () => {
