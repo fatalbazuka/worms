@@ -3,8 +3,7 @@
  * (Projectile.js).
  *
  * Вид выбирается по наличию текстур: своя картинка shot_<id> (или
- * weapon.shotKey) → спрайтшит weapon.spriteKey (rotational — кадры это 32
- * поворота) → кружок цвета оружия. Своя картинка кувыркается в полёте, а
+ * weapon.shotKey) → кружок цвета оружия. Своя картинка кувыркается в полёте, а
  * «острая» (projectile.pointed) смотрит носом по курсу с поправкой
  * projectile.tilt (рад) — так нарисован файл. След — по украшению
  * стрелка (core/cosmetics.js). Над зарядом с фитилём — секунды до
@@ -18,15 +17,13 @@
  */
 import { DEPTH } from '../config.js';
 import { item } from '../core/cosmetics.js';
-import { has, rotFrame, meta, fitScale, frameFit } from '../core/assets.js';
+import { has, fitScale, frameFit } from '../core/assets.js';
 import { font } from '../ui/theme.js';
 
 export const ProjectileView = {
   _buildView() {
     const s = this.scene;
     const p = this.weapon.projectile;
-    const key = this.weapon.spriteKey;
-    this.sprited = Boolean(key) && has(s, key);
     // Своя картинка снаряда: одна на все повороты. Ракеты и мины смотрят
     // носом по курсу, остальное кувыркается в полёте
     // Рисованная shot_<id> — первой (COMPAT 8 заменила ею временные эмодзи
@@ -34,20 +31,14 @@ export const ProjectileView = {
     const own = [`shot_${this.weapon.id}`, this.weapon.shotKey].find((k) => k && has(s, k));
     if (own) {
       this.own = true;
-      this.sprited = false;
       this.pointed = Boolean(p.pointed);
       this.tilt = p.tilt ?? 0;
-      const size = Math.max(14, (meta(key)?.frameWidth ?? p.radius * 4) * 1.35);
+      const size = this.weapon.viewSize ?? Math.max(14, p.radius * 5.4);
       this.view = s.anims.exists(own)
         ? s.add.sprite(this.x, this.y, own).play(own).setScale(frameFit(s, own, size))
         : s.add.image(this.x, this.y, own).setScale(fitScale(s, own, size));
       this.baseScale = this.view.scaleX;
       if (this.pointed) this.view.setRotation(Math.atan2(this.vy, this.vx) + this.tilt);
-    } else if (this.sprited) {
-      this.view = s.add.sprite(this.x, this.y, key);
-      // rotational — кадры это 32 предрассчитанных поворота, а не анимация
-      if (this.weapon.rotational) this.view.setFrame(rotFrame(this.vx, this.vy));
-      else if (s.anims.exists(key)) this.view.play(key);
     } else {
       this.view = s.add.circle(this.x, this.y, p.radius, this.weapon.color);
       this.view.setStrokeStyle(2, 0x1a1a24, 0.6);
@@ -249,9 +240,6 @@ export const ProjectileView = {
     } else if (this.own && !this.resting && !this.stuck && (this.vx || this.vy) && !wp.smash && !wp.bubble) {
       if (this.pointed) this.view.setRotation(Math.atan2(this.vy, this.vx) + this.tilt);
       else this.view.rotation += (this.vx >= 0 ? 1 : -1) * 0.14;
-    }
-    if (this.sprited && this.weapon.rotational && !this.resting) {
-      this.view.setFrame(rotFrame(this.vx, this.vy));
     }
     if (this.fuseLeft > 0 && !this._noFuse()) {
       // мигание фитиля

@@ -12,16 +12,15 @@ import { rangeProjectile } from '../core/rangeBalance.js';
  * Наружу: crosshair (тесты), padHint/padHintDir (Hud: рычаг тянется так
  * же, как «палец» подсказки), _hints (Coach: стрелка к точке троса).
  */
-import { CFG, DEPTH } from '../config.js';
+import { CFG, DEPTH, TEAM_COLORS } from '../config.js';
 import { font, UI } from './theme.js';
-import { has } from '../core/assets.js';
+import { has, fitScale } from '../core/assets.js';
 import { SPRING_LAUNCH } from '../entities/Spring.js';
 
 /**
  * Шкала силы как в Worms Armageddon: 16 «шариков» от бойца вдоль прицела,
- * каждый следующий крупнее, от тёмно-красного к бледно-жёлтому. Радиусы и
- * цвета сняты с оригинального спрайта (raw/general/Effects/blob.png), а
- * рисуются своими средствами — сам спрайт в игру не копируется.
+ * каждый следующий крупнее, от тёмно-красного к бледно-жёлтому. Рисуются
+ * своими средствами, картинки нет.
  */
 const POWER_BLOBS = [
   [3.5, 0xaa0000], [4.0, 0xae0f06], [4.5, 0xb41f0e], [5.0, 0xb82f16],
@@ -121,7 +120,7 @@ export const aimDraw = {
     if (!this.hintLabel) {
       // Nunito игра не загружает: обычно здесь системный шрифт, а не «Worms UI»
       this.hintLabel = scene.rig.world(scene.add.text(0, 0, 'коснись', {
-        fontFamily: 'Nunito, system-ui, sans-serif', fontSize: '15px', fontStyle: '800',
+        fontFamily: 'Nunito, system-ui, sans-serif', fontSize: '20px', fontStyle: '800',
         color: UI.ink, backgroundColor: UI.hint, padding: { x: 7, y: 3 },
       }).setOrigin(0.5, 1).setDepth(DEPTH.AIM));
     }
@@ -235,8 +234,15 @@ export const aimDraw = {
     const side = w.facing >= 0 ? 1 : -1;
     g.lineStyle(3 / z, 0xffffff, 0.7).lineBetween(o.x + side * 14 / z, o.y - 4 / z, o.x + side * 40 / z, o.y - 18 / z);
     g.fillStyle(0xffffff, 0.7).fillCircle(o.x + side * 40 / z, o.y - 18 / z, 4 / z);
+    // Враг в шаге за размахом: боец сам сделает рывок (BatWeapon.lunge) — пунктир до места удара
+    const to = scene.turn?.weapon?.lunge?.(scene, w, side);
+    if (to) {
+      g.fillStyle(0x8ef0a0, 0.9);
+      for (let d = 10; d < Math.abs(to.x - w.x); d += 9) g.fillCircle(w.x + side * d, w.y - 3 / z, 2.4 / z);
+      g.lineStyle(2.5 / z, 0x8ef0a0, 0.9).strokeCircle(to.x, to.y - 14, 15);
+    }
     if (!this.timingLabel) {
-      this.timingLabel = scene.rig.world(scene.add.text(0, 0, '', font(18, 800, '#ffffff')).setOrigin(0.5, 1)
+      this.timingLabel = scene.rig.world(scene.add.text(0, 0, '', font(22, 800, '#ffffff')).setOrigin(0.5, 1)
         .setDepth(DEPTH.AIM).setStroke('#0b1018', 5));
     }
     this.timingLabel.setText(running ? 'жми, когда в зелёном!' : 'жми — пустить стрелку')
@@ -258,7 +264,7 @@ export const aimDraw = {
   _cancelLabel(x, y, on) {
     const s = this.scene;
     if (!this.cancelText) {
-      this.cancelText = s.rig.world(s.add.text(0, 0, '', font(14, 800, '#ffd0d0'))
+      this.cancelText = s.rig.world(s.add.text(0, 0, '', font(19, 800, '#ffd0d0'))
         .setOrigin(0.5, 1).setStroke('#10131a', 5).setDepth(DEPTH.AIM + 1));
     }
     this.cancelText.setText(on ? 'отпусти — выстрела не будет' : 'передумал? верни палец в круг')
@@ -268,17 +274,15 @@ export const aimDraw = {
 
   _ensureCrosshair() {
     const s = this.scene;
-    const team = s.turn.currentTeam % 2;
+    const team = s.turn.currentTeam;
     if (this.crosshair && this.crosshairTeam === team) return;
 
-    const key = `crosshair_${team}`;
     if (!this.crosshair) {
-      this.crosshair = s.rig.world(has(s, key)
-        ? s.add.image(0, 0, key).setDepth(DEPTH.AIM)
+      this.crosshair = s.rig.world(has(s, 'mk_aim')
+        ? s.add.image(0, 0, 'mk_aim').setScale(fitScale(s, 'mk_aim', 34)).setDepth(DEPTH.AIM)
         : s.add.circle(0, 0, 6).setStrokeStyle(2, 0xffffff, 0.8).setDepth(DEPTH.AIM));
-    } else if (this.crosshair.setTexture && has(s, key)) {
-      this.crosshair.setTexture(key); // прицел перекрашивается под команду
     }
+    this.crosshair.setTint?.(TEAM_COLORS[team] ?? 0xffffff); // прицел — под цвет команды
     this.crosshairTeam = team;
   },
 
@@ -396,6 +400,23 @@ export const aimDraw = {
     if (weapon.trace) this._drawLaserPath(o, d.x, d.y, weapon);
   },
 
+  /** Кукла вуду: чем кончится попадание — здоровье стрелка и цели после выстрела. */
+  _drawVoodoo(w, weapon) {
+    const me = this.worm;
+    const show = Boolean(w && weapon.outcome && me);
+    if (!show) { this.voodooLabel?.setVisible(false); return; }
+    const mate = !w.isMonster && w.team === me.team;
+    const out = mate ? null : weapon.outcome(w, me.health);
+    const sum = me.health + w.health;
+    const text = mate ? `${Math.ceil(sum / 2)} | ${Math.floor(sum / 2)}` : out.pin ? `-${out.pin}` : `+${out.mine - me.health} | -${out.take}`;
+    if (!this.voodooLabel) {
+      this.voodooLabel = this.scene.rig.world(this.scene.add.text(0, 0, '', font(22, 800, '#e3b8ff')).setOrigin(0.5, 1)
+        .setDepth(DEPTH.AIM).setStroke('#0b1018', 5));
+    }
+    this.voodooLabel.setText(text).setScale(1 / (this.scene.rig.zoom || 1))
+      .setPosition(w.x, w.centerY - 34).setVisible(true);
+  },
+
   /**
    * Лазер: пунктир луча до первой стены и начало отскока — куда отразится,
    * видно, а дальше уже расчёт игрока.
@@ -414,5 +435,6 @@ export const aimDraw = {
         this.gfx.fillCircle(x0 + ((x1 - x0) * t) / len, y0 + ((y1 - y0) * t) / len, (i === 0 ? 2.2 : 1.8) / Math.min(1, zoom));
       }
     });
+    this._drawVoodoo(path.hit, weapon);
   },
 };

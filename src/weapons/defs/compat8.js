@@ -23,7 +23,7 @@ import { NO_BLAST } from './subshots.js';
  * combat._noteHit и tools/sim узнают, чей это удар (Маяк), хотя бьёт он в
  * чужой ход.
  */
-const BEACON_BLAST = { radius: 56, damageRadius: 104, damage: 62, knockback: 380, shake: 0.011, fx: 'fire' };
+const BEACON_BLAST = { radius: 56, damageRadius: 104, damage: 50, knockback: 380, shake: 0.011, fx: 'fire' };
 
 /** Снаряд по метке маяка: падает отвесно, ветра не знает (BeaconWeapon.strike). */
 export const BEACON_SHELL = new Weapon({
@@ -31,14 +31,13 @@ export const BEACON_SHELL = new Weapon({
   name: 'Удар по метке',
   icon: '·',
   color: 0xff6a4a,
-  spriteKey: 'proj_airmissile',
-  rotational: true,
+  viewSize: 30,
   projectile: { radius: 5, windScale: 0, gravityScale: 0.6, pointed: true, tilt: -Math.PI / 4 },
 });
 BEACON_SHELL.explosion = BEACON_BLAST;
 
 export const COMPAT8 = [
-  // 33. Маяк: метка на земле, через ход по ней удар с неба (BeaconWeapon)
+  // 33. Маяк: метка на земле или на враге, через ход по ней удар с неба (BeaconWeapon)
   new BeaconWeapon({
     id: 'beacon',
     rarity: 'epic',
@@ -54,8 +53,8 @@ export const COMPAT8 = [
     sound: 'toss',
     delay: 2,
     shellWeapon: BEACON_SHELL,
-    projectile: { radius: 6, windScale: 0.6, trailStyle: 'dots' },
-    hint: 'ставит метку: в конце хода соперника по ней ударят с неба',
+    projectile: { radius: 6, windScale: 0.6, armless: true, trailStyle: 'dots' },
+    hint: 'цепляется к врагу: в конце его хода по метке ударят с неба',
   }),
 
   // 34. Ледышка: задетый замерзает и пропускает свой ход (IceWeapon)
@@ -70,7 +69,7 @@ export const COMPAT8 = [
     color: 0x9fd8ff,
     startAmmo: 0,
     crateAmmo: 1,
-    sound: 'toss',
+    sound: 'icicle',
     freeze: 54,
     projectile: { radius: 6, windScale: 0.5, trailStyle: 'sparkle' },
     explosion: { radius: 8, damageRadius: 54, damage: 22, knockback: 60, shake: 0.003 },
@@ -90,15 +89,16 @@ export const COMPAT8 = [
     category: 'снаряжение',
     startAmmo: 0,
     crateAmmo: 3,
-    sound: 'toss',
-    build: 30,
+    sound: 'dirtToss',
+    build: 34,
+    hit: 18,
     projectile: { radius: 8, windScale: 0.4, tapBoom: true, armless: true, trailStyle: 'dust' },
     explosion: NO_BLAST,
-    hint: 'насыпает круг земли; тапни в полёте — застынет в воздухе',
+    hint: 'насыпает круг земли, врага сбивает; тапни в полёте — застынет в воздухе',
     tapHint: 'тапни по экрану — ком застынет здесь',
   }),
 
-  // 36. Вампир: взрыв лечит стрелка на половину урона по врагам (VampireWeapon)
+  // 36. Вампир: взрыв лечит стрелка на половину урона, прямое попадание — на весь (VampireWeapon)
   new VampireWeapon({
     id: 'vampire',
     rarity: 'rare',
@@ -113,10 +113,10 @@ export const COMPAT8 = [
     drain: 0.5,
     projectile: { radius: 6, windScale: 0.8, trailStyle: 'goo' },
     explosion: { radius: 36, damageRadius: 72, damage: 42, knockback: 240, shake: 0.006, fx: 'goo' },
-    hint: 'взрыв лечит тебя на половину урона по врагам',
+    hint: 'лечит на половину урона, прямое попадание — на весь',
   }),
 
-  // 37. Кукла вуду: у стрелка и цели здоровье поровну (VoodooWeapon)
+  // 37. Кукла вуду: у стрелка и цели здоровье поровну, слабому — укол (VoodooWeapon)
   new VoodooWeapon({
     id: 'voodoo',
     rarity: 'epic',
@@ -130,11 +130,12 @@ export const COMPAT8 = [
     crateAmmo: 2,
     sound: '',
     range: 1000,
+    pin: 25,
     explosion: NO_BLAST,
-    hint: 'луч: у тебя и у задетого здоровье становится поровну',
+    hint: 'луч: делит здоровье поровну; если враг слабее тебя — укол',
   }),
 
-  // 38. Цепная молния: прыгает с бойца на бойца, и на своих (ChainWeapon)
+  // 38. Цепная молния: прыгает с бойца на бойца, и на своих; из земли — дуга (ChainWeapon)
   new ChainWeapon({
     id: 'chain',
     rarity: 'rare',
@@ -151,11 +152,13 @@ export const COMPAT8 = [
     jumps: 3,
     jump: 220,
     decay: 0.8,
+    arc: 110,
+    arcDamage: 20,
     explosion: { radius: 0, damageRadius: 0, damage: 34, knockback: 160, shake: 0.003 },
-    hint: 'луч до бойца, дальше прыгает на ближайших — и на своих',
+    hint: 'прыгает с бойца на бойца — и на своих; мимо — ударит дугой из земли',
   }),
 
-  // 39. Снежный ком: чем дольше летит, тем больше взрыв (SnowballWeapon)
+  // 39. Снежный ком: летит, катится и растёт — растёт и взрыв (SnowballWeapon)
   new SnowballWeapon({
     id: 'snowroll',
     rarity: 'rare',
@@ -167,12 +170,13 @@ export const COMPAT8 = [
     color: 0xeaf6ff,
     startAmmo: 0,
     crateAmmo: 2,
-    sound: 'toss',
-    grow: 1.5,
-    projectile: { radius: 7, windScale: 0.7, trailStyle: 'sparkle' },
+    sound: 'snowRoll',
+    grow: 2,
+    projectile: { radius: 7, windScale: 0.7, walker: true, walkSpeed: 190, rollFuse: 1.6, tapBoom: true, trailStyle: 'sparkle' },
     min: { radius: 12, damageRadius: 44, damage: 20, knockback: 180 },
     explosion: { radius: 42, damageRadius: 88, damage: 58, knockback: 360, shake: 0.008, fx: 'stone' },
-    hint: 'растёт в полёте: чем дольше летит, тем сильнее взрыв',
+    hint: 'катится и растёт: чем дольше, тем сильнее взрыв',
+    tapHint: 'тапни по экрану — ком взорвётся',
   }),
 
   // 40. Призрак: летит сквозь землю, рвётся о бойца или по тапу (GhostWeapon)

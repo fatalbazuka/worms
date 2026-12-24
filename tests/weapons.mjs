@@ -14,6 +14,7 @@
  *
  *   node tests/run.mjs weapons
  *   node tests/weapons.mjs http://127.0.0.1:5173   (против уже поднятого сервера)
+ *   PART=rework,novel node tests/run.mjs weapons    (только эти части)
  *
  * Проверки разложены по частям в tests/weapons/*.mjs; браузер, первая страница и
  * стенд — tests/weapons/env.mjs. Части грузятся здесь по очереди в одном процессе
@@ -22,6 +23,7 @@
 import { finish } from './weapons/env.mjs';
 
 const PARTS = ['basic', 'targeted', 'mechanics', 'compat5', 'tower', 'rework', 'novel'];
-for (const part of PARTS) await import(`./weapons/${part}.mjs`);
+const only = process.env.PART?.split(',');
+for (const part of PARTS) if (!only || only.includes(part)) await import(`./weapons/${part}.mjs`);
 
 await finish();

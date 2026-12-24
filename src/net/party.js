@@ -140,6 +140,7 @@ export class PartySession {
     this.synced = false;
     this.lastTurn = 0;
     this.lastSyncAsk = 0;
+    this.hiddenAt = 0;              // когда вкладку свернули
     this.forceFull = false;
     this.healedTurn = null;
     this.onChange = null;           // меню: состав или состояние комнаты поменялись
@@ -229,6 +230,12 @@ export class PartySession {
     globalThis.addEventListener?.('online', this._resume);
   }
 
+  /** Свернули в свой ход: часы хода стоят. Замолкаем — и через GONE_AFTER ход доведёт бот старшего. */
+  get _away() {
+    return this.connected && this.hiddenAt > 0 && Date.now() - this.hiddenAt > 30000
+      && this.scene?.turn?.currentTeam === this.myTeam;
+  }
+
   _self() {
     return {
       id: this.id, name: this.me.name, skin: equippedSkin().id,
@@ -259,6 +266,7 @@ export class PartySession {
   /** Раз в полторы секунды: присутствие, состав, кто ушёл, кто ведёт. */
   _tick() {
     if (this.dead) return;
+    if (this._away) return;
     const now = Date.now();
     if (!this.connected) this._hi();
     if (this.host) {
@@ -284,6 +292,7 @@ export class PartySession {
   /** Пинг в бою: номер хода (догнать отставших), у старшего — ctl и ушедшие. */
   _ping() {
     if (!this.connected) return;
+    if (this._away) return;
     const t = this.scene?.turn;
     const extra = this.isChief ? { ctl: this.ctl.slice(), gone: [...this.gone] } : {};
     this._send({ type: 'ping', turn: t?.turnNumber ?? 0, over: t?.state === 'over', ...extra });
@@ -647,7 +656,9 @@ export class PartySession {
 
   /** Вернулись из фона: сокет подтолкнуть, состояние попросить. */
   resume() {
-    if (globalThis.document?.hidden || this.dead) return;
+    if (this.dead) return;
+    if (globalThis.document?.hidden) { this.hiddenAt ||= Date.now(); return; }
+    this.hiddenAt = 0;
     this.transport.reconnect?.();
     this.lastSyncAsk = 0;
     setTimeout(() => (this.connected ? this.requestSync() : this._hi()), 800);

@@ -196,7 +196,7 @@ export class BattleAffix {
   /** Карточка в начале боя: что за аффикс и что он значит для тебя. */
   announce(delay = 0) {
     const s = this.scene;
-    s.time.delayedCall(delay, () => this.showCard(3600));
+    s.time.delayedCall(delay, () => this.showCard(3200));
   }
 
   showCard(hold = 3000) {
@@ -204,6 +204,7 @@ export class BattleAffix {
     if (this._dead || s.gameOverUi || !s.sys.isActive()) return;
     for (const o of this.card) o.destroy();
     this.card = [];
+    s.cardsUntil = Math.max(s.cardsUntil ?? 0, s.time.now + hold + 400);   // подсказки подождут (_tipsTick)
     const W = CFG.VIEW_W, H = CFG.VIEW_H;
     const add = (o, d = 6) => { s.rig.ui(o.setScrollFactor(0).setDepth(DEPTH.HUD + d)); this.card.push(o); return o; };
     const bw = Math.min(W - 24, 440);

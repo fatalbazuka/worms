@@ -37,7 +37,7 @@ import { TRACK_V, TRACK_STEP, TrackWriter, WF, HANG_SHIFT, HANGS, ST, POSES, sam
 
 /** Что подслушивается: цель → методы. Тот же список — белый для показа (trackPlay.js). */
 export const TAPS = {
-  fx: ['explosion', 'debris', 'shockwave', 'dust', 'sound', 'warp', 'splash', 'damageNumber', 'pickup', 'callout', 'banner', 'flare'],
+  fx: ['explosion', 'debris', 'shockwave', 'dust', 'sound', 'warp', 'splash', 'damageNumber', 'pickup', 'callout', 'banner', 'flare', 'muzzle'],
   rig: ['shake', 'punch'],
   terrain: ['destroyCircle', 'fillCircle', 'moveIsle'],
   props: ['hit'],

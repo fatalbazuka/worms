@@ -898,5 +898,401 @@
    1.515102,
    1.515102
   ]
+ },
+ "grenade_throw": {
+  "prompt": "Hand grenade pin pulled with a tiny metallic ping, then a quick light throwing whoosh. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 0.8,
+  "node_id": "gnTT4cOC6rzPWgsysqKY",
+  "loop": false,
+  "generation_ids": [
+   "VYvtIfijB2guee1yXWYf",
+   "OXgaYjY8HU8J7DaeIFhS"
+  ],
+  "files": [
+   "grenade_throw_1.mp3",
+   "grenade_throw_2.mp3"
+  ],
+  "real_durations": [
+   0.835918,
+   0.835918
+  ]
+ },
+ "cluster_throw": {
+  "prompt": "Heavy metal canister full of small metal balls thrown: quick rattle and a low whoosh. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 0.8,
+  "node_id": "9nDKMiIGHxqquehEqoWf",
+  "loop": false,
+  "generation_ids": [
+   "F74Elm9BBgtBZV3hnjyu",
+   "wdbbpTfP4lzhrqVUkOuX"
+  ],
+  "files": [
+   "cluster_throw_1.mp3",
+   "cluster_throw_2.mp3"
+  ],
+  "real_durations": [
+   0.835918,
+   0.835918
+  ]
+ },
+ "mole_dig": {
+  "prompt": "Small animal burrowing very fast through dirt, rapid scratchy digging with crumbling soil. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 1.2,
+  "node_id": "wU1yOGJxBCs35MrztK5F",
+  "loop": false,
+  "generation_ids": [
+   "4yOppts5qLIKEzZJg4v1",
+   "04FrR6tDXAM7F3697bPm"
+  ],
+  "files": [
+   "mole_dig_1.mp3",
+   "mole_dig_2.mp3"
+  ],
+  "real_durations": [
+   1.227755,
+   1.227755
+  ]
+ },
+ "mortar_launch": {
+  "prompt": "Mortar tube firing: deep hollow metallic \"thoonk\" with a short puff of air. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 0.9,
+  "node_id": "luwKCLIM7vjy6e0uqUCF",
+  "loop": false,
+  "generation_ids": [
+   "Bj3w2orpuGraJOQ7xPLp",
+   "QkBsJUCwj9hg2pAzRGXW"
+  ],
+  "files": [
+   "mortar_launch_1.mp3",
+   "mortar_launch_2.mp3"
+  ],
+  "real_durations": [
+   0.914286,
+   0.914286
+  ]
+ },
+ "mine_arm": {
+  "prompt": "Metal land mine landing on dirt with a dull clank, then a crisp mechanical arming click. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 0.7,
+  "node_id": "KOIlXfbsxUtfHUHLdGTK",
+  "loop": false,
+  "generation_ids": [
+   "Ufhsmn38eFJ8juPhl1bD",
+   "wAWLadBOKQ58g9VKSU75"
+  ],
+  "files": [
+   "mine_arm_1.mp3",
+   "mine_arm_2.mp3"
+  ],
+  "real_durations": [
+   0.731429,
+   0.731429
+  ]
+ },
+ "weight_clang": {
+  "prompt": "Huge cast iron weight smashing through a floor: heavy anvil clang and a short crunch of breaking earth. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 1.0,
+  "node_id": "44EVolbqNHzHxGg4DGCg",
+  "loop": false,
+  "generation_ids": [
+   "fvEW8RApH7ee6tcHbiqF",
+   "nq48aojkW6bhaLjrIeQB"
+  ],
+  "files": [
+   "weight_clang_1.mp3",
+   "weight_clang_2.mp3"
+  ],
+  "real_durations": [
+   1.044898,
+   1.044898
+  ]
+ },
+ "sticky_splat": {
+  "prompt": "Thick sticky goo splatting onto a wall, wet gooey slap. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 0.6,
+  "node_id": "wJLxJKwLV4LGDLDF7a15",
+  "loop": false,
+  "generation_ids": [
+   "6Q4kaj7P0V1TSkwls94m",
+   "z975BYolj5vKfZKDmctW"
+  ],
+  "files": [
+   "sticky_splat_1.mp3",
+   "sticky_splat_2.mp3"
+  ],
+  "real_durations": [
+   0.626939,
+   0.626939
+  ]
+ },
+ "homing_launch": {
+  "prompt": "Small guided missile launch: two quick electronic lock-on beeps, then a sharp rocket whoosh. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 1.1,
+  "node_id": "sCKrx02YyJirtR4seTST",
+  "loop": false,
+  "generation_ids": [
+   "IUCJ6gsBF1PTmUcVl40c",
+   "wq4pfNrv66yzQbUcI9c9"
+  ],
+  "files": [
+   "homing_launch_1.mp3",
+   "homing_launch_2.mp3"
+  ],
+  "real_durations": [
+   1.123265,
+   1.123265
+  ]
+ },
+ "pepper_flame": {
+  "prompt": "Sudden burst of flames igniting with a soft \"fwoomp\" and a short crackling tail. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 1.2,
+  "node_id": "cdp0RfHGNeTGuzd1Blah",
+  "loop": false,
+  "generation_ids": [
+   "7NiD4QMCFJseP3gP2SdJ",
+   "LKKjvkePGU4XSWv0n06f"
+  ],
+  "files": [
+   "pepper_flame_1.mp3",
+   "pepper_flame_2.mp3"
+  ],
+  "real_durations": [
+   1.227755,
+   1.227755
+  ]
+ },
+ "plunger_pop": {
+  "prompt": "Rubber toilet plunger sticking and popping off a smooth surface, loud suction pop. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 0.6,
+  "node_id": "Kvg00wDjzX9l0VVfGg1T",
+  "loop": false,
+  "generation_ids": [
+   "ARGDZm94avRVPJeBE0OG",
+   "YQBn2Qu2KWvQcpaNKwI4"
+  ],
+  "files": [
+   "plunger_pop_1.mp3",
+   "plunger_pop_2.mp3"
+  ],
+  "real_durations": [
+   0.626939,
+   0.626939
+  ]
+ },
+ "swap_zip": {
+  "prompt": "Magical position swap: two quick zipping whooshes crossing each other, ending with a small sparkle. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 0.9,
+  "node_id": "fzknDQCWfNXnuJPPipOQ",
+  "loop": false,
+  "generation_ids": [
+   "qHMbnp7x4S7nIfc86xR5",
+   "Uv6zGOQ3QFMa6zvjOiwS"
+  ],
+  "files": [
+   "swap_zip_1.mp3",
+   "swap_zip_2.mp3"
+  ],
+  "real_durations": [
+   0.914286,
+   0.914286
+  ]
+ },
+ "quake_slam": {
+  "prompt": "Giant hammer slamming the ground, one deep heavy impact with rattling stones. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 0.9,
+  "node_id": "JveFgTtxSa354iUZFRM9",
+  "loop": false,
+  "generation_ids": [
+   "IYLYW5Ux8lqZumlAC0J0",
+   "tfcOQ5B7fhdVobNAZd8n"
+  ],
+  "files": [
+   "quake_slam_1.mp3",
+   "quake_slam_2.mp3"
+  ],
+  "real_durations": [
+   0.914286,
+   0.914286
+  ]
+ },
+ "statue_slam": {
+  "prompt": "Massive stone statue crashing onto the ground, deep rocky slam with stone grinding. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 1.0,
+  "node_id": "I0z1kNsUtuZaiM5ysIik",
+  "loop": false,
+  "generation_ids": [
+   "IdK16kVpfzUfGsy8u6Ll",
+   "dlWVtKzsvH7XoYkj1aOv"
+  ],
+  "files": [
+   "statue_slam_1.mp3",
+   "statue_slam_2.mp3"
+  ],
+  "real_durations": [
+   1.044898,
+   1.044898
+  ]
+ },
+ "uppercut_swing": {
+  "prompt": "Fast rising uppercut swing, whoosh sweeping upward in pitch with a hint of flame. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 0.6,
+  "node_id": "5JRFrp9cDRUFE29sfAcR",
+  "loop": false,
+  "generation_ids": [
+   "rQ4r1Pb4JSjpG75VmmsJ",
+   "PoBefYXPcY7sWwLweNAA"
+  ],
+  "files": [
+   "uppercut_swing_1.mp3",
+   "uppercut_swing_2.mp3"
+  ],
+  "real_durations": [
+   0.626939,
+   0.626939
+  ]
+ },
+ "icicle_throw": {
+  "prompt": "Icicle thrown through the air: thin glassy chime and a frosty whoosh. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 0.8,
+  "node_id": "a7cZYTB3rydNLw2OB0xf",
+  "loop": false,
+  "generation_ids": [
+   "9v6QkNjpgFSWBwU58jVt",
+   "pa2TAaI4kTNEyWA0FrDE"
+  ],
+  "files": [
+   "icicle_throw_1.mp3",
+   "icicle_throw_2.mp3"
+  ],
+  "real_durations": [
+   0.835918,
+   0.835918
+  ]
+ },
+ "dirt_toss": {
+  "prompt": "Shovel scooping and flinging a heavy clump of soil, crumbly scrape and toss. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 0.8,
+  "node_id": "3F3fv72LlKDIpcJBWEx0",
+  "loop": false,
+  "generation_ids": [
+   "sp02OyydtWyhUK2gNlQX",
+   "TorXxaKiBF5kShZ6ZEuA"
+  ],
+  "files": [
+   "dirt_toss_1.mp3",
+   "dirt_toss_2.mp3"
+  ],
+  "real_durations": [
+   0.835918,
+   0.835918
+  ]
+ },
+ "snow_roll": {
+  "prompt": "Big snowball rolling and growing, crunchy packed snow compressing faster and faster. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 1.3,
+  "node_id": "J4wlwgplVi8r4lPS49B0",
+  "loop": false,
+  "generation_ids": [
+   "ZvJj54IipIsT6mWVvjT5",
+   "uhBOdTAir9pXYsfmjhSc"
+  ],
+  "files": [
+   "snow_roll_1.mp3",
+   "snow_roll_2.mp3"
+  ],
+  "real_durations": [
+   1.306122,
+   1.306122
+  ]
+ },
+ "spring_twang": {
+  "prompt": "Metal coil spring stretched and released, wobbly springy twang. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 0.8,
+  "node_id": "pyodsgqWDJ4TemjGK8PH",
+  "loop": false,
+  "generation_ids": [
+   "8hEiEG8MfqpXirAwvbT1",
+   "q2QLtCjOTUPSJGzR0jF6"
+  ],
+  "files": [
+   "spring_twang_1.mp3",
+   "spring_twang_2.mp3"
+  ],
+  "real_durations": [
+   0.835918,
+   0.835918
+  ]
+ },
+ "bubble_blow": {
+  "prompt": "Large soap bubble being blown, soft wobbly watery \"bloop\" rising in pitch. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 0.8,
+  "node_id": "SPwWsxM6xYW5RtPJZAAQ",
+  "loop": false,
+  "generation_ids": [
+   "59pPn4Wbo7dhqmYAOVYV",
+   "9btJ6QLDpEjoFFAUgFhF"
+  ],
+  "files": [
+   "bubble_blow_1.mp3",
+   "bubble_blow_2.mp3"
+  ],
+  "real_durations": [
+   0.835918,
+   0.835918
+  ]
+ },
+ "bubble_pop": {
+  "prompt": "Soap bubble popping, single tiny wet snap. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 0.5,
+  "node_id": "nPcmv4fMnToxUFMMskcQ",
+  "loop": false,
+  "generation_ids": [
+   "t8PNLjFX9CQK1wt5hZ6r",
+   "n1iWMY0KRdaSR28jUrzj"
+  ],
+  "files": [
+   "bubble_pop_1.mp3",
+   "bubble_pop_2.mp3"
+  ],
+  "real_durations": [
+   0.522449,
+   0.522449
+  ]
+ },
+ "dig_in": {
+  "prompt": "Two quick shovel digs into dirt, then a solid metal shield thump. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 1.0,
+  "node_id": "2TIhh4XfWMapSOVvN5dm",
+  "loop": false,
+  "generation_ids": [
+   "9eNzWYwML65ZnpIgzhCz",
+   "CFCyEqmIyfHa2yvIC2gf"
+  ],
+  "files": [
+   "dig_in_1.mp3",
+   "dig_in_2.mp3"
+  ],
+  "real_durations": [
+   1.044898,
+   1.044898
+  ]
+ },
+ "throw_whoosh": {
+  "prompt": "Small object thrown by hand, quick light airy swish. Cartoon game sound effect, clean, dry, no music, no voice, no background noise.",
+  "duration": 0.5,
+  "node_id": "MgV9PI9Lhz6av9TrVFkG",
+  "loop": false,
+  "generation_ids": [
+   "mIMxk2luJpEHF91ZfDY1",
+   "dh9sIxwo9BYQ2xjtYwvI"
+  ],
+  "files": [
+   "throw_whoosh_1.mp3",
+   "throw_whoosh_2.mp3"
+  ],
+  "real_durations": [
+   0.522449,
+   0.522449
+  ]
  }
 }

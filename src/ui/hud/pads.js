@@ -96,7 +96,7 @@ export const pads = {
     this.padPull = null;       // {dx, dy} — палец тянет, экранные пиксели
     this.padGfx = this.fix(this.scene.add.graphics(), DEPTH.HUD);
     // Подпись под кругом отмены — пока игрок не привык (GameScene.cancelHint)
-    this.cancelLabel = this.fix(this.scene.add.text(0, 0, 'отпусти здесь — отмена', font(18, 800, '#ffe0e0'))
+    this.cancelLabel = this.fix(this.scene.add.text(0, 0, 'отпусти здесь — отмена', font(21, 800, '#ffe0e0'))
       .setOrigin(0.5, 0).setStroke('#10131a', 5).setVisible(false), DEPTH.HUD + 1);
     // Надпись на кнопке удара (бита, апперкот — game/input.js tapTiming)
     this.padLabel = this.fix(this.scene.add.text(0, 0, '', font(22, 900, '#1a1410'))
@@ -133,6 +133,15 @@ export const pads = {
     g.clear();
     const w = scene.turn.activeWorm;
     const ready = scene.canPlayerAct() && w && !w.zip && !scene.turn.retreating && !scene.coach?.lockShot;
+    // Отход: тянуть нечего — на месте рычага «ГОТОВО»: закончить ход, не дожидаясь трёх секунд
+    if (scene.turn.retreating && scene.canEndRetreat?.()) {
+      g.fillStyle(0x10131a, 0.35).fillCircle(p.x, p.y + 4, p.r);
+      g.fillStyle(0x7ddc7a, 1).fillCircle(p.x, p.y, p.r);
+      g.lineStyle(4, 0x1a1410, 0.9).strokeCircle(p.x, p.y, p.r);
+      this.padLabel.setPosition(p.x, p.y).setText('ГОТОВО').setAlpha(1).setVisible(true);
+      this.cancelLabel.setVisible(false);
+      return;
+    }
     // Бита и апперкот: вместо рычага — кнопка. Первое нажатие пускает
     // стрелку шкалы, второе бьёт; от шкалы зависит только дальность отброса
     if (scene.turn.weapon?.timing && !scene.isBotTurn?.()) {

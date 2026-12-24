@@ -78,11 +78,12 @@ export const solverMethods = {
     // него — только срок жизни, сетка полная
     const ghost = kindOf(weapon) === 'ghost';
     const flight = ghost ? ghostFlight : simulateFlight;
-    const plain = ghost || (!wp.bounciness && !wp.fuse);
+    const plain = ghost || (!wp.bounciness && !wp.fuse && !wp.walker);
     // Граната рвётся от тапа (tapBoom): бот «тапает» в миг, когда она ближе
     // всего к цели, — взрыв в воздухе над головой. Овца и магнит — нет:
     // у овцы тап на бегу, у магнита — поле, а не взрыв
-    const airburst = wp.tapBoom && !wp.walker && !weapon.fieldWeapon;
+    // Крот и сам рвётся у цели под землёй: ловить его тапом в воздухе ни к чему
+    const airburst = wp.tapBoom && !wp.walker && !weapon.fieldWeapon && !(wp.digRadius > 0);
     const top = [];      // лучшие кандидаты — для проверки на дрожь руки
     const fly = (angle, power, splitAt = null, near = null) => {
       const dx = Math.cos(angle) * facing;
@@ -232,22 +233,25 @@ export const solverMethods = {
   /**
    * Бита (и апперкот): бьёт всех в секторе перед собой, урон мелкий —
    * весь смысл в толчке (weapon.impulse). Прикидываем, куда улетит цель: в воду или за край — это
-   * добивание, с обрыва — урон от падения.
+   * добивание, с обрыва — урон от падения. Чуть не достаёт — считаем с той
+   * точки, куда вынесет рывок (BatWeapon.lunge).
    */
   solveBat(worm, target, weaponIndex) {
     // Бита и апперкот обходят только бойцов, не псевдоцели монстров.
     if (target.monster) return null;
     const weapon = WEAPONS[weaponIndex];
     const facing = target.x >= worm.x ? 1 : -1;
-    const gapX = (target.x - worm.x) * facing;
-    if (gapX < -6 || gapX > weapon.range || Math.abs(target.centerY - worm.centerY) > weapon.range * 0.8) return null;
+    const at = weapon.lunge(this.scene, worm, facing) ?? worm;
+    const ox = at.x, oy = at.y - (worm.y - worm.centerY);
+    const gapX = (target.x - ox) * facing;
+    if (gapX < -6 || gapX > weapon.range || Math.abs(target.centerY - oy) > weapon.range * 0.8) return null;
     const hp = target.health ?? 100;
     // Своих рядом бита тоже задевает
     let self = 0;
     for (const w of this.scene.worms) {
       if (!w.alive || w === worm || !this.isOwn(w, worm)) continue;
-      const gx = (w.x - worm.x) * facing;
-      if (gx >= -6 && gx <= weapon.range && Math.abs(w.centerY - worm.centerY) <= weapon.range * 0.8) self += this.level.selfRisk * 4;
+      const gx = (w.x - ox) * facing;
+      if (gx >= -6 && gx <= weapon.range && Math.abs(w.centerY - oy) <= weapon.range * 0.8) self += this.level.selfRisk * 4;
     }
     let best = null;
     for (const ang of [0.05, 0.35, 0.7]) {
@@ -269,13 +273,8 @@ export const solverMethods = {
 
   /**
    * Авиаудар: сторона — куда смотрит ствол, дальность — сила. Ракеты
-   * считаем по одной, из тех же точек, что AirstrikeWeapon.fire.
-   *
-   * Широкая карта повторяет AirstrikeWeapon.targetPoint/plan вручную
-   * (зажим 40 px от края, spacing, старт x − side·40 и y −40 − i·26, скорость
-   * side·60, 420) — поменяешь plan(), поменяй и здесь. Через plan() не
-   * переведено нарочно: сила там проходит через hypot(vx, vy) и может уйти
-   * на последний бит, а решения бота должны остаться прежними.
+   * считаем по одной, из тех же точек, что AirstrikeWeapon.fire (план —
+   * weapon.plan: и авиаудар, и истукан).
    */
   solveAir(worm, target, weaponIndex) {
     const weapon = WEAPONS[weaponIndex];
@@ -298,18 +297,13 @@ export const solverMethods = {
       return hit;
     }
     const side = target.x >= worm.x ? 1 : -1;
-    const W = this.scene.terrain.width;
     let best = null;
     for (const off of [-36, -12, 12, 36]) {
       const power = (Math.abs(target.x - worm.x) + off * side) / weapon.reach;
       if (power < CFG.CHARGE_MIN + 0.06 || power > 1) continue;
-      const tx = Math.max(40, Math.min(W - 40, worm.x + side * power * weapon.reach));
-      const half = (weapon.missiles - 1) / 2;
-      const impacts = [];
-      for (let i = 0; i < weapon.missiles; i++) {
-        const mx = tx + (i - half) * weapon.spacing - side * 40;
-        impacts.push(simulateFlight(this.scene, mx, -40 - i * 26, side * 60, 420, weapon.missileWeapon, worm));
-      }
+      const speed = power * CFG.AIM_MAX_POWER * Math.SQRT1_2;
+      const impacts = weapon.plan(this.scene, worm, side * speed, -speed).missiles
+        .map((m) => simulateFlight(this.scene, m.x, m.y, m.vx, m.vy, weapon.missileWeapon, worm));
       const score = this.scoreImpacts(impacts, target, worm, weapon.missileWeapon.explosion) + this.ammoCost(weapon);
       if (!best || score < best.score) best = { angle: Math.PI / 4, power, facing: side, weapon: weaponIndex, score };
     }

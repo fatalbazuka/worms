@@ -18,7 +18,7 @@ export const BOMBLET = new Weapon({
   name: 'Бомблет',
   icon: '·',
   color: 0xffc36b,
-  spriteKey: 'proj_bomblet',
+  viewSize: 14,
   projectile: { radius: 3, windScale: 0.6, trail: false },
   explosion: { radius: 22, damageRadius: 40, damage: 18, knockback: 190, shake: 0.003 },
 });
@@ -29,7 +29,7 @@ export const SPLITLET = new Weapon({
   name: 'Осколок ракеты',
   icon: '·',
   color: 0x9fd2ff,
-  spriteKey: 'proj_mortar',
+  viewSize: 32,
   projectile: { radius: 4, windScale: 0.6, trail: true, pointed: true },
   // Урон 26 → 30 по замеру баланса: сплит-ракета была вдвое хуже базуки
   explosion: { radius: 30, damageRadius: 58, damage: 36, knockback: 220, shake: 0.004 },
@@ -41,8 +41,7 @@ export const AIR_MISSILE = new Weapon({
   name: 'Ракета',
   icon: '·',
   color: 0x9fd2ff,
-  spriteKey: 'proj_airmissile',
-  rotational: true,
+  viewSize: 30,
   // Картинка нарисована носом вниз-вправо
   projectile: { radius: 4, windScale: 0.2, gravityScale: 0.6, pointed: true, tilt: -Math.PI / 4 },
   // Отброс небольшой: иначе первая ракета выносила бойца из-под остальных
@@ -106,6 +105,7 @@ export const STATUE = new Weapon({
   emojiIcon: '🗿',
   shotKey: 'emoji_moai',
   color: 0xa7a39a,
+  landSound: 'statue',
   projectile: { radius: 13, windScale: 0, gravityScale: 1.3, smash: 2, trail: true, trailStyle: 'dust' },
   explosion: { radius: 28, damageRadius: 54, damage: 30, knockback: 240, shake: 0.012, fx: 'stone' },
 });

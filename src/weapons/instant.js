@@ -22,7 +22,13 @@ import { rangeBlast } from '../core/rangeBalance.js';
  */
 import { Weapon } from './base.js';
 import { CFG } from '../config.js';
-import { bodies } from '../core/bodies.js';
+import { bodies, sameSide } from '../core/bodies.js';
+
+/** Искра рикошета лазера и ожог там, где луч кончился в стене (урон — плюс за рикошеты). */
+export const LASER_SPARK = { radius: 8, damageRadius: 40, damage: 12, knockback: 90, shake: 0.002 };
+export const LASER_END = { radius: 12, damageRadius: 40, damage: 12, knockback: 90, shake: 0.002 };
+/** Ближе стольких px к стрелку искра рикошета безвредна. */
+export const LASER_SAFE = 40;
 
 /**
  * Мгновенное оружие: дробовик (и база для лазера, биты, «Окопаться»).
@@ -119,7 +125,8 @@ export class InstantWeapon extends Weapon {
  * целыми, в журнал хода) — бойца за перегородкой или под тонким полом
  * башни можно достать напрямую. От толстой земли луч отскакивает по
  * нормали, до bounces раз. Каждый рикошет добавляет урона (bounceBonus hp):
- * прямой выстрел — слабый, хитрый через две стены — самый больной. Бойца
+ * прямой выстрел — слабый, хитрый через две стены — самый больной; сам
+ * отскок тоже жжёт стоящих рядом (LASER_SPARK). Бойца
  * можно достать за углом, а можно и себя самого — после первого отскока
  * свой стрелок уже не защищён. Всё считается по маске земли без
  * случайности, поэтому у зрителя и в повторе луч идёт так же (прожиг —
@@ -211,10 +218,11 @@ export class LaserWeapon extends InstantWeapon {
     path.segs.forEach(([x0, y0, x1, y1], i) => {
       // Луч держится дольше выстрела дробовика: рикошет надо успеть разглядеть
       scene.drawBeam(x0, y0, x1, y1, this.color, 900);
-      // Искра и подпалина на каждом отскоке
+      // Каждый отскок — искра: обжигает тех, кто рядом (у самого стрелка — только подпалина)
       if (i > 0) {
-        scene.fx?.dust(x0, y0, 4);
-        scene.explode(x0, y0, { radius: 5, damageRadius: 1, damage: 0, knockback: 0, shake: 0.001 }, owner);
+        scene.fx?.dust(x0, y0, 6);
+        const safe = owner && Math.hypot(owner.x - x0, owner.centerY - y0) < LASER_SAFE;
+        scene.explode(x0, y0, safe ? { ...LASER_SPARK, damageRadius: 1, damage: 0, knockback: 0 } : LASER_SPARK, owner);
       }
     });
     const bonus = this.bounceBonus * path.bounces;
@@ -228,17 +236,22 @@ export class LaserWeapon extends InstantWeapon {
         else scene.fx?.banner?.(`Рикошет ×${path.bounces}!`, '#ff6b8a', 1100);
       }
     } else if (path.wall) {
-      scene.explode(path.end.x, path.end.y, { radius: 12, damageRadius: 26, damage: 12 + bonus, knockback: 90, shake: 0.002 }, owner);
+      scene.explode(path.end.x, path.end.y, { ...LASER_END, damage: LASER_END.damage + bonus }, owner);
     }
     return [];
   }
 }
 
+/** Рывок перед ударом битой: не дальше стольких px, и не ближе LUNGE_GAP к цели. */
+export const LUNGE = 45;
+const LUNGE_GAP = 30;
+
 /**
  * Бита: земля цела, зато отправляет в полёт.
  *
  * Урон небольшой, весь смысл — в толчке: сбросить соседа в воду стоит
- * дешевле любого снаряда.
+ * дешевле любого снаряда. Чуть не достал — боец сам делает рывок к врагу
+ * (lunge): удар в шаге от цели не уходит в воздух.
  */
 export class BatWeapon extends InstantWeapon {
   constructor(cfg) {
@@ -268,10 +281,41 @@ export class BatWeapon extends InstantWeapon {
     return { ix: dx * kb, iy: -Math.abs(kb) * 0.55 };
   }
 
+  /**
+   * Куда боец рванёт перед ударом, если до ближайшего врага впереди чуть
+   * не достать: по земле в сторону side, шагами в 1 px, пока ноги идут
+   * (подъём и обрыв — стоп). Только стоя на земле. null — бьёт с места.
+   * Бот считает тем же (solveBat).
+   */
+  lunge(scene, owner, side) {
+    if (!owner.grounded || owner.hang || owner.zip) return null;
+    let gap = Infinity;
+    for (const w of bodies(scene)) {
+      if (!w.alive || w.down || w === owner || sameSide(scene, w.team, owner.team)) continue;
+      // Тот же сектор, что у удара (fire): за спиной — не цель; кто уже вплотную,
+      // тому зазор 0 — рывка мимо него к дальнему не будет
+      const cx = (w.x - owner.x) * side;
+      if (cx < -6) continue;
+      const big = w.isMonster && cx >= 0;
+      const half = big ? w.def.w / 2 : 0, tall = big ? w.def.h / 2 : 0;
+      if (Math.abs(w.centerY - owner.centerY) - tall > this.range * 0.8) continue;
+      gap = Math.min(gap, Math.max(0, cx - half));
+    }
+    if (gap <= this.range || gap > this.range + LUNGE) return null;
+    let x = owner.x, y = owner.y;
+    for (let k = Math.floor(Math.min(LUNGE, gap - LUNGE_GAP)); k > 0; k--) {
+      const ny = owner.footYAt(x + side, y);
+      if (ny === null || !owner.bodyClear(x + side, ny)) break;
+      x += side; y = ny;
+    }
+    return x === owner.x ? null : { x, y };
+  }
+
   /** Вид удара: след взмаха и вспышка у кулака. */
   swingFx(scene, ox, oy, side, hit) {
     scene.drawBeam(ox, oy, ox + side * this.range, oy - this.range * 0.3, this.color);
-    scene.fx.explosion(ox + side * 18, oy - 6, hit ? 16 : 8);
+    if (hit) scene.fx.flare(ox + side * 22, oy - 6, 'smack', 1);
+    else scene.fx.dust(ox + side * 18, oy - 6, 4);
   }
 
   /**
@@ -291,6 +335,12 @@ export class BatWeapon extends InstantWeapon {
     const dx = vx / len;
     const side = dx >= 0 ? 1 : -1;
     const k = this.powerScale(len / CFG.AIM_MAX_POWER);
+    const to = owner ? this.lunge(scene, owner, side) : null;
+    if (to) {
+      scene.fx?.dust(owner.x, owner.y, 5);
+      owner.x = to.x; owner.y = to.y;
+      owner.fallStartY = to.y;
+    }
     const ox = owner ? owner.x : x;
     const oy = owner ? owner.centerY : y;
 
@@ -402,8 +452,8 @@ export class SwapWeapon extends InstantWeapon {
     const w = h.worm;
     const a = { x: owner.x, y: owner.y, hang: owner.hang ?? null };
     const b = { x: w.x, y: w.y, hang: w.hang ?? null };
-    scene.fx.warp(a.x, owner.centerY, false);
-    scene.fx.warp(b.x, w.centerY, false);
+    scene.fx.warp(a.x, owner.centerY, false, 'swap');
+    scene.fx.warp(b.x, w.centerY, false, 'swap');
     SwapWeapon.place(owner, b);
     SwapWeapon.place(w, a);
     // Сбит рокировкой и утонул — выбывание за стрелком (combat._noteHit)
@@ -443,7 +493,7 @@ export class GuardWeapon extends InstantWeapon {
       scene.fx?.dust(owner.x, owner.y, 8);
       if (!scene.replaying) scene.fx?.callout?.(Math.max(110, Math.min(scene.terrain.width - 110, owner.x)), owner.y - 60, 'Окопался!', '#9fd2ff', 30);
     }
-    scene.fx?.sound('thunk');
+    scene.fx?.sound('digIn');
     return [];
   }
 }

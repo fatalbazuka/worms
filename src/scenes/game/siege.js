@@ -5,8 +5,9 @@
  *
  * Кто зовёт: setup._introBanners (_siegeBegin), turn.checkVictory
  * (siegeVictory), turn.monstersBusy (_siegeHold), turn.onMonsterDied,
- * combat.hurtMonsters (siege.power), result.onGameOver (_siegeOver),
- * GameScene.relayout (_siegeLayout). Поле сцены siege — только в этом режиме.
+ * Monster.damage (_siegeHit), result.onGameOver (_siegeOver),
+ * GameScene.relayout (_siegeLayout) и _shutdown (_siegeLeave). Поле сцены
+ * siege — только в этом режиме, обнуляет его setup._initState.
  *
  * Выбор усиления: волна кончается, когда всё затихло; тогда _siegeHold
  * держит разбор хода (обнуляет turn.resolveTimer, иначе сработал бы его
@@ -22,9 +23,9 @@ import { shuffleInPlace } from './spawn.js';
 import { siegeMatch } from '../../core/match.js';
 import { battleXp } from '../../core/levels.js';
 import { gainXp } from '../../platform/levels.js';
-import { recordSiege } from '../../platform/siege.js';
+import { recordSiege, siegeRecord, keepSiegeRun, sendSiegeRun } from '../../platform/siege.js';
 import { checkAchievements } from '../../platform/achievements.js';
-import { track, trackStep, submitSiege } from '../../net/server.js';
+import { track, trackStep } from '../../net/server.js';
 import { haptic, refLink } from '../../platform/telegram.js';
 import { music } from '../../audio/Music.js';
 import { WEAPONS } from '../../weapons/index.js';
@@ -33,7 +34,7 @@ import { UI, font, ensureButton } from '../../ui/theme.js';
 
 export const Siege = {
   _siegeBegin() {
-    this.siege = { wave: 0, cleared: 0, kills: 0, power: 1, taken: {}, pick: null, ui: [] };
+    this.siege = { wave: 0, cleared: 0, kills: 0, power: 1, taken: {}, pick: null, ui: [], best0: siegeRecord().best, coins: 0 };
     this._siegeWave();
   },
 
@@ -136,6 +137,7 @@ export const Siege = {
     if (!st.pick) {
       if (!this.turn.monstersActed || this._siegeLeft() || !this.teamAlive(this.myTeamIndex)) return false;
       st.cleared = st.wave;
+      this._siegeSave(false);
       const camp = st.taken.camp ?? 0;
       if (camp) this._siegeHeal(12 * camp);
       const dead = this.worms.filter((w) => w.team === this.myTeamIndex && !w.alive).length;
@@ -146,6 +148,35 @@ export const Siege = {
     }
     this.turn.resolveTimer = 0;
     return true;
+  },
+
+  /** Отбитые волны — в рекорд, кошелёк и очередь на отправку: и посреди забега, и в конце. */
+  _siegeSave(done) {
+    const st = this.siege;
+    st.coins += recordSiege(st.cleared, st.kills, { done }).coins;
+    if (this.match.siegeWeek && st.cleared) keepSiegeRun({ week: this.match.siegeWeek, waves: st.cleared, kills: st.kills });
+  },
+
+  /** Вышли посреди забега: опыт, задания и место недели — за то, что отбито. */
+  _siegeLeave() {
+    const st = this.siege;
+    if (!st?.cleared || this.gameOverUi) return;
+    this._siegeSave(true);
+    sendSiegeRun();
+    const won = st.cleared > st.best0;
+    this._recordDaily(won);
+    gainXp(battleXp({ won, damage: this.battleStats.damage, waves: st.cleared }).total);
+  },
+
+  /** Удар по чудищу (Monster.damage): «Заточка» и счёт для опыта и заданий. @returns {number} урон */
+  _siegeHit(amount, src) {
+    const dmg = Math.round(amount * this.siege.power);
+    if (src?.owner?.team === this.myTeamIndex && this._myStrike()) {
+      this.battleStats.hits++;
+      this.battleStats.damage += dmg;
+      if (src.weapon?.id === 'grenade') this.battleStats.grenadeHits++;
+    }
+    return dmg;
   },
 
   _siegeHeal(n) {
@@ -170,7 +201,7 @@ export const Siege = {
     }
     if (perk.id === 'heal') this._siegeHeal(40);
     if (perk.id === 'power') st.power += 0.15;
-    if (perk.id === 'rope') this.rules.hook = (this.rules.hook ?? 0) + 1;
+    if (perk.id === 'rope') this.hookPerTurn += 1;
     if (perk.id === 'time') this.turnTime = (this.turnTime ?? CFG.TURN_TIME) + 10;
     if (perk.id === 'revive') this._siegeRevive();
     if (waveOf(this.seed, st.wave).boss) this._siegeRegrow();
@@ -235,26 +266,31 @@ export const Siege = {
     const ui = (o, d = 11) => { this.rig.ui(o.setScrollFactor(0).setDepth(DEPTH.HUD + d)); this.gameOverUi.push(o); return o; };
     this.fx.raiseBanners();
     this.koLog?.clear();
-    const res = recordSiege(st.cleared, st.kills);
+    this._siegeSave(true);
+    const record = st.cleared > st.best0;
     ui(this.add.rectangle(0, 0, W, H, 0x070b14, 0.55).setOrigin(0, 0), 10);
-    ui(this.add.text(cx, H / 2 - 90, res.record ? 'Новый рекорд!' : 'Осада окончена', font(46, 900, res.record ? '#ffe27a' : UI.text)).setOrigin(0.5));
+    ui(this.add.text(cx, H / 2 - 90, record ? 'Новый рекорд!' : 'Осада окончена', font(46, 900, record ? '#ffe27a' : UI.text)).setOrigin(0.5));
     ui(this.add.text(cx, H / 2 - 32, `отбито волн: ${st.cleared} · чудищ: ${st.kills}`, font(26, 800, UI.text)).setOrigin(0.5));
     // «Осада недели»: место в общей таблице — строкой, когда ответит сервер
-    if (this.match.siegeWeek) {
-      submitSiege({ week: this.match.siegeWeek, waves: st.cleared, kills: st.kills }).then((r) => {
-        if (!r?.me || !this.gameOverUi || !this.scene.isActive()) return;
-        ui(this.add.text(cx, H / 2 + 42, `место недели: ${r.me.place} из ${r.players}`, font(20, 800, '#8ef0a0')).setOrigin(0.5));
+    // (нет связи — забег уйдёт позже, с экрана «Осада»)
+    if (this.match.siegeWeek && st.cleared) {
+      const over = this.gameOverUi;
+      sendSiegeRun().then((r) => {
+        if (this.gameOverUi !== over || !this.scene.isActive()) return;
+        ui(r?.me
+          ? this.add.text(cx, H / 2 + 42, `место недели: ${r.me.place} из ${r.players}`, font(20, 800, '#8ef0a0')).setOrigin(0.5)
+          : this.add.text(cx, H / 2 + 42, 'нет связи — в таблицу недели запишем позже', font(18, 800, UI.textDim)).setOrigin(0.5));
       });
     }
-    const daily = this._recordDaily(res.record);
-    const coins = (daily?.coins ?? 0) + res.coins;
-    ui(this.add.text(cx, H / 2 + 8, coins ? `+${coins} монет` : `рекорд: ${res.best}`, font(22, 800, UI.accent)).setOrigin(0.5));
-    this.fx.sound(res.record ? 'victory' : 'defeat');
-    music.sting(res.record ? 'victory' : 'defeat');
-    if (res.record) this.fx.confetti();
-    haptic(res.record ? 'win' : 'lose');
-    track('battle', { mode: 'siege', won: res.record, turns: this.turn.turnNumber });
-    this.xpGain = gainXp(battleXp({ won: res.record, damage: this.battleStats.damage }).total);
+    const daily = this._recordDaily(record);
+    const coins = (daily?.coins ?? 0) + st.coins;
+    ui(this.add.text(cx, H / 2 + 8, coins ? `+${coins} монет` : `рекорд: ${Math.max(st.best0, st.cleared)}`, font(22, 800, UI.accent)).setOrigin(0.5));
+    this.fx.sound(record ? 'victory' : 'defeat');
+    music.sting(record ? 'victory' : 'defeat');
+    if (record) this.fx.confetti();
+    haptic(record ? 'win' : 'lose');
+    track('battle', { mode: 'siege', won: record, turns: this.turn.turnNumber });
+    this.xpGain = gainXp(battleXp({ won: record, damage: this.battleStats.damage, waves: st.cleared }).total);
     this._xpResult(this.xpGain);
     // Достижения «Осады» — после рекорда: списком на экране итога
     this.achToasts.clear();

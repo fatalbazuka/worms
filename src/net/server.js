@@ -38,7 +38,8 @@ import { mustUpdate } from '../platform/update.js';
  * входом (кроме /login и /register) сбрасывает вход на устройстве.
  *
  * localStorage: 'worms.account.v1' — {token}; 'worms.steps.v1' — какие шаги
- * воронки уже отправлены (trackStep once).
+ * воронки уже отправлены (trackStep once); 'worms.guestday.v1' — {src, day, sent}:
+ * откуда гость сайта пришёл и какие шаги за сегодня уже посчитаны (guestStep).
  */
 
 // ------------------------------------------------------------ ядро
@@ -135,6 +136,7 @@ async function call(method, path, body) {
 }
 
 function signedIn(data) {
+  guestStep('login');   // пока токена нет: гость сайта вошёл или зарегистрировался
   saveToken(data.token);
   adoptAccount(data.player);
   for (const step of guestSteps) trackStep(step, { once: true });
@@ -243,12 +245,42 @@ export function putSave(key, value) {
 // ------------------------------------------------------------ статистика
 
 /**
- * Событие для статистики (open | battle). Только для вошедших в аккаунт и
- * без ожидания: игра от него не зависит, ошибки глотаются.
+ * Событие для статистики (open | battle). Без ожидания: игра от него не
+ * зависит, ошибки глотаются. Без входа — только шаг гостя сайта (guestStep).
  */
 export function track(name, props = {}) {
-  if (!token) return;
+  if (!token) { guestStep(name); return; }
   call('POST', '/event', { name, props }).catch(() => {});
+}
+
+const GUEST_STEPS = new Set(['gate', 'open', 'first_shot', 'battle', 'login']);
+
+/** Откуда гость: метка ссылки (?src= или utm_source), иначе — сайт, с которого пришли. */
+function guestFrom() {
+  const p = new URLSearchParams(globalThis.location?.search ?? '');
+  const tag = p.get('src') ?? p.get('utm_source');
+  if (tag) return tag;
+  try {
+    const host = new URL(document.referrer).hostname;
+    return host === location.hostname ? '' : host;
+  } catch { return ''; }
+}
+
+/**
+ * Шаг гостя сайта — раз в день с устройства, без входа и без меток: сервер
+ * только прибавляет единицу к счётчику (server/analytics.mjs guest). В
+ * Telegram вход идёт сам, там гостей нет.
+ */
+export function guestStep(step) {
+  if (token || inTelegram() || !GUEST_STEPS.has(step)) return;
+  let g = {};
+  try { g = JSON.parse(localStorage.getItem('worms.guestday.v1') ?? '{}') || {}; } catch { g = {}; }
+  const day = new Date().toISOString().slice(0, 10);
+  if (g.day !== day) g = { src: guestFrom() || g.src || '', day, sent: {} };
+  if (g.sent?.[step]) return;
+  g.sent = { ...g.sent, [step]: 1 };
+  try { localStorage.setItem('worms.guestday.v1', JSON.stringify(g)); } catch { return; }   // инкогнито — не считаем, иначе каждый бой был бы новым гостем
+  call('POST', '/guest', { step, source: g.src }).catch(() => {});
 }
 
 const guestSteps = new Set();
@@ -261,7 +293,7 @@ export function trackStep(step, { once = false } = {}) {
   // Гость (вход в Telegram ещё идёт или его нет): событие без игрока сервер
   // не примет. Отметить «отправлено» сейчас — потерять шаг навсегда, поэтому
   // первые шаги ждут входа (signedIn)
-  if (once && !token) { guestSteps.add(step); return; }
+  if (once && !token) { guestSteps.add(step); guestStep(step); return; }
   if (once) {
     let seen = {};
     try { seen = JSON.parse(localStorage.getItem('worms.steps.v1') ?? '{}') || {}; } catch { seen = {}; }

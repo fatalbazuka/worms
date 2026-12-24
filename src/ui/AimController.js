@@ -109,6 +109,11 @@ export class AimController {
     // pointer.worldX смотрит на камеру неба — мировую точку берём у рига
     const p = this.scene.rig.worldPoint(pointer);
 
+    // Отход после выстрела: рычаг стал кнопкой «ГОТОВО» — закончить ход раньше
+    if (this.scene.turn.retreating && this.scene.hud.padHit?.(pointer) && this.scene.canEndRetreat()) {
+      this.scene.endRetreat();
+      return;
+    }
     // Бита и апперкот: натяжки нет — рычаг или касание бойца работают как
     // кнопка шкалы удара (game/input.js tapTiming); остальное — камера
     if (this.scene.turn.weapon?.timing) {
@@ -433,6 +438,7 @@ export class AimController {
     else this.cancelText?.setVisible(false);
     const w = this.worm;
     const scene = this.scene;
+    this.voodooLabel?.setVisible(false);   // покажет _drawVoodoo, если луч на ком-то
     // Ход соперника по сети: его прицел и заряд приходят живьём и рисуются
     // так же, как свои, — только читать их надо из remote*, а не из ввода
     if (w && scene.remoteAim && scene.awaitingPeer?.() && scene.turn.state === 'aim') {
@@ -446,9 +452,10 @@ export class AimController {
       return;
     }
 
-    if (!scene.turn.weapon?.timing) this.timingLabel?.setVisible(false);
-    // Бита и апперкот: вместо прицела — шкала удара над бойцом
-    if (scene.turn.weapon?.timing) {
+    // Бита и апперкот: вместо прицела — шкала удара над бойцом (в отходе бить уже нечем)
+    const timing = scene.turn.weapon?.timing && !scene.turn.retreating;
+    if (!timing) this.timingLabel?.setVisible(false);
+    if (timing) {
       if (this.crosshair) this.crosshair.setVisible(false);
       this.hintLabel?.setVisible(false);
       this._drawTiming();

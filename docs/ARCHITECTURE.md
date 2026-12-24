@@ -64,7 +64,10 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | entities/storyBosses.js | боссы «Истории» (мозги для Monster): Капитан Краб с панцирем, Шаман с тотемами, Железный Смайл с фазами и дронами |
 | entities/fairBosses.js, winterBosses.js | боссы глав 5 («Ночная ярмарка») и 6 («Кража праздника»: Ком, Щелкунчик, Ёлка с подарками, Отморозок со стужей и кострами); aim.js — бросок в обход островов |
 | entities/siegeMobs.js | чудища «Осады»: Плевун, Лекарь, Толстяк |
-| core/bodies.js | все, в кого можно попасть напрямую: бойцы и монстры кампании (оружие без взрыва, бумеранг, луч бота) |
+| entities/wormHalo.js | ореол бойца: общая картинка вместо обводки каждого кадра |
+| core/phaserTune.js | правки готового Phaser под слабые телефоны (зовёт main.js до создания игры) |
+| core/storyTargets.js | монстры как цели самонаводки и бота («История», «Осада») |
+| core/bodies.js | все, в кого можно попасть напрямую: бойцы и монстры кампании (оружие без взрыва, бумеранг, луч бота); sameSide — свои и союзники |
 | entities/BattleAffix.js + entities/affixes/*.js | аффикс боя в сцене: карточка, значок, фаза конца хода, метки, снимок `affix` (net/protocol); у каждого аффикса свой файл |
 | core/terrainIsles.js | острова маски: поиск, сдвиг `moveIsle` по абсолютному смещению (откат — Terrain.checkpoint) |
 | weapons/index.js | реестр `WEAPONS` (индекс = номер в сети, только дописывать): раскладывает группы описаний подряд |
@@ -78,13 +81,13 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | core/ledger.js | журнал прихода и расхода монет и коробок по устройствам: сведение копий без возврата потраченного |
 | core/{achievements,daily,levels,skins,cosmetics,dailytower,nextgoal,knockouts,emotes,loadout,biomes}.js | правила меты без хранилищ (хранят platform/*); loadout — арсенал боя |
 | core/puzzles.js, campaign/puzzleSet.js | «Задачи дня»: выбор по дню, цель, попытки, монеты, серия; набор позиций (генерирует tools/puzzles.mjs) |
-| core/assets.js, sprite-meta.js | манифест картинок; sprite-meta генерирует tools/build_assets.py |
+| core/assets.js | манифест картинок и размеры кадров лент |
 | campaign/missions.js | «Компостная куча» (широкие карты) |
 | campaign/ascent.js | «Подъём»: 20 боёв на башне, 4 главы, боссы |
 | campaign/story.js | «История»: 26 миссий в 6 главах — постановки под оружие, аффиксы, союзы, боссы (матч — core/match.js storyMatch, прогресс — platform/storyProgress.js) |
 | core/siege.js | «Осада» — бесконечные волны: состав волны, боссы, усиления, монеты (сцена — scenes/game/siege.js, рекорд — platform/siege.js, экран — scenes/menu/siege.js, таблица недели — server/siege.mjs) |
 | campaign/challenges.js, objectives.js | испытания на три звезды; цели миссий |
-| ai/Bot.js + position.js, solvers.js, scoring.js, special.js | бот: фазы хода, решатель выстрела, оценка; special.js — оружие со своим лицом (лучи молнии, вуду и лазера, оценки пчёл, магнита, газа, ледышки, маяка) |
+| ai/Bot.js + position.js, solvers.js, scoring.js, special.js, styles.js | бот: фазы хода (вживую раздумье идёт по кусочкам, фаза `plan`), решатель выстрела, оценка; special.js — оружие со своим лицом (лучи молнии, вуду и лазера, оценки пчёл, магнита, газа, ледышки, маяка); styles.js — характер соперника (любимые стволы, укрытие, «Окопаться») в обычном бою и дуэлях, у кампаний его нет; замер — `node tools/sim/balance.mjs style` |
 | ai/ballistics.js, levels.js | симулятор траектории для бота; уровни бота `BOT_LEVELS` |
 
 ### Интерфейс
@@ -159,7 +162,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | dailytower.mjs | «Башня дня» |
 | puzzles.mjs, lib/puzzles.js, lib/puzzleIds.js | «Задачи дня»: таблица дня; какие задачи сегодня (зеркало core/puzzles.js) |
 | simbots.mjs | игроки-боты, пока живых мало |
-| analytics.mjs, bootlog.mjs, admin.mjs | статистика и напоминания, журнал запусков, данные админки (admin/index.html) |
+| analytics.mjs, bootlog.mjs, admin.mjs | статистика (игроки, гости сайта — `guest_day`) и напоминания, журнал запусков, данные админки (admin/index.html) |
 | bot.mjs + bot/*.mjs, tgapi.mjs | Telegram-бот: вебхук, команды, инлайн-вызовы, оплата, тексты; клиент Bot API |
 | ticker.mjs, lib/tz.js | дела сервера по часам; часовой пояс бота |
 | backup.mjs, restore.mjs | копия базы на ходу и восстановление |

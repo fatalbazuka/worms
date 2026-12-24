@@ -5,18 +5,19 @@
  * Экспорт: Hud, TOP_H. Создаёт и пересобирает GameScene (create, relayout
  * при повороте экрана: destroy() + new Hud). Читают: GameScene, AimController
  * (isOverUI, padHit, padCancelHit, padPull/padCancelOn/padFloat), Coach,
- * Tips, тесты (buttons, strip, stick, slingPad, slot, powerBar, turnText,
+ * Tips, тесты (buttons, strip, stick, slingPad, slot, powerBar, hand, turnText,
  * windText, helpVisible, uiRects, inventory, desktop, compact).
  *
  * Сам класс — только сборка и цикл; методы по темам — миксины в src/ui/hud/:
  *   topBar.js  верхняя панель        buttons.js  тач-кнопки и их нажатие
  *   pads.js    стик и рычаг рогатки  service.js  служебные кнопки, эмоции, сеть
  *   help.js    памятка и подсказка   weapons.js  оружие, заряд, патроны, тросы
- *   layout.js  TOP_H, координаты и слои HUD
+ *   hand.js    карточка «что сейчас»    layout.js  TOP_H, координаты и слои HUD
  *
  * Три раскладки, выбор в конструкторе:
  *   compact — телефон на арене с крюком (scene.sling): стик, рогатка или
- *             кнопки, лента оружия, служебные кнопки под «⋯»;
+ *             кнопки, лента оружия, карточка ствола и хода внизу между
+ *             пальцами (hand), служебные кнопки под «⋯»;
  *   desktop — мышь: служебная полоса и плашка оружия, без тач-кнопок
  *             (this.buttons нет, есть powerBar — tests/desktop.mjs);
  *   touch   — обычный телефон: кнопки ходьбы, угла, «Огонь», прыжок.
@@ -48,6 +49,7 @@ import { pads } from './hud/pads.js';
 import { service } from './hud/service.js';
 import { help } from './hud/help.js';
 import { weapons } from './hud/weapons.js';
+import { hand } from './hud/hand.js';
 import { mixin } from '../core/mixin.js';
 
 export { TOP_H };
@@ -78,10 +80,11 @@ export class Hud {
     if (this.compact) {
       this._buildTopBarCompact(W);
       this._buildCompactControls(W, H);
-      this._buildCompactService(W);
+      this._buildCompactService(W, H);
       this._buildHelp(W, H);
       // Оружие — лентой под верхней панелью: низ остаётся стику и рычагу
       this._buildWeaponStrip(W);
+      this._buildHand(W, H);
       this._buildPowerBar();
     } else if (this.desktop) {
       this._buildTopBar(W);
@@ -101,6 +104,8 @@ export class Hud {
       this._buildWeapons(W, H);
     }
 
+    // Кнопки повтора дуэли стоят от карточки ствола (game/duelUi.js)
+    scene._placeDuelButtons?.(this);
     scene.input.on('pointerup', this._releaseAll, this);
     scene.input.on('pointerupoutside', this._releaseAll, this);
   }
@@ -113,6 +118,7 @@ export class Hud {
     if (this.helpVisible) return true;   // подсказка перекрывает всё поле
     if (pointer.isDown && this._swallowDown != null && pointer.downTime === this._swallowDown) return true;
     if (this.inventory?.isOpen) return true;   // и арсенал тоже
+    if (this.moreOpen || this.emotesOpen) return true;   // касание мимо их закрывает
     for (const r of this.uiRects) {
       // Круглые кнопки и проверяются по кругу: по прямоугольнику углы
       // «Огня» и «Прыжка» задевали бы соседа, которого там нет.
@@ -136,7 +142,9 @@ export class Hud {
     if (this.hintText) this._updateHint(scene);
     if (this.padGfx) this._drawSlingPad(scene);
     if (this.strip) this._drawStrip(scene);
+    if (this.hand) this._updateHand(scene);
     if (this.stickGfx) this._drawStick();
+    if (this.moveControls) this._dimControls(scene);
 
     this._updateTimer(turn);
     this._updateWind(scene.wind);
@@ -152,6 +160,7 @@ export class Hud {
     this.scene.input.off('pointerup', this._releaseAll, this);
     this.scene.input.off('pointerupoutside', this._releaseAll, this);
     if (this._closeHelp) this.scene.input.off('pointerdown', this._closeHelp);
+    if (this._closeMenus) this.scene.input.off('pointerdown', this._closeMenus);
     if (this._stickMove) {
       this._stickUp();
       this.scene.input.off('pointermove', this._stickMove);
@@ -167,4 +176,4 @@ export class Hud {
 }
 
 // Методы по темам — на прототип, как если бы они были написаны в классе
-mixin(Hud, topBar, buttons, pads, service, help, weapons);
+mixin(Hud, topBar, buttons, pads, service, help, weapons, hand);

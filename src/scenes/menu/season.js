@@ -86,7 +86,9 @@ export class SeasonPart {
         font(this.fz(this.fs(16)), 800, '#ffd166')).setOrigin(0.5, 0);
       this.titleSub = t;
       this.items.push(t);
-      t.setInteractive({ useHandCursor: true });
+      // Строка тонкая — ловим касание и выше неё (ниже сразу вкладки)
+      t.setInteractive({ useHandCursor: true, hitArea: new Phaser.Geom.Rectangle(-20, -44, t.width + 40, t.height + 44),
+        hitAreaCallback: Phaser.Geom.Rectangle.Contains });
       t.on('pointerup', () => { if (!this._dragging) { haptic('tap'); this._seasonPanel(s); } });
     }).catch(() => {});
   }

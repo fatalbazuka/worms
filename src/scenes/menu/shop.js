@@ -80,7 +80,7 @@ export class ShopPart {
     this._title('Магазин', 'монеты — за бои и задания');
 
     // Кошелёк
-    const wy = 160;
+    const wy = 174; // под подписью заголовка: монета её не задевает
     const n = this.add.text(W / 2 + 26, wy, `${coins}`, font(this.fz(46), 900, '#ffe27a')).setOrigin(0.5).setStroke('#5a2a08', 6);
     const ic = this.add.image(n.x - n.width / 2 - 30, wy, this._coinTexture()).setScale(1.3);
     this.items.push(n, ic);

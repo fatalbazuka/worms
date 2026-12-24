@@ -575,6 +575,9 @@ export function cloudSet(key, value) {
   });
 }
 
+/** Те же виды для navigator.vibrate, мс. */
+const VIBRATE = { select: 6, tap: 10, shot: 18, hit: 25, hurt: 45, turn: [20, 60, 20], win: [30, 50, 60], lose: 80, warn: [20, 40, 20] };
+
 /**
  * Вибрация — родная, через Telegram. Виды:
  *   tap    — лёгкий щелчок нажатия кнопки
@@ -584,12 +587,13 @@ export function cloudSet(key, value) {
  *   hurt   — ранили своего: сильный толчок
  *   turn   — начался твой ход
  *   win, lose, warn — итоги и предупреждения
- * Вне Telegram и на старых клиентах — тишина, ошибок нет.
+ * Вне Telegram и на старых клиентах — вибрация браузера, где она есть.
  */
 export function haptic(kind = 'tap') {
   const tg = tgApi();
   const h = tg && tgSupports('6.1') ? tg.HapticFeedback : null;
-  if (!h) return;
+  // На сайте и в старых клиентах — вибрация браузера (Android; на iOS её нет)
+  if (!h) { try { navigator.vibrate?.(VIBRATE[kind] ?? 10); } catch { /* запрещена */ } return; }
   try {
     switch (kind) {
       case 'select': h.selectionChanged(); break;

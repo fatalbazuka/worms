@@ -41,6 +41,9 @@ import { haptic } from '../../platform/telegram.js';
 import { voice } from '../../audio/Voice.js';
 import { COMBO_CAP, COMBO_COINS } from '../../core/daily.js';
 
+/** Звуки порохового выстрела: у ствола — вспышка (fx.muzzle). */
+const POWDER = new Set(['shot', 'launch', 'whistle']);
+
 export const Combat = {
   /**
    * Выстрел активного бойца скоростью (vx, vy). Ход сразу переходит
@@ -94,6 +97,7 @@ export const Combat = {
     // взмах; '' — у оружия свой звук в fire
     const snd = this.turn.weapon.sound ?? 'shot';
     if (snd) this.fx.sound(snd);
+    if (POWDER.has(snd)) this.fx.muzzle(sx, sy, Math.atan2(ny, nx));
     // Иногда стрелок подаёт голос — каждый раз приелось бы за пять ходов.
     // Только украшение: случайность здесь на ход боя не влияет.
     if (Math.random() < 0.3) voice.say('shot', { team: w.team });
@@ -144,15 +148,16 @@ export const Combat = {
     } else this._pullFx(x, y, cfg.damageRadius);
     this.rig.shake(220, cfg.shake ?? 0.006);
 
-    this._blastObjects(x, y, cfg, owner);
+    const mon = this._blastObjects(x, y, cfg, owner);
     const hit = this._blastWorms(x, y, cfg, owner);
     this.net?.noteBoom?.({ x: ix, y: iy, r: cfg.damageRadius, hits: hit.hits, near: Number.isFinite(hit.near) ? Math.round(hit.near) : null });
-    this._impact(x, y, hit.ouchDmg, hit.foesHit);
+    // Удар по чудищу ощущается как по бойцу: пауза, наезд, «Бабах!»
+    this._impact(x, y, Math.max(hit.ouchDmg, mon), hit.foesHit);
     // Сильно досталось — боец вскрикивает. Царапины молча, иначе «ой» на каждый чих
     if (hit.ouch && hit.ouchDmg >= 25 && !this.gameOverUi) voice.say('hurt', { team: hit.ouch.team });
     // Отдача в руку: задели своего — сильно, чужого — коротко
     if (hit.felt === 2) haptic('hurt');
-    else if (hit.felt === 1) haptic('hit');
+    else if (hit.felt === 1 || mon > 0) haptic('hit');
     if (hit.felt) this._botReact(hit.felt === 2);
   },
 
@@ -198,18 +203,22 @@ export const Combat = {
    * Взрыв по предметам — в этом порядке: ящики, заморозка бойцов (снежок
    * йети), монстры, эмодзи-предметы, батуты, мины. Магнит (pull) задевает
    * только заморозку и монстров. ДЕТЕРМИНИЗМ: порядок проходов не менять.
+   * @returns {number} сколько здоровья бойцы сняли самому задетому чудищу
    */
   _blastObjects(x, y, cfg, owner = null) {
+    let mon = 0;
     if (!cfg.pull) {
       for (const c of this.crates) {
-        if (c.alive && Math.hypot(c.x - x, c.y - c.h / 2 - y) <= cfg.damageRadius) c.destroy();
+        if (c.alive && Math.hypot(c.x - x, c.y - c.h / 2 - y) <= cfg.damageRadius) c.smash();
       }
     }
 
     // Снежок йети: кого задело — замерзает и пропускает свой следующий ход
     if (cfg.freeze) {
       for (const w of this.worms) {
-        if (w.alive && Math.hypot(w.x - x, w.centerY - y) <= cfg.damageRadius) w.frozen = true;
+        if (!w.alive || Math.hypot(w.x - x, w.centerY - y) > cfg.damageRadius) continue;
+        if (!w.frozen) this.fx.flare(w.x, w.centerY, 'ice', 1);
+        w.frozen = true;
       }
     }
 
@@ -222,10 +231,12 @@ export const Combat = {
       if (!m.def.boss && cfg.knockback > 0) m.vy = -Math.min(320, cfg.knockback * 0.6);
       // Попал в монстра — это не промах: без дразнилки (turn.js)
       if (dmg > 0 && owner && this._turnShot) this._turnShot.hits++;
-      m.damage(this.siege ? Math.round(dmg * this.siege.power) : dmg, { x, y, owner, weapon: this._weaponOf(cfg) });
+      const hp = m.hp;
+      m.damage(dmg, { x, y, owner, weapon: this._weaponOf(cfg) });
+      if (owner) mon = Math.max(mon, hp - m.hp);
     }
 
-    if (cfg.pull) return;
+    if (cfg.pull) return mon;
     // Эмодзи-предметы на этажах ломаются, бочки взрываются следом
     this.props?.hit(x, y, cfg.damageRadius * 0.9, true);
 
@@ -242,6 +253,7 @@ export const Combat = {
       m.fuse = 0.12;
       m.armed = true;
     }
+    return mon;
   },
 
   /**
@@ -643,11 +655,13 @@ export const Combat = {
   _noteHit(w, cause) {
     if (cause === 'падение') return;
     const turn = this.turn.turnNumber;
-    // Ожог перчика (entities/Fire.js): виноват поджёгший, оружие — перчик
-    if (this._burnBy) {
-      const o = this._burnBy.owner;
+    // Ожог перчика (entities/Fire.js) и газ (Gas.js): виноват тот, кто пустил
+    const by0 = this._burnBy ?? this._gasBy;
+    if (by0) {
+      const o = by0.owner;
+      const name = WEAPONS_BY_ID[this._burnBy ? 'pepper' : 'gas']?.name ?? '';
       w.lastHit = o
-        ? { team: o.team, weapon: WEAPONS_BY_ID.pepper?.name ?? '', who: this._whoLabel(o.team), turn }
+        ? { team: o.team, weapon: name, who: this._whoLabel(o.team), turn }
         : { team: -1, weapon: 'взрыв', who: null, turn };
       return;
     }

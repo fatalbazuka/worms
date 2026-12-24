@@ -1,5 +1,6 @@
 import { CFG, DEPTH } from '../config.js';
 import { has, fitScale } from '../core/assets.js';
+import { gapTo, sameSide } from '../core/bodies.js';
 
 /**
  * Мина.
@@ -31,14 +32,11 @@ export class Mine {
     this.ownerLeft = false;         // хозяин отошёл — теперь она и ему опасна
     this.vy = 0;
 
-    const key = has(scene, 'proj_mine') ? 'proj_mine' : null;
     if (has(scene, 'shot_mine')) {
       // Своя мина: две картинки — спокойная и взведённая, с красным огнём
       this.own = true;
       this.view = scene.add.image(x, y, 'shot_mine').setOrigin(0.5, 0.8)
         .setScale(fitScale(scene, 'shot_mine', 30));
-    } else if (key) {
-      this.view = scene.add.sprite(x, y, key);
     } else {
       this.view = scene.add.circle(x, y, 6, 0xb04040);
       this.view.setStrokeStyle(2, 0x1a1a24, 0.8);
@@ -51,9 +49,6 @@ export class Mine {
   _armView() {
     if (this.own && has(this.scene, 'shot_mine_on')) {
       this.view.setTexture('shot_mine_on');
-    } else if (this.view.setTexture && has(this.scene, 'proj_mine_on')) {
-      this.view.setTexture('proj_mine_on');
-      if (this.scene.anims.exists('proj_mine_on')) this.view.play('proj_mine_on');
     }
   }
 
@@ -61,7 +56,7 @@ export class Mine {
   _crawl(dt) {
     let best = null, bd = 190;
     for (const w of this.scene.worms) {
-      if (!w.alive || w.down || (this.owner && w.team === this.owner.team)) continue;
+      if (!w.alive || w.down || (this.owner && sameSide(this.scene, w.team, this.owner.team))) continue;
       const d = Math.hypot(w.x - this.x, w.centerY - this.y);
       if (d < bd) { bd = d; best = w; }
     }
@@ -107,16 +102,24 @@ export class Mine {
       if (this.armTimer <= 0) {
         this.armed = true;
         this._armView();
+        this.scene.fx?.sound('thunk', { gain: 0.25 });   // щёлк: взвелась
       }
     } else if (this.fuse > 0) {
       this.fuse -= dt;
       // Мигаем всё быстрее — это единственное предупреждение, которое есть
       const blink = this.fuse < 0.35 ? 12 : 6;
       this.view.setAlpha(Math.sin(this.fuse * blink * Math.PI) > 0 ? 1 : 0.35);
+      // Писк чаще к концу — секунда, чтобы понять и отбежать. Только у
+      // мины, на которую наступили: подорванная взрывом рвётся сразу
+      if (this.beepAt != null && this.fuse <= this.beepAt && this.fuse > 0) {
+        this.scene.fx.sound('mineBeep', { gain: 0.8 });
+        this.beepAt = this.fuse - (this.fuse < 0.4 ? 0.1 : 0.2);
+      }
       if (this.fuse <= 0) { this.explode(); return; }
     } else if (this._someoneClose()) {
       this.fuse = CFG.MINE_FUSE;
-      this.scene.fx.pickup(this.x, this.y - 14, 'мина!', '#ff8a8a');
+      this.beepAt = CFG.MINE_FUSE;
+      this.scene.fx.callout(this.x, this.y - 26, 'мина!', '#ff8a8a', 26);
     } else if (this.magnetic) {
       this._crawl(dt);
     }
@@ -131,6 +134,8 @@ export class Mine {
    * убивала своего: ход кончается сразу после установки, хозяин стоит
    * вплотную, и первым, кого замечает взведённая мина, оказывается он.
    * Но и вечной поблажки нет — отошёл и вернулся, значит сам виноват.
+   * Монстров замечает только мина, которую кто-то поставил: ничьи мины карты
+   * рвались бы под чудищами сами.
    */
   _someoneClose() {
     for (const w of this.scene.worms) {
@@ -139,6 +144,7 @@ export class Mine {
       if (w === this.owner && !this.ownerLeft) continue;
       if (Math.hypot(w.x - this.x, w.centerY - this.y) <= CFG.MINE_TRIGGER) return true;
     }
+    if (this.owner) for (const m of this.scene.monsters ?? []) if (m.alive && gapTo(m, this.x, this.y) <= CFG.MINE_TRIGGER) return true;
     return false;
   }
 

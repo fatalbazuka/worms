@@ -7,6 +7,8 @@ import { STATE } from '../core/TurnManager.js';
 import { CFG } from '../config.js';
 import { fetchDuel, sendDuelTurn, sendDuelBotTurn, confirmDuelEnd, ApiError } from './server.js';
 import { Bot } from '../ai/Bot.js';
+import { styleFor } from '../ai/styles.js';
+import { WEAPONS } from '../weapons/index.js';
 import { reportProblem } from '../platform/report.js';
 
 /**
@@ -271,7 +273,13 @@ export class DuelSession {
     const s = this.scene;
     this.botTeam = bt.team;
     s.bots = s.bots ?? [];
-    s.bots[bt.team] = new Bot(s, RELAY_AI[bt.k] ?? 'fighter');
+    // Характер — от самого соперника: один и тот же играет в своей манере.
+    // Бот здесь на один ход: чем он стрелял в прошлый — из истории
+    const bot = new Bot(s, RELAY_AI[bt.k] ?? 'fighter', styleFor(this.opponent?.id ?? this.duel.id));
+    const past = (this.duel.turns ?? []).filter((t) => t.team === bt.team && t.kind === 'move').at(-1);
+    const shot = (past?.cmds ?? []).filter((c) => c?.k === 'shot').at(-1);
+    if (shot) bot.recall(past.n, WEAPONS[shot.cmd?.weapon]?.id);
+    s.bots[bt.team] = bot;
     this.rec = newRec(this.duel.turn);
     this.ready = true;
     this.started = true;

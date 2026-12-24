@@ -15,6 +15,9 @@ import { bumpAch, checkAchievements } from '../../platform/achievements.js';
 import { recordBattle } from '../../platform/daily.js';
 import { TOP_H } from '../../ui/Hud.js';
 
+/** Удары вплотную: к вибрации — короткая пауза и наезд, как у взрыва. */
+const MELEE = new Set(['бита', 'апперкот', 'вантуз']);
+
 export const BattleStats = {
   /** Сейчас ходит моя команда — то, что случится, засчитывается мне. */
   _myStrike() {
@@ -91,6 +94,15 @@ export const BattleStats = {
     // («добит: Базука (соперник)»), а не безликое «выбыл». Трюки и «Ни
     // царапины» — только свои
     this._noteHit(w, cause);
+    // Удар без взрыва (бита, вантуз, огонь, газ, падение) тоже отдаёт в руку;
+    // внутри взрыва _blastBy задан, и там отдача своя (combat.explode)
+    if (this._blastBy === undefined) {
+      this.hapticHurt(w);
+      if (MELEE.has(cause) && !this.replaying && !this.fastForward) {
+        this.rig.punch(0.03, 170);
+        this._stop = performance.now() + 80;
+      }
+    }
     if (this.replaying) return;
     // Задели врага не взрывом (бита, вихрь, вантуз…) — это не промах: над стрелком не смеются
     if (this._turnShot && w.team !== this._turnShot.team && cause !== 'падение') this._turnShot.hits++;

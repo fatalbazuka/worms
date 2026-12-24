@@ -1,70 +1,48 @@
-import { SPRITE_META } from './sprite-meta.js';
 import { BIOMES } from './biomes.js';
 import { SKINS } from './skins.js';
 
 /**
  * Манифест спрайтов.
  *
- * Содержимое assets/ собирается из рипов Worms Armageddon скриптом
- * tools/build_assets.py — он же выписывает размеры кадров в sprite-meta.js.
- * Пересобрать: `python3 tools/build_assets.py`.
+ * Картинки режут скрипты tools/build_*.py из листов assets/raw (какой что —
+ * в комментариях ниже); размеры кадров лент — ANIM_META и FIGHTER_META.
  *
  * Любого файла может не быть — тогда движок молча рисует цветной
  * плейсхолдер, и игра остаётся играбельной.
  *
- * Платформенный модуль: манифест (IMAGES, SHEETS, EMOJI, UI_ART, meta,
- * rotFrame) чистый, а has, fitScale и weaponIcon требуют сцены Phaser
+ * Платформенный модуль: манифест (IMAGES, SHEETS, EMOJI, UI_ART, meta)
+ * чистый, а has, fitScale и weaponIcon требуют сцены Phaser
  * (scene.textures), missing заполняет BootScene. В node-тестах импорт
  * безопасен, звать помощники с текстурами — нет.
  *
  * Зовут: BootScene (загрузка по манифесту: до меню — forMenu, остальное
  * фоном, reportBattleAssets), GameScene.preload (watchBattleAssets — ждёт
- * боевые картинки), сущности и UI (has, meta, fitScale, weaponIcon,
- * rotFrame), tests/match.mjs (EMOJI).
+ * боевые картинки), сущности и UI (has, meta, fitScale, weaponIcon),
+ * tests/match.mjs (EMOJI).
  *
  * ИНВАРИАНТЫ: каждый ключ текстуры, который рисуют сущности и UI, объявлен
  * здесь; всё, что рисует меню, проходит forMenu() (иначе меню покажется
  * без картинки, пока бой догружается); значок достижения — имя из EMOJI
- * (сверяет tests/match.mjs);
- * ROT_FRAMES/ROT_ZERO_FRAME соответствуют нарезке поворотных листов.
+ * (сверяет tests/match.mjs).
  */
 
 /**
- * Адрес файла из assets/ с отпечатком сборки картинок (?v=…, window.WORMS_ASSETS
- * из env.js; пишут deploy/40-worms-env.sh и tools/build.mjs). Картинки
- * кэшируются на неделю, а имена у них без хэшей: без отпечатка
- * перерисованный скин неделю оставался у игроков старым. Отпечатка нет
- * (npm run dev, тесты) — адрес как есть.
+ * Адрес файла из assets/ с отпечатком сборки картинок (?v=…): своим у каждой
+ * папки (window.WORMS_ASSET_DIRS из env.js; пишут deploy/40-worms-env.sh и
+ * tools/build.mjs), запасной — общий WORMS_ASSETS. Картинки кэшируются на год,
+ * а имена у них без хэшей: без отпечатка перерисованный скин оставался бы у
+ * игроков старым. Отпечатка нет (npm run dev, тесты) — адрес как есть.
  */
 export function assetUrl(path) {
-  const v = globalThis.WORMS_ASSETS;
+  const dir = path.split('/')[1] ?? '';
+  const v = globalThis.WORMS_ASSET_DIRS?.[dir.includes('.') ? 'root' : dir] ?? globalThis.WORMS_ASSETS;
   return v ? `${path}${path.includes('?') ? '&' : '?'}v=${encodeURIComponent(v)}` : path;
 }
 
 /** Одиночные картинки. */
 export const IMAGES = {
-  grave: 'assets/grave.png',
-  crate_weapon: 'assets/crate_weapon.png',
-  crate_health: 'assets/crate_health.png',
-  crate_chute: 'assets/crate_chute.png',
-  worm_chute: 'assets/worm_chute.png',
-  crosshair_0: 'assets/crosshair_0.png',
-  crosshair_1: 'assets/crosshair_1.png',
-  icon_bazooka: 'assets/icon_bazooka.png',
-  icon_grenade: 'assets/icon_grenade.png',
-  icon_cluster: 'assets/icon_cluster.png',
-  icon_mole: 'assets/icon_mole.png',
-  icon_banana: 'assets/icon_banana.png',
-  icon_holy: 'assets/icon_holy.png',
   // Нарисованные фоны мест (tools/build_location_art.py): bg_<вид башни>
   ...Object.fromEntries(['classic', 'ice', 'lava', 'space', 'wind'].map((id) => [`bg_${id}`, `assets/bg/${id}.jpg`])),
-  icon_dynamite: 'assets/icon_dynamite.png',
-  icon_mine: 'assets/icon_mine.png',
-  icon_airstrike: 'assets/icon_airstrike.png',
-  icon_shotgun: 'assets/icon_shotgun.png',
-  icon_bat: 'assets/icon_bat.png',
-  icon_teleport: 'assets/icon_teleport.png',
-  icon_mortar: 'assets/icon_mortar.png',
 };
 
 /**
@@ -158,6 +136,13 @@ for (const id of ['fx_iceblock', 'fx_bubble', 'fx_arrow_r', 'fx_arrow_l', 'fx_bo
   IMAGES[id] = `assets/items/${id}.png`;
 }
 
+// Эффекты и значки боя (tools/build_fx.py, промт — assets/raw/PROMPTS_fx.md):
+// вспышка у ствола, кольцо, звезда удара, пыль; mk_* — стрелка хода, прицел,
+// надгробие и значки у выкриков. Стрелка, прицел и кольцо белые — красит игра
+for (const id of ['fx_muzzle', 'fx_ring', 'fx_star', 'fx_dust',
+  ...['arrow', 'aim', 'grave', 'skull', 'shield', 'crown', 'bomb', 'ko', 'fist', 'heal', 'broken',
+    'flame', 'snow', 'vortex', 'crate', 'target'].map((k) => `mk_${k}`)]) IMAGES[id] = `assets/items/${id}.png`;
+
 // Мастерская: один лёгкий силуэт для руки, инвентаря и снаряда.
 for (const id of ['seedpod', 'stamp', 'airbell', 'bounceseed', 'coldfoam', 'fizzlift',
   'tuningfork', 'popcorn', 'firstaid', 'prism']) {
@@ -203,12 +188,10 @@ export const EMOJI = ['pine', 'tree', 'palm', 'mushroom', 'rock', 'barrel', 'cac
   // hand_/shot_ (tools/build_compat8.py) не загрузились
   'antenna', 'siren', 'icecube', 'vampire', 'doll', 'chains', 'ghost'];
 
-/** Текстуры ландшафта: по четыре файла на каждую тему из biomes.js. */
+/** Текстуры земли: по два файла на каждую тему из biomes.js. */
 for (const b of BIOMES) {
   IMAGES[`${b.id}_soil`] = `assets/terrain/${b.id}/soil.png`;
   IMAGES[`${b.id}_grass`] = `assets/terrain/${b.id}/grass.png`;
-  IMAGES[`${b.id}_back`] = `assets/terrain/${b.id}/back.png`;
-  IMAGES[`${b.id}_sky`] = `assets/terrain/${b.id}/sky.png`;
 }
 
 /**
@@ -232,41 +215,20 @@ function fighterAnims(sheet) {
 }
 
 /**
- * Спрайтшиты: горизонтальные ленты кадров. Размер кадра берётся из
- * sprite-meta.js, число кадров Phaser определяет сам.
+ * Спрайтшиты: горизонтальные ленты кадров. Размер кадра — meta(),
+ * число кадров Phaser определяет сам.
  *
  * `anims` описывает анимации, которые надо создать при загрузке.
- * `rotational: true` означает, что кадры — это не анимация, а 32
- * предрассчитанных поворота (кадр выбирается по направлению полёта).
  */
 export const SHEETS = {
   // Боец-смайлик и его скины: по листу на все позы (tools/build_smiley.py).
-  // Если лист загрузился, бойцы рисуются им, а червяки ниже остаются
-  // запасными. Анимации — наборы кадров по номерам, а не отрезки подряд.
+  // Нет листа — боец рисуется прямоугольником своего цвета. Анимации —
+  // наборы кадров по номерам, а не отрезки подряд.
   ...Object.fromEntries(SKINS.map((s) => [s.sheet, { anims: fighterAnims(s.sheet) }])),
-  worm_idle: { anims: { worm_idle: { frameRate: 10, repeat: -1 } } },
-  worm_walk: { anims: { worm_walk: { frameRate: 18, repeat: -1 } } },
-  worm_fall: { anims: { worm_fall: { frameRate: 8, repeat: -1 } } },
-
-  marker_0: { anims: { marker_0: { frameRate: 12, repeat: -1 } } },
-  marker_1: { anims: { marker_1: { frameRate: 12, repeat: -1 } } },
-
-  proj_bazooka: { rotational: true },
-  proj_grenade: { anims: { proj_grenade: { frameRate: 24, repeat: -1 } } },
-  proj_cluster: { anims: { proj_cluster: { frameRate: 24, repeat: -1 } } },
-  proj_bomblet: { anims: { proj_bomblet: { frameRate: 16, repeat: -1 } } },
-  proj_mole: { anims: { proj_mole: { frameRate: 16, repeat: -1 } } },
-  proj_banana: { anims: { proj_banana: { frameRate: 24, repeat: -1 } } },
-  proj_holy: { anims: { proj_holy: { frameRate: 20, repeat: -1 } } },
-  proj_dynamite: { anims: { proj_dynamite: { frameRate: 14, repeat: -1 } } },
-  proj_mortar: { anims: { proj_mortar: { frameRate: 24, repeat: -1 } } },
-  proj_airmissile: { rotational: true },
-  // Мина: два состояния, не анимация — спокойная и заведённая
-  proj_mine: {},
-  proj_mine_on: { anims: { proj_mine_on: { frameRate: 12, repeat: -1 } } },
-
-  fx_flash: {},
-  fx_smoke: { anims: { fx_smoke: { frameRate: 30, repeat: 0 } } },
+  // Взрыв, дым и всплеск (tools/build_fx.py). Повторы номеров — выдержка кадра
+  anim_boom: { file: 'anim/boom', anims: { anim_boom: { frameRate: 26, repeat: 0, frames: [0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 3] } } },
+  anim_puff: { file: 'anim/puff', anims: { anim_puff: { frameRate: 14, repeat: 0, frames: [0, 1, 1, 1, 2, 2, 3, 3] } } },
+  anim_splash: { file: 'anim/splash', anims: { anim_splash: { frameRate: 17, repeat: 0, frames: [0, 1, 1, 1, 2, 2, 3, 3, 3] } } },
 
   // Анимации COMPAT 8 (tools/build_compat8.py): лента из 4 кадров в
   // assets/anim/<file>.png, размер кадра — ANIM_META. Анимация зовётся так же,
@@ -284,14 +246,6 @@ export const SHEETS = {
   anim_gravity: { file: 'anim/gravity', anims: { anim_gravity: { frameRate: 8, repeat: -1 } } },
   anim_warn: { file: 'anim/warn', anims: { anim_warn: { frameRate: 6, repeat: -1 } } },
 };
-
-/** Число предрассчитанных поворотов у снарядов с rotational: true. */
-export const ROT_FRAMES = 32;
-/**
- * Кадр 7 смотрит вправо, дальше кадры идут по часовой стрелке с шагом
- * 360/32 градуса. Проверено по центроиду носа ракеты в tools.
- */
-export const ROT_ZERO_FRAME = 7;
 
 /** Ключи, которые не удалось загрузить. Заполняется в BootScene. */
 export const missing = new Set();
@@ -328,41 +282,55 @@ export function forMenu(key) {
 }
 
 /**
- * Первая очередь фоновой догрузки: скины и боссы (1,5 МБ — на слабой сети
- * это секунды до меню). Доехали — событие игры 'worms-skins', меню
- * перерисует экран, если на нём кого-то заменял обычный смайлик.
+ * Вторая очередь фоновой догрузки: скины и портреты боссов (1,5 МБ).
+ * Доехали — событие игры 'worms-skins': меню и бой переоденут тех, кого
+ * заменял обычный смайлик.
  */
 export function forMenuLate(key) { return MENU_LATE.has(key) && !MENU_KEYS.has(key); }
 
 /**
- * Фоновая догрузка боевых картинок (ведёт BootScene). ready — загружено
- * всё, что могло: что не доехало и со второго раза, лежит в missing и
- * рисуется плейсхолдером, как раньше; progress — доля от 0 до 1.
+ * Последняя очередь: позы боссов, их снаряды, чудища «Осады» и экран
+ * «Кампании» — больше половины боевых картинок. Обычному бою их не ждать
+ * (NEEDS_ALL).
  */
-export const battleAssets = { ready: false, progress: 0 };
+export function forBosses(key) {
+  return !MENU_KEYS.has(key)
+    && /^(story_|fx_(fair|winter)_|shot_(cannonball|skull|mirror_|flyer_|winter_)|mon_(crab|shaman|totem|robot|drone|foundry|fair|winter|spitter|healer|fatso))/.test(key);
+}
+/** Режимы, где боссы и чудища бывают: эти бои ждут всех картинок. */
+export const NEEDS_ALL = new Set(['campaign', 'ascent', 'story', 'siege']);
+
+/** Фон места: 7 МБ видеопамяти каждый, а бою нужен один — его грузит сам бой (game/world.js). */
+export function onDemand(key) { return key.startsWith('bg_') && key !== 'bg_classic'; }
+
+/**
+ * Фоновая догрузка боевых картинок (ведёт BootScene). ready — есть всё
+ * для обычного боя, all — ещё скины и боссы. Что не доехало и со второго
+ * раза, лежит в missing и рисуется плейсхолдером; progress и allProgress —
+ * доли от 0 до 1.
+ */
+export const battleAssets = { ready: false, all: false, progress: 0, allProgress: 0 };
 const battleWatchers = new Set();
 
-/** BootScene: новый прогресс догрузки; done — догрузка закончена. */
-export function reportBattleAssets(progress, done = false) {
-  battleAssets.progress = progress;
-  if (done) battleAssets.ready = true;
+/** BootScene: новое состояние догрузки (поля battleAssets). */
+export function reportBattleAssets(state) {
+  Object.assign(battleAssets, state);
   for (const fn of [...battleWatchers]) fn(battleAssets);
-  if (done) battleWatchers.clear();
+  if (battleAssets.all) battleWatchers.clear();
 }
 
 /**
  * Следить за догрузкой: fn(battleAssets) на каждом шаге прогресса и в
- * конце (уже готово — сразу). Возвращает отписку.
+ * конце (уже всё загружено — сразу). Возвращает отписку.
  */
 export function watchBattleAssets(fn) {
-  if (battleAssets.ready) { fn(battleAssets); return () => {}; }
+  if (battleAssets.all) { fn(battleAssets); return () => {}; }
   battleWatchers.add(fn);
   return () => battleWatchers.delete(fn);
 }
 
 /**
- * Размеры листов, которые собирает не build_assets.py (он пишет
- * sprite-meta.js), а отдельный скрипт. scale — во сколько раз кадр
+ * Размер кадра листа бойца (tools/build_smiley.py). scale — во сколько раз кадр
  * уменьшается на экране, originY — где в кадре линия ног, ghost — кадр
  * призрака.
  */
@@ -371,16 +339,17 @@ const FIGHTER_META = { frameWidth: 100, frameHeight: 100, frames: 16, originY: 0
 const ANIM_META = {
   anim_fire: [93, 96], anim_gas: [117, 128], anim_heal: [104, 112], anim_beacon: [67, 96],
   anim_spring: [112, 104], shot_meteor: [96, 94], anim_cloud: [144, 119], anim_bolt: [186, 256],
+  anim_boom: [200, 200], anim_puff: [120, 120], anim_splash: [158, 140],
   anim_gale: [112, 73], anim_crumble: [112, 93], anim_gravity: [128, 127], anim_warn: [112, 70],
 };
-const EXTRA_META = {
+const SHEET_META = {
   ...Object.fromEntries(SKINS.map((s) => [s.sheet, FIGHTER_META])),
   ...Object.fromEntries(Object.entries(ANIM_META).map(([k, [w, h]]) => [k, { frameWidth: w, frameHeight: h, frames: 4 }])),
 };
 
-/** Размер кадра листа: из sprite-meta.js или FIGHTER_META для листов скинов; null — не лист. */
+/** Размер кадра листа: листа: FIGHTER_META у скинов, ANIM_META у анимаций; null — не лист. */
 export function meta(key) {
-  return SPRITE_META[key] ?? EXTRA_META[key] ?? null;
+  return SHEET_META[key] ?? null;
 }
 
 /** Масштаб, при котором картинка вписывается в квадрат box. */
@@ -425,12 +394,3 @@ export function weaponIcon(scene, weapon) {
 
 /** Оружие, которое в руках смотрит стволом на цель; остальное просто держат. */
 export const AIMED = new Set(['bazooka', 'mole', 'shotgun', 'bat']);
-
-/** Индекс предрассчитанного поворота для направления (vx, vy). */
-export function rotFrame(vx, vy) {
-  const a = Math.atan2(-vy, vx);                       // угол в «математической» системе
-  const step = (Math.PI * 2) / ROT_FRAMES;
-  let f = Math.round(ROT_ZERO_FRAME - a / step) % ROT_FRAMES;
-  if (f < 0) f += ROT_FRAMES;
-  return f;
-}

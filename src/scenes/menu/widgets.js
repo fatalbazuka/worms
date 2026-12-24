@@ -23,6 +23,7 @@ import { UI, font, ensureButton, ensureIcon, hasArt, ensureArt } from '../../ui/
 import { CFG } from '../../config.js';
 import { isNewbie } from '../../platform/onboard.js';
 import { haptic } from '../../platform/telegram.js';
+import { sfx } from '../../audio/Sfx.js';
 import { leagueOf, nextLeague, leagueProgress, toNextLeague } from '../../platform/league.js';
 import { isDesktop } from '../../platform/device.js';
 import { SKIN_BY_ID } from '../../core/skins.js';
@@ -203,7 +204,12 @@ export class WidgetsPart {
       img.on('pointerdown', () => { img.setScale(0.97).setTint(0xcccccc); haptic('tap'); });
       const release = () => img.setScale(1).clearTint();
       img.on('pointerout', release);
-      img.on('pointerup', () => { release(); if (!this._dragging) onTap(); });
+      img.on('pointerup', () => {
+        release();
+        if (this._dragging) return;
+        sfx.play('select', { gain: 0.6 });
+        onTap();
+      });
     }
     // Координаты для тестов — экранные (раздел прокручен на oy)
     this.buttons[key] = { x, y: y + this.oy, w, h, enabled };
@@ -262,7 +268,7 @@ export class WidgetsPart {
   /** «← назад» в левом нижнем углу; по умолчанию — на главный. */
   _back(onTap = () => this.showRoot()) {
     const n = this.items.length;
-    this._button('back', 108, this.bottomY(52), '← назад', '', onTap, { w: 180, h: 60, titleSize: 22 });
+    this._button('back', 122, this.bottomY(54), '← назад', '', onTap, { w: 212, h: 78, titleSize: 27 });
     // Не прокручивается вместе с разделом: на своё экранное место, поверх содержимого
     this._pinToScreen(n);
   }

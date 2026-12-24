@@ -8,7 +8,8 @@
 # WORMS_UI (desktop|touch); TELEGRAM_ONLY (1 по умолчанию) →
 # window.WORMS_TELEGRAM_ONLY; window.WORMS_VERSION — отпечаток src/ и
 # index.html (версия сборки для отчётов об ошибках); window.WORMS_ASSETS —
-# отпечаток assets/ (сброс кэша картинок); window.WORMS_BUNDLE = true — рядом
+# отпечаток assets/ (сброс кэша картинок), window.WORMS_ASSET_DIRS — то же по
+# папкам; window.WORMS_BUNDLE = true — рядом
 # лежит склеенный game.js (стадия bundle в Dockerfile), index.html грузит его
 # вместо src/main.js. WORMS_ENV_FILE — куда писать (для проверки
 # вне контейнера). Сборка без Docker пишет тот же env.js в tools/build.mjs.
@@ -40,14 +41,30 @@ js() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e "s/'/\\\\'/g"; }
   ver=$(cd "$(dirname "$OUT")" && find src index.html -type f 2>/dev/null | sort | xargs cat 2>/dev/null | md5sum | cut -c1-8)
   [ -n "$ver" ] && echo "window.WORMS_VERSION = '$ver';"
   # Отпечаток картинок и звуков: игра дописывает его к адресам assets/
-  # (?v=…, core/assets.js assetUrl). Картинки кэшируются на неделю
+  # (?v=…, core/assets.js assetUrl). Картинки кэшируются на год
   # (nginx.conf), а имена у них без хэшей — без отпечатка перерисованный
-  # скин неделю показывался старым
+  # скин показывался бы старым
   aver=$(cd "$(dirname "$OUT")" && find assets -type f 2>/dev/null | sort | xargs cat 2>/dev/null | md5sum | cut -c1-8)
   [ -n "$aver" ] && echo "window.WORMS_ASSETS = '$aver';"
+  # И по папкам: правка одной картинки не должна сбрасывать у всех игроков
+  # кэш остальных пяти мегабайт (root — файлы прямо в assets/)
+  (
+    cd "$(dirname "$OUT")"
+    [ -d assets ] || exit 0
+    sum() { sort | xargs cat 2>/dev/null | md5sum | cut -c1-8; }
+    printf 'window.WORMS_ASSET_DIRS = {'
+    for d in assets/*/; do
+      [ -d "$d" ] && printf " '%s': '%s'," "$(js "$(basename "$d")")" "$(find "$d" -type f | sum)"
+    done
+    printf " root: '%s' };\n" "$(find assets -maxdepth 1 -type f | sum)"
+  )
   # Склейка есть, только если файл реально на месте и не пустой: без метки
   # игра грузит src/main.js, как без склейки
-  [ -s "$(dirname "$OUT")/game.js" ] && echo "window.WORMS_BUNDLE = true;"
+  # WORMS_GAME — отпечаток самой склейки: её адрес кэшируется на год
+  if [ -s "$(dirname "$OUT")/game.js" ]; then
+    echo "window.WORMS_BUNDLE = true;"
+    echo "window.WORMS_GAME = '$(md5sum < "$(dirname "$OUT")/game.js" | cut -c1-8)';"
+  fi
   case "${WORMS_UI:-}" in
     desktop|touch) echo "window.WORMS_UI = window.WORMS_UI || '$WORMS_UI';" ;;
   esac

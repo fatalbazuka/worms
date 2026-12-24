@@ -13,7 +13,8 @@
  * Один раз. Отметка player.news_id ставится ДО отправки: перезапуск посреди
  * рассылки продолжает с того же места и никому не пишет дважды. Снимается
  * только при ответе 429 — такое сообщение точно не ушло. Сеть или сам
- * Telegram лежат — проход прерываем, остальные получат на следующих.
+ * Telegram лежат — пауза, каждый раз длиннее (5 минут … час): отметка этого
+ * игрока уже стоит, и частые попытки сожгли бы новость всем по одному.
  */
 import { tzParts } from './lib/tz.js';
 import { DAY_FROM, DAY_TO } from './analytics.mjs';
@@ -37,6 +38,7 @@ export function createNews({ db, notify = async () => null, notifyAdmins = async
   };
   let busy = false;
   let pauseTill = 0;
+  let fails = 0;
 
   const daytime = () => { const { h } = tzParts(now(), tz); return h >= DAY_FROM && h < DAY_TO; };
   const text = (en) => `${en ? release.en : release.ru}\n\n${en ? "/mute — don't send me this" : '/mute — не присылать такое'}`;
@@ -64,8 +66,12 @@ export function createNews({ db, notify = async () => null, notifyAdmins = async
           break;
         }
         q.count.run(r?.ok ? 1 : 0, r?.ok ? 0 : 1, release.id);
-        if (r?.ok) sent++;
-        else if (!r || r.error_code === 0 || r.error_code >= 500) { stopped = true; break; }
+        if (r?.ok) { sent++; fails = 0; }
+        else if (!r || r.error_code === 0 || r.error_code >= 500) {
+          pauseTill = now() + Math.min(60, 5 * 2 ** fails++) * 60_000;
+          stopped = true;
+          break;
+        }
         await new Promise((ok) => setTimeout(ok, gap));   // Telegram: не больше ~30 в секунду
       }
       if (!stopped) {

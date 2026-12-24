@@ -114,7 +114,8 @@ export function createSimBots({ db, players, duels, analytics, social = null, no
     humans: db.prepare(`select p.* from player p
       where p.sim is null and p.tg_id is not null and p.banned_at is null and p.remind = 1 and p.blocked_at is null
         and p.app_at is not null and p.seen_at > $active
-        and not exists (select 1 from duel d where (d.p1 = p.id or d.p2 = p.id) and d.status in ('open', 'active'))
+        and not exists (select 1 from duel d where d.p1 = p.id and d.status in ('open', 'active'))
+        and not exists (select 1 from duel d where d.p2 = p.id and d.status in ('open', 'active'))
         and not exists (select 1 from sim_challenge c where c.player_id = p.id and c.at > $gap)
       order by random() limit 20`),
     challenged: db.prepare('insert or replace into sim_challenge (player_id, at, bot_id) values (?, ?, ?)'),

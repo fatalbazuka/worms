@@ -3,7 +3,6 @@
  * Назначение каждого изменения и контрольные случаи — docs/ARSENAL-BALANCE.md.
  */
 const BLAST = {
-  sticky: { damage: 56, damageRadius: 94, knockback: 365 },
   mole: { damage: 47, damageRadius: 91, radius: 56 },
   weight: { damage: 55, damageRadius: 82, radius: 43 },
   mortar: { damage: 50, damageRadius: 76 },
@@ -16,7 +15,6 @@ const BLAST = {
   work_stamp: { damage: 33, damageRadius: 62 },
 };
 const PROJECTILE = {
-  sticky: { stickFuse: 1.65 },
   homing: { homeDelay: 0.36, homing: 4.2 },
   boomerang: { hitRadius: 35 },
   bubble: { bubble: { time: 2.55, rise: 130, drift: 0.4, damage: 16 } },

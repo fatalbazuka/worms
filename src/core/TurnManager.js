@@ -32,7 +32,6 @@
 import { CFG, TEAM_COLORS, TEAM_NAMES } from '../config.js';
 import { WEAPONS } from '../weapons/index.js';
 import { STANDARD_WEAPON_COUNT } from './loadout.js';
-import { localWeaponRules } from './localWeaponRules.js';
 
 /** Тактика: секунд на отход после выстрела. */
 export const RETREAT_AFTER_SHOT = 3;
@@ -53,6 +52,7 @@ export class TurnManager {
     this.activeWorm = null;
     this.timeLeft = this.scene.turnTime ?? CFG.TURN_TIME;   // секунд до конца хода
     this.resolveTimer = 0;
+    this.quietTimer = 0;       // сколько длится затишье в разборе хода
     this.flyTimer = 0;
     this.holdTimer = 0;     // сколько ждём ход соперника
     this.weaponIndex = 0;
@@ -289,7 +289,8 @@ export class TurnManager {
     if (weapon.retreat > 0) {
       this.retreating = true;
       this.timeLeft = weapon.retreat;
-      this.scene.fx.banner('Уходи!', '#ff8a8a', 1200);
+      // Батут безопасен — от него бежать не надо
+      if (weapon.explosion?.damage > 0) this.scene.fx.banner('Уходи!', '#ff8a8a', 1200);
       return;
     }
 
@@ -342,14 +343,22 @@ export class TurnManager {
         this.timeLeft = Math.max(0, this.timeLeft - clockDt);
         // Последние пять секунд тикаем — по разу на секунду
         const now = Math.ceil(this.timeLeft);
-        if (now !== was && now <= 5 && now > 0) scene.fx?.sound('tick');
+        // Свои — громко и в руку, чужие — еле слышно. В отходе телефон не жужжит
+        const mine = !scene.replaying && scene.isLocalTeam?.(this.currentTeam);
+        if (now !== was && now <= 5 && now > 0) {
+          scene.fx?.sound('tick', mine ? undefined : { gain: 0.25 });
+          if (mine && !this.retreating) scene.haptic?.(now <= 3 ? 'tap' : 'select');
+        }
         // Чужой ход кончает сам соперник: наши часы могут отстать от его на
         // доли секунды, и обрывать ход по ним — значит сбить чужой выстрел.
         if (this._holding(dt)) break;
         if (!this.activeWorm || !this.activeWorm.alive) { this.endTurn(); break; }
         if (this.timeLeft <= 0) {
           // Отход после выстрела кончился — это не «поздно», а просто конец хода
-          if (!this.retreated) scene.fx.banner(this.retreating ? 'Поздно' : 'Время вышло', '#ffd166', 1000);
+          if (!this.retreating) {
+            scene.fx.banner('Время вышло', '#ffd166', 1000);
+            if (mine) scene.haptic?.('warn');
+          }
           this.endTurn();
         }
         break;
@@ -365,12 +374,14 @@ export class TurnManager {
         }
         if (scene.projectiles.length === 0) {
           // Тактика: после выстрела — три секунды отойти в укрытие (трос,
-          // если остался, тоже можно). Боту не нужно: он и так не стоит
-          // под ответным огнём дольше хода, а людям ждать его незачем
+          // если остался, тоже можно). Бот отходит, только если у него есть
+          // характер и куда идти (ai/styles.js wantsCover), и ждать его
+          // долго не приходится: дошёл — ход кончен.
+          // Бой уже решён — отходить не от кого: сразу к итогу
           // (down — стрелок выбыл в показе чужого хода: у ходившего отхода нет)
           if (scene.tactics && !this.retreated && !this.weapon.noRetreat && this.activeWorm?.alive && !this.activeWorm.down
-            && !scene.isBotTurn?.() && !scene.fastForward
-            && !(localWeaponRules(scene) && scene.botFor?.(this.currentTeam))) {
+            && !scene.fastForward && scene.checkVictory() === null
+            && (scene.botFor?.(this.currentTeam)?.wantsCover() ?? true)) {
             this.retreated = true;
             this.state = STATE.AIM;
             this.retreating = true;
@@ -387,10 +398,13 @@ export class TurnManager {
       case STATE.RESOLVE: {
         this.resolveTimer += gameDt;
         // Затишье: снаряды долетели, бойцы встали, бочки отгремели, монстры
-        // доделали свой ход
+        // доделали свой ход, взведённая мина отпищала. Пауза — от начала
+        // затишья: иначе после долгого полёта ход уходил в самый миг падения
         const quiet = scene.projectiles.length === 0 && scene.worms.every((w) => w.settled)
-          && !(scene.barrelsPending > 0) && !scene.monstersBusy?.();
-        if ((quiet && this.resolveTimer >= CFG.RESOLVE_SETTLE)
+          && !(scene.barrelsPending > 0) && !scene.monstersBusy?.()
+          && !scene.mines?.some((m) => m.alive && m.fuse > 0);
+        this.quietTimer = quiet && this.resolveTimer > gameDt ? this.quietTimer + gameDt : 0;
+        if ((quiet && this.quietTimer >= CFG.RESOLVE_SETTLE)
           || this.resolveTimer >= CFG.RESOLVE_TIMEOUT) {
           if (this._holding(dt)) break;   // очередь передаст тот, кто ходил
           // Ядовитый газ травит стоящих в облаке — раз в конце каждого хода

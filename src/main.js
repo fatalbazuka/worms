@@ -27,11 +27,12 @@
  *   — сигналы 'worms-safearea' и 'worms-viewport' шлёт platform/telegram.js.
  */
 import { CFG, fitViewToScreen, canvasSize } from './config.js';
+import { tunePhaser } from './core/phaserTune.js';
 import BootScene from './scenes/BootScene.js';
 import MenuScene from './scenes/MenuScene.js';
 import GameScene from './scenes/GameScene.js';
 import { initTelegram, startRoom, screenInsets, inTelegram, botLink } from './platform/telegram.js';
-import { apiBase, loggedIn, telegramLogin, syncMe, track, fetchShop, onAccountChange } from './net/server.js';
+import { apiBase, loggedIn, telegramLogin, syncMe, track, guestStep, fetchShop, onAccountChange } from './net/server.js';
 import { applyUiClass } from './platform/device.js';
 import { installErrorReports, reportProblem } from './platform/report.js';
 import { installUpdateCheck } from './platform/update.js';
@@ -68,6 +69,7 @@ if (globalThis.WORMS_TELEGRAM_ONLY && !inTelegram() && !loggedIn() && !guestChos
 
 async function showTelegramGate() {
   globalThis.__BOOT?.cancel();   // экран входа — не зависание
+  guestStep('gate');
   const gate = document.getElementById('gate');
   if (!gate) { await new Promise(() => {}); return; }
   gate.style.display = 'flex';
@@ -138,6 +140,14 @@ if (loggedIn()) { syncMe(); openEvent(); } else telegramLogin().then(openEvent);
 // сервер не пишется (cloud.js), иначе затёр бы сыгранное на другом устройстве
 if (loggedIn() && !serverSaveRead()) resyncServerSave(15000);
 onAccountChange(() => { if (loggedIn() && !serverSaveRead()) resyncServerSave(15000); });
+// Игра открыта на телефоне и на компьютере: вернулись к ней — сперва узнать,
+// что забрано там, иначе бонус серии и задания выдались бы второй раз
+let awayAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { awayAt = Date.now(); return; }
+  if (awayAt && Date.now() - awayAt > 60_000 && loggedIn()) resyncServerSave(15000, { fresh: true });
+  awayAt = 0;
+});
 
 async function loadUiFont() {
   if (!document.fonts) return;
@@ -174,6 +184,7 @@ const [canvasW, canvasH] = canvasSize();
  * Ни Arcade, ни Matter, ни Impact — блок `physics` в конфиге отсутствует
  * намеренно. Вся физика в src/entities и src/core написана вручную.
  */
+tunePhaser(Phaser);
 const game = new Phaser.Game({
   type: Phaser.AUTO,
   parent: 'game',

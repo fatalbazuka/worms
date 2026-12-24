@@ -270,7 +270,8 @@ export const Net = {
     let color = mine ? '#8ef0a0' : '#ffd166';
     // Снимка соперника ещё нет — ходить нельзя (canAct), так и пишем
     if (this.unsyncedPeer) { text = 'подключаемся…'; color = '#ffd166'; }
-    if (this.net.peerLost) {
+    if (this.net.ownDown) { text = 'нет связи — переподключаемся…'; color = '#ff9a9a'; }
+    else if (this.net.peerLost) {
       const left = Math.max(0, Math.ceil(CFG.NET_GONE - this.net.peerSilence));
       text = `соперник не в сети · ждём ${left} с`;
       color = '#ff9a9a';
@@ -403,7 +404,7 @@ export const Net = {
     if (!net?.connected) return false;
     // Лобби 3–4: ушедшего заменяет бот старшего (net/party.js), партию не отдаём
     if (net.isParty) return true;
-    if (net.peerLost && net.peerSilence >= CFG.NET_GONE) { this.onPeerGone(); return false; }
+    if (net.peerGone) { this.onPeerGone(); return false; }
     return true;
   },
 
@@ -430,10 +431,20 @@ export const Net = {
    * TurnManager._gameOver напрямую: обычного конца хода тут нет, а
    * публичного «закончить партию» у TurnManager пока нет.
    */
-  onPeerGone() {
+  onPeerGone(why = 'соперник не вернулся') {
     if (this.turn.state === STATE.OVER) return;
-    this.fx.banner('соперник не вернулся', '#ff9a9a', 2600);
+    this.fx.banner(why, '#ff9a9a', 2600);
     this.turn._gameOver(this.net.myTeam);
+  },
+
+  /** Соперник вышел сам (net/session.js, bye). over — уже с экрана итога: реванша не будет. */
+  onPeerLeft(over) {
+    if (!over) { this.onPeerGone('соперник вышел из боя'); return; }
+    if (this.turn.state !== STATE.OVER) return;
+    this.fx.banner('соперник ушёл — реванша не будет', '#ff9a9a', 2600);
+    // Итог уже на экране: кнопка «Реванш» никуда не ведёт — гасим её
+    if (this._rematchSub?.active) this._rematchSub.setText('соперник ушёл — реванша не будет');
+    if (this._rematchBtn?.active) { this._rematchBtn.disableInteractive().setAlpha(0.45); this._rematchBtn.label?.setAlpha(0.45); }
   },
 
   /**

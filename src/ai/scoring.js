@@ -43,7 +43,8 @@ export const scoringMethods = {
     if (weapon instanceof BeaconWeapon) return this.scoreBeacon(res, target, self, weapon);
     if (weapon instanceof GasWeapon) return this.scoreGas(res, target, self, weapon);
     if (weapon instanceof ClusterWeapon && weapon.bombletWeapon.projectile.homing) return this.scoreBees(res, target, self, weapon);
-    let score = this.scoreImpacts([res], target, self, weapon.explosion);
+    // Снежный ком бьёт тем сильнее, чем дольше летел и катился
+    let score = this.scoreImpacts([res], target, self, weapon.blastAt ? weapon.blastAt(res.time) : weapon.explosion);
     // Ледышка: к щелчку взрыва — цена пропущенного хода замёрзших
     if (weapon instanceof IceWeapon) {
       const ice = this.scoreFreeze(res, self, weapon);

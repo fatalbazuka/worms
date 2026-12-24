@@ -21,7 +21,7 @@
  *       (menu.js: расширенный интерфейс, режим «ИГРАТЬ»), worms.sound.v1,
  *       worms.music.v1 (audio/), worms.lang.v1 (i18n);
  *     вход и сеть — worms.account.v1 (токен), worms.steps.v1
- *       (net/server.js), worms.session.v1, worms.duels.v1, worms.guest.v1,
+ *       и worms.guestday.v1 (net/server.js), worms.session.v1, worms.duels.v1, worms.guest.v1,
  *       worms.duelTime.v1 (net/duelTime.js: последний выбранный срок хода дуэли),
  *       worms.writeAsk.v1 (telegram.js: разрешение писать в личку уже спрашивали);
  *     меню — worms.quick.v1, worms.online.queue, worms.leagueParty,
@@ -74,13 +74,15 @@ let resyncing = null;   // идущий пересвод: второй вызо�
  * и «открыл игру» в main.js зовут почти одновременно), ждут его же —
  * иначе второй prefetchServerSave сбросил бы уже прочитанную копию.
  * @param {number} [timeoutMs]  сколько ждать сервер (фоном можно дольше)
+ * @param {{fresh?: boolean}} [opts]  fresh — перечитать, даже если уже сведена: игра
+ *   долго лежала свёрнутой, и награду могли забрать на другом устройстве
  * @returns {Promise<boolean>} прочитана и сведена ли серверная копия
  */
-export function resyncServerSave(timeoutMs) {
-  if (serverSaveMerged()) return Promise.resolve(true);
+export function resyncServerSave(timeoutMs, { fresh = false } = {}) {
+  if (serverSaveMerged() && !fresh) return Promise.resolve(true);
   resyncing ??= (async () => {
     try {
-      if (!serverSaveRead() && !(await prefetchServerSave(timeoutMs))) return false;
+      if ((fresh || !serverSaveRead()) && !(await prefetchServerSave(timeoutMs))) return false;
       await syncAllClouds();
       return serverSaveMerged();
     } finally {

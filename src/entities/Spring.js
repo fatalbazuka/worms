@@ -1,5 +1,4 @@
 import { CFG, DEPTH } from '../config.js';
-import { localWeaponRules } from '../core/localWeaponRules.js';
 import { has, fitScale } from '../core/assets.js';
 
 /**
@@ -51,7 +50,7 @@ export class Spring {
   }
 
   update(dt) {
-    if (!this.alive || (this.uses <= 0 && localWeaponRules(this.scene))) return;
+    if (!this.alive || this.uses <= 0) return;
     // Опуститься на пол: ставят стоя, под ногами может быть пусто
     if (!this.terrain.solidInRow(this.x - 6, this.x + 6, this.y + 1)) {
       this.vy = Math.min(this.vy + CFG.GRAVITY * dt, 700);
@@ -73,7 +72,7 @@ export class Spring {
       if (feet < top - 6 || feet > this.y + 2) continue;
       if (!w.grounded && w.vy < 0) continue;
       this._launch(w);
-      if (this.uses <= 0 && localWeaponRules(this.scene)) break;
+      if (this.uses <= 0) break;
     }
     this.view.setPosition(Math.round(this.x), Math.round(this.y));
   }

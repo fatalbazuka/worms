@@ -116,6 +116,13 @@ export const MAX_ACTIVE = 5;
  * боту отбивался «у соперника уже 5 дуэлей» — игроки решали, что боты не играют.
  */
 export const MAX_BOT_DUELS = 5;
+// Занятость кандидата p и те, с кем $me уже играет. Двумя счётами, а не «p1 = … or
+// p2 = …»: с or SQLite перебирал все идущие дуэли на каждого кандидата (на
+// 2000 игроков — 0,4 с, и всё это время сервер не отвечал никому)
+const BUSY = `((select count(*) from duel d where d.p1 = p.id and d.status in ('open', 'active'))
+  + (select count(*) from duel d where d.p2 = p.id and d.status in ('open', 'active')))`;
+const PLAYING = `select d.p2 from duel d where d.p1 = $me and d.p2 is not null and d.status in ('open', 'active')
+  union all select d.p1 from duel d where d.p2 = $me and d.status in ('open', 'active')`;
 /** Сколько соперников показать в «Кого вызвать» → «По рейтингу». */
 export const RIVALS_N = 6;
 export const MAX_SKIPS = 3;
@@ -168,6 +175,10 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
     pub: db.prepare(`select id, name, photo, ${skinSql('player.id')} as skin from player where id = ?`),
     turns: db.prepare('select * from duel_turn where duel_id = ? order by n'),
     turn: db.prepare('select * from duel_turn where duel_id = ? and n = ?'),
+    // Запись кадрами нужна только последнему ходу (view): у прошлых стираем — это 10–20 КБ на ход
+    dropTracks: db.prepare(`update duel_turn set cmds = (select coalesce(json_group_array(json(value)), '[]')
+        from json_each(duel_turn.cmds) where json_extract(value, '$.k') is not 'track')
+      where duel_id = ? and n < ? and cmds like '%"k":"track"%'`),
     addTurn: db.prepare(`insert into duel_turn (duel_id, n, player_id, kind, cmds, state, hash, created_at)
                          values (?, ?, ?, ?, ?, ?, ?, ?)`),
     seenHash: db.prepare('update duel_turn set seen_hash = ? where duel_id = ? and n = ?'),
@@ -219,14 +230,12 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
     pickHuman: db.prepare(`select p.* from player p where p.id != $me and p.sim is null and p.tg_id is not null
                              and p.banned_at is null and p.turn_msgs = 1 and p.blocked_at is null and p.app_at is not null and p.seen_at > $since
                              and abs(p.rating - $r) <= 200
-                             and (select count(*) from duel d where (d.p1 = p.id or d.p2 = p.id) and d.status in ('open', 'active')) < 2
-                             and not exists (select 1 from duel d where d.status in ('open', 'active')
-                                              and ((d.p1 = $me and d.p2 = p.id) or (d.p1 = p.id and d.p2 = $me)))
+                             and ${BUSY} < 2
+                             and p.id not in (${PLAYING})
                            order by abs(p.rating - $r) + abs(random() % 80) limit 1`),
     pickBot: db.prepare(`select p.* from player p where p.sim is not null and p.banned_at is null
-                           and (select count(*) from duel d where (d.p1 = p.id or d.p2 = p.id) and d.status in ('open', 'active')) < ${MAX_ACTIVE}
-                           and not exists (select 1 from duel d where d.status in ('open', 'active')
-                                            and ((d.p1 = $me and d.p2 = p.id) or (d.p1 = p.id and d.p2 = $me)))
+                           and ${BUSY} < ${MAX_ACTIVE}
+                           and p.id not in (${PLAYING})
                          order by abs(p.rating - $r) + abs(random() % 60) limit 1`),
     // «Кого вызвать» → «По рейтингу»: ближайшие по рейтингу, кто играл и
     // заходил за две недели, плюс боты (если включены и мои слоты с ботами
@@ -234,9 +243,8 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
     rivals: db.prepare(`select p.id, p.name, p.photo, p.rating, p.wins, p.losses, p.seen_at, ${skinSql('p.id')} as skin
                           from player p where p.id != $me and p.banned_at is null
                           and ((p.sim is null and p.seen_at > $since and p.wins + p.losses > 0) or (p.sim is not null and $bots = 1))
-                          and (select count(*) from duel d where (d.p1 = p.id or d.p2 = p.id) and d.status in ('open', 'active')) < ${MAX_ACTIVE}
-                          and not exists (select 1 from duel d where d.status in ('open', 'active')
-                                           and ((d.p1 = $me and d.p2 = p.id) or (d.p1 = p.id and d.p2 = $me)))
+                          and ${BUSY} < ${MAX_ACTIVE}
+                          and p.id not in (${PLAYING})
                         order by abs(p.rating - $r), p.seen_at desc limit $n`),
     // Ход бота (server/simbots.mjs): когда он «сходит» и кому уже написали
     botDue: db.prepare('update duel set bot_due = ?, deadline = ? where id = ?'),
@@ -718,6 +726,7 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
     let rated = null;
     const fin = tx(db, () => {
       q.addTurn.run(d.id, n, moverId, 'move', JSON.stringify(cmds), JSON.stringify(state), hash, t);
+      q.dropTracks.run(d.id, n);
       // Как у меня сошёлся последний восстановленный ход (prevTurn; за
       // пропуском свёртки нет — тогда это ход до него)
       const pn = Number.isSafeInteger(body.prevTurn) && body.prevTurn < n ? body.prevTurn : n - 1;
@@ -836,12 +845,12 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
    * Третий подряд — поражение, а на коротком сроке не ходивший ни разу —
    * отмена, как у людей. @returns {Promise<'cancelled'|'lost'|'skipped'>}
    */
-  async function missedBotTurn(d, t) {
+  function missedBotTurn(d, t) {
     const human = otherOf(d, moverOf(d));
     if (turnMsFor(d) < DAY_MS && !q.moved.get(d.id, human)) {
       q.noshow.run(t, t, d.id);
       ended(d.id);
-      await noshowNotice(q.byId.get(d.id), human);
+      outbox.push(() => noshowNotice(q.byId.get(d.id), human));
       return 'cancelled';
     }
     const s1 = d.skips1 + (d.p1 === human ? 1 : 0), s2 = d.skips2 + (d.p2 === human ? 1 : 0);
@@ -856,18 +865,77 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
     const fresh = q.byId.get(d.id);
     if (lost) {
       ended(d.id);
-      await resultNotice(fresh);
+      outbox.push(() => resultNotice(fresh));
       return 'lost';
     }
     const foe = nameOf(moverOf(d));
-    await ping(fresh, human, (en) => (en
+    outbox.push(() => ping(fresh, human, (en) => (en
       ? `⏳ You didn't answer ${foe} in time: miss ${missed} of ${MAX_SKIPS} in a row — the last one is a loss.\nYour turn is still waiting: ${perOf(d, en)} more.`
       : `⏳ Ты не ответил ${foe} вовремя: пропуск ${missed} из ${MAX_SKIPS} подряд, последний — поражение.\nТвой ход ещё ждёт: на него ${perOf(d, en)}.`),
-    'turn', undefined, { late: true });
+    'turn', undefined, { late: true }));
     return 'skipped';
   }
 
-  let ticking = false;
+  const outbox = [];       // сообщения о просроченных ходах: функции, шлёт tick
+  let sending = false;     // tick сейчас ждёт Telegram
+
+  /**
+   * Просроченные ходы — только база, без ожиданий: когда Telegram молчит,
+   * каждая отправка висит до 10 секунд, и сроки остальных дуэлей стояли.
+   */
+  function expire(t, out) {
+    for (const d of q.due.all(t)) {
+      try {
+        const mover = moverOf(d);
+        if (!mover) continue;
+        if (simOf(mover)) { out[missedBotTurn(d, t)]++; continue; }
+        // Короткий срок, а не успел тот, кто ещё ни разу не ходил: вызов не
+        // принят — отмена без рейтинга (шапка)
+        if (turnMsFor(d) < DAY_MS && !q.moved.get(d.id, mover)) {
+          q.noshow.run(t, t, d.id);
+          out.cancelled++;
+          ended(d.id);
+          outbox.push(() => noshowNotice(q.byId.get(d.id), mover));
+          continue;
+        }
+        const lost = tx(db, () => {
+          q.addTurn.run(d.id, d.turn, mover, 'skip', null, null, null, t);
+          const s1 = d.p1 === mover ? d.skips1 + 1 : d.skips1, s2 = d.p2 === mover ? d.skips2 + 1 : d.skips2;
+          if (Math.max(s1, s2) >= MAX_SKIPS) {
+            q.next.run(d.turn + 1, null, s1, s2, t, d.id);
+            q.finish.run(otherOf(d, mover), 'timeout', t, t, d.id);
+            afterRated(rateDuel(d.id));
+            return true;
+          }
+          q.next.run(d.turn + 1, t + turnMsFor(d), s1, s2, t, d.id);
+          return false;
+        });
+        const fresh = q.byId.get(d.id);
+        if (lost) {
+          ended(d.id);
+          out.lost++;
+          outbox.push(() => resultNotice(fresh));
+          continue;
+        }
+        out.skipped++;
+        // Ход бота назначается сразу; человеку пишем, если к отправке ход всё ещё его
+        if (simOf(moverOf(fresh))) scheduleBot(fresh);
+        else {
+          outbox.push(() => {
+            const f = q.byId.get(d.id);
+            return f?.status === 'active' && f.turn === fresh.turn ? turnNotice(f, mover) : null;
+          });
+        }
+      } catch (e) { log.warn?.(`[duels] срок хода, дуэль ${d.id}: ${e.message}`); }
+    }
+  }
+
+  async function flush() {
+    while (outbox.length) {
+      try { await outbox.shift()(); } catch (e) { log.warn?.('[duels] сообщение', e.message); }
+    }
+  }
+
   /**
    * Раз в полминуты (как турниры и напоминания): просроченные ходы —
    * пропуск, поражение или (короткий срок, не начавший) отмена; незадолго
@@ -876,47 +944,12 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
    */
   async function tick() {
     const out = { skipped: 0, lost: 0, cancelled: 0, reminded: 0, late: 0 };
-    if (ticking) return out;
-    ticking = true;
+    const t = now();
+    expire(t, out);
+    if (sending) return out;     // прошлый проход ещё шлёт — он же разберёт и новое
+    sending = true;
     try {
-      const t = now();
-      for (const old of q.due.all(t)) {
-        // Список взят разом, а внутри — await (рассылка, секунды): за это время
-        // игрок мог сходить или сдаться. Работаем только по свежей строке и
-        // только если ход и срок те же; сбой одной дуэли не роняет остальные
-        const d = q.byId.get(old.id);
-        if (!d || d.status !== 'active' || d.turn !== old.turn || d.deadline !== old.deadline
-          || d.deadline == null || d.deadline > t) continue;
-        try {
-          const mover = moverOf(d);
-          if (!mover) continue;
-          if (simOf(mover)) { out[await missedBotTurn(d, t)]++; continue; }
-          // Короткий срок, а не успел тот, кто ещё ни разу не ходил: вызов не
-          // принят — отмена без рейтинга (шапка)
-          if (turnMsFor(d) < DAY_MS && !q.moved.get(d.id, mover)) {
-            q.noshow.run(t, t, d.id);
-            out.cancelled++;
-            ended(d.id);
-            await noshowNotice(q.byId.get(d.id), mover);
-            continue;
-          }
-          const lost = tx(db, () => {
-            q.addTurn.run(d.id, d.turn, mover, 'skip', null, null, null, t);
-            const s1 = d.p1 === mover ? d.skips1 + 1 : d.skips1, s2 = d.p2 === mover ? d.skips2 + 1 : d.skips2;
-            if (Math.max(s1, s2) >= MAX_SKIPS) {
-              q.next.run(d.turn + 1, null, s1, s2, t, d.id);
-              q.finish.run(otherOf(d, mover), 'timeout', t, t, d.id);
-              afterRated(rateDuel(d.id));
-              return true;
-            }
-            q.next.run(d.turn + 1, t + turnMsFor(d), s1, s2, t, d.id);
-            return false;
-          });
-          const fresh = q.byId.get(d.id);
-          if (lost) ended(d.id);
-          if (lost) { out.lost++; await resultNotice(fresh); } else { out.skipped++; await turnNotice(fresh, mover); }
-        } catch (e) { log.warn?.(`[duels] срок хода, дуэль ${d.id}: ${e.message}`); }
-      }
+      await flush();
       // «Твой ход» не писали, потому что игрок смотрел дуэль, — а он ушёл,
       // не дождавшись: новое состояние так и не открыл. Досылаем
       for (const old of q.unnotified.all(t - NOTIFY_LATE)) {
@@ -947,7 +980,10 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
       }
       for (const { id } of q.staleOpen.all(t - OPEN_TTL)) { q.cancel.run(t, t, id); ended(id); }
       // Бот «сходил» — человеку «твой ход»: сам ход разыграет его игра
-      for (const d of q.botReady.all(t)) {
+      for (const old of q.botReady.all(t)) {
+        // Как выше: пока слали прошлым, дуэль могла уйти вперёд
+        const d = q.byId.get(old.id);
+        if (!d || d.status !== 'active' || d.turn !== old.turn) continue;
         q.botPinged.run(d.id);
         const human = otherOf(d, moverOf(d));
         const foe = nameOf(moverOf(d));
@@ -958,8 +994,9 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
           return first ? `⚔️ ${foe} сделал первый ход в дуэли!\nТвой ответ — на ход ${per}.` : `⚔️ Твой ход против ${foe}!\nДуэль: на ход ${per}.`;
         }, 'turn', undefined, { late: true });
       }
+      await flush();
     } finally {
-      ticking = false;
+      sending = false;
     }
     return out;
   }

@@ -36,13 +36,11 @@ export class Crate {
     this.w = CFG.CRATE_W;
     this.h = CFG.CRATE_H;
 
-    const old = kind === 'health' ? 'crate_health' : 'crate_weapon';
     const s = scene;
-    // Свой ящик, если загрузился; рисуется чуть шире своей коробки
-    const key = has(s, `shot_${old}`) ? `shot_${old}` : old;
+    // Рисуется чуть шире своей коробки
+    const key = kind === 'health' ? 'shot_crate_health' : 'shot_crate_weapon';
     if (has(s, key)) {
-      this.view = s.add.image(x, this.y, key);
-      if (key !== old) this.view.setScale(fitScale(s, key, this.w + 8));
+      this.view = s.add.image(x, this.y, key).setScale(fitScale(s, key, this.w + 8));
     } else {
       this.view = s.add.rectangle(x, this.y, this.w, this.h,
         kind === 'health' ? 0xff6b6b : 0xc79a52);
@@ -73,11 +71,9 @@ export class Crate {
         .setOrigin(0.5, 1).setStroke('#1a1410', 4).setDepth(DEPTH.WORM + 1));
     }
 
-    const chute = has(s, 'shot_chute') ? 'shot_chute' : 'crate_chute';
-    if (has(s, chute)) {
-      this.chute = s.rig.world(s.add.image(x, this.y - this.h + 6, chute)
-        .setOrigin(0.5, 1).setDepth(DEPTH.WORM - 2));
-      if (chute === 'shot_chute') this.chute.setScale(fitScale(s, chute, 46));
+    if (has(s, 'shot_chute')) {
+      this.chute = s.rig.world(s.add.image(x, this.y - this.h + 6, 'shot_chute')
+        .setOrigin(0.5, 1).setDepth(DEPTH.WORM - 2).setScale(fitScale(s, 'shot_chute', 46)));
     }
   }
 
@@ -96,6 +92,11 @@ export class Crate {
       if (ray.hit) {
         this.y = ray.freeY;
         this._land();
+        // Не внутри _land: его зовут и снимок хода, и показ по записи
+        if (!this.scene.fastForward) {
+          this.scene.fx?.sound('crateDrop');
+          this.scene.fx?.dust?.(this.x, this.y, 8);
+        }
       } else {
         this.y += step;
         if (this.y > CFG.DROWN_Y) { this.destroy(); return; }
@@ -121,6 +122,15 @@ export class Crate {
     this.frame?.setPosition(Math.round(this.x), Math.round(this.y) + 4);
     this.badge?.setPosition(Math.round(this.x) + this.w / 2, Math.round(this.y) - this.h + 4);
     if (this.chute) this.chute.setPosition(Math.round(this.x), Math.round(this.y) - this.h);
+  }
+
+  /** Разбит взрывом: щепки и стук — видно, что ящик пропал, а не взят. */
+  smash() {
+    const { fx } = this.scene, x = this.x, y = this.y - this.h / 2;
+    fx.burst?.(x, y, { count: 12, colors: [0xc79a52, 0x8a5a2b, 0xe8c98a], speed: [110, 300], angle: [200, 340], gravity: 900, life: [450, 850], scale: [0.9, 0.3] });
+    fx.dust?.(x, y, 5);
+    fx.sound?.('thunk');
+    this.destroy();
   }
 
   _land() {

@@ -339,6 +339,8 @@ export class Monster {
       const turn = this.scene.turn;
       src = { x: this.x, y: this.centerY, owner: turn?.activeWorm ?? null, weapon: turn?.weapon ?? null };
     }
+    // «Осада»: «Заточка» усиливает любой удар, а урон идёт в опыт и задания
+    if (this.scene.siege) amount = this.scene._siegeHit(amount, src);
     // Панцирь краба, тотемы шамана (storyBosses.js), память Отражателя (fairBosses.js)
     if (this.brain?.hurt) {
       amount = this.brain.hurt(this, amount, src);

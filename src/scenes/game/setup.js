@@ -48,7 +48,7 @@ import { onAchievement } from '../../platform/achievements.js';
 import { ClipRecorder, canClip } from '../../platform/clip.js';
 import { setBattle } from '../../platform/telegram.js';
 import { isDesktop, aimScheme } from '../../platform/device.js';
-import { battleAssets, watchBattleAssets } from '../../core/assets.js';
+import { battleAssets, watchBattleAssets, NEEDS_ALL } from '../../core/assets.js';
 
 // Тяжесть и длина троса без правил партии: космос их меняет на один бой
 const BASE_GRAVITY = CFG.GRAVITY;
@@ -66,8 +66,9 @@ const LOADING_FONT = '"Worms UI", system-ui, sans-serif';
 let WaitFile = null;
 function waitFileClass() {
   WaitFile ??= class extends Phaser.Loader.File {
-    constructor(loader, onProgress) {
+    constructor(loader, all, onProgress) {
       super(loader, { type: 'battleAssets', key: 'battleAssets', url: '' });
+      this.all = all;   // ждать и боссов (NEEDS_ALL)
       this.onProgress = onProgress;
     }
 
@@ -77,8 +78,8 @@ function waitFileClass() {
       stop = watchBattleAssets((st) => {
         // Сцену выключили, пока ждали: загрузчик сброшен, файл уже не в пути
         if (!this.loader?.inflight?.contains(this)) { stop?.(); return; }
-        this.onProgress(st.progress);
-        if (st.ready) { stop?.(); this.loader.nextFile(this, true); }
+        this.onProgress(this.all ? st.allProgress : st.progress);
+        if (this.all ? st.all : st.ready) { stop?.(); this.loader.nextFile(this, true); }
       });
     }
   };
@@ -91,15 +92,16 @@ export const Setup = {
    * загрузчике сцены, с надписью «Загрузка… N%» (как у BootScene).
    */
   _awaitBattleAssets() {
-    if (battleAssets.ready) return;
+    const all = NEEDS_ALL.has(this.registry.get('match')?.mode);
+    if (all ? battleAssets.all : battleAssets.ready) return;
     const W = this.scale.width, H = this.scale.height;
     const label = this.add.text(W / 2, H / 2, 'Загрузка…', {
       fontFamily: LOADING_FONT, fontSize: '22px', fontStyle: '800', color: '#93a4bd',
     }).setOrigin(0.5);
     const show = (p) => label.setText(`Загрузка… ${Math.round(p * 100)}%`);
-    show(battleAssets.progress);
+    show(all ? battleAssets.allProgress : battleAssets.progress);
     const Wait = waitFileClass();
-    this.load.addFile(new Wait(this.load, show));
+    this.load.addFile(new Wait(this.load, all, show));
     // До create(): риг камер create() строит заново, надпись ему не нужна
     this.load.once('complete', () => label.destroy());
   },
@@ -187,6 +189,9 @@ export const Setup = {
   _initState() {
     this.overButtons = null;
     this.overHandlers = null;
+    // «Осада» прошлого боя: иначе её волны пошли бы в обычной партии
+    this.siege = null;
+    this.siegeCards = null;
     // Phaser на рестарте уничтожает все объекты сцены — ссылка на прошлую
     // полоску шагов (walkGfx) вела бы на мёртвый объект, и полоска пропадала
     this.walkGfx = null;
@@ -256,6 +261,9 @@ export const Setup = {
     this._lastMove = '';
     this._lastNow = 0;   // отметка системных часов для realDt
     this.gameOverUi = null;
+    // Карточки начала боя: ждут показа / висят до (подсказки молчат, _tipsTick)
+    this._cardsWait = false;
+    this.cardsUntil = 0;
   },
 
   /** Системы боя: эффекты, HUD, очередь ходов, прицел, журналы, подсказки, обучение. */
@@ -284,10 +292,10 @@ export const Setup = {
    */
   _buildTowerExtras() {
     if (!this.terrain.tops) return;
-    this.props = new Props(this, this.seed, this.variant?.id ?? 'classic', { painted: !!this.bgImage })
+    this.props = new Props(this, this.seed, this.variant?.id ?? 'classic', { painted: this.bgPainted })
       .build([...this.worms, ...this.monsters].map((w) => ({ x: w.x, y: w.y })));
     // Атмосфера вида башни: дальний фон, частицы, события между ходами
-    this.ambience = new Ambience(this, this.variant?.id ?? 'classic', this.seed, { painted: !!this.bgImage });
+    this.ambience = new Ambience(this, this.variant?.id ?? 'classic', this.seed, { painted: this.bgPainted });
     // Аффиксы: свои у уровня, иначе — по виду башни. Только без сети
     const ids = this.match.affixes ?? DEFAULT_AFFIXES[this.variant?.id] ?? [];
     this.affixes = new Affixes(this, ids, this.seed);
@@ -315,9 +323,10 @@ export const Setup = {
     if (!id) return;
     this.battleAffix = new BattleAffix(this, id);
     this.battleAffix.setup();
-    // Карточка — после плашки места и «Арсенала боя»; дуэль — только в начале
+    // Карточка — после плашки места, вместе с «Арсеналом боя»: по очереди
+    // они закрывали поле первые десять секунд. Дуэль — только в начале
     if (this.match.mode === 'duel' && (this.registry.get('duel')?.turns?.length ?? 0) >= 2) return;
-    this.battleAffix.announce(this.variant?.intro || this.isleLayout ? 6200 : 3600);
+    this.battleAffix.announce(this.variant?.intro || this.isleLayout ? 3300 : 700);
   },
 
   /**
@@ -376,6 +385,7 @@ export const Setup = {
     // уехала панель браузера. Логический размер тогда пересчитывается, и
     // интерфейс надо разложить заново.
     this.game.events.on('worms-resize', this.relayout, this);
+    this.game.events.on('worms-skins', this._dressUp, this);
     this._viewSize = [CFG.VIEW_W, CFG.VIEW_H];   // под этот экран разложен итог (_moveResult)
     this.events.once('shutdown', this._shutdown, this);
     // Открытое достижение — плашкой сверху, сбоку от главного; после боя —

@@ -18,7 +18,7 @@
  * Русские строки — ключи словаря src/i18n/en.js: менять только вместе с ним.
  */
 import { CFG, DEPTH } from '../../config.js';
-import { UI, font, ensureButton } from '../theme.js';
+import { UI, font, inkFont, ensureButton } from '../theme.js';
 import { TOP_H } from './layout.js';
 
 export const help = {
@@ -82,8 +82,17 @@ export const help = {
   _buildHelp(W, H) {
     const s = this.scene;
     const lines = this._helpLines();
-    const lh = this.compact ? 34 : 27;
-    const w = Math.min(W - 24, this.desktop ? 620 : this.compact ? 680 : 560), h = lines.length * lh + 96;
+    // Под палец — крупно и с переносом: 17 точек одной строкой на телефоне
+    // выходили девятью CSS-пикселями
+    const big = this.compact;
+    const w = Math.min(W - 24, this.desktop ? 620 : big ? (H > W ? 680 : 1000) : 560);
+    const rows = lines.map((line) => {
+      const t = this.fix(s.add.text(0, 0, `·  ${line}`, font(big ? 24 : 14, 700)), DEPTH.HUD + 21);
+      return big ? t.setWordWrapWidth(w - 60) : t;
+    });
+    const heights = rows.map((t) => (big ? t.height + 12 : 27));
+    const headH = big ? 74 : 56, footH = big ? 56 : 40;
+    const h = Math.round(heights.reduce((a, b) => a + b, 0) + headH + footH);
     const x = Math.round((W - w) / 2), y = Math.round((H - h) / 2);
 
     // Размер — в ключе: текстуры общие на всю игру, а высота памятки зависит
@@ -92,17 +101,18 @@ export const help = {
     ensureButton(s, key, w, h, 'normal');
     this.helpPanel = [
       this.fix(s.add.image(x + w / 2, y + h / 2, key), DEPTH.HUD + 20),
-      this.fix(s.add.text(x + w / 2, y + 18, 'УПРАВЛЕНИЕ', font(19, 800, UI.accent))
+      this.fix(s.add.text(x + w / 2, y + 18, 'УПРАВЛЕНИЕ', font(big ? 28 : 19, 800, UI.accent))
         .setOrigin(0.5, 0), DEPTH.HUD + 21),
       this.fix(s.add.text(x + w / 2, y + h - 24, this.desktop
         ? 'клик или любая клавиша — закрыть'
         : 'коснись экрана, чтобы закрыть',
-      font(12, 700, UI.textDim)).setOrigin(0.5, 0.5), DEPTH.HUD + 21),
+      font(big ? 20 : 12, 700, UI.textDim)).setOrigin(0.5, 0.5), DEPTH.HUD + 21),
     ];
-    lines.forEach((line, i) => {
-      this.helpPanel.push(this.fix(
-        s.add.text(x + 26, y + 56 + i * lh, `·  ${line}`, font(this.compact ? 17 : 14, 700)), DEPTH.HUD + 21,
-      ));
+    let ly = y + headH;
+    rows.forEach((t, i) => {
+      t.setPosition(x + (big ? 30 : 26), ly);
+      ly += heights[i];
+      this.helpPanel.push(t);
     });
     // Там, где жесты показывает сама игра (рогатка, трос), памятка с текстом
     // при входе не нужна — она остаётся под кнопкой «?»
@@ -114,7 +124,7 @@ export const help = {
     // Нажатие, которым закрыли подсказку, дальше не идёт: иначе на ПК тот
     // же клик начинал бы набор силы, а на телефоне — протяжку камеры.
     this._closeHelp = (pointer) => {
-      if (!this.helpVisible) return;
+      if (!this.helpVisible || (this._helpDown != null && pointer?.downTime === this._helpDown)) return;
       this.setHelp(false);
       this._swallowDown = pointer?.downTime ?? null;
     };
@@ -127,7 +137,12 @@ export const help = {
     for (const o of this.helpPanel) o.setVisible(on);
   },
 
-  toggleHelp() { this.setHelp(!this.helpVisible); },
+  toggleHelp() {
+    this.setHelp(!this.helpVisible);
+    // Касание, которым открыли, памятку не закрывает: общий pointerdown идёт следом
+    const p = this.scene.input.activePointer;
+    this._helpDown = this.helpVisible && p?.isDown ? p.downTime : null;
+  },
 
   // --------------------------------------------------- строка подсказки
 
@@ -141,9 +156,13 @@ export const help = {
       && scene.projectiles?.find((p) => p.alive && (p.weapon.projectile.split || p.weapon.projectile.tapBoom));
     // Пока висит баннер Fx, строка прячется: они на одной высоте
     const bannerUp = (scene.fx?.bannerUntil ?? 0) > scene.time.now;
-    const guard = !scene.coach && scene.turn.weapon?.id === 'guard' && scene.canPlayerAct() && !scene.isBotTurn?.()
+    // С карточкой ствола (hand.js) про «Окопаться» говорит она сама
+    const guard = !this.hand && !scene.coach && scene.turn.weapon?.id === 'guard' && scene.canPlayerAct() && !scene.isBotTurn?.()
       && scene.isLocalTeam?.(scene.turn.currentTeam);
     // На тренировке своя панель с шагами — строка подсказки не нужна
+    // Под раскрытым списком «⋯» и поверх строки ствола — тоже не нужна
+    // И не из-под карточки совета (Tips) или экрана итога
+    if (this.moreOpen || this.emotesOpen || scene.gameOverUi || scene.tips?.cur || (this.compact && this.tipText?.visible)) return null;
     const show = splitting || guard || (!this.helpVisible && !bannerUp && scene.canPlayerAct() && !scene.coach
       && (spring || sling || (scene.hookHint && scene.hooksLeft > 0)));
     if (!show) return null;
@@ -161,7 +180,7 @@ export const help = {
     if (text) this.hintText.setText(text);
     this.hintText.setVisible(Boolean(text));
     // Подсказка новичку стоит там же — строка партии уходит под неё
-    if (this.netCompact && this.netText) this.netText.setY(TOP_H + (text ? 150 : 92));
+    if (this.netCompact && this.netText) this.netText.setY(TOP_H + (text ? 152 : 98));
   },
 
   // --------------------------------------------------- подсказка ствола
@@ -184,12 +203,15 @@ export const help = {
     const s = this.scene;
     if (!this.tipText) {
       const W = CFG.VIEW_W;
-      const y = this.slot ? this.slot.y - 30 : TOP_H + (this.hintText ? 150 : 96);
-      this.tipText = this.fix(s.add.text(Math.round(W / 2), y, '', font(this.compact ? 20 : 16, 800, UI.ink))
+      this.tipText = this.fix(s.add.text(Math.round(W / 2), 0, '', inkFont(this.compact ? 23 : 16))
         .setOrigin(0.5, this.slot ? 1 : 0).setPadding(10, 5, 10, 5).setBackgroundColor(UI.hint)
         .setWordWrapWidth(Math.max(240, W - 40)), DEPTH.HUD + 3);
     }
     s.tweens.killTweensOf(this.tipText);
+    // На арене с крюком — на место строки подсказки (она уступает), но под
+    // строкой сети
+    const card = s.tips?.cur?.rect;   // карточка совета висит там же — встаём под неё
+    this.tipText.setY(this.slot ? this.slot.y - 30 : card ? card.y + card.h + 10 : TOP_H + (this.netText?.text ? 154 : 98));
     this.tipText.setText(text).setAlpha(1).setVisible(true);
     s.tweens.add({ targets: this.tipText, alpha: 0, delay: ms, duration: 400, onComplete: () => this.tipText?.setVisible(false) });
   },

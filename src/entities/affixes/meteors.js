@@ -41,6 +41,7 @@ export const meteors = {
       ba.pending -= 1;
       ba.data.fall -= 1;
       if (ba._dead || !s.sys.isActive()) return;
+      s.fx.sound('meteor');
       skyDrop(s, METEOR, p.x, y, 0);
     });
   },

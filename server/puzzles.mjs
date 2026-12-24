@@ -33,14 +33,15 @@ export function createPuzzles({ db, dayOf, now = () => Date.now() }) {
     top: db.prepare(`select p.name, s.solved, s.tries from (
                        select player_id, sum(solved) as solved, sum(tries) as tries, max(created_at) as at
                        from puzzle_day where day = ? group by player_id) s
-                     join player p on p.id = s.player_id
+                     join player p on p.id = s.player_id and p.banned_at is null
                      order by s.solved desc, s.tries asc, s.at asc limit ${TOP}`),
-    count: db.prepare('select count(distinct player_id) as n from puzzle_day where day = ?'),
+    count: db.prepare('select count(distinct player_id) as n from puzzle_day where day = ? and player_id not in (select id from player where banned_at is not null)'),
     place: db.prepare(`select place, solved, tries from (
                          select player_id, solved, tries,
                                 row_number() over (order by solved desc, tries asc, at asc) as place
                          from (select player_id, sum(solved) as solved, sum(tries) as tries, max(created_at) as at
-                               from puzzle_day where day = ? group by player_id))
+                               from puzzle_day where day = ? and player_id not in (select id from player where banned_at is not null)
+                               group by player_id))
                        where player_id = ?`),
   };
 

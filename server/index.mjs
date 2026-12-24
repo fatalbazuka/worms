@@ -103,7 +103,7 @@ import { duelRoutes } from './routes/duels.mjs';
 import { tournamentRoutes } from './routes/tournaments.mjs';
 import { shopRoutes } from './routes/shop.mjs';
 import { adminRoutes, createAdminBackup } from './routes/admin.mjs';
-import { startTicker, keepSetupBot } from './ticker.mjs';
+import { startTicker, keepSetupBot, shiftDeadlines } from './ticker.mjs';
 
 /**
  * Собрать приложение.
@@ -343,7 +343,9 @@ if (isMain) {
   };
   process.on('uncaughtException', fatal('uncaught'));
   process.on('unhandledRejection', fatal('unhandled'));
-  const stopTicker = startTicker(handle);
+  const gap = shiftDeadlines(db);
+  if (gap) console.log(`сервер не работал ${Math.round(gap / 60_000)} мин — сроки ходов сдвинуты на столько же`);
+  const stopTicker = startTicker(handle, { db });
   const stop = () => {
     stopTicker();
     server.close(() => { db.close(); process.exit(0); });

@@ -19,8 +19,11 @@ import { subRng } from '../../core/rng.js';
 import { BIOMES, pickBiome } from '../../core/biomes.js';
 import { shapeRng } from '../../core/shapes.js';
 import { Terrain } from '../../core/Terrain.js';
-import { has, meta } from '../../core/assets.js';
+import { has, IMAGES, assetUrl, onDemand } from '../../core/assets.js';
 import { TOP_H } from '../../ui/Hud.js';
+
+/** Тема земли → нарисованный фон места (assets/bg): острова, каньон и прочее без вида места. */
+const BIOME_BG = { jungle: 'classic', forest: 'classic', desert: 'wind', snow: 'ice', hell: 'lava', urban: 'space' };
 
 export const World = {
   /**
@@ -39,53 +42,65 @@ export const World = {
     return BIOMES.find((b) => b.id === list[BIOMES.indexOf(picked) % list.length]) ?? picked;
   },
 
-  /** Небо (картинка биома или градиент), фон места или параллакс, подложка панели. */
+  /** Небо (градиент темы — пока нет фона), фон места, подложка панели. */
   _buildSky(biome) {
     // Градиент неба из темы: узкая вертикальная полоска, растянутая по ширине.
     // По высоте НЕ ужимаем: градиент рассчитан на карту выше экрана, и его
     // нижняя (почти чёрная) часть должна остаться за кадром.
     // Небо — на весь канвас, включая рамку безопасной области
     const [cw, ch] = canvasSize();
-    if (has(this, `${biome.id}_sky`)) {
-      const skyH = meta(`terrain_${biome.id}`)?.skyH ?? ch;
-      this.skyImage = this.rig.bg(this.add.image(0, 0, `${biome.id}_sky`)
-        .setOrigin(0, 0)
-        .setDisplaySize(cw, Math.max(skyH, ch))
-        .setScrollFactor(0)
-        .setDepth(DEPTH.SKY));
-      this.skyHeight = Math.max(skyH, ch);
-    } else {
-      const key = 'sky-tex';
-      if (this.textures.exists(key)) this.textures.remove(key);
-      const tex = this.textures.createCanvas(key, 8, ch);
-      const ctx = tex.getContext();
-      const g = ctx.createLinearGradient(0, 0, 0, ch);
-      g.addColorStop(0, biome.fallback.sky[0]);
-      g.addColorStop(1, biome.fallback.sky[1]);
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, 8, ch);
-      tex.refresh();
-      this.skyImage = this.rig.bg(this.add.image(0, 0, key).setOrigin(0, 0)
-        .setDisplaySize(cw, ch)
-        .setScrollFactor(0).setDepth(DEPTH.SKY));
-      this.skyHeight = ch;
-    }
+    const key = 'sky-tex';
+    if (this.textures.exists(key)) this.textures.remove(key);
+    const tex = this.textures.createCanvas(key, 8, ch);
+    const ctx = tex.getContext();
+    const g = ctx.createLinearGradient(0, 0, 0, ch);
+    g.addColorStop(0, biome.fallback.sky[0]);
+    g.addColorStop(1, biome.fallback.sky[1]);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 8, ch);
+    tex.refresh();
+    this.skyImage = this.rig.bg(this.add.image(0, 0, key).setOrigin(0, 0)
+      .setDisplaySize(cw, ch)
+      .setScrollFactor(0).setDepth(DEPTH.SKY));
+    this.skyHeight = ch;
 
-    // Нарисованный фон места: под ним небо, задник темы уже не нужен
-    const bgKey = this.variant ? `bg_${this.variant.id}` : null;
+    // Нарисованный фон места; у карты без вида места — по теме земли
+    const bgKey = `bg_${this.variant?.id ?? BIOME_BG[biome.id]}`;
     this.bgImage = null;
-    if (bgKey && has(this, bgKey)) {
-      this.bgImage = this.rig.bg(this.add.image(0, 0, bgKey).setOrigin(0.5, 0)
-        .setScrollFactor(0).setDepth(DEPTH.SKY + 0.5));
-      this._fitBg();
-      // Фон — непрозрачный jpg и всегда шире и выше экрана (_fitBg): небо под
-      // ним не видно ни в одном кадре. Не рисуем его — минус целый экран
-      // заливки каждый кадр (на телефоне бой упирается именно в заливку)
-      this.skyImage?.setVisible(false);
-    } else {
-      this._buildParallax(biome);
+    // Фон прошлого места больше не нужен (7 МБ видеопамяти); classic — и меню
+    for (const key of Object.keys(IMAGES)) {
+      if (onDemand(key) && key !== bgKey && this.textures.exists(key)) this.textures.remove(key);
+    }
+    this._bgWant = bgKey;
+    this.bgPainted = Boolean(IMAGES[bgKey]);   // рисованный фон есть (пусть ещё и едет) — см. _buildTowerExtras
+    if (has(this, bgKey)) this._showBg(bgKey);
+    else if (IMAGES[bgKey]) {
+      // Ещё не грузили: пока едет (20–30 КБ), видно небо, потом фон проступает.
+      // Мимо загрузчика сцены: рестарт посреди загрузки грузил бы его дважды
+      const img = new Image();
+      const sky = this.skyImage;
+      img.onload = () => {
+        if (!sky.active || this._bgWant !== bgKey || this.textures.exists(bgKey)) return;
+        this.textures.addImage(bgKey, img);
+        this._showBg(bgKey, true);
+      };
+      img.src = assetUrl(IMAGES[bgKey]);
     }
     this._buildBarBacking();
+  },
+
+  /** Поставить фон места. fade — проступить поверх уже видного неба. */
+  _showBg(key, fade = false) {
+    this.bgImage = this.rig.bg(this.add.image(0, 0, key).setOrigin(0.5, 0)
+      .setScrollFactor(0).setDepth(DEPTH.SKY + 0.5));
+    this._fitBg();
+    // Фон — непрозрачный jpg и всегда шире и выше экрана (_fitBg): небо под
+    // ним не видно ни в одном кадре. Не рисуем его — минус целый экран
+    // заливки каждый кадр (на телефоне бой упирается именно в заливку)
+    const hideSky = () => this.skyImage?.setVisible(false);
+    if (!fade) { hideSky(); return; }
+    this.bgImage.setAlpha(0);
+    this.tweens.add({ targets: this.bgImage, alpha: 1, duration: 350, onComplete: hideSky });
   },
 
   /**
@@ -125,21 +140,6 @@ export const World = {
     const [cw] = canvasSize();
     this.barBacking = this.rig.bg(this.add.rectangle(0, 0, cw, f.top + TOP_H, 0x10131a, 0.9)
       .setOrigin(0, 0).setScrollFactor(0).setDepth(DEPTH.SKY + 1));
-  },
-
-  /** Задник биома (без нарисованного фона места): тайлится по ширине, низ — на линии воды. */
-  _buildParallax(biome) {
-    const key = `${biome.id}_back`;
-    if (!has(this, key)) return;
-
-    const src = this.textures.get(key).getSourceImage();
-    // Фон тайлится по горизонтали. Верхняя кромка у него силуэтная (с альфой)
-    // и красиво переходит в небо, а нижняя обрезана «по живому» — поэтому
-    // сажаем низ на линию воды, где её закрывает земля и водная плёнка.
-    this.rig.world(this.add.tileSprite(0, CFG.WATER_Y - src.height, CFG.WORLD_W, src.height, key)
-      .setOrigin(0, 0)
-      .setScrollFactor(0.45, 1)
-      .setDepth(DEPTH.PARALLAX));
   },
 
   /**
@@ -211,7 +211,8 @@ export const World = {
     const r = subRng(this.seed >>> 0, 0x57a2);
     const g = this.rig.bg(this.add.graphics().setScrollFactor(0).setDepth(DEPTH.SKY + 1));
     for (let i = 0; i < 140; i++) {
-      g.fillStyle(0xffffff, 0.35 + r() * 0.6).fillCircle(r() * cw, r() * ch, r() < 0.15 ? 2 : 1);
+      g.fillStyle(0xffffff, 0.35 + r() * 0.6)
+        .fillRect(r() * cw, r() * ch, ...(r() < 0.15 ? [3, 3] : [2, 2]));   // точка 2 px: квадрат от круга не отличить
     }
   },
 

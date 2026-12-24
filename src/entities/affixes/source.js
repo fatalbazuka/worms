@@ -55,6 +55,7 @@ export const source = {
     if (!s.fastForward) {
       s.fx.callout(w.x, w.y - 60, `+${got}`, '#8dff9a', 34);
       s.fx.healGlow?.(w.x, w.centerY);
+      s.fx.sound('heal');
     }
     return true;
   },

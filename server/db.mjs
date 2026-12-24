@@ -688,6 +688,23 @@ export const MIGRATIONS = [
     sent integer not null default 0, failed integer not null default 0
   );
   `,
+  // 44: «кто привёл друзей» (seasons.mjs) без перебора всех подарков; записи
+  // кадрами у прошлых ходов дуэлей никому не отдаются (duels.mjs dropTracks) — стереть накопленное
+  `
+  create index if not exists bonus_reason on bonus (reason, created_at);
+  update duel_turn set cmds = (select coalesce(json_group_array(json(value)), '[]')
+      from json_each(duel_turn.cmds) where json_extract(value, '$.k') is not 'track')
+    where cmds like '%"k":"track"%' and json_valid(cmds)
+      and n < (select max(t.n) from duel_turn t where t.duel_id = duel_turn.duel_id);
+  `,
+  // 45: гости сайта (играют без входа): счётчики по дням, источнику и шагу
+  // (analytics.mjs guest). Ни адресов, ни меток устройства — только числа
+  `
+  create table if not exists guest_day (
+    day text not null, source text not null, step text not null, n integer not null default 0,
+    primary key (day, source, step)
+  ) without rowid;
+  `,
 ];
 
 /**

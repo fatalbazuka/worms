@@ -270,7 +270,7 @@ export function createPlayers({ db, now = () => Date.now(), adminIds = new Set()
       const won = m.status === 'confirmed' ? myClaim === 'win' : null;
       return {
         kind: 'duel', at: m.settled_at, won, status: m.status,
-        delta: m.delta == null ? null : (won ? m.delta : -m.delta),
+        delta: m.delta == null ? null : (won ? m.delta : -(m.loss ?? m.delta))   /* у пола 1000 теряют меньше */,
         opponent: foe ? { id: publicId(foe.id), name: foe.name, photo: foe.photo } : null,
       };
     });

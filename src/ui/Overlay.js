@@ -50,7 +50,7 @@ const CSS = `
 .acc-btn.primary { background: linear-gradient(#e0574f, #a8302b); }
 .acc-btn:disabled { opacity: 0.55; cursor: default; }
 .acc-btn:not(:disabled):hover { filter: brightness(1.12); }
-.acc-close { position: absolute; top: 10px; right: 12px; width: 34px; height: 34px; font-size: 22px;
+.acc-close { position: absolute; top: 10px; right: 12px; width: 48px; height: 48px; font-size: 28px;
   line-height: 1; color: #a9b3c4; background: none; border: 0; cursor: pointer; }
 .acc-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 14px 0 6px; }
 .acc-stat { background: #161a22; border-radius: 10px; padding: 9px 12px; }
@@ -66,7 +66,7 @@ const CSS = `
 .ov-list { display: flex; flex-direction: column; gap: 6px; }
 .ov-row { display: flex; align-items: center; gap: 10px; background: #161a22; border-radius: 10px; padding: 9px 12px;
   font-size: 14px; }
-.ov-row.click { cursor: pointer; }
+.ov-row.click { cursor: pointer; min-height: 48px; box-sizing: border-box; }
 .ov-row.click:hover { filter: brightness(1.2); }
 .ov-row .grow { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ov-row .sub { display: block; font-size: 14px; color: #a9b3c4; font-weight: 700; }
@@ -86,7 +86,7 @@ const CSS = `
 .ov-match div.win { color: #f4ece0; font-weight: 800; }
 .ov-match.mine { outline: 2px solid #ffc247; }
 .ov-empty { color: #a9b3c4; font-size: 14px; padding: 10px 0; }
-.ov-back { background: none; border: 0; color: #a9b3c4; font: inherit; font-size: 14px; cursor: pointer; padding: 0 0 8px; }
+.ov-back { background: none; border: 0; color: #a9b3c4; font: inherit; font-size: 16px; cursor: pointer; padding: 10px 18px 14px 0; }
 .acc-badge { display: inline-block; margin-left: 6px; padding: 2px 8px; border-radius: 8px; font-size: 14px;
   vertical-align: middle; background: #2b5d8a; color: #dff0ff; }
 `;
@@ -102,7 +102,7 @@ export const ART_CSS = `
   box-shadow: none; filter: drop-shadow(0 12px 28px rgba(0,0,0,0.55)); color: #3b2410; }
 .acc-box h2 { color: #8a3a0c; }
 .acc-note, .acc-box label, .acc-stat span, .ov-row .sub, .ov-round h4, .ov-empty, .ov-back, .ov-match div { color: #7a5a36; }
-.acc-close { color: #7a5a36; top: -6px; right: -4px; }
+.acc-close { color: #7a5a36; top: -14px; right: -12px; }
 .acc-err { color: #b3261e; }
 .acc-box input, .acc-form input { color: #2b1a10; background: #fffaf0; border: 2px solid #c9a575; }
 .acc-box input:focus, .acc-form input:focus { border-color: #e08a1e; }

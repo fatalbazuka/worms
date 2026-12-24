@@ -3,8 +3,9 @@
  * процессе и одном браузере; у этой части свои страницы (классика и башня), стенды
  * первой страницы она не двигает.
  * Оружие COMPAT 8 (weapons/novel.js): у каждого проверяется сама механика — метка
- * маяка бьёт в конце следующего хода, лёд снимает ход, ком насыпает землю, вампир
- * лечит, вуду делит здоровье, молния прыгает, ком растёт, призрак идёт сквозь землю,
+ * маяка бьёт в конце следующего хода и ходит за врагом, лёд снимает ход, ком насыпает
+ * землю, вампир лечит, вуду делит здоровье или колет, молния прыгает и бьёт дугой из
+ * земли, снежный ком катится и растёт, призрак идёт сквозь землю,
  * — плюс краевые случаи (вода, край карты, погибший стрелок, свои) и снимок хода
  * (метки, лёд и насыпь переживают captureState → applyState).
  */
@@ -175,31 +176,34 @@ await fresh(777);
     s.marks.forEach((m) => s._dropMark(m)); s.marks = [];
     if (!nv.place(220)) return { stand: false, why: nv.why };
     const { shooter, target } = nv;
-    nv.fire('beacon', ...nv.aimAt(620));
+    // Прямо в мишень: поправка на падение за время полёта
+    const fly = (target.x - shooter.x - 8) / 900;
+    nv.fire('beacon', 900, (target.centerY - shooter.centerY) / fly - CFG.GRAVITY * fly / 2);
     nv.settle();
     const m = s.marks[0];
-    // Метка — на земле, где лёг маяк
+    // Метка — под ногами у врага, в которого попали, и ходит с ним
     const surf = m ? s.terrain.surfaceYAt(Math.round(m.x), 0) : null;
-    out.placed = { marks: s.marks.length, dy: m && surf !== null ? Math.round(m.y - surf) : null, turns: m?.turns, dmg: 100 - target.health };
+    out.placed = { marks: s.marks.length, dy: m && surf !== null ? Math.round(m.y - surf) : null, turns: m?.turns, dmg: 100 - target.health, on: m?.on === target };
     // Конец хода стрелка: метка постарела, удара нет
     s.tickHazards();
     out.afterOwn = { marks: s.marks.length, turns: s.marks[0]?.turns, shells: s.projectiles.length };
     // Снимок: метка уходит сопернику и возвращается той же
     const snap = await nv.roundTrip();
-    out.snap = { inSnap: snap.novel?.marks?.length ?? 0, back: s.marks.length, same: s.marks[0]?.x === m?.x && s.marks[0]?.turns === 1 };
-    // Конец хода соперника: удар с неба в метку; мишень встала на неё
-    if (m) nv.put(target, m.x);
+    out.snap = { inSnap: snap.novel?.marks?.length ?? 0, back: s.marks.length, same: s.marks[0]?.x === m?.x && s.marks[0]?.turns === 1, on: s.marks[0]?.on === target };
+    // Мишень убежала на 60 px — метка за ней; конец хода соперника: удар с неба
+    const x0 = target.x;
+    nv.put(target, target.x + 60);
     const log0 = s.explosionLog.length;
     s.tickHazards();
     out.shells = s.projectiles.length;
     nv.settle();
     const boom = s.explosionLog.slice(log0)[0];
-    out.strike = { dmg: 100 - target.health, marks: s.marks.length, boomDx: boom ? Math.round(boom.x - (m?.x ?? 0)) : null };
-    // Метка, а мишень ушла на 300 px — цела, воронка всё равно в метке
+    out.strike = { dmg: 100 - target.health, marks: s.marks.length, boomDx: boom ? Math.round(boom.x - x0 - 60) : null };
+    // Маяк лёг на землю далеко от врага, а мишень ушла на 300 px — цела, воронка в метке
     if (nv.place(220)) {
-      nv.fire('beacon', ...nv.aimAt(620));
-      nv.settle();
+      nv.W.beacon.onDetonate(s, { owner: shooter, hitWorm: null }, target.x - 70, target.y);
       const m2 = s.marks[0];
+      out.ground = m2?.on === null;
       nv.put(target, target.x + 300);
       s.tickHazards(); s.tickHazards();
       const l0 = s.explosionLog.length;
@@ -218,13 +222,13 @@ await fresh(777);
     out.edge = { marks: s.marks.length, flying: s.projectiles.length };
     return out;
   });
-  check('маяк: метка на земле, где лёг, урона сразу нет; в конце своего хода — без удара',
-    r.placed?.marks === 1 && Math.abs(r.placed.dy) < 12 && r.placed.dmg === 0 && r.afterOwn?.marks === 1
+  check('маяк: метка на враге, урона сразу нет; в конце своего хода — без удара',
+    r.placed?.marks === 1 && r.placed.on && Math.abs(r.placed.dy) < 12 && r.placed.dmg === 0 && r.afterOwn?.marks === 1
       && r.afterOwn.turns === 1 && r.afterOwn.shells === 0, JSON.stringify(r));
-  check('маяк: метка едет в снимке хода и возвращается той же', r.snap?.inSnap === 1 && r.snap.back === 1 && r.snap.same, JSON.stringify(r.snap));
-  check('маяк: в конце хода соперника — удар с неба в метку, стоящему на ней больно',
+  check('маяк: метка едет в снимке хода и возвращается той же', r.snap?.inSnap === 1 && r.snap.back === 1 && r.snap.same && r.snap.on, JSON.stringify(r.snap));
+  check('маяк: враг убежал — метка за ним; в конце хода соперника — удар с неба, больно',
     r.shells === 1 && r.strike?.dmg >= 25 && r.strike.marks === 0 && Math.abs(r.strike.boomDx) < 20, JSON.stringify(r.strike));
-  check('маяк: ушёл с метки — цел, удар всё равно в метку', r.dodge && r.dodge.dmg === 0 && Math.abs(r.dodge.boomDx) < 20, JSON.stringify(r.dodge));
+  check('маяк: лёг на землю, враг ушёл с метки — цел, удар всё равно в метку', r.ground && r.dodge && r.dodge.dmg === 0 && Math.abs(r.dodge.boomDx) < 20, JSON.stringify(r.dodge));
   check('маяк: в воде метки нет; метка у края карты бьёт без ошибок', r.water === 0 && r.edge?.marks === 0 && r.edge.flying === 0, JSON.stringify([r.water, r.edge]));
 }
 
@@ -281,9 +285,15 @@ await fresh(777);
     const e = s.explosionLog.slice(log0).find((x) => x.f);
     // Прямо в мишень: насыпь в ней, мишень поднята наверх и стоит свободно
     const y0 = target.y;
-    W.dirtball.onDetonate(s, { owner: shooter, hitWorm: target }, target.x, target.centerY);
+    W.dirtball.onDetonate(s, { owner: shooter }, target.x, target.centerY);
     nv.settle();
     out.hit = { added: nv.solid() - s0, entry: Boolean(e), r: e?.r, lifted: Math.round(y0 - target.y), clear: target.bodyClear(target.x, target.y), dmg: 100 - target.health };
+    // Прямое попадание: ещё и больно, и с насыпи сбивает
+    nv.put(target, target.x);
+    const x1 = target.x;
+    W.dirtball.onDetonate(s, { owner: shooter, hitWorm: target, vx: 300 }, target.x, target.centerY);
+    nv.settle();
+    out.smack = { dmg: 100 - target.health, moved: Math.round(target.x - x1) };
     // Тап в полёте: насыпь там, где ком висел
     nv.put(target, target.x);
     const [p] = nv.fire('dirtball', 300, -500);
@@ -317,6 +327,7 @@ await fresh(777);
   });
   check('ком земли: насыпь вместо воронки (запись f:1), мишень поднята на неё и стоит свободно, урона нет',
     r.hit && r.hit.added > 1500 && r.hit.entry && r.hit.lifted > 10 && r.hit.clear && r.hit.dmg === 0, JSON.stringify(r.hit));
+  check('ком земли: прямое попадание бьёт врага и сбивает его', r.smack?.dmg >= 18 && r.smack.moved > 20, JSON.stringify(r.smack));
   check('ком земли: тап в полёте — земля в воздухе', r.tap?.air && r.tap.solidNow && !r.tap.alive, JSON.stringify(r.tap));
   check('ком земли: насыпь из снимка и из записи хода; край карты — без ошибок',
     r.snap?.gone && r.snap.back && r.track && r.edge, JSON.stringify(r));
@@ -337,6 +348,10 @@ await fresh(777);
     nv.fire('vampire', ...nv.aimAt(700));
     nv.settle();
     out.hit = { dmg: 100 - target.health, healed: shooter.health - 40 };
+    nv.put(target, shooter.x + 160);
+    shooter.health = 40;
+    W.vampire.onDetonate(s, { owner: shooter }, target.x - 36, target.centerY);
+    out.near = { dmg: 100 - target.health, healed: shooter.health - 40 };
     // Взрыв у своего — никого чужого не задел, лечения нет
     const mate = s.worms.find((w) => w.alive && w.team === shooter.team && w !== shooter);
     if (mate) {
@@ -351,8 +366,9 @@ await fresh(777);
     out.cap = shooter.health;
     return out;
   });
-  check('вампир: урон по врагу и лечение стрелка на долю урона',
-    r.hit && r.hit.dmg >= 15 && Math.abs(r.hit.healed - Math.round(r.hit.dmg / 2)) <= 1, JSON.stringify(r.hit));
+  check('вампир: прямое попадание лечит на весь урон, взрыв рядом — на половину',
+    r.hit && r.hit.dmg >= 15 && r.hit.healed === Math.min(60, r.hit.dmg)
+      && r.near?.dmg > 5 && Math.abs(r.near.healed - Math.round(r.near.dmg / 2)) <= 1, JSON.stringify(r));
   check('вампир: по своим не лечит; лечение не выше 100', r.own && r.own.mateDmg > 0 && r.own.healed === 0 && r.cap === 100, JSON.stringify(r));
 }
 
@@ -369,6 +385,11 @@ await fresh(4242);
     shooter.health = 21; target.health = 100;
     nv.fire('voodoo', ...nv.aimAt(600));
     out.hit = [shooter.health, target.health];
+    // Враг слабее стрелка — укол, стрелок при своих; окопался — всё равно больно
+    shooter.health = 80; target.health = 60; target.guard = true;
+    nv.fire('voodoo', ...nv.aimAt(600));
+    out.pin = [shooter.health, target.health];
+    target.guard = false;
     // Мимо (в небо) — ничего не меняется
     shooter.health = 30; target.health = 90;
     nv.fire('voodoo', 0, -600);
@@ -387,6 +408,7 @@ await fresh(4242);
     return out;
   });
   check('кукла вуду: 21 и 100 → 61 и 60 (поровну, лишнее — стрелку)', r.hit?.[0] === 61 && r.hit[1] === 60, JSON.stringify(r));
+  check('кукла вуду: враг слабее — укол на 25, щит не спасает', r.pin?.[0] === 80 && r.pin[1] === 35, JSON.stringify(r.pin));
   check('кукла вуду: мимо — без перемен; со своим тоже делит; прицел видит цель',
     r.miss?.[0] === 30 && r.miss[1] === 90 && (!r.mate || (r.mate[0] === 50 && r.mate[1] === 50)) && r.trace, JSON.stringify(r));
 }
@@ -417,15 +439,25 @@ await fresh(4242);
       out.far = [100 - target.health, 100 - foe2.health];
     }
     nv.settle();
+    // В землю под ногами врага — короткая дуга, прицел её показывает; дальше arc — ничего
+    nv.put(target, shooter.x + 200);
+    if (foe2) nv.put(foe2, shooter.x + 270);
+    const [gx, gy] = nv.aimAt(600, { x: target.x - 60, centerY: target.y + 6 });
+    out.seen = W.chain.trace(s, shooter.x + 8, shooter.centerY, gx / 600, gy / 600, shooter).hit === target;
+    nv.fire('chain', gx, gy);
+    out.arc = [100 - target.health, foe2 ? 100 - foe2.health : 0];
+    nv.settle();
     return out;
   });
   const h = r.hits ?? [];
   check('цепная молния: мишень, следом второй враг и свой — каждый слабее; стрелка не бьёт',
     h[0] >= 15 && (h[1] === null || (h[1] > 0 && h[1] < h[0])) && (h[2] === null || (h[2] > 0 && h[2] < h[1])) && h[3] === 0, JSON.stringify(r));
+  check('цепная молния: мимо, в землю рядом, — дуга на 20, и дальше она не прыгает',
+    r.seen && r.arc?.[0] === 20 && r.arc[1] === 0, JSON.stringify([r.seen, r.arc]));
   check('цепная молния: дальше прыжка не достаёт', !r.far || (r.far[0] > 0 && r.far[1] === 0), JSON.stringify(r.far));
 }
 
-// --- Снежный ком: растёт в полёте; издалека навесом больнее, чем в упор
+// --- Снежный ком: растёт в полёте и на земле; издалека навесом больнее, чем в упор
 {
   const r = await np.evaluate(async () => {
     const nv = window.__nv;
@@ -452,13 +484,24 @@ await fresh(4242);
       nv.settle();
       out.lob = { dmg: 100 - target.health, age: Math.round(p.age * 10) / 10, grew: Math.round(grew * 100) / 100 };
     }
+    // Упал, не долетев, — докатился и рванул о бойца
+    if (nv.place(260)) {
+      const { shooter, target } = nv;
+      const [p] = nv.fire('snowroll', 260, 60);
+      let rolled = false;
+      nv.run(200, () => { rolled ||= p.walking; });
+      out.roll = { rolled, gone: !p.alive, dmg: 100 - target.health, mine: 100 - shooter.health };
+    }
     return out;
   });
   check('снежный ком: взрыв растёт с временем полёта (20 → 58)',
     r.scale?.[0] === 20 && r.scale[1] > r.scale[0] && r.scale[2] === 58, JSON.stringify(r.scale));
+  check('снежный ком: упал — катится до врага и рвётся о него', r.roll?.rolled && r.roll.gone && r.roll.dmg >= 20 && r.roll.mine === 0, JSON.stringify(r.roll));
   check('снежный ком: в упор — щелчок, навесом издалека — больно; ком в полёте раздувается',
     r.close >= 0 && r.close <= 22 && r.lob?.dmg >= 20 && r.lob.dmg > r.close && r.lob.grew > 1.5, JSON.stringify(r));
 }
+
+await fresh(777);
 
 // --- Призрак: сквозь землю, рвётся о бойца, по тапу, по фитилю; за краем — пропал
 {

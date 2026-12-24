@@ -40,7 +40,7 @@ const g = window.__WORMS__;
 g.loop.sleep();
 
 const [{ Bot, BOT_LEVELS }, { Worm }, { WEAPONS, BOMBLET, AIR_MISSILE, SPLITLET, STATUE }, { CFG }, M, { STATE },
-  { GasCloud }, { FirePatch }] = await Promise.all([
+  { GasCloud }, { FirePatch }, { STYLES }] = await Promise.all([
   import('/src/ai/Bot.js'),
   import('/src/entities/Worm.js'),
   import('/src/weapons/index.js'),
@@ -49,6 +49,7 @@ const [{ Bot, BOT_LEVELS }, { Worm }, { WEAPONS, BOMBLET, AIR_MISSILE, SPLITLET,
   import('/src/core/TurnManager.js'),
   import('/src/entities/Gas.js'),
   import('/src/entities/Fire.js'),
+  import('/src/ai/styles.js'),
 ]);
 const WEAPON_INDEX = Object.fromEntries(WEAPONS.map((w, i) => [w.id, i]));
 
@@ -120,7 +121,7 @@ BLAST_OWNER.set(SPLITLET.explosion, 'mortar');
 BLAST_OWNER.set(STATUE.explosion, 'statue');
 const CAUSE_OWNER = {
   'бита': 'bat', 'бумеранг': 'boomerang', 'апперкот': 'uppercut', 'огонь': 'pepper', 'вихрь': 'twister',
-  'пузырь': 'bubble', 'вантуз': 'plunger', 'тряска': 'quake', 'газ': 'gas',
+  'пузырь': 'bubble', 'вантуз': 'plunger', 'тряска': 'quake', 'газ': 'gas', 'вуду': 'voodoo', 'ком': 'dirtball',
 };
 // fallFoe — урон чужим от падения после выстрела (входит и в foeDamage):
 // бита, апперкот, магнит, пузырь, вихрь, трясучка бьют в основном им
@@ -159,7 +160,11 @@ Worm.prototype.damage = function (amount, cause = '') {
   }
   const src = cur.blast ?? (CAUSE_OWNER[cause] ? { id: CAUSE_OWNER[cause], team: t?.team } : null);
   // Монстры и события места ходят после выстрела — их урон не на ствол
-  const key = src?.id ?? (cur.monsterPhase ? 'monsters' : (t?.weapon && t.fired ? t.weapon : 'env'));
+  // Лучи (лазер, дробовик, молния) бьют внутри fire() — ещё до onFired, а взрыв
+  // у них составлен на месте (не weapon.explosion): тогда — на то, что в руках
+  const hand = game()?.turn.weapon;
+  const key = src?.id ?? (cur.monsterPhase ? 'monsters'
+    : t?.weapon && t.fired ? t.weapon : t && hand?.instant ? hand.id : 'env');
   // «Свои» — свои тому, чей это заряд: мина бьёт в чужой ход
   const team = src ? src.team : t?.team;
   const own = team != null && this.team === team;
@@ -261,6 +266,8 @@ function noteAvail(s) {
 function instrument(s, cfg) {
   // Бот за «человека»: та же сцена, только кнопки жмёт Bot
   s.bots[0] = new SimBot(s, cfg.level0);
+  // Характеры (ai/styles.js) — только по просьбе: сводки меряют ровного бота
+  for (const team of [0, 1]) if (s.bots[team]) s.bots[team].style = STYLES.find((x) => x.id === cfg[`style${team}`]) ?? null;
   if (cfg.level0 === 'sim_all' || cfg.level1 === 'sim_all') {
     for (const team of [0, 1]) {
       if ((team === 0 ? cfg.level0 : cfg.level1) !== 'sim_all') continue;

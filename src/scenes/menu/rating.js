@@ -48,15 +48,15 @@ export class RatingPart {
     const cx = this.W / 2;
     // Ряд: [Все][Друзья]  [Рейтинг][Турниры] — 652 в ширину, влезает и в портрет 720
     const bw = 150, x0 = cx - 326;
-    const seg = (key, label, x, on, onTap) => this._button(key, x, 160, label, '', onTap,
-      { w: bw, h: 52, variant: on ? 'active' : 'normal' });
+    const seg = (key, label, x, on, onTap) => this._button(key, x, 172, label, '', onTap,
+      { w: bw, h: 64, variant: on ? 'active' : 'normal' });
     seg('top-all', 'Все', x0 + 75, !friends, () => this.showTop(kind, 'all'));
     seg('top-friends', 'Друзья', x0 + 233, friends, () => this.showTop(kind, 'friends'));
     if (!friends) {
       seg('top-rating', 'Рейтинг', x0 + 419, kind === 'rating', () => this.showTop('rating', 'all'));
       seg('top-tourney', 'Турниры', x0 + 577, kind === 'tourney', () => this.showTop('tourney', 'all'));
     }
-    const note = this.add.text(cx, 204, 'загружаю…', font(this.fz(this.fs(14)), 700, UI.textDim)).setOrigin(0.5, 0);
+    const note = this.add.text(cx, 212, 'загружаю…', font(this.fz(this.fs(14)), 700, UI.textDim)).setOrigin(0.5, 0);
     this.items.push(note);
     // Пришли со вкладки — внизу вкладки; из лобби — кнопка «назад» в лобби
     if (this.topFrom === 'tab') this._tabs('top');
@@ -65,7 +65,7 @@ export class RatingPart {
 
     if (friends) {
       // Сводка — на месте второго переключателя
-      this.friendsHead = this.add.text(x0 + 498, 160, '', font(this.fz(this.fs(13)), 800, UI.accent)).setOrigin(0.5);
+      this.friendsHead = this.add.text(x0 + 498, 172, '', font(this.fz(this.fs(13)), 800, UI.accent)).setOrigin(0.5);
       this.items.push(this.friendsHead);
       if (!loggedIn()) {
         note.destroy();
@@ -106,7 +106,7 @@ export class RatingPart {
     const add = (o) => { this.items.push(o); return o; };
     const rows = data?.friends ?? [];
     const others = rows.filter((r) => !r.me);
-    const listTop = 200;
+    const listTop = 212;
 
     if (!others.length) {
       this.friendsHead?.setText('');
@@ -234,7 +234,7 @@ export class RatingPart {
   _renderTop(rows, kind = 'rating') {
     const W = this.W, cx = W / 2;
     const me = player();
-    const top = 196;
+    const top = 210;
     let bottom = this.bottomY(this.topFrom === 'tab' ? (this.footH ?? 96) + 52 : 110);
     if (!rows.length) {
       this.items.push(this.add.text(cx, top + 20, kind === 'tourney'
@@ -325,7 +325,10 @@ export class RatingPart {
     // нечитаемого; вызов по тапу на строке работает и без подсказки
     const foot = rank ? `ты на ${rank} месте` : pin ? `ты на ${rows.me.rank} месте` : !loggedIn() ? 'в таблицу — через Telegram'
       : kind === 'tourney' ? 'выиграй турнир — и ты здесь' : 'побеждай — и ты в десятке';
-    this._fit(add(this.add.text(cx, bottomAll + 8, foot, font(this.fz(this.fs(12)), 700, UI.textDim)).setOrigin(0.5, 0)), W - 32);
+    // Из лобби внизу слева кнопка «назад» (_back, до x = 228) — строка правее неё
+    const fx0 = this.portrait && this.topFrom !== 'tab' ? 240 : 16;
+    this._fit(add(this.add.text(fx0 > 16 ? (fx0 + W - 16) / 2 : cx, bottomAll + 8, foot, font(this.fz(this.fs(12)), 700, UI.textDim))
+      .setOrigin(0.5, 0)), W - 16 - fx0);
   }
 
   /**

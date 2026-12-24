@@ -45,13 +45,14 @@ export function createDailyTower({ db, players, dayOf, now = () => Date.now() })
                        tries = daily_tower.tries + 1, created_at = excluded.created_at`),
     try: db.prepare('update daily_tower set tries = tries + 1 where day = ? and player_id = ?'),
     top: db.prepare(`select d.*, p.name from daily_tower d join player p on p.id = d.player_id
-                     where d.day = ?
+                     where d.day = ? and p.banned_at is null
                      ${ORDER.replace(/\b(won|turns|hp|created_at)\b/g, 'd.$1')}
                      limit ${TOP}`),
-    count: db.prepare('select count(*) as n from daily_tower where day = ?'),
+    count: db.prepare('select count(*) as n from daily_tower where day = ? and player_id not in (select id from player where banned_at is not null)'),
     place: db.prepare(`select place from (
                          select player_id, row_number() over (${ORDER}) as place
-                         from daily_tower where day = ?) where player_id = ?`),
+                         from daily_tower where day = ? and player_id not in (select id from player where banned_at is not null))
+                       where player_id = ?`),
   };
 
   const row = (r) => ({ name: r.name, won: Boolean(r.won), turns: r.turns, hp: r.hp });
@@ -64,7 +65,7 @@ export function createDailyTower({ db, players, dayOf, now = () => Date.now() })
     if (player) {
       const r = q.get.get(day, player.id);
       if (r) {
-        const place = q.place.get(day, player.id).place;
+        const place = q.place.get(day, player.id)?.place ?? null;
         me = { place, won: Boolean(r.won), turns: r.turns, hp: r.hp, tries: r.tries };
       }
     }

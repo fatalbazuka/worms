@@ -67,21 +67,27 @@ export class ModesPart {
     const cx = this.W / 2;
     const stars = totalStars(challengeStars());
     const done = ascentDone().size;
-    // Подписи — одной короткой строкой: длинные мельчили до нечитаемого
+    // Подписи — одной короткой строкой: длинные мельчили до нечитаемого.
+    // Тринадцать одинаковых строк подряд не читались — разложены по поводу:
+    // с кем, каждый день, кампании, проба оружия. Строка в кавычках — заголовок
     const modes = [
+      'Против соперника',
       ['tower', 'Бой с ботом', 'выбери силу · или вдвоём', () => this.showTower()],
       ['online', 'Бой по сети', 'живой соперник · на рейтинг', () => this.showOnline()],
-      ['story', 'Кампания', this._storyModeHint(), () => this.showStory()],
-      ['siege', 'Осада', this._siegeModeHint(), () => this.showSiege()],
       ['roulette', 'Рулетка', 'каждый круг — случайный ствол', () => this.showRoulette()],
+      ['party', 'Вечеринка', '3–4 команды · один телефон', () => this.showParty()],
+      'Кампании',
+      ['story', 'Кампания', this._storyModeHint(), () => this.showStory()],
       ['ascent', 'Кампания «Подъём»', `пройдено ${done} из ${ASCENT.length}`, () => this.showAscent()],
+      ['challenges', 'Испытания', `★ ${stars} из ${CHALLENGES.length * 3}`, () => this.showChallenges()],
+      'Каждый день',
       ['daily', 'Башня дня', 'одна башня на всех', () => this.showDailyTower()],
       ['puzzles', 'Задачи дня', 'три позиции · один выстрел', () => this.showPuzzles()],
-      ['challenges', 'Испытания', `★ ${stars} из ${CHALLENGES.length * 3}`, () => this.showChallenges()],
+      ['siege', 'Осада', this._siegeModeHint(), () => this.showSiege()],
+      'Проба оружия',
       ['range', 'Полигон', 'всё оружие · 10 новинок · мишени', () => this.start(rangeMatch())],
       ['balance', 'Ребаланс · башня', 'пробные параметры оружия · офлайн', () => this.start(rangeMatch({ balance: true, shape: 'tower' }))],
       ['balance-islands', 'Ребаланс · островки', 'провалы, вода и укрытия · офлайн', () => this.start(rangeMatch({ balance: true }))],
-      ['party', 'Вечеринка', '3–4 команды · один телефон', () => this.showParty()],
     ];
     // «Классика» и «Свои правила» убраны из списка: старые широкие карты
     // дублировали Подъём. Экраны остались для тестов (menu/legacy.js)
@@ -89,10 +95,19 @@ export class ModesPart {
     const cols = this.portrait ? 1 : 2;
     const w = this.portrait ? Math.min(this.W - 64, 620) : Math.min(420, (this.W - 96) / 2);
     const h = this.portrait ? 92 : 72, step = this.portrait ? 104 : 84;
-    const y0 = 176;
-    modes.forEach(([key, title, hint, go], i) => {
-      const x = cols === 1 ? cx : cx + ((i % 2) ? 1 : -1) * (w / 2 + 12);
-      const y = y0 + Math.floor(i / cols) * step;
+    let top = 128, col = 0;
+    modes.forEach((mode) => {
+      if (typeof mode === 'string') {
+        if (col) { top += step; col = 0; }
+        this.items.push(this.add.text(cx - (cols === 1 ? w / 2 : w + 12) + 6, top + 8, mode,
+          font(this.fz(this.portrait ? 25 : 22), 800, UI.textDim)).setOrigin(0, 0));
+        top += this.portrait ? 48 : 40;
+        return;
+      }
+      const [key, title, hint, go] = mode;
+      const x = cols === 1 ? cx : cx + (col ? 1 : -1) * (w / 2 + 12);
+      const y = top + h / 2;
+      if (++col === cols) { col = 0; top += step; }
       const look = { story: ['red', this._storyEmblem()], tower: ['green', 'ui_ic_quick'], online: ['blue', 'ui_ic_duel'], siege: ['purple', 'ui_ic_tours'], roulette: ['orange', 'ui_ic_quick'], ascent: ['wood', 'ui_ic_modes'],
         daily: ['wood', 'ui_ic_tours'], puzzles: ['orange', 'ui_ic_tasks'], challenges: ['wood', 'ui_ic_tasks'], range: ['green', 'ui_ic_modes'], balance: ['orange', 'ui_ic_modes'], 'balance-islands': ['orange', 'ui_ic_modes'], party: ['purple', 'ui_ic_friend'] }[key];
       this._button(key, x, y, title, hint, go,
@@ -101,7 +116,7 @@ export class ModesPart {
     // Открыты с главного («Ещё режимы») — внизу вкладки, возврат — «Играть»
     this._tabs('battle');
     // Невысокий экран — список крутится, а не уходит под вкладки
-    this._scrollable(y0 + Math.ceil(modes.length / cols - 1) * step + h / 2 + 12);
+    this._scrollable(top + (col ? step : 0) + 6);
   }
 
   _siegeModeHint() {

@@ -1,7 +1,7 @@
 /**
  * Картинка бойца — методы Worm, примешанные к Worm.prototype (Worm.js).
  *
- * Только вид: смайлик или спрайт червяка (нет листов — прямоугольник с
+ * Только вид: смайлик (нет листа — прямоугольник с
  * глазом), цвет команды свечением или кольцом у ног, число здоровья с
  * досчитывающей полоской, стрелка хода, купол парашюта, трос с крюком,
  * оружие в руках, позы и мимика, шлейф в полёте, призрак или надгробие.
@@ -22,6 +22,7 @@ import { item } from '../core/cosmetics.js';
 import { has, meta, fitScale, weaponIcon, AIMED } from '../core/assets.js';
 import { font } from '../ui/theme.js';
 import { holidayHat, placeHat } from '../ui/holiday.js';
+import { addHalo, syncHalo } from './wormHalo.js';
 
 /** Ширина полоски здоровья над бойцом, px. */
 const HP_BAR_W = 26;
@@ -29,20 +30,19 @@ const HP_BAR_W = 26;
 export const WormView = {
   /**
    * Собрать картинку: лист скина команды (сцена знает, чей) → обычный
-   * смайлик → спрайт червяка → прямоугольник. Плюс число здоровья,
+   * смайлик → прямоугольник. Плюс число здоровья,
    * полоски, стрелка хода; всё — в мировую камеру (rig.world).
    */
   _buildView() {
     const s = this.scene;
     const color = TEAM_COLORS[this.team % TEAM_COLORS.length];
     // Лист бойца — скин его команды (сцена знает, чей); нет такого листа —
-    // обычный смайлик, нет и его — червяк
+    // обычный смайлик, нет и его — прямоугольник
     const wanted = s.skinFor?.(this.team) ?? 'smiley';
     // Украшения: цвет троса, след снаряда, надгробие (core/cosmetics.js)
     this.cos = s.cosmeticsFor?.(this.team) ?? null;
     this.sheet = has(s, wanted) ? wanted : 'smiley';
     this.smiley = has(s, this.sheet);
-    this.sprited = this.smiley || has(s, 'worm_idle');
 
     if (this.smiley) {
       // Смайлик: один лист на все позы, рисуется вдвое мельче кадра
@@ -52,21 +52,9 @@ export const WormView = {
       this.view.play(`${this.sheet}_idle`);
       this.anim = `${this.sheet}_idle`;
       // Смайлики одинаковые, поэтому команду красим контуром: цветное
-      // свечение видно и на земле, и на стене, и в полёте. Нет WebGL —
-      // нет свечения, тогда остаётся кольцо у ног (ниже)
-      if (this.view.preFX) {
-        this.view.preFX.setPadding(10);
-        this.view.preFX.addGlow(color, 3.2, 0, false, 0.12, 9);
-        this.glow = true;
-      }
-    } else if (this.sprited) {
-      // Спрайты WA нарисованы «мордой влево», ноги — не по низу кадра,
-      // поэтому точка привязки берётся из sprite-meta.
-      const m = meta('worm');
-      this.view = s.add.sprite(this.x, this.y, 'worm_idle');
-      this.view.setOrigin(0.5, m.originY);
-      this.view.play('worm_idle');
-      this.anim = 'worm_idle';
+      // свечение видно и на земле, и на стене, и в полёте. Без WebGL
+      // (Canvas не красит картинки) — кольцо у ног (ниже)
+      if (s.renderer?.gl) this.halo = addHalo(s, this.sheet, color);
     } else {
       this.view = s.add.rectangle(this.x, this.y, CFG.WORM_W, CFG.WORM_H, color);
       this.view.setStrokeStyle(2, 0x141821, 0.85);
@@ -78,7 +66,7 @@ export const WormView = {
     if (this.eye) s.rig.world(this.eye);
     if (this.smiley) this.hat = holidayHat(s, this.sheet);
     if (this.hat) s.rig.world(this.hat.setDepth(DEPTH.WORM));
-    if (this.smiley && !this.glow) {
+    if (this.smiley && !this.halo) {
       this.ring = s.rig.world(s.add.ellipse(this.x, this.y, 34, 11)
         .setStrokeStyle(3, color, 0.95).setDepth(DEPTH.WORM - 1));
     }
@@ -102,14 +90,10 @@ export const WormView = {
       .setOrigin(0, 0.5).setDepth(DEPTH.WORM + 3);
     s.rig.world(this.bar);
 
-    // Нарисованные стрелки — только красная и синяя; зелёным и жёлтым
-    // (вечеринка на 3–4) — простой треугольник своего цвета
-    const markerKey = `marker_${this.team % 2}`;
-    if (this.team < 2 && has(s, markerKey)) {
-      this.marker = s.add.sprite(this.x, this.y - CFG.WORM_H - 40, markerKey)
-        .setDepth(DEPTH.WORM + 2).setVisible(false);
-      s.rig.world(this.marker);
-      this.marker.play(markerKey);
+    // Стрелка «чей ход»: белая картинка под цвет команды, без неё — треугольник
+    if (has(s, 'mk_arrow')) {
+      this.marker = s.rig.world(s.add.image(this.x, this.y - CFG.WORM_H - 40, 'mk_arrow')
+        .setScale(fitScale(s, 'mk_arrow', 30)).setTint(color).setDepth(DEPTH.WORM + 2).setVisible(false));
       this.markerSprited = true;
     } else {
       this.marker = s.rig.world(s.add.triangle(this.x, this.y - CFG.WORM_H - 40, 0, 0, 14, 0, 7, 12, color)
@@ -117,45 +101,39 @@ export const WormView = {
     }
   },
 
+  /** Лист скина доехал уже во время боя ('worms-skins'): переодеть смайлика. */
+  dressUp() {
+    const s = this.scene, wanted = s.skinFor?.(this.team);
+    if (!this.smiley || !this.alive || !wanted || wanted === this.sheet || !has(s, wanted)) return;
+    this.sheet = wanted;
+    this.anim = null;   // следующий кадр (_syncSmiley) включит позу нового листа
+    this.view.setTexture(wanted, 0);
+    if (!this.halo) return;
+    this.halo.destroy();
+    this.halo = addHalo(s, wanted, TEAM_COLORS[this.team % TEAM_COLORS.length]);
+  },
+
   /** Переключить анимацию, если она отличается от текущей. */
   _setAnim(name) {
     // Имена анимаций исторически червячьи; у смайлика тот же набор и свои
-    const key = this.smiley ? name.replace('worm_', `${this.sheet}_`) : name;
-    if (!this.sprited || this.anim === key) return;
+    const key = name.replace('worm_', `${this.sheet}_`);
+    if (!this.smiley || this.anim === key) return;
     this.anim = key;
     this.view.play(key, true);
   },
 
-  /**
-   * Купол парашюта (deployChute). Спрайт из оригинала — червяк уже висит
-   * под куполом, поэтому на время спуска обычный вид прячется и рисуется
-   * он один (chuteWhole). Без спрайта — купол от ящика над головой.
-   */
+  /** Купол парашюта (deployChute) над головой — тот же, что у ящика. */
   _chuteView() {
     const s = this.scene;
-    if (!this.smiley && has(s, 'worm_chute')) {
-      this.chute = s.rig.world(s.add.image(this.x, this.y + 2, 'worm_chute')
-        .setOrigin(0.5, 1).setDepth(DEPTH.WORM));
-      this.chuteWhole = true;
-      this.view.setVisible(false);
-      this.eye?.setVisible(false);
-    } else if (has(s, 'shot_chute') || has(s, 'crate_chute')) {
-      const key = has(s, 'shot_chute') ? 'shot_chute' : 'crate_chute';
-      this.chute = s.rig.world(s.add.image(this.x, this.y - CFG.WORM_H - 8, key)
-        .setOrigin(0.5, 1).setDepth(DEPTH.WORM + 1));
-      if (key === 'shot_chute') this.chute.setScale(fitScale(s, key, 62));
-      this.chuteWhole = false;
-    }
+    if (!has(s, 'shot_chute')) return;
+    this.chute = s.rig.world(s.add.image(this.x, this.y - CFG.WORM_H - 8, 'shot_chute')
+      .setOrigin(0.5, 1).setDepth(DEPTH.WORM + 1).setScale(fitScale(s, 'shot_chute', 62)));
   },
 
-  /** Убрать купол (foldChute) и вернуть обычный вид, если прятали. */
+  /** Убрать купол (foldChute). */
   _foldChuteView() {
-    if (this.chute) { this.chute.destroy(); this.chute = null; }
-    if (this.chuteWhole) {
-      this.view.setVisible(this.alive);
-      this.eye?.setVisible(this.alive);
-      this.chuteWhole = false;
-    }
+    this.chute?.destroy();
+    this.chute = null;
   },
 
   /** Рядом рвануло, а не задело: подпрыгнул от испуга (поза на 650 мс). */
@@ -180,7 +158,7 @@ export const WormView = {
 
   /** Части вида, которые гаснут, когда боец уходит под воду или гибнет. */
   _fadeParts() {
-    return [this.view, this.label, this.bar, this.barBg, this.barGhost, this.eye, this.ring, this.guardIcon, this.held, this.hat, this.bag,
+    return [this.view, this.halo, this.label, this.bar, this.barBg, this.barGhost, this.eye, this.ring, this.guardIcon, this.held, this.hat, this.bag,
       ...this._statusParts()].filter(Boolean);
   },
 
@@ -258,6 +236,8 @@ export const WormView = {
     const gx = Math.round(this.x), gy = Math.round(this.y);
     const remove = () => {
       this.view.destroy();
+      this.halo?.destroy();
+      this.halo = null;
       this.label.destroy();
       this.guardIcon?.destroy();
       for (const o of this._statusParts()) o.destroy();
@@ -280,7 +260,7 @@ export const WormView = {
     if (this.smiley && !grave?.emoji) this._ghost();
     s.fx?.knockout(this.x, this.centerY);
     s.tweens.add({
-      targets: [this.view, this.label, this.bar, this.barBg, this.barGhost, this.eye, this.ring, this.hat, this.bag].filter(Boolean),
+      targets: [this.view, this.halo, this.label, this.bar, this.barBg, this.barGhost, this.eye, this.ring, this.hat, this.bag].filter(Boolean),
       alpha: 0,
       y: '+=6',
       duration: 400,
@@ -378,13 +358,14 @@ export const WormView = {
       s.tweens.add({ targets: g, alpha: 1, scale: 0.42, duration: 360, ease: 'Back.easeOut' });
       return;
     }
-    // У смайлика вместо надгробия улетает призрак
-    if (this.smiley || !has(s, 'grave')) return;
+    // Обычное надгробие: вырастает из земли, пока улетает призрак
+    if (!has(s, 'mk_grave')) return;
     const top = this.terrain.surfaceYAt(x, Math.max(0, y - 60));
     if (top === null || top > CFG.DROWN_Y) return;
-    const grave = s.rig.world(s.add.image(x, top + 1, 'grave')
-      .setOrigin(0.5, 1).setDepth(DEPTH.WORM - 1).setAlpha(0));
-    s.tweens.add({ targets: grave, alpha: 1, duration: 300 });
+    const k = fitScale(s, 'mk_grave', 42);
+    const grave = s.rig.world(s.add.image(x, top + 2, 'mk_grave')
+      .setOrigin(0.5, 1).setDepth(DEPTH.WORM - 1).setScale(k, 0));
+    s.tweens.add({ targets: grave, scaleY: k, duration: 360, ease: 'Back.easeOut' });
   },
 
   /** Призрак: поднимается с места гибели и тает. */
@@ -432,17 +413,11 @@ export const WormView = {
     // Спрайты нарисованы мордой влево, поэтому отражаем при движении вправо
     // Поворот на π у потолка уже зеркалит картинку — второй раз не надо,
     // иначе лицо смотрит в одну сторону, а ствол в другую
-    const flip = this.sprited ? this.facing > 0 : this.facing < 0;
+    const flip = this.facing > 0;
     if (this.view.setFlipX) this.view.setFlipX(this.hang === 'ceil' ? !flip : flip);
 
     if (this.smiley) this._syncSmiley(rx);
-    else if (this.sprited) {
-      if (this.posed) this._setAnim(this.posed);
-      else if (this.hang) this._setAnim('worm_idle');
-      else if (!this.grounded) this._setAnim('worm_fall');
-      else if (this.walking || this.scene.time.now < (this.remoteWalkUntil ?? 0)) this._setAnim('worm_walk');
-      else this._setAnim('worm_idle');
-    }
+    if (this.halo) syncHalo(this.halo, this.view);
 
     if (this.eye) this.eye.setPosition(rx + this.facing * 6, ry - CFG.WORM_H + 9);
     if (this.ring) this.ring.setPosition(rx, ry).setVisible(this.grounded && !this.zip);
@@ -450,15 +425,8 @@ export const WormView = {
     // Праздничный колпак — число здоровья и стрелка хода чуть выше него
     let lift = this.hat && !this.hang ? 13 : 0;
     if (this.chute) {
-      if (this.chuteWhole) {
-        this.chute.setPosition(rx, ry + 2);
-        this.chute.setRotation(Math.sin(this.scene.time.now / 320) * 0.14);
-        if (this.chute.setFlipX) this.chute.setFlipX(this.facing > 0);
-        lift = this.chute.displayHeight - CFG.WORM_H + 4;
-      } else {
-        this.chute.setPosition(rx, ry - CFG.WORM_H - 8);
-        lift = this.chute.displayHeight + 4;
-      }
+      this.chute.setPosition(rx, ry - CFG.WORM_H - 8);
+      lift = this.chute.displayHeight + 4;
     }
 
     // Число здоровья досчитывает вниз, а пока тает — подрагивает

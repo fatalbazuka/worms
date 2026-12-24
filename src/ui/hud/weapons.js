@@ -4,8 +4,8 @@
  *
  * Плашка (_buildWeapons, this.slot) — ПК и обычный телефон: видно одно
  * оружие, тап открывает арсенал (Inventory). Лента (_buildWeaponStrip,
- * this.strip) — арена с крюком на телефоне: до шести кружков под верхней
- * панелью, тап — сразу в руках, последний кружок — весь арсенал. У ленты
+ * this.strip) — арена с крюком на телефоне: шесть–восемь кружков под верхней
+ * панелью, тап — сразу в руках; весь арсенал — в карточке ствола (hand.js). У ленты
  * плашки нет (tests/single.mjs: noPlate), у плашки — ленты.
  *
  * Оружие меняется только через scene.turn.setWeaponIndex — и только в свой
@@ -15,7 +15,7 @@
 import { DEPTH } from '../../config.js';
 import { WEAPONS, WEAPON_RARITY } from '../../weapons/index.js';
 import { weaponIcon, fitScale } from '../../core/assets.js';
-import { font, ensureButton } from '../theme.js';
+import { font, inkFont, ensureButton } from '../theme.js';
 import { TOP_H } from './layout.js';
 
 export const weapons = {
@@ -43,40 +43,43 @@ export const weapons = {
 
     this.slot = {
       plate,
-      icon: this.fix(s.add.image(bx + 42, by + bh / 2, 'icon_bazooka')
+      icon: this.fix(s.add.image(bx + 42, by + bh / 2, 'hand_bazooka')
         .setOrigin(0.5).setScale(1.3), DEPTH.HUD + 1),
-      name: this.fix(s.add.text(bx + 78, by + 15, '', font(20, 800, '#2a1c06')), DEPTH.HUD + 1),
-      ammo: this.fix(s.add.text(bx + 78, by + 43, '', font(15, 700, '#5a4413')), DEPTH.HUD + 1),
-      hint: this.fix(s.add.text(bx + bw - 12, by + 10, 'арсенал',
-        font(12, 700, '#5a4413')).setOrigin(1, 0), DEPTH.HUD + 1),
+      name: this.fix(s.add.text(bx + 78, by + 15, '', inkFont(20, 800, '#2a1c06')), DEPTH.HUD + 1),
+      ammo: this.fix(s.add.text(bx + 78, by + 43, '', inkFont(16, 800, '#5a4413')), DEPTH.HUD + 1),
+      hint: this.fix(s.add.text(bx + bw - 28, by + 18, 'арсенал',
+        inkFont(13, 800, '#5a4413')).setOrigin(1, 0), DEPTH.HUD + 1),
       x: bx, y: by, w: bw, h: bh,
     };
     this.uiRects.push({ x: bx, y: by, w: bw, h: bh });
   },
 
   /**
-   * Лента оружия под верхней панелью (макет A): до шести кружков — то, что
-   * брал недавно, дополненное по порядку арсенала; тап — сразу в руках,
-   * последний кружок — весь арсенал. Порядок кружков — как в арсенале, чтобы
-   * оружие не прыгало с места на место. Видна только в свой ход.
+   * Лента оружия под верхней панелью (макет A): шесть–восемь кружков — то,
+   * что брал недавно, дополненное по порядку арсенала; тап — сразу в руках.
+   * Порядок кружков — как в арсенале, чтобы оружие не прыгало с места на
+   * место. Видна только в свой ход, пока ещё можно стрелять. Весь арсенал —
+   * внизу, в карточке ствола (hand.js): туда палец достаёт, сюда — нет.
    * Строится после _buildCompactService: правый край — левее «☺» и «⋯».
    */
   _buildWeaponStrip(W) {
     const s = this.scene;
-    const r = 32, step = 76;
-    const y = TOP_H + 12 + 30;
-    const x0 = 14 + r;
-    const right = this.serviceLeft - 18;    // левее «☺» и «⋯»
-    const n = Math.max(3, Math.min(6, Math.floor((right - x0 - r) / step)));
+    // Кружок 76 и касание 84×92 — это 41 и 46 CSS-пикселей: прежние 64 (35)
+    // мельче подушечки пальца, соседний ствол брался через раз
+    const r = 38, step = 84;
+    const y = TOP_H + 10 + r;
+    const x0 = 12 + step / 2;
+    const right = this.serviceLeft - 10;    // левее «☺» и «⋯»
+    const n = Math.max(3, Math.min(8, Math.floor((right - 12) / step)));
     this.strip = { y, r, n, chips: [], recent: [], gfx: this.fix(s.add.graphics(), DEPTH.HUD) };
     // Низ ленты — под ним встают карточки Tips и панель Coach
     this.stripBottom = y + r;
     for (let i = 0; i < n; i++) {
       const cx = x0 + i * step;
-      const icon = this.fix(s.add.image(cx, y, 'icon_bazooka'), DEPTH.HUD + 1).setVisible(false);
-      const badge = this.fix(s.add.text(cx + r * 0.66, y + r * 0.62, '', font(15, 800, '#ffffff'))
-        .setOrigin(0.5).setStroke('#10131a', 5), DEPTH.HUD + 2);
-      const zone = this.fix(s.add.zone(cx - r, y - r, r * 2, r * 2).setOrigin(0, 0).setInteractive(), DEPTH.HUD + 1);
+      const icon = this.fix(s.add.image(cx, y, 'hand_bazooka'), DEPTH.HUD + 1).setVisible(false);
+      const badge = this.fix(s.add.text(cx + r * 0.68, y + r * 0.66, '', font(21, 900, '#ffffff'))
+        .setOrigin(0.5).setStroke('#10131a', 6), DEPTH.HUD + 2);
+      const zone = this.fix(s.add.zone(cx - step / 2, y - r - 8, step, r * 2 + 16).setOrigin(0, 0).setInteractive(), DEPTH.HUD + 1);
       zone.on('pointerdown', () => {
         const c = this.strip.chips[i];
         if (c.index == null || !s.canPlayerAct() || !this.strip.shown) return;
@@ -84,13 +87,11 @@ export const weapons = {
         if (WEAPONS[c.index]?.id === 'guard' && s.turn.weaponIndex === c.index) { s.digIn?.(); return; }
         s.turn.setWeaponIndex(c.index);
       });
-      this.uiRects.push({ x: cx - r, y: y - r, w: r * 2, h: r * 2, round: true });
+      this.uiRects.push({ x: cx - step / 2, y: y - r - 8, w: step, h: r * 2 + 16 });
       this.strip.chips.push({ cx, icon, badge, zone, index: null });
     }
-    const mx = x0 + n * step;
-    // Кнопка спрятана в чужой ход (_drawStrip), а невидимое Phaser не нажимает
-    this.strip.more = this._tap(mx - 30, y - 30, 60, 'arsenal', () => this.inventory?.toggle());
-    this.buttons.arsenal = { x: mx, y };
+    // Правый край ленты — от него встаёт панель обучения (Coach) в альбомной
+    this.stripRight = x0 + (n - 0.5) * step;
   },
 
   /** Какие оружия на ленте: недавние и по порядку арсенала, только с патронами. */
@@ -116,9 +117,8 @@ export const weapons = {
   _drawStrip(scene) {
     const st = this.strip, g = st.gfx, turn = scene.turn;
     g.clear();
-    st.shown = scene.canPlayerAct() && !scene.isBotTurn?.();
-    st.more.setVisible(st.shown);
-    st.more.iconImage?.setVisible(st.shown);
+    // В отходе ствол уже не сменить — кружки только путали бы
+    st.shown = scene.canPlayerAct() && !scene.isBotTurn?.() && !turn.retreating;
     const list = st.shown ? this._stripWeapons(turn) : [];
     // Сменили оружие — выбранный кружок подпрыгивает
     const bump = st.lastIdx !== undefined && st.lastIdx !== turn.weaponIndex;
@@ -150,7 +150,8 @@ export const weapons = {
         g.lineStyle(2, 0x10131a, 1).strokeCircle(c.cx - st.r * 0.7, st.y - st.r * 0.7, 7);
       }
       const n = turn.ammoOf(idx);
-      c.badge.setText(Number.isFinite(n) ? String(n) : '∞').setVisible(true);
+      // Без счёта — без числа: «∞» у каждого второго кружка только шумел
+      c.badge.setText(Number.isFinite(n) ? String(n) : '').setVisible(true);
     });
   },
 
@@ -163,10 +164,12 @@ export const weapons = {
     if (this.strip && w) {
       const team = this.scene.turn?.currentTeam ?? 0;
       const rec = (this.strip.recent[team] ?? []).filter((x) => x !== i);
-      this.strip.recent[team] = [i, ...rec].slice(0, 6);
+      this.strip.recent[team] = [i, ...rec].slice(0, 8);
     }
     if (!w || !this.slot) return;
     this.slot.name.setText(w.name);
+    // Длинное имя занимает всю строку — слово «арсенал» ему уступает
+    this.slot.hint.setVisible(this.slot.name.x + this.slot.name.width + 8 < this.slot.hint.x - this.slot.hint.width);
     const key = weaponIcon(this.scene, w);
     if (key) {
       this.slot.icon.setTexture(key).setVisible(true)

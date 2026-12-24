@@ -27,6 +27,9 @@ export function siegeSeed(week) {
   return (h >>> 0) % 900000 + 100000;
 }
 
+/** Забаненных в таблице нет — ни строкой, ни в счёте мест. */
+const FAIR = 'player_id not in (select id from player where banned_at is not null)';
+
 export function createSiege({ db, dayOf, now = () => Date.now() }) {
   const q = {
     get: db.prepare('select * from siege_week where week = ? and player_id = ?'),
@@ -35,10 +38,10 @@ export function createSiege({ db, dayOf, now = () => Date.now() }) {
                        tries = siege_week.tries + 1, created_at = excluded.created_at`),
     try: db.prepare('update siege_week set tries = tries + 1 where week = ? and player_id = ?'),
     top: db.prepare(`select s.waves, s.kills, p.name from siege_week s join player p on p.id = s.player_id
-                     where s.week = ? order by s.waves desc, s.kills desc, s.created_at asc limit ${TOP}`),
-    count: db.prepare('select count(*) as n from siege_week where week = ?'),
+                     where s.week = ? and p.banned_at is null order by s.waves desc, s.kills desc, s.created_at asc limit ${TOP}`),
+    count: db.prepare(`select count(*) as n from siege_week where week = ? and ${FAIR}`),
     place: db.prepare(`select place from (select player_id, row_number() over (order by ${ORDER}) as place
-                       from siege_week where week = ?) where player_id = ?`),
+                       from siege_week where week = ? and ${FAIR}) where player_id = ?`),
   };
 
   function board(player = null) {
@@ -47,7 +50,7 @@ export function createSiege({ db, dayOf, now = () => Date.now() }) {
     return {
       week, seed: siegeSeed(week), players: q.count.get(week).n,
       top: q.top.all(week).map((x) => ({ name: x.name, waves: x.waves, kills: x.kills })),
-      me: r ? { place: q.place.get(week, player.id).place, waves: r.waves, kills: r.kills, tries: r.tries } : null,
+      me: r ? { place: q.place.get(week, player.id)?.place ?? null, waves: r.waves, kills: r.kills, tries: r.tries } : null,
     };
   }
 

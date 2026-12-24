@@ -210,8 +210,11 @@ export function makeWinterBrains({ nearest, label, roundEnds }) {
         const s = g.scene;
         if (g.giftQuiet) { s.fx.puff?.(g.x, g.centerY); return; }
         const was = s._giftNow;
+        const m = g.giftFor, hp = m?.hp;
         s._giftNow = true;
         s.explode(g.x, g.centerY, GIFT_BOOM, null);
+        // Встал в воронку прошлого подарка — взрыв не дотянулся, а миссия учит бить именно так
+        if (m?.alive && m.hp === hp) m.damage(GIFT_BOOM.damage, { x: g.x, y: g.centerY, owner: null });
         s._giftNow = was;
       },
     },

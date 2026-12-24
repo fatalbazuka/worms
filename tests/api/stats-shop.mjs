@@ -154,6 +154,20 @@ import { check, BOT, ADMIN, clock, setClock, db, app, call, hook, calls, login }
     growth.split('\n').slice(0, 8).join(' | '));
 }
 
+// --------------------------------------------- гости сайта: без входа, только счётчики дня
+{
+  const step = (s, source) => call('POST', '/api/guest', { step: s, source });
+  await step('gate', 'www.Example.com'); await step('open', 'example.com'); await step('open', ''); await step('battle', '<b>');
+  const bad = await step('hack', 'x');
+  const { total, sources } = app.analytics.growth({ fresh: true }).guests;
+  await hook({ message: { from: { id: ADMIN }, chat: { id: ADMIN, type: 'private' }, text: '/growth' } });
+  check('гости сайта: шаги по источникам в сводке и /growth, чужой шаг не пишется, мусорный источник — «другое»',
+    bad.data?.ok === false && total.gate === 1 && total.open === 2 && total.battle === 1
+      && sources.find((r) => r.source === 'example.com')?.open === 1 && sources.some((r) => r.source === 'other' && r.battle === 1)
+      && /Гости сайта за 7 дней.*играют 2/.test(calls('sendMessage').at(-1)?.params.text ?? ''),
+    JSON.stringify([bad.data, total, sources]));
+}
+
 // --------------------------------------------- когорты удержания (админка, /growth)
 {
   // Неделя прихода с понедельника 8 февраля 2027: двое людей и бот (бот не в счёт).

@@ -1,7 +1,7 @@
 /**
  * Визуальные эффекты боя и их звуки: частицы, обломки, ударная волна, пыль,
- * выбывание, конфетти, штрихи ветра, телепорт, взрыв (спрайты fx_* или
- * заглушка), брызги, числа урона, подписи ящиков, выкрики, плашка хода,
+ * выбывание, конфетти, штрихи ветра, телепорт, взрыв (ленты anim_boom, anim_puff
+ * или заглушка; рисунки — tools/build_fx.py), вспышка у ствола, брызги, числа урона, подписи ящиков, выкрики, плашка хода,
  * баннер по центру.
  *
  * Здесь же живёт и звук. Не потому, что ему тут место по смыслу, а потому
@@ -25,7 +25,7 @@
  *   висящие плашки, как и новые, встают на BANNER_Y.
  */
 import { CFG, DEPTH } from '../config.js';
-import { has, animSprite, fitScale } from '../core/assets.js';
+import { has, animSprite, fitScale, meta } from '../core/assets.js';
 import { sfx } from '../audio/Sfx.js';
 import { font } from './theme.js';
 
@@ -63,6 +63,16 @@ const FLARE_ART = {
   strike: { key: 'fx_skybeam', size: 170, origin: [0.5, 0.92], hold: 200, fade: 320, from: 0.8 },
   snow: { key: 'fx_snowburst', size: 100, hold: 200 },
 };
+
+/**
+ * Значок слева от выкрика — по его русскому тексту (перевод случится позже,
+ * в setText), поэтому зритель чужого хода видит тот же значок без правок записи.
+ */
+const CALLOUT_ICON = [
+  [/^Решающий!/, 'mk_target'], [/^Дуплет!/, 'mk_ko'], [/^(Тройной!|Двоих разом!)/, 'mk_skull'],
+  [/^Бабах!/, 'mk_bomb'], [/^\+\d+$/, 'mk_heal'], [/^свой огонь/, 'mk_broken'],
+  [/^(добит|сбит|утонул|разбился|взрыв рядом|выбыл)/, 'mk_skull'],
+];
 
 export class Fx {
   constructor(scene) {
@@ -123,9 +133,17 @@ export class Fx {
     });
   }
 
-  /** Ударная волна: тонкое кольцо, быстро расходится и тает. */
-  shockwave(x, y, radius) {
+  /** Ударная волна: кольцо (рисованное, под оттенок tint), быстро расходится и тает. */
+  shockwave(x, y, radius, tint = 0xffffff) {
     const s = this.scene;
+    if (has(s, 'fx_ring')) {
+      const o = s.rig.world(s.add.image(x, y, 'fx_ring').setDepth(DEPTH.FX - 1).setTint(tint)
+        .setAlpha(0.9).setRotation(Math.random() * Math.PI * 2));
+      const k = fitScale(s, 'fx_ring', radius * 2);
+      o.setScale(k * 0.4);
+      s.tweens.add({ targets: o, scale: k * 2.1, alpha: 0, duration: 340, ease: 'Cubic.easeOut', onComplete: () => o.destroy() });
+      return;
+    }
     const ring = s.rig.world(s.add.circle(x, y, radius * 0.4).setDepth(DEPTH.FX));
     ring.setStrokeStyle(4, 0xffffff, 0.75);
     s.tweens.add({
@@ -134,25 +152,54 @@ export class Fx {
     });
   }
 
-  /** Облачко пыли: приземлился, крюк впился в стену. */
+  /** Облачко пыли: приземлился, крюк впился в стену. Сильный удар (count ≥ 8) — рисованное облако. */
   dust(x, y, count = 6) {
+    if (count >= 8) this.art('fx_dust', x, y + 4, 74, { origin: [0.5, 1], from: 0.5, hold: 90, fade: 260 });
     this.burst(x, y, {
       count, colors: [0xd8cdb8, 0xb8ad98], speed: [30, 110], angle: [190, 350], gravity: 120,
       life: [250, 480], scale: [0.7, 0.1],
     });
   }
 
-  /** Боец выбит: жёлтые брызги и тяжёлый звук. */
+  /** Боец выбит: звезда удара, жёлтые брызги и тяжёлый звук. */
   knockout(x, y) {
     sfx.play('knockout');
+    this.art('fx_star', x, y, 128, { from: 0.3, hold: 120, fade: 260, rot: Math.random() * 0.6 - 0.3 });
     this.burst(x, y, {
       count: 16, colors: [0xffd21f, 0xffb300, 0xffffff], speed: [120, 320], angle: [0, 360],
       gravity: 700, life: [400, 800], scale: [0.9, 0.2],
     });
   }
 
+  /** Вспышка у ствола (x, y) по направлению angle, рад: выстрел из порохового оружия. */
+  muzzle(x, y, angle) {
+    const s = this.scene;
+    if (!has(s, 'fx_muzzle')) return;
+    const o = s.rig.world(s.add.image(x, y, 'fx_muzzle').setOrigin(0.18, 0.5).setRotation(angle).setDepth(DEPTH.FX));
+    const k = fitScale(s, 'fx_muzzle', 58);
+    o.setScale(k * 0.5, k * 0.7);
+    s.tweens.add({ targets: o, scaleX: k * 1.15, scaleY: k, duration: 70, ease: 'Quad.easeOut' });
+    s.tweens.add({ targets: o, alpha: 0, delay: 70, duration: 90, onComplete: () => o.destroy() });
+  }
+
+  /** Корона опускается на уцелевших победителей (поза победы — Result.onGameOver). */
+  _crowns() {
+    const s = this.scene;
+    if (!has(s, 'mk_crown')) return;
+    for (const w of s.worms ?? []) {
+      if (!w.alive || w.mood !== 'worm_win') continue;
+      w.marker?.setVisible(false);
+      const y = (w.label?.y ?? w.y - CFG.WORM_H - 20) - 28;
+      const o = s.rig.world(s.add.image(w.x, y - 70, 'mk_crown').setDepth(DEPTH.WORM + 4).setAlpha(0));
+      o.setScale(fitScale(s, 'mk_crown', 38));
+      s.tweens.add({ targets: o, alpha: 1, duration: 160 });
+      s.tweens.add({ targets: o, y, duration: 620, ease: 'Bounce.easeOut' });
+    }
+  }
+
   /** Конфетти сверху экрана — победа. */
   confetti() {
+    this._crowns();
     const colors = [0xff5a5a, 0x5aa9ff, 0x6ee36e, 0xffd45a, 0xff8ad4, 0xffffff];
     for (let i = 0; i < 5; i++) {
       this.scene.time.delayedCall(i * 160, () => {
@@ -210,9 +257,10 @@ export class Fx {
    * Телепорт: голубое кольцо схлопывается там, где боец был, и
    * разворачивается там, где он появился. Без взрыва и без грохота.
    */
-  warp(x, y, outward = true) {
+  warp(x, y, outward = true, sound = 'teleport') {
     const s = this.scene;
-    sfx.play('teleport');
+    sfx.play(sound);
+    this._swirl(x, y, 86, outward);
     for (let i = 0; i < 2; i++) {
       const ring = s.rig.world(s.add.circle(x, y, outward ? 6 : 34)
         .setStrokeStyle(3, i ? 0xffffff : 0x9fd2ff, 0.95).setDepth(DEPTH.FX));
@@ -221,6 +269,19 @@ export class Fx {
         duration: 380 + i * 140, ease: 'Cubic.easeOut', onComplete: () => ring.destroy(),
       });
     }
+  }
+
+  /** Фиолетовая воронка: раскручивается (outward) или закручивается в точку. */
+  _swirl(x, y, size, outward = true) {
+    const s = this.scene;
+    if (!has(s, 'mk_vortex')) return;
+    const o = s.rig.world(s.add.image(x, y, 'mk_vortex').setDepth(DEPTH.FX - 1));
+    const k = fitScale(s, 'mk_vortex', size);
+    o.setScale(outward ? k * 0.15 : k);
+    s.tweens.add({
+      targets: o, scale: outward ? k : k * 0.1, rotation: outward ? 5 : -5, alpha: { from: 0.95, to: outward ? 0 : 0.5 },
+      duration: 460, ease: outward ? 'Cubic.easeOut' : 'Cubic.easeIn', onComplete: () => o.destroy(),
+    });
   }
 
   /**
@@ -232,8 +293,10 @@ export class Fx {
     const s = this.scene;
     const st = BLAST_STYLE[style] ?? null;
     sfx.play(radius <= SMALL_BLAST ? 'smallExplosion' : 'explosion', { radius });
+    // Камера задержится на месте взрыва (game/camera.js); искры и дробины — нет
+    if (radius > 10) this.lastBlast = { x, y, at: performance.now() };
     // Волна, обломки и короткий «наезд» камеры — взрыв должен ощущаться
-    this.shockwave(x, y, radius);
+    this.shockwave(x, y, radius, st?.ring);
     if (radius > SMALL_BLAST) {
       if (st?.debris) {
         this.burst(x, y, {
@@ -250,35 +313,30 @@ export class Fx {
       });
     }
 
-    // Взрыв из оригинала собирается из двух примитивов: белая вспышка
-    // (кадр 0 fx_flash), оранжевое кольцо (кадр 3) и облачка дыма.
-    if (has(s, 'fx_flash')) {
-      const flash = s.rig.world(s.add.sprite(x, y, 'fx_flash', 0).setDepth(DEPTH.FX));
-      if (st) flash.setTint(st.flash);
-      flash.setDisplaySize(radius * 2.2, radius * 2.2).setScale(flash.scaleX * 0.35);
-      const full = radius * 2.2;
-      s.tweens.add({
-        targets: flash, displayWidth: full, displayHeight: full, alpha: 0,
-        duration: 260, ease: 'Quad.easeOut', onComplete: () => flash.destroy(),
-      });
+    // Рисованный взрыв: лента из четырёх кадров (ядро, шар, рваное кольцо,
+    // дымки) плюс несколько клубов дыма, которые ползут вверх
+    if (has(s, 'anim_boom') && s.anims.exists('anim_boom')) {
+      const boom = s.rig.world(s.add.sprite(x, y, 'anim_boom').setDepth(DEPTH.FX)
+        .setRotation(Math.random() * 1.2 - 0.6));
+      if (st) boom.setTint(st.flash);
+      const k = (radius * 2.7) / meta('anim_boom').frameWidth;
+      boom.setScale(k * 0.75);
+      boom.play({ key: 'anim_boom', timeScale: radius > SMALL_BLAST ? 1 : 1.5 });
+      s.tweens.add({ targets: boom, scale: k * 1.1, duration: 420, ease: 'Cubic.easeOut' });
+      boom.once('animationcomplete', () => boom.destroy());
 
-      const ring = s.rig.world(s.add.sprite(x, y, 'fx_flash', 3).setDepth(DEPTH.FX));
-      if (st) ring.setTint(st.ring);
-      ring.setDisplaySize(radius * 0.7, radius * 0.7);
-      s.tweens.add({
-        targets: ring, displayWidth: radius * 3, displayHeight: radius * 3, alpha: 0,
-        duration: 360, ease: 'Cubic.easeOut', onComplete: () => ring.destroy(),
-      });
-
-      if (has(s, 'fx_smoke') && s.anims.exists('fx_smoke')) {
-        const puffs = Math.max(3, Math.round(radius / 12));
+      if (radius > SMALL_BLAST && s.anims.exists('anim_puff')) {
+        const puffs = Math.min(5, Math.max(2, Math.round(radius / 18)));
         for (let i = 0; i < puffs; i++) {
           const a = (i / puffs) * Math.PI * 2 + Math.random();
-          const d = radius * (0.2 + Math.random() * 0.7);
-          const puff = s.rig.world(s.add.sprite(x + Math.cos(a) * d, y + Math.sin(a) * d, 'fx_smoke')
-            .setDepth(DEPTH.FX - 1));
-          puff.setDisplaySize(radius * 1.1, radius * 1.1);
-          puff.play({ key: 'fx_smoke', startFrame: Math.floor(Math.random() * 4) });
+          const d = radius * (0.35 + Math.random() * 0.55);
+          const px = x + Math.cos(a) * d, py = y + Math.sin(a) * d * 0.7;
+          const puff = s.rig.world(s.add.sprite(px, py, 'anim_puff')
+            .setDepth(DEPTH.FX - 1).setAlpha(0.85).setFlipX(Math.random() < 0.5));
+          if (st) puff.setTint(st.smoke ?? st.flash);
+          puff.setScale((radius * (0.8 + Math.random() * 0.5)) / meta('anim_puff').frameWidth);
+          puff.play({ key: 'anim_puff', delay: 90 + i * 35, showBeforeDelay: false });
+          s.tweens.add({ targets: puff, y: py - 24 - Math.random() * 26, duration: 800, ease: 'Sine.easeOut' });
           puff.once('animationcomplete', () => puff.destroy());
         }
       }
@@ -337,7 +395,15 @@ export class Fx {
       s.tweens.add({ targets: c, radius: r1, alpha: 0, duration: dur, ease: 'Cubic.easeOut', onComplete: () => c.destroy() });
     };
     switch (kind) {
+      case 'smack':    // Бита попала: звезда удара
+        ring(8, 40, 0xfff2b0, 240, 4);
+        this.art('fx_star', x, y, 84, { from: 0.35, hold: 90, fade: 200, rot: Math.random() * 0.8 - 0.4 });
+        break;
+      case 'guard':    // Окопавшийся принял удар: щит треснул
+        this.art('mk_shield', x, y - 52, 40, { hold: 320, rise: 18 });
+        break;
       case 'uppercut':
+        this.art('mk_fist', x, y - 14, 60, { rot: -Math.PI / 2, hold: 160, rise: 46 });
         this.burst(x, y, { count: Math.round(8 + 8 * k), colors: [0xffd23f, 0xff7a2a, 0xff4a2a], speed: [160, 420],
           angle: [250, 290], gravity: 200, life: [300, 600], scale: [1, 0.2] });
         ring(6, 30, 0xffb03a, 260);
@@ -347,8 +413,8 @@ export class Fx {
         ring(4, 26, 0xd0834a, 240, 4);
         this.dust(x, y, 4);
         break;
-      case 'swap':
-        sfx.play('teleport');
+      case 'swap':     // звук — у самой рокировки (warp)
+        this._swirl(x, y, 80);
         ring(34, 4, 0xc58bff, 380);
         ring(6, 40, 0xffffff, 460, 2);
         break;
@@ -374,12 +440,14 @@ export class Fx {
         break;
       case 'burn':
         sfx.play('sizzle');
+        this.art('mk_flame', x, y - 48, 34, { hold: 240, rise: 22 });
         this.burst(x, y, { count: 7, colors: [0xffd23f, 0xff7a2a], speed: [60, 160], angle: [240, 300],
           gravity: -100, life: [250, 500], scale: [0.8, 0.1] });
         break;
       // Оружие COMPAT 8 (weapons/novel.js)
       case 'ice':      // Ледышка: боец замёрз / лёд снят пропуском хода
         sfx.play('iceFreeze');
+        this.art('mk_snow', x, y - 56, 40, { hold: 420, rise: 18 });
         ring(8, 38, 0xcff3ff, 360, 4);
         this.burst(x, y, { count: 10, colors: [0xffffff, 0xcff3ff, 0x9fd8ff], speed: [70, 190], angle: [0, 360],
           gravity: 220, life: [300, 600], scale: [0.7, 0.1] });
@@ -432,17 +500,18 @@ export class Fx {
   /**
    * Рисованный эффект key в мире: появляется с отскоком из from доли
    * размера и тает (или — у листа с анимацией — проигрывается один раз).
-   * size — по большей стороне, px; origin — [ox, oy]; hold — мс до таяния.
+   * size — по большей стороне, px; origin — [ox, oy]; hold — мс до таяния;
+   * rise — на сколько px всплывает, тая; rot — поворот, рад.
    * Нет картинки — ничего (кольца и частицы flare остаются).
    */
-  art(key, x, y, size, { origin = [0.5, 0.5], from = 0.45, hold = 260, fade = 380, rise = 0 } = {}) {
+  art(key, x, y, size, { origin = [0.5, 0.5], from = 0.45, hold = 260, fade = 380, rise = 0, rot = 0 } = {}) {
     const s = this.scene;
     if (!has(s, key)) return null;
     if (s.anims.exists(key)) {
       const a = animSprite(s, key, x, y, { size, once: true });
       return s.rig.world(a.setOrigin(...origin).setDepth(DEPTH.FX + 1));
     }
-    const o = s.rig.world(s.add.image(x, y, key).setOrigin(...origin).setDepth(DEPTH.FX + 1));
+    const o = s.rig.world(s.add.image(x, y, key).setOrigin(...origin).setRotation(rot).setDepth(DEPTH.FX + 1));
     const full = fitScale(s, key, size);
     o.setScale(full * from);
     s.tweens.add({ targets: o, scale: full, duration: 180, ease: 'Back.easeOut' });
@@ -455,9 +524,12 @@ export class Fx {
     this.art('anim_heal', x, y - 6, 70);
   }
 
-  splash(x, y = CFG.WATER_Y) {
+  /** Всплеск у кромки воды; k — крупнее (боец) или мельче. */
+  splash(x, y = CFG.WATER_Y, k = 1) {
     const s = this.scene;
     sfx.play('splash');
+    const crown = this.art('anim_splash', x, y + 6, 104 * k);
+    crown?.setOrigin(0.5, 1);
     for (let i = 0; i < 8; i++) {
       const p = s.rig.world(s.add.circle(x, y, 2 + Math.random() * 3, 0x9fd8ff, 0.9).setDepth(DEPTH.FX));
       s.tweens.add({
@@ -480,6 +552,12 @@ export class Fx {
     // Сильный удар — число крупнее и краснее: глаз должен отличать
     // царапину от попадания в упор
     const heavy = amount >= 35;
+    const star = heavy && has(s, 'fx_star')
+      ? s.rig.world(s.add.image(x, y, 'fx_star').setDepth(DEPTH.FX + 1).setRotation(Math.random() * 0.5 - 0.25).setScale(0.1)) : null;
+    if (star) {
+      s.tweens.add({ targets: star, scale: fitScale(s, 'fx_star', 86), duration: 200, ease: 'Back.easeOut' });
+      s.tweens.add({ targets: star, y: y - 40, alpha: 0, duration: 420, delay: 240, ease: 'Quad.easeOut', onComplete: () => star.destroy() });
+    }
     const t = s.add.text(x, y, `-${amount}`, font(heavy ? 30 : 22, 800, heavy ? '#ff5a5a' : '#ff9a9a'))
       .setOrigin(0.5).setDepth(DEPTH.FX + 1).setStroke('#1a0a0a', 4).setScale(0.4);
     s.rig.world(t);
@@ -500,19 +578,39 @@ export class Fx {
       targets: t, y: y - 62, alpha: 0, duration: 1100,
       ease: 'Quad.easeOut', onComplete: () => t.destroy(),
     });
+    const icon = /здоровья$/.test(text) ? 'mk_heal' : /\+\d+$/.test(text) ? 'mk_crate' : null;
+    if (icon) this.art(icon, x, y - 44, 42, { hold: 420, fade: 420, rise: 34 });
   }
 
   /**
    * Выкрик в мире над местом события: «Бабах!», «Дуплет!», «Решающий!».
-   * Выпрыгивает, чуть подлетает и тает.
+   * Выпрыгивает, чуть подлетает и тает. Слева — значок по тексту (CALLOUT_ICON).
+   * Два выкрика в одном месте («Прямое!» и «Бабах!») встают друг над другом.
    */
   callout(x, y, text, color = '#ffd166', size = 34) {
     const s = this.scene;
+    const now = performance.now();
+    this._calls = (this._calls ?? []).filter((c) => now - c.at < 900);
+    for (const c of [...this._calls].sort((a, b) => b.y - a.y)) {
+      const gap = (c.size + size) * 0.6;
+      if (Math.abs(c.x - x) < 170 && Math.abs(c.y - y) < gap) y = c.y - gap;
+    }
+    this._calls.push({ x, y, size, at: now });
     const t = s.rig.world(s.add.text(x, y, text, font(size, 800, color))
       .setOrigin(0.5).setDepth(DEPTH.HUD - 6).setStroke('#10131a', 7).setScale(0.3).setAngle(-6));
     s.tweens.add({ targets: t, scale: 1, angle: 0, duration: 260, ease: 'Back.easeOut' });
-    s.tweens.add({ targets: t, y: y - 46, duration: 1100, ease: 'Sine.easeOut' });
-    s.tweens.add({ targets: t, alpha: 0, delay: 800, duration: 350, onComplete: () => t.destroy() });
+    const key = CALLOUT_ICON.find(([re]) => re.test(text))?.[1];
+    const icon = key && has(s, key)
+      ? s.rig.world(s.add.image(x - t.width / 2, y, key).setDepth(DEPTH.HUD - 6).setScale(0.05)) : null;
+    if (icon) {
+      const px = size * 1.25;
+      icon.x -= px * 0.35;
+      t.x += px * 0.35;
+      s.tweens.add({ targets: icon, scale: fitScale(s, key, px), duration: 300, ease: 'Back.easeOut' });
+    }
+    const both = icon ? [t, icon] : [t];
+    s.tweens.add({ targets: both, y: y - 46, duration: 1100, ease: 'Sine.easeOut' });
+    s.tweens.add({ targets: both, alpha: 0, delay: 800, duration: 350, onComplete: () => both.forEach((o) => o.destroy()) });
     return t;
   }
 

@@ -8,7 +8,7 @@ import { player, publicPid } from '../platform/player.js';
 import { equippedSkin } from '../platform/skins.js';
 import { myCosmetics } from '../platform/cosmetics.js';
 import { cleanEquipped } from '../core/cosmetics.js';
-import { beginLive, touchLive } from './liveReport.js';
+import { beginLive, touchLive, finishLive } from './liveReport.js';
 import { CFG } from '../config.js';
 
 export { sessionIdFor, pendingSession, forgetSession } from './sessionStore.js';
@@ -124,6 +124,10 @@ export class NetSession {
     this.syncTimer = null;
     this.dead = false;         // destroy(): больше не оживать (см. start)
     this.rejected = false;     // стол занят: нас не взяли (full), в партию не входим
+    this.peerLeft = false;     // соперник сам вышел из боя (bye), ждать его незачем
+    this.ownDown = false;      // нет связи у нас самих: молчание соперника не в счёт
+    this.hiddenAt = 0;         // когда вкладку свернули
+    this.tickAt = 0;
     this._resume = () => this.resume();
   }
 
@@ -138,6 +142,45 @@ export class NetSession {
   /** Сколько секунд соперник не в сети. */
   get peerSilence() {
     return this.paired ? (Date.now() - this.lastPeerSeen) / 1000 : 0;
+  }
+
+  /**
+   * Соперник ушёл насовсем: молчит NET_GONE секунд — и это точно он, а не
+   * наша сеть. Иначе победу получал бы и тот, кто включил авиарежим.
+   */
+  get peerGone() {
+    // tickAt: ноутбук спал — кадр может прийти раньше своего пинга, а с ним и _checkOwn
+    return this.peerLost && !this.ownDown && Date.now() - this.tickAt < CFG.NET_LOST * 1000
+      && this.peerSilence >= CFG.NET_GONE;
+  }
+
+  /**
+   * Свою связь проверяем на каждом пинге. Пропала или спали мы сами
+   * (таймер встал вместе с приложением) — молчание соперника отсчитывается
+   * заново: он всё это время мог играть.
+   */
+  _checkOwn() {
+    const now = Date.now();
+    const slept = this.tickAt && now - this.tickAt > CFG.NET_LOST * 1000;
+    const down = this.transport.alive?.() === false;
+    this.tickAt = now;
+    if (slept || (this.ownDown && !down)) this._forgiveSilence();
+    this.ownDown = down;
+  }
+
+  _forgiveSilence() {
+    if (this.peerLost) this.lastPeerSeen = Date.now() - CFG.NET_LOST * 1000 - 1;
+    this.lastSyncAsk = 0;
+    this.requestSync();
+  }
+
+  /**
+   * Свернули игру в свой ход (на ПК вкладка жива, а кадры и часы хода
+   * стоят): через полминуты перестаём пинговать, и у соперника идёт обычный
+   * отсчёт «не в сети», а не вечное ожидание.
+   */
+  get _away() {
+    return this.hiddenAt > 0 && this.myTurn && Date.now() - this.hiddenAt > 30000;
   }
 
   /** Подключиться к комнате и начать здороваться. Ошибку транспорта отдаёт наверх (GameScene играет локально). */
@@ -157,6 +200,8 @@ export class NetSession {
     this.helloTimer = setInterval(() => { if (!this.paired) this._hello(); }, 1200);
     this.pingTimer = setInterval(() => {
       if (!this.paired) return;
+      this._checkOwn();
+      if (this._away) return;
       this._ping();
       if (this.iWantRematch) this._askRematch();
       touchLive(this.room, this.seed);
@@ -229,7 +274,9 @@ export class NetSession {
       if (msg.to === this.id) this._onFull();
       return undefined;
     }
+    if (msg.type === 'bye') return this._onBye(msg);
     this.lastPeerSeen = Date.now();
+    this.peerLeft = false;
     switch (msg.type) {
       case 'hello': return this._onHello(msg);
       case 'ping': return this._onPing(msg);
@@ -241,6 +288,18 @@ export class NetSession {
       case 'emote': return this.sceneReady ? this.scene.showEmote?.(this.myTeam === 0 ? 1 : 0, msg.emote) : undefined;
       default: return undefined;
     }
+  }
+
+  /**
+   * Соперник сам вышел в меню. Бросил бой — победа наша сразу, без двух
+   * минут ожидания; вышел с экрана итога (over) — реванша не будет, а бой
+   * дойдёт до конца сам: его последний ход у нас ещё может показываться.
+   */
+  _onBye(msg) {
+    if (!this.paired || this.peerLeft) return;
+    this.peerLeft = true;
+    this.peerWantsRematch = false;
+    if (this.sceneReady) this.scene.onPeerLeft?.(Boolean(msg.over));
   }
 
   /** Соперник из приветствия; prev — прошлый, его поля — когда в hello их нет. */
@@ -358,6 +417,9 @@ export class NetSession {
     state.explosions = this.scene.explosionHistory.slice();
     state.full = true;
     this.transport.send({ type: 'state', state, hash: stateHash(state) });
+    // Соперник спросил — значит, его сцена собралась. Свой запрос он мог
+    // пропустить (ещё собирал её): спрашиваем сразу, а не через три секунды
+    if (!this.synced) { this.lastSyncAsk = 0; this.requestSync(); }
   }
 
   /**
@@ -375,6 +437,9 @@ export class NetSession {
     // запрос. Он безвреден: воронки применяются повторно без следа,
     // остальное и так совпадает.
     if (!this.sceneReady || !msg.state) return;   // старая сцена, вот-вот пересоберётся
+    // Наш бой уже окончен (соперника сочли ушедшим), а он вернулся и играет
+    // дальше: не оживлять бой под экраном итога, а отдать ему конец
+    if (this.scene.turn.state === 'over' && !msg.state.over) { this._onSync(); return; }
     // Когда мы уже в курсе, переприменять полный снимок нельзя: посреди
     // своего хода он сбросил бы прицел и таймер и убил бы наш снаряд.
     // Берём его, только если отстали.
@@ -403,9 +468,10 @@ export class NetSession {
     this.lastTurn = msg.state.turn;
     if (msg.state.over) {
       // Партия у соперника уже кончилась (например, нас сочли ушедшими):
-      // добиваем и у себя, чтобы не висеть в чужом ходу
-      const winner = this.scene.checkVictory();
-      if (winner !== null && this.scene.turn.state !== 'over') this.scene.turn._gameOver(winner);
+      // добиваем и у себя, чтобы не висеть в чужом ходу. Обе команды живы —
+      // значит, нас не дождались: победа соперника
+      const winner = this.scene.checkVictory() ?? (this.myTeam === 0 ? 1 : 0);
+      if (this.scene.turn.state !== 'over') this.scene.turn._gameOver(winner);
     }
     const mine = stateHash(captureState(this.scene));
     if (mine !== msg.hash) {
@@ -432,9 +498,17 @@ export class NetSession {
    * Транспорт переподключаем, у соперника просим состояние.
    */
   resume() {
-    if (globalThis.document?.hidden) return;
+    if (globalThis.document?.hidden) { this.hiddenAt ||= Date.now(); return; }
+    // Свой ход, пока нас не было, шёл: часы стояли вместе с кадрами
+    const away = this.hiddenAt ? (Date.now() - this.hiddenAt) / 1000 : 0;
+    this.hiddenAt = 0;
+    const turn = this.scene.turn;
+    if (away > 10 && this.paired && this.sceneReady && this.myTurn && turn?.state === 'aim') {
+      turn.timeLeft = Math.max(0, turn.timeLeft - (away - 10));
+    }
     this.transport.reconnect?.();
     if (this.paired) {
+      if (away > CFG.NET_LOST) this._forgiveSilence();
       this.lastSyncAsk = 0;
       // Дать сокету секунду на переподключение, иначе запрос уйдёт в никуда
       setTimeout(() => this.requestSync(), 800);
@@ -453,6 +527,7 @@ export class NetSession {
    */
   wantRematch() {
     if (!this.paired) return;
+    if (this.peerLeft) { this.scene.onPeerLeft?.(true); return; }
     this.iWantRematch = true;
     this._askRematch();
     this._maybeRematch();
@@ -530,6 +605,12 @@ export class NetSession {
   }
 
   destroy() {
+    if (this.paired && !this.dead) {
+      const over = this.scene?.turn?.state === 'over';
+      this.transport.send({ type: 'bye', over });
+      // Бросил бой сам — поражение уходит на сервер из меню сразу (liveReport.js)
+      if (!over && this.sceneReady) finishLive(this.room, this.seed, false);
+    }
     this.dead = true;
     clearInterval(this.helloTimer);
     clearInterval(this.pingTimer);

@@ -169,6 +169,7 @@ export class FireWeapon extends Weapon {
   onDetonate(scene, projectile, x, y) {
     scene.explode(x, y, rangeBlast(scene, this.explosion, this), projectile.owner);
     if (y > CFG.WATER_Y) return null;
+    scene.fx?.sound('flame');
     const f = rangeBalance(scene) ? { ...this.flames, patches: 7, r: 17 } : this.flames;
     const half = (f.patches - 1) / 2;
     const t = scene.terrain;

@@ -110,6 +110,7 @@ export const Turn = {
    */
   onTurnBegin() {
     for (const b of this.bots ?? []) b?.reset();
+    this.fx.lastBlast = null;      // камера — к новому бойцу
     if (this.rules.roulette) this._spinRoulette();
     // Замёрзший боец ход пропускает — и оттаивает
     const fw = this.turn.activeWorm;
@@ -117,6 +118,7 @@ export const Turn = {
       fw.frozen = false;
       fw.skipping = true;
       this.fx.banner('Заморожен — ход пропущен', '#9fd8ff', 1300);
+      this.fx.flare(fw.x, fw.centerY, 'ice', 1);
       const turn = this.turn.turnNumber;
       this.time.delayedCall(1100, () => {
         fw.skipping = false;
@@ -223,13 +225,18 @@ export const Turn = {
     // В дуэли плашку показываем только в начале партии: открывают её десятки раз
     if (this.match.mode === 'duel' && (this.registry.get('duel')?.turns?.length ?? 0) >= 2) return;
     this.time.delayedCall(this.variant?.intro || this.isleLayout ? 3300 : 700, () => this._announceLoadout());
+    this._cardsWait = true;   // подсказки «один раз» ждут, пока плашка покажется (_tipsTick)
   },
 
   /** Плашка «Арсенал боя: …» с иконками — на пару секунд, бою не мешает. */
   _announceLoadout() {
+    this._cardsWait = false;
     if (!this.loadout.length || this.gameOverUi || !this.sys.isActive()) return;
     const W = CFG.VIEW_W, H = CFG.VIEW_H;
-    const y = Math.round(H * (H > W ? 0.4 : 0.44));
+    // Карточка аффикса выходит тогда же, над плашкой (BattleAffix.showCard):
+    // в портрете им тесно не бывает, в ландшафте плашка встаёт ниже
+    const y = Math.round(H * (H > W ? 0.4 : this.battleAffix ? 0.62 : 0.44));
+    this.cardsUntil = this.time.now + 2700;
     const parts = [];
     const add = (o, d = 6) => { this.rig.ui(o.setScrollFactor(0).setDepth(DEPTH.HUD + d)); parts.push(o); return o; };
     const g = add(this.add.graphics(), 5);
@@ -356,6 +363,7 @@ export const Turn = {
   /** Монстр погиб (Monster): босс — победная вибрация. */
   onMonsterDied(m) {
     if (m.def.boss) haptic('win');
-    if (this.siege) { if (m.hp <= 0) this.siege.kills += 1; }
+    // В «Осаде» чудища — вместо бойцов: идут и в задания дня
+    if (this.siege && m.hp <= 0) { this.siege.kills += 1; this.battleStats.kills++; }
   },
 };

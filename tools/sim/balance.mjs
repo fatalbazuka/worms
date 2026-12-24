@@ -5,6 +5,7 @@
  *   node tools/sim/balance.mjs usage [--seeds 12] [--out f.jsonl]   # обычные бои, ход за ходом
  *   node tools/sim/balance.mjs ban   [--seeds 6]  [--out f.jsonl]   # «Все стволы» зеркально, ствол запрещён одной стороне
  *   node tools/sim/balance.mjs lab   [--seeds 10] [--out f.jsonl]   # один выстрел каждым стволом по сетке прицелов
+ *   node tools/sim/balance.mjs style [--seeds 3]  [--out f.jsonl]   # характеры соперников (ai/styles.js) против ровного бота
  *   node tools/sim/balance.mjs report usage.jsonl ban.jsonl lab.jsonl   # таблицы в stdout (markdown)
  *
  * Общие ключи: --port 5615, --workers 3, --weapons id,id (только эти стволы
@@ -17,6 +18,9 @@
  * ban   — на каждое зерно: бой без запрета и по бою на каждый ствол бота с
  *   запретом команде 0 и команде 1 (место за столом уравнивается). Вклад
  *   ствола — насколько чаще выигрывает сторона, у которой он есть.
+ * style — «Боец» с характером против «Бойца» без него, за обе стороны стола;
+ *   сводка — сразу в stdout. Характер — вкус, а не сила: доля побед должна
+ *   держаться около половины.
  * lab   — tools/sim/agent.js __sim.lab: бот выключен, первый боец стреляет
  *   в ближайшего чужого по сетке углов и сил (ближний бой — встав вплотную).
  *   Так меряются и стволы, которыми бот не стреляет вовсе.
@@ -26,10 +30,11 @@
  */
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { argv, opt, openSimPage, startServer, withTimeout } from './harness.mjs';
+import { STYLES } from '../../src/ai/styles.js';
 
 const MODE = argv[0];
 const WORKERS = Number(opt('workers', 3));
-const SEEDS = Number(opt('seeds', MODE === 'ban' ? 6 : MODE === 'lab' ? 10 : 12));
+const SEEDS = Number(opt('seeds', MODE === 'style' ? 3 : MODE === 'ban' ? 6 : MODE === 'lab' ? 10 : 12));
 const LIMIT = Number(opt('limit', 0));
 const ONLY_W = opt('weapons', null)?.split(',');
 const HANG_MS = Number(opt('hang', 240)) * 1000;
@@ -66,6 +71,17 @@ function jobs() {
       for (const m of maps(s)) {
         for (const [l0, l1] of pairs) {
           out.push({ type: 'battle', id: `${m.map}-${l0}-${l1}-${s}`, ...m, level0: l0, level1: l1, rand: m.seed * 7 + 1, turnLog: true });
+        }
+      }
+    }
+  } else if (MODE === 'style') {
+    for (let s = 1; s <= SEEDS; s++) {
+      for (const m of maps(s)) {
+        for (const st of STYLES) {
+          for (const side of [0, 1]) {
+            out.push({ type: 'battle', id: `${m.map}-${s}-${st.id}-${side}`, ...m, level0: 'fighter', level1: 'fighter',
+              rand: m.seed * 7 + 1, turnLog: true, style: st.id, side });
+          }
         }
       }
     }
@@ -114,6 +130,22 @@ const pct = (a, b) => (b ? `${(100 * a / b).toFixed(1)}%` : '—');
 const f1 = (x) => (Number.isFinite(x) ? x.toFixed(1) : '—');
 const table = (head, rows) => [`| ${head.join(' | ')} |`, `| ${head.map(() => '---').join(' | ')} |`, ...rows.map((r) => `| ${r.join(' | ')} |`)].join('\n');
 const readJsonl = (f) => readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+
+/** Характеры: доля побед, урон за ход и любимые стволы — против ровного бота за тем же столом. */
+function styleReport(file) {
+  const R = readJsonl(file).filter((r) => r.status === 'ok' && r.style);
+  const rows = STYLES.map(({ id }) => {
+    const rs = R.filter((r) => r.style === id);
+    const mine = rs.flatMap((r) => r.turnLog.filter((t) => t.team === r.side));
+    const foe = rs.flatMap((r) => r.turnLog.filter((t) => t.team !== r.side));
+    const avg = (ts) => ts.reduce((a, t) => a + t.dmg, 0) / Math.max(1, ts.length);
+    const use = {};
+    for (const t of mine) if (t.weapon) use[t.weapon] = (use[t.weapon] ?? 0) + 1;
+    const top = Object.entries(use).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([w, n]) => `${w} ${pct(n, mine.length)}`).join(', ');
+    return [id, rs.length, pct(rs.filter((r) => r.winner === r.side).length, rs.length), f1(avg(mine)), f1(avg(foe)), top];
+  });
+  console.log(table(['характер', 'боёв', 'победы', 'урон/ход', 'у соперника', 'чем бьёт'], rows));
+}
 
 function report(files) {
   const P = (x = '') => console.log(x);
@@ -240,7 +272,7 @@ function report(files) {
 }
 
 if (MODE === 'report') { report(argv.slice(1)); process.exit(0); }
-if (!['usage', 'ban', 'lab'].includes(MODE)) { console.log('режим: usage | ban | lab | report'); process.exit(1); }
+if (!['usage', 'ban', 'lab', 'style'].includes(MODE)) { console.log('режим: usage | ban | lab | style | report'); process.exit(1); }
 
 const OUT = opt('out', `tools/sim/balance-${MODE}.jsonl`);
 const list = jobs();
@@ -255,7 +287,7 @@ const t0 = Date.now();
 
 async function runJob(page, b) {
   const cfg = { id: b.id, kind: b.kind, level0: b.level0, level1: b.level1, variant: b.variant, shape: b.shape,
-    seed: b.seed, rand: b.rand, turnLog: !!b.turnLog, ban: b.ban ?? null };
+    seed: b.seed, rand: b.rand, turnLog: !!b.turnLog, ban: b.ban ?? null, ...(b.style ? { [`style${b.side}`]: b.style } : {}) };
   const info = await page.evaluate((c) => window.__sim.start(c), cfg);
   if (!info.ok) throw new Error(info.error);
   if (b.type === 'lab') {
@@ -307,3 +339,4 @@ await Promise.all(Array.from({ length: Math.min(WORKERS, list.length) }, () => w
 await browser.close();
 stop();
 console.log(`готово: ${done} за ${((Date.now() - t0) / 60000).toFixed(1)} мин`);
+if (MODE === 'style') styleReport(OUT);

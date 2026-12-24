@@ -43,7 +43,7 @@ import { Projectile } from '../entities/Projectile.js';
  * @property {number} friction     касательное трение при отскоке (доля, что остаётся)
  * @property {number} fuse         фитиль, с от вылета (0 — только от удара)
  * @property {number} digRadius    >0 — крот: бурит ходом такого радиуса, px
- * @property {number} digTime      сколько секунд бурит
+ * @property {number} digTime      сколько секунд роет самое большее (чует врага — рвётся раньше)
  * @property {number} pierce       >0 — гиря/бур: проламывает перекрытие на столько px вглубь
  * @property {number} [pierceTimes=1] сколько перекрытий подряд (бур)
  * @property {boolean} sticky      липучка: прилипает к первой поверхности
@@ -60,6 +60,7 @@ import { Projectile } from '../entities/Projectile.js';
  * @property {'mine'|null} deploy  'mine' — легла и стала миной (магнитная мина)
  * @property {boolean} [walker]    овца: приземлилась — бежит сама
  * @property {number} [walkSpeed=70] скорость бега овцы, px/с
+ * @property {number} [rollFuse=0] снежный ком: фитиль с первого касания пола, с
  * @property {boolean} [tapBoom]   тап в полёте (как сплит) подрывает на месте: граната,
  *                                 овца; магнит на тот же тап зависает (его onDetonate)
  * @property {number} [cruise=0]   базука: на вершине дуги (vy перестал быть < 0)
@@ -106,7 +107,8 @@ export class Weapon {
     this.name = cfg.name;
     this.icon = cfg.icon ?? '•';
     this.color = cfg.color ?? 0xffffff;
-    this.spriteKey = cfg.spriteKey ?? null;
+    // Размер картинки снаряда на экране, px (нет — от радиуса снаряда)
+    this.viewSize = cfg.viewSize ?? null;
     this.iconKey = cfg.iconKey ?? null;
     // Эмодзи-значок: пока нет нарисованной иконки, BootScene рисует её из
     // эмодзи (icon_<id>), а снаряд — shot_<id>
@@ -131,8 +133,6 @@ export class Weapon {
     // кладётся под ноги: иначе ход кончается там же, где лежит заряд
     // (обычно CFG.RETREAT_TIME).
     this.retreat = cfg.retreat ?? 0;
-    // Кадры спрайтшита — предрассчитанные повороты, а не анимация
-    this.rotational = cfg.rotational ?? false;
     // Без отхода после выстрела (тактика): «Окопаться» кончает ход сразу
     this.noRetreat = cfg.noRetreat ?? false;
     // Что оружие делает — одной строкой: игрок видит её, когда берёт ствол
@@ -145,6 +145,7 @@ export class Weapon {
     // запуска, у гранаты — бросок, у биты — взмах. '' — молчит (у оружия
     // свой звук в fire), не задан — обычный 'shot'. Только звук
     this.sound = cfg.sound ?? 'shot';
+    this.landSound = cfg.landSound ?? 'thunk';   // удар о землю без взрыва: липучка, гиря, мина, истукан
 
     /** @type {ProjectileCfg} */
     this.projectile = Object.assign({
