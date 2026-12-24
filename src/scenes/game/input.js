@@ -144,18 +144,18 @@ export const Input = {
     // Состояние читаем опросом, а не событиями: так тач-кнопка и пробел
     // не могут разъехаться по порядку событий.
     const pressed = this.moveInput.fire || k.fire.isDown || this.mouseFire;
+    // Отход: стрелять нечем — «Огонь» (пробел) заканчивает ход раньше
+    if (this.turn.retreating) {
+      if (pressed && !this._firePressed) this.endRetreat();
+      this._firePressed = pressed;
+      return;
+    }
     // Бита и апперкот — не заряд, а шкала удара: нажал — стрелка пошла,
     // нажал ещё раз — удар (tapTiming). Ловим только нажатие, не удержание
     if (this.turn.weapon?.timing && !this.isBotTurn()) {
       if (pressed && !this._firePressed) this.tapTiming();
       this._firePressed = pressed;
       if (this.charging) this.cancelCharge();
-      return;
-    }
-    // Отход: стрелять нечем — «Огонь» (пробел) заканчивает ход раньше
-    if (this.turn.retreating) {
-      if (pressed && !this._firePressed) this.endRetreat();
-      this._firePressed = pressed;
       return;
     }
     this._firePressed = pressed;

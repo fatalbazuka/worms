@@ -56,10 +56,11 @@ export const hand = {
     const icon = this.fix(s.add.image(x + 48, y + HAND_H / 2, 'icon_bazooka'), DEPTH.HUD + 1);
     const title = this.fix(s.add.text(x, y + 30, '', font(25, 800)).setOrigin(0, 0.5), DEPTH.HUD + 1);
     const sub = this.fix(s.add.text(x, y + 64, '', font(20, 700, UI.textDim)).setOrigin(0, 0.5), DEPTH.HUD + 1);
-    // Кнопка арсенала сбоку — когда тап по самой карточке занят другим
+    // Кнопка арсенала сбоку — когда тап по самой карточке занят другим. Слоем
+    // выше zone: Phaser отдаёт касание верхнему, и тап по ней тратил бы ход
     ensureButton(s, 'ui-hand-bag', 76, 76, 'normal');
-    const bag = this.fix(s.add.image(x + w - 46, y + HAND_H / 2, 'ui-hand-bag'), DEPTH.HUD + 1).setVisible(false);
-    const bagIcon = this.fix(s.add.image(bag.x, bag.y, ensureIcon(s, 'arsenal', 44)), DEPTH.HUD + 2).setVisible(false);
+    const bag = this.fix(s.add.image(x + w - 46, y + HAND_H / 2, 'ui-hand-bag'), DEPTH.HUD + 2).setVisible(false);
+    const bagIcon = this.fix(s.add.image(bag.x, bag.y, ensureIcon(s, 'arsenal', 44)), DEPTH.HUD + 3).setVisible(false);
     const zone = this.fix(s.add.zone(x, y, w, HAND_H).setOrigin(0, 0).setInteractive(), DEPTH.HUD + 1);
     bag.setInteractive();
     this.hand = { x, y, w, h: HAND_H, g, icon, title, sub, bag, bagIcon, zone, mode: '', hidden: false };

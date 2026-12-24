@@ -150,8 +150,11 @@ export const Result = {
       if (winner >= 0) finishLive(this.room, this.seed, winner === mine);
       else dropLive(this.room, this.seed);
     }
-    // Повод для праздника: своя победа, а в хотсите — любая (победил кто-то из своих)
-    const good = winner >= 0 && (winner === mine || !solo);
+    // Повод для праздника: своя победа, в хотсите — любая (победил кто-то из
+    // своих), в «Вечеринке» на одном экране — любого из людей, а смотрят
+    // одних ботов — тоже любая. В «Лобби» по сети (partySeats) — только своя
+    const party = this.match.party && !this.match.partySeats;
+    const good = winner >= 0 && (winner === mine || !solo || (party && (mine < 0 || this.isLocalTeam(winner))));
     this.fx.sound(good ? 'victory' : 'defeat');
     // Тема боя уходит, следом — короткая заставка. В хотсите победил
     // кто-то из своих, это праздник; ничья и проигрыш — грустное «ва-ва»
@@ -162,7 +165,7 @@ export const Result = {
       trackStep('first_win', { once: true });
     }
     // Итог — голосом, поверх всего: в хотсите кричит победитель, иначе — ты
-    if (winner >= 0 && !solo) voice.say('win', { team: winner, force: true });
+    if (good && (!solo || party)) voice.say('win', { team: winner, force: true });
     else if (winner >= 0) voice.say(winner === mine ? 'win' : 'lose', { team: mine, force: true });
     if (good) {
       this.fx.confetti();
@@ -246,7 +249,7 @@ export const Result = {
     this.fx.raiseBanners();
     this.koLog?.clear();
     // За что победа или поражение — одной строкой под заголовком
-    this._koResult(winner, CFG.VIEW_H / 2 - 32);
+    if (!(party && good && winner !== mine)) this._koResult(winner, CFG.VIEW_H / 2 - 32);
     // Цифры своего боя: вместо одного «бой занял ходов: 7»
     const tiles = solo && !ratingLine && !this.net && !this.match.tutorial;
     if (tiles) this._statTiles(CFG.VIEW_H / 2 + 8);
@@ -300,7 +303,7 @@ export const Result = {
       this.gameOverUi.push(line);
     }
     this._resultCard(above.length ? (this.match.mode === 'daily' ? 276 : 300) : earned || daily?.done.length ? 176 : 122,
-      winner < 0 ? 0x8b95a8 : won || !solo ? 0xffc247 : 0xff7b7b);
+      winner < 0 ? 0x8b95a8 : good ? 0xffc247 : 0xff7b7b);
 
     // Опыт — за любой доигранный бой, и за проигрыш тоже: полоса уровня
     // внизу экрана итога, подарок за новый уровень — сразу

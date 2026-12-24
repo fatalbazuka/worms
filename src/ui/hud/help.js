@@ -124,7 +124,7 @@ export const help = {
     // Нажатие, которым закрыли подсказку, дальше не идёт: иначе на ПК тот
     // же клик начинал бы набор силы, а на телефоне — протяжку камеры.
     this._closeHelp = (pointer) => {
-      if (!this.helpVisible) return;
+      if (!this.helpVisible || (this._helpDown != null && pointer?.downTime === this._helpDown)) return;
       this.setHelp(false);
       this._swallowDown = pointer?.downTime ?? null;
     };
@@ -137,7 +137,12 @@ export const help = {
     for (const o of this.helpPanel) o.setVisible(on);
   },
 
-  toggleHelp() { this.setHelp(!this.helpVisible); },
+  toggleHelp() {
+    this.setHelp(!this.helpVisible);
+    // Касание, которым открыли, памятку не закрывает: общий pointerdown идёт следом
+    const p = this.scene.input.activePointer;
+    this._helpDown = this.helpVisible && p?.isDown ? p.downTime : null;
+  },
 
   // --------------------------------------------------- строка подсказки
 

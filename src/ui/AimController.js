@@ -452,9 +452,10 @@ export class AimController {
       return;
     }
 
-    if (!scene.turn.weapon?.timing) this.timingLabel?.setVisible(false);
-    // Бита и апперкот: вместо прицела — шкала удара над бойцом
-    if (scene.turn.weapon?.timing) {
+    // Бита и апперкот: вместо прицела — шкала удара над бойцом (в отходе бить уже нечем)
+    const timing = scene.turn.weapon?.timing && !scene.turn.retreating;
+    if (!timing) this.timingLabel?.setVisible(false);
+    if (timing) {
       if (this.crosshair) this.crosshair.setVisible(false);
       this.hintLabel?.setVisible(false);
       this._drawTiming();
