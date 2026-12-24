@@ -64,6 +64,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | entities/storyBosses.js | боссы «Истории» (мозги для Monster): Капитан Краб с панцирем, Шаман с тотемами, Железный Смайл с фазами и дронами |
 | entities/fairBosses.js, winterBosses.js | боссы глав 5 («Ночная ярмарка») и 6 («Кража праздника»: Ком, Щелкунчик, Ёлка с подарками, Отморозок со стужей и кострами); aim.js — бросок в обход островов |
 | entities/siegeMobs.js | чудища «Осады»: Плевун, Лекарь, Толстяк |
+| entities/raidKit.js, raidBosses.js, raid<Имя>.js | боссы «Пати на босса»: договор мозгов и общие куски (raidKit), Краб и Шаман и сборка всех (raidBosses), по файлу на остальных; части тела — отдельные чудища; картинки и точки крепления — core/raidArt.js (генерирует tools/build_raid.py) |
 | entities/wormHalo.js | ореол бойца: общая картинка вместо обводки каждого кадра |
 | core/phaserTune.js | правки готового Phaser под слабые телефоны (зовёт main.js до создания игры) |
 | core/storyTargets.js | монстры как цели самонаводки и бота («История», «Осада») |
@@ -86,6 +87,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | campaign/ascent.js | «Подъём»: 20 боёв на башне, 4 главы, боссы |
 | campaign/story.js | «История»: 26 миссий в 6 главах — постановки под оружие, аффиксы, союзы, боссы (матч — core/match.js storyMatch, прогресс — platform/storyProgress.js) |
 | core/siege.js | «Осада» — бесконечные волны: состав волны, боссы, усиления, монеты (сцена — scenes/game/siege.js, рекорд — platform/siege.js, экран — scenes/menu/siege.js, таблица недели — server/siege.mjs) |
+| core/raid.js | «Пати на босса» — боссы, здоровье, нокаут, связка, память чудищ одним числом (сцена — scenes/game/raid.js, боты-друзья — ai/raid.js, снаряды — weapons/raidShots.js, рекорд — platform/raid.js, экран — scenes/menu/raid.js) |
 | campaign/challenges.js, objectives.js | испытания на три звезды; цели миссий |
 | ai/Bot.js + position.js, solvers.js, scoring.js, special.js, styles.js | бот: фазы хода (вживую раздумье идёт по кусочкам, фаза `plan`), решатель выстрела, оценка; special.js — оружие со своим лицом (лучи молнии, вуду и лазера, оценки пчёл, магнита, газа, ледышки, маяка); styles.js — характер соперника (любимые стволы, укрытие, «Окопаться») в обычном бою и дуэлях, у кампаний его нет; замер — `node tools/sim/balance.mjs style` |
 | ai/ballistics.js, levels.js | симулятор траектории для бота; уровни бота `BOT_LEVELS` |
@@ -171,7 +173,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 
 * **tests/** — `run.mjs` поднимает сервер и гоняет наборы. Без браузера: `match`, `terrain`,
   `server`, `api`, `weapons`. В Chromium: `smoke` (игровой цикл), `desktop` (мышь и клавиатура),
-  `single` (меню и бот), `net` и `lobby` (два браузера), `party` (три браузера, «Лобби»), `tower`, `supabase`, `telegram` и `tgapp`
+  `single` (меню и бот), `net` и `lobby` (два браузера), `party` (три браузера, «Лобби»), `raidnet` (два браузера против босса), `tower`, `supabase`, `telegram` и `tgapp`
   (поддельный Telegram), `duel` (дуэли по переписке), `affixes` (стенд на каждый аффикс боя;
   `AFFIX=id` у `net`/`duel` гоняет их с нужным аффиксом). Общие хелперы — tests/browser.mjs.
   Большие наборы разложены по частям: `api.mjs` и `weapons.mjs` — входы, которые по очереди
@@ -179,7 +181,8 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
   браузер и порядок; общее окружение — `env.mjs` в каждой папке).
 * **tools/** — `passability.mjs` (проходимость башен и «Островков»), `puzzles.mjs` + `puzzleAgent.js`
   (набор «Задач дня»: сборка и проверка решаемости настоящей сценой), `story.mjs` + `storyAgent.js`
-  («История»: `--check` — старт и проходимость миссий ботом за игрока, `--shots` — первые кадры), `sim/` (бои ботов, `sim/affixes.mjs` — баланс аффиксов боя, кривая «Подъёма»,
+  («История»: `--check` — старт и проходимость миссий ботом за игрока, `--shots` — первые кадры),
+  `raid.mjs` (боты против боссов «Пати»: баланс и зависания), `sim/` (бои ботов, `sim/affixes.mjs` — баланс аффиксов боя, кривая «Подъёма»,
   замеры, общий harness), `build.mjs` (dist/ без Docker), `build_*.py` (сборка ассетов),
   `build_audio.py` (звук: выбор дубля по замерам ffmpeg, `assets/raw/audio` → `assets/audio`, отчёт — `assets/audio/manifest.json`),
   `ads/`, `record_promo.mjs`, `store_shots.mjs` (материалы для каталогов).

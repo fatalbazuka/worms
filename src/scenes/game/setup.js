@@ -346,7 +346,7 @@ export const Setup = {
     this.turn.begin(this._firstTeam());
     // Честный первый ход: кто ходит не первым — начинает окопавшимся, щит
     // снимется в начале его хода. Первый выстрел партию не решает
-    if (this.tactics && !this.match.tutorial) {
+    if (this.tactics && !this.match.tutorial && !this.raid) {
       for (const w of this.worms) if (w.team !== this.turn.currentTeam) w.guard = true;
     }
   },
