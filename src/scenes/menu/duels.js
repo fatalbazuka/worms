@@ -217,7 +217,7 @@ export class DuelsPart {
     const W = this.W, cx = W / 2;
     const add = (o) => { this.items.push(o); return o; };
     const tall = this.portrait;
-    const rowH = tall ? 132 : 96;
+    const rowH = tall ? 156 : 96;
     const lw = Math.min(W - 48, 980);
     const lx0 = cx - lw / 2, lx1 = cx + lw / 2;
     const live = items.filter((d) => d.status === 'open' || d.status === 'active');
@@ -267,15 +267,18 @@ export class DuelsPart {
       this._fit(add(this.add.text(nx, y + h / 2 + 4, line, font(this.fz(this.fs(12)), 700, color)).setOrigin(0, 0)), room);
       const bx = lx1 - 90;
       const label = d.invite ? 'Позвать' : d.myTurn ? 'Ходить' : going ? 'Ждём' : 'Итог';
-      const by = tall && going ? y + h / 2 - 26 : y + h / 2;
+      const by = tall && going ? y + 46 : y + h / 2;
       const tap = d.invite
         ? () => shareChessInvite(d.code, d.turnMs).then((ok) => { if (!ok) this._duelNote('ссылка на вызов скопирована'); })
         : () => this.openDuel(d.id);
       this._button(`duel-open-${d.id}`, bx, by, label, '', tap,
-        { w: 160, h: tall && going ? 50 : 56, titleSize: 26, variant: d.myTurn ? 'primary' : 'normal' });
+        { w: 160, h: tall && going ? 74 : 60, titleSize: 28, variant: d.myTurn ? 'primary' : 'normal' });
+      // Тап по самой строке — то же, что её кнопка: целиться в «Ходить» незачем
+      const row = add(this.add.zone(lx0, y, lx1 - lx0 - 190 - (tall || !going ? 0 : 176), h).setOrigin(0, 0).setInteractive({ useHandCursor: true }));
+      row.on('pointerup', () => { if (!this._dragging) { haptic('tap'); tap(); } });
       if (going) {
         // Сдаться — двумя нажатиями: первое спрашивает «точно?»
-        const rx = tall ? bx : bx - 176, ry = tall ? y + h / 2 + 30 : y + h / 2;
+        const rx = tall ? bx : bx - 176, ry = tall ? y + h - 30 : y + h / 2;
         const key = `duel-resign-${d.id}`;
         this._button(key, rx, ry, d.opponent ? 'сдаться' : 'отменить', '', () => {
           const t = this.buttonTexts[key]?.title;
@@ -284,7 +287,7 @@ export class DuelsPart {
           const here = this._staying();
           const back = () => { if (here()) this.showDuels(); };
           resignDuel(d.id).then(back).catch(back);
-        }, { w: 160, h: tall ? 44 : 50, titleSize: 24 });
+        }, { w: 160, h: tall ? 48 : 60, titleSize: 22 });
       }
     });
     let bottom = listTop + Math.max(items.length, 1) * rowH + 20;
