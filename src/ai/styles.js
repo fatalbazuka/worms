@@ -59,6 +59,8 @@ const HURT = 30;
 const REACH = 130;
 /** Не ближе стольких px к краю воды прячемся. */
 const DRY = 40;
+/** Навес — земля не выше стольких px над головой; обрыв ищем в стольких px сбоку. */
+const ROOF = 170, EDGE = 48;
 
 /** Характер по ключу: одинаковый ключ — одинаковый характер. */
 export function styleFor(key) {
@@ -104,8 +106,10 @@ export const styleMethods = {
   },
 
   /**
-   * Укрытие на отход после выстрела (rules.tactics): точка в нескольких
-   * шагах, которую видит меньше врагов, чем нынешнюю. null — стоим.
+   * Куда уйти после выстрела (rules.tactics). Место, откуда стрелял, враг уже
+   * пристрелял, поэтому годится любая точка в паре шагов не хуже нынешней:
+   * дальше от воды, обрыва, мин и своих, лучше — под навесом и не на виду.
+   * null — кругом хуже, стоим.
    */
   coverSpot(worm) {
     const s = this.scene;
@@ -114,6 +118,9 @@ export const styleMethods = {
     const cost = (x, y) => {
       let c = 0;
       for (const f of foes) if (!s.terrain.raycast(f.x, f.centerY - 4, x, y - 12).hit) c += 1;
+      if (s.terrain.raycast(x, y - 24, x, y - ROOF).hit) c -= 0.4;
+      // Обрыв к воде в шаге от точки — столкнут взрывом
+      for (const dx of [-EDGE, EDGE]) if ((s.terrain.surfaceYAt(x + dx, y - 40) ?? Infinity) > CFG.WATER_Y - 6) c += 0.5;
       // Своих не подпираем: одним взрывом накроет обоих
       for (const w of s.worms) if (w !== worm && w.alive && this.isOwn(w, worm) && Math.abs(w.x - x) < 60 && Math.abs(w.y - y) < 60) c += 0.4;
       if (y > CFG.WATER_Y - DRY) c += 0.6;
@@ -123,8 +130,8 @@ export const styleMethods = {
     const here = cost(worm.x, worm.y);
     let best = null;
     for (const p of this.walkableSpots(worm, REACH, [30, 60, 90, 120])) {
-      const c = cost(p.x, p.y) + Math.abs(p.x - worm.x) / 1000;
-      if (c < here - 0.5 && (!best || c < best.c)) best = { x: p.x, c };
+      const c = cost(p.x, p.y);
+      if (c <= here && (!best || c < best.c)) best = { x: p.x, c };
     }
     return best?.x ?? null;
   },
