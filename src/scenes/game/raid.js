@@ -392,7 +392,7 @@ export const Raid = {
     this.fx.sound('thunk');
     this.rig.shake(70, 0.003);
     if (w.team === this.myTeamIndex) haptic('tap');
-    if (cage.alive && this._raidShakes <= 0) this.turn.endTurn();
+    if (this._raidCage(w) && this._raidShakes <= 0) this.turn.endTurn();
   },
 
   /** Пленник свободен (клетка сломана, _raidLetGo): кто выручил — тому спасение; сам — ход продолжается. */
