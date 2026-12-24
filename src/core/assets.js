@@ -1,3 +1,4 @@
+import { RAID_ART } from './raidArt.js';
 import { BIOMES } from './biomes.js';
 import { SKINS } from './skins.js';
 
@@ -113,6 +114,8 @@ for (const id of ['mon_winter_gift', 'mon_winter_gift_green', 'fx_winter_fire', 
   'shot_winter_bauble', 'shot_winter_ice', 'shot_winter_walnut',
   // чудища «Осады» (entities/siegeMobs.js)
   'mon_spitter', 'mon_healer', 'mon_fatso']) IMAGES[id] = `assets/items/${id}.png`;
+// Разборные боссы «Пати на босса» (tools/build_raid.py, entities/raidKit.js)
+for (const id of Object.keys(RAID_ART)) IMAGES[id] = `assets/items/${id}.png`;
 for (const id of ['lock', 'star', 'star_off']) IMAGES[`story_${id}`] = `assets/story/${id}.png`;
 
 /**
@@ -295,7 +298,7 @@ export function forMenuLate(key) { return MENU_LATE.has(key) && !MENU_KEYS.has(k
  */
 export function forBosses(key) {
   return !MENU_KEYS.has(key)
-    && /^(story_|fx_(fair|winter)_|shot_(cannonball|skull|mirror_|flyer_|winter_)|mon_(crab|shaman|totem|robot|drone|foundry|fair|winter|spitter|healer|fatso))/.test(key);
+    && /^(story_|fx_(fair|winter|raid)_|shot_(cannonball|skull|mirror_|flyer_|winter_|raid_)|mon_(raid_|crab|shaman|totem|robot|drone|foundry|fair|winter|spitter|healer|fatso))/.test(key);
 }
 /** Режимы, где боссы и чудища бывают: эти бои ждут всех картинок. */
 export const NEEDS_ALL = new Set(['campaign', 'ascent', 'story', 'siege', 'raid']);

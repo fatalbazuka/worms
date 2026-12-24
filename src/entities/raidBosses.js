@@ -2,7 +2,7 @@
  * Боссы «Пати на босса» (match.mode 'raid', core/raid.js): решения чудищ
  * raid_crab, raid_shaman, raid_robot, их тотемов и клетки. Здесь же собраны
  * все (RAID_KINDS, RAID_BRAINS) — и разборные: raidKraken.js, raidDoll.js,
- * raidClock.js. Общий мозг и чем чудища отличаются — raidKit.js; тело, физика
+ * raidClock.js, raidGenie.js, raidDragon.js. Общий мозг и чем чудища отличаются — raidKit.js; тело, физика
  * и урон — Monster; ход боя, нокаут и спасение — scenes/game/raid.js.
  *
  * Порядок ходов: после хода КАЖДОГО игрока босс кидает снаряд в того, на кого
@@ -11,7 +11,6 @@
  * Каждое действие рассчитано на двоих:
  *   cage   — клетка на игрока: сидит, пока друзья не сломают;
  *   marks  — метки под ногами: удар с неба в конце следующего круга;
- *   trap   — клетка и метка на одном: не сломают вовремя — накроет;
  *   shell  — панцирь: первый удар его надкалывает, второй — от другого
  *            игрока в тот же круг — вскрывает;
  *   totems — босс неуязвим, пока целы все тотемы-близнецы: сломать надо за
@@ -26,12 +25,13 @@
  * ДЕТЕРМИНИЗМ: act зовёт только ведущий ход, случайности нет, кроме мест
  * тотемов — subRng(зерно, ход). Русские строки — ключи src/i18n/en.js.
  */
-import { fitScale, has } from '../core/assets.js';
 import { SHELL, CAGE } from '../core/raid.js';
 import { bossBrain } from './raidKit.js';
 import { KRAKEN } from './raidKraken.js';
 import { DOLL } from './raidDoll.js';
 import { CLOCK } from './raidClock.js';
+import { GENIE } from './raidGenie.js';
+import { DRAGON } from './raidDragon.js';
 
 /** Виды чудищ пати — для Monster.KINDS. Здоровье босса — от числа игроков (core/raid.js raidBossHp). */
 export const RAID_KINDS = {
@@ -49,8 +49,8 @@ export const RAID_KINDS = {
   },
   // still — взрывом не подбросить
   raid_totem: { still: true, hp: 40, w: 30, h: 70, image: 'mon_totem', size: 80, name: 'Тотем', color: 0x9a6a3a, brain: 'raid_totem' },
-  raid_cage: { still: true, holds: true, bite: CAGE.bite, cause: 'клетка', hp: 55, w: 50, h: 58, image: 'mon_raid_cage', size: 84, name: 'Клетка', brain: 'raid_cage' },
-  ...KRAKEN.kinds, ...DOLL.kinds, ...CLOCK.kinds,
+  raid_cage: { still: true, holds: true, bite: CAGE.bite, cause: 'клетка', hp: 55, w: 50, h: 70, color: 0x8a94a8, image: 'mon_raid_cage', size: 84, name: 'Клетка', brain: 'raid_cage' },
+  ...KRAKEN.kinds, ...DOLL.kinds, ...CLOCK.kinds, ...GENIE.kinds, ...DRAGON.kinds,
 };
 
 /** Что упаковать в запись хода: [поле, сколько значений] (core/raid.js packMem). */
@@ -63,7 +63,7 @@ const PACK = {
 };
 
 export const RAID_BRAINS = {
-  ...KRAKEN.brains, ...DOLL.brains, ...CLOCK.brains,
+  ...KRAKEN.brains, ...DOLL.brains, ...CLOCK.brains, ...GENIE.brains, ...DRAGON.brains,
 
   raid_crab: bossBrain('crab', PACK.raid_crab, {
     pose: 'mon_crab_attack',
@@ -162,21 +162,3 @@ export const RAID_BRAINS = {
     onDie(m) { m.scene._raidUncaged(m); },
   },
 };
-
-/** Рисованная клетка — такого размера по большей стороне, px. */
-const CAGE_ART = 84;
-
-/** Вид клетки: рисованная mon_raid_cage, пока её нет — прутья линиями. Ноги — в (x, y), как у всех чудищ. */
-export function cageView(scene, x, y) {
-  if (has(scene, 'mon_raid_cage')) {
-    return scene.add.image(x, y, 'mon_raid_cage').setOrigin(0.5, 1).setScale(fitScale(scene, 'mon_raid_cage', CAGE_ART));
-  }
-  const g = scene.add.graphics();
-  const w = 50, h = 58;
-  g.fillStyle(0x10131a, 0.25).fillRoundedRect(-w / 2, -h, w, h, 8);
-  g.lineStyle(4, 0x8a94a8, 1);
-  for (let i = -2; i <= 2; i++) g.lineBetween(i * 11, -h + 5, i * 11, -3);
-  g.fillStyle(0x5a6478, 1).fillRoundedRect(-w / 2 - 3, -7, w + 6, 8, 3).fillRoundedRect(-w / 2 - 3, -h - 2, w + 6, 9, 4);
-  g.lineStyle(4, 0x8a94a8, 1).strokeCircle(0, -h - 8, 6);
-  return g.setPosition(x, y);
-}

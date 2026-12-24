@@ -4,7 +4,8 @@ import { Projectile } from './Projectile.js';
 import { Weapon } from '../weapons/Weapon.js';
 import { BRAINS } from './storyBosses.js';
 import { createFoundryView, foundryDown } from './foundryBossView.js';
-import { cageView, RAID_KINDS } from './raidBosses.js';
+import { RAID_KINDS } from './raidBosses.js';
+import { RAID_ART, RAID_PX } from '../core/raidArt.js';
 
 /**
  * Монстры кампании «Подъём»: слизень, кактус-мина и босс-великан.
@@ -175,8 +176,7 @@ export class Monster {
 
     // Нет своей картинки — запасная в цвете босса
     this.imageKey = has(scene, k.image) ? k.image : (k.fallback && has(scene, k.fallback) ? k.fallback : k.image);
-    if (kind === 'raid_cage') this.view = cageView(scene, x, y);
-    else if (has(scene, this.imageKey)) {
+    if (has(scene, this.imageKey)) {
       const key = this.imageKey;
       const sheet = scene.textures.get(key).frameTotal > 2;
       this.view = sheet
@@ -185,6 +185,7 @@ export class Monster {
       // Размер — по высоте: тролль на картинке шире, чем выше
       const src = scene.textures.get(key).getSourceImage();
       this.view.setScale(sheet ? k.size / 100 : k.size / (src.height || k.size));
+      this._fitArt(key);
       if (sheet && scene.anims.exists(`${key}_idle`)) this.view.play(`${key}_idle`);
       if (key !== k.image && k.tint) this.view.setTint(k.tint);
     } else {
@@ -287,6 +288,12 @@ export class Monster {
     return true;
   }
 
+  /** Картинка разборного босса: свой размер и точка крепления (core/raidArt.js), а не высота def.size. */
+  _fitArt(key) {
+    const at = RAID_ART[key];
+    if (at) this.view.setOrigin(...at).setScale((this.def.scale ?? 1) / RAID_PX);
+  }
+
   /** Сменить картинку на время (поза), размер — по той же высоте. */
   _pose(key, ms) {
     if (!has(this.scene, key) || !this.view?.setTexture) return;
@@ -295,6 +302,7 @@ export class Monster {
       if (!this.alive || !this.view?.active) return;
       this.view.setTexture(k);
       this.view.setScale(h / (this.scene.textures.get(k).getSourceImage().height || h));
+      this._fitArt(k);
     };
     set(key);
     this.scene.time.delayedCall(ms, () => set(this.imageKey));
@@ -311,6 +319,7 @@ export class Monster {
       this.imageKey = want;
       this.view.setTexture(want);
       this.view.setScale(this.def.size / (this.scene.textures.get(want).getSourceImage().height || this.def.size));
+      this._fitArt(want);
       this.baseScale = this.view.scaleX;
     }
     this._applyTint(tint);

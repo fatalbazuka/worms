@@ -485,11 +485,10 @@ export const Raid = {
       this.raidSay('⚠️ Удар с неба — уходите с меток!', '#ff9a6a', 1500);
       return true;
     }
-    if (what === 'cage' || what === 'trap') {
+    if (what === 'cage') {
       if (!helped || this.monsters.some((x) => x.alive && x.kind === 'raid_cage')) return false;
       const c = this.addMonster('raid_cage', target.x, target.y, Math.round(CAGE.hp * (seats > 2 ? 1.2 : 1)));
       this._raidGrab(c, target);
-      if (what === 'trap') mark(target);
       this.fx.sound('thunk');
       this.raidSay(`${this._raidName(target.team)} в клетке — ломайте прутья!`, '#ffb15a', 1700);
       return true;

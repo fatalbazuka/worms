@@ -1,7 +1,7 @@
 /**
  * Общее у боссов «Пати на босса»: как бросить снаряд, мозг босса (bossBrain) и
  * чем чудище может отличаться. Сами боссы — raidBosses.js (краб, шаман, робот),
- * raidKraken.js, raidDoll.js, raidClock.js; тело и физика — Monster.js, ход боя —
+ * raidKraken.js, raidDoll.js, raidClock.js, raidGenie.js, raidDragon.js; тело и физика — Monster.js, ход боя —
  * scenes/game/raid.js.
  *
  * Вид чудища (kinds, поля def сверх обычных у Monster.KINDS):
@@ -28,8 +28,9 @@
  * только subRng(зерно, соль + ход); act, hurt, roundEnd и specials зовёт один
  * ведущий ход, а sync и frame — все, поэтому они только рисуют по памяти.
  */
-import { CFG } from '../config.js';
+import { CFG, DEPTH } from '../config.js';
 import { has } from '../core/assets.js';
+import { RAID_ART, RAID_PX } from '../core/raidArt.js';
 import { RAID_BOSSES, SPECIAL_NAMES, RAGE } from '../core/raid.js';
 import { RAID_SHOTS } from '../weapons/raidShots.js';
 import { Projectile } from './Projectile.js';
@@ -129,7 +130,8 @@ export function bossBrain(id, pack, own) {
       const t = m.scene._raidAggro(m);
       if (t) shoot(m, t);
     },
-    hurt(m, amount, src) { return m.scene._raidHit(m, amount, src, own.guard ? own.guard(m, src) : 1); },
+    // Своим снарядом босса не ранить
+    hurt(m, amount, src) { return src?.owner ? m.scene._raidHit(m, amount, src, own.guard ? own.guard(m, src) : 1) : 0; },
     pose(m) { return own.look?.(m) ?? null; },
     tint(m) { return own.color?.(m) ?? (m.mem.rage ? 0xff9a7a : null); },
     sync(m) {
@@ -139,6 +141,15 @@ export function bossBrain(id, pack, own) {
       m.showPose(this.pose(m), this.tint(m));
     },
   };
+}
+
+/**
+ * Картинка части (core/raidArt.js) — точкой крепления в (x, y), размером как
+ * задумано × scale; картинка не загрузилась — null. Класть в m.extras.
+ */
+export function partImage(scene, key, x, y, { depth = 0, scale = 1 } = {}) {
+  if (!has(scene, key)) return null;
+  return scene.rig.world(scene.add.image(x, y, key).setOrigin(...RAID_ART[key]).setScale(scale / RAID_PX).setDepth(DEPTH.WORM + depth));
 }
 
 /** Подпись над частью тела — по памяти; пустая — убрать. */

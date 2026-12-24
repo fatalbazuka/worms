@@ -1,6 +1,6 @@
 # Промт на разборных боссов «Пати на босса»
 
-Шесть картинок, каждая отдельно. Тело и части — на разных листах: части живут
+Двенадцать картинок, каждая отдельно. Тело и части — на разных листах: части живут
 сами (своё здоровье, свои позы), сцена собирает босса из них. Раскладка клеток —
 источник правды для нарезки. Файлы — в assets/raw/:
 
@@ -12,6 +12,15 @@
 | 4 | raid_doll_bottoms.png | Матрёна: нижние половины (2×2) |
 | 5 | raid_clock_body.png | Злые Ходики: корпус без стрелки и гирь, 4 позы (2×2) |
 | 6 | raid_clock_parts.png | стрелка, гири, кукушка, клетка, снаряды (4×4) |
+| 7 | raid_genie_head.png | Джинн: голова в чалме, 4 позы (2×2) |
+| 8 | raid_genie_body.png | Джинн: туловище-дымок, 4 позы (2×2) |
+| 9 | raid_genie_parts.png | кулаки, лампа, молния, вихрь, кольцо, ковёр (4×4) |
+| 10 | raid_dragon_head.png | Дракон: голова, 4 позы (2×2) |
+| 11 | raid_dragon_body.png | Дракон: туловище, 4 позы (2×2) |
+| 12 | raid_dragon_parts.png | крылья, хвост, лапы, огонь, рубин (4×4) |
+
+Нарезка — `python3 tools/build_raid.py`: имена картинок по клеткам — в SHEETS.
+Листы 7–12 нарисованы без промта отсюда.
 
 ```
 I need 6 separate images for a cartoon mobile artillery game. Make them ONE BY ONE, each as its own image, in the exact order below. Never merge several into one picture. Never add text, letters, numbers, labels, watermarks, frames or grid lines.
@@ -86,10 +95,3 @@ Row 4 — separate things: 13 painted wooden egg with a burning fuse, flying to 
 15 a small pile of broken cogs and springs
 16 a big golden wind-up key
 ```
-
-Что из этого станет игрой (правила на двоих — src/core/raid.js):
-- Кракен: пока щупальца целы, голова под водой; схваченного вытаскивают ударами по
-  щупальцу; обрубок отрастает.
-- Матрёна: верх и низ — два здоровья, ломать за один круг; проглатывает бойца.
-- Ходики: стрелка показывает, кого ударит босс, выстрелом её переводят; обе гири
-  за круг — дверцы открыты, кукушка снаружи; клетка — для любого босса (mon_raid_cage).

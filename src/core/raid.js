@@ -23,16 +23,41 @@
  */
 export const RAID_BOSSES = {
   crab: {
-    kind: 'raid_crab', hp: 170, title: 'Капитан Краб', hint: 'клетка и панцирь — вскрывать вдвоём',
-    special: ['cage', 'marks', 'shell'],
+    kind: 'raid_crab', hp: 170, title: 'Капитан Краб', hint: 'панцирь — вскрывать вдвоём',
+    special: ['shell', 'marks'],
   },
   shaman: {
     kind: 'raid_shaman', hp: 150, title: 'Шаман', hint: 'тотемы-близнецы и проклятие',
     special: ['totems', 'curse', 'marks'],
   },
   robot: {
-    kind: 'raid_robot', hp: 185, title: 'Железный Смайл', hint: 'удары с неба, дроны и клетка',
-    special: ['marks', 'drones', 'trap'],
+    kind: 'raid_robot', hp: 185, title: 'Железный Смайл', hint: 'щит снимают две кнопки — вставайте вдвоём',
+    special: ['drones', 'marks'],
+  },
+
+  kraken: {
+    kind: 'raid_kraken', hp: 120, draft: true, title: 'Кракен', hint: 'рубите щупальца, вытаскивайте схваченных',
+    special: ['grab', 'slam'],
+  },
+
+  doll: {
+    kind: 'raid_doll', hp: 130, draft: true, title: 'Матрёна', hint: 'верх и низ — за один круг, внутри ещё одна',
+    special: ['eggs', 'marks'],
+  },
+
+  clock: {
+    kind: 'raid_clock', hp: 150, draft: true, title: 'Злые Ходики', hint: 'стрелка выбирает жертву — делите удар на всех',
+    special: ['cuckoo', 'cage'],
+  },
+
+  genie: {
+    kind: 'raid_genie', hp: 145, draft: true, title: 'Джинн', hint: 'загадывает оружие — ранит только оно',
+    special: ['fist', 'marks'],
+  },
+
+  dragon: {
+    kind: 'raid_dragon', hp: 165, draft: true, title: 'Дракон', hint: 'вдохнул — заткните пасть, взлетел — рвите крылья',
+    special: ['breath', 'fly'],
   },
 };
 /** Кого можно выбрать и встретить случайно. */
@@ -41,7 +66,17 @@ export const RAID_BOSS_IDS = Object.keys(RAID_BOSSES).filter((id) => !RAID_BOSSE
 /** Что босс готовит — словами для подписи над ним. */
 export const SPECIAL_NAMES = {
   cage: 'клетка', marks: 'удары с неба', shell: 'панцирь', totems: 'тотемы',
-  curse: 'проклятие', drones: 'дроны', trap: 'клетка и удар',
+  curse: 'проклятие', drones: 'дроны',
+
+  grab: 'захват', slam: 'удар щупальцем',
+
+  eggs: 'яйца-бомбы',
+
+  cuckoo: 'кукушка',
+
+  fist: 'кулак',
+
+  breath: 'пламя', fly: 'взлёт',
 };
 
 /** Босс боя: выбранный или, если «случайный», — от зерна (у всех один). */
