@@ -374,12 +374,14 @@ export class TurnManager {
         }
         if (scene.projectiles.length === 0) {
           // Тактика: после выстрела — три секунды отойти в укрытие (трос,
-          // если остался, тоже можно). Боту не нужно: он и так не стоит
-          // под ответным огнём дольше хода, а людям ждать его незачем.
+          // если остался, тоже можно). Бот отходит, только если у него есть
+          // характер и куда идти (ai/styles.js wantsCover), и ждать его
+          // долго не приходится: дошёл — ход кончен.
           // Бой уже решён — отходить не от кого: сразу к итогу
           // (down — стрелок выбыл в показе чужого хода: у ходившего отхода нет)
           if (scene.tactics && !this.retreated && !this.weapon.noRetreat && this.activeWorm?.alive && !this.activeWorm.down
-            && !scene.botFor?.(this.currentTeam) && !scene.fastForward && scene.checkVictory() === null) {
+            && !scene.fastForward && scene.checkVictory() === null
+            && (scene.botFor?.(this.currentTeam)?.wantsCover() ?? true)) {
             this.retreated = true;
             this.state = STATE.AIM;
             this.retreating = true;

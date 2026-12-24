@@ -108,7 +108,7 @@ export const SFX_SAMPLES = {
   coin: { file: 'coin', gain: 0.45, synth: 'pickup' },
   chest: { file: 'chest_open', gain: 0.6, synth: 'pickup' },
   bounce: { file: 'grenade_bounce', gain: 0.6, synth: 'thunk', jitter: 0.08, gap: 60 },
-  mineBeep: { file: 'mine_beep', gain: 0.5, synth: 'beacon' },
+  mineBeep: { file: 'mine_beep', gain: 0.5, synth: 'tick' },
   iceBreak: { file: 'ice_shatter', gain: 0.6, synth: 'pop' },
   heal: { file: 'spring_heal', gain: 0.55, synth: 'pickup' },
   meteor: { file: 'meteor_impact', gain: 0.45, synth: 'explosion', gap: 250 },

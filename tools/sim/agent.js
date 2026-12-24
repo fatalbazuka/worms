@@ -40,7 +40,7 @@ const g = window.__WORMS__;
 g.loop.sleep();
 
 const [{ Bot, BOT_LEVELS }, { Worm }, { WEAPONS, BOMBLET, AIR_MISSILE, SPLITLET, STATUE }, { CFG }, M, { STATE },
-  { GasCloud }, { FirePatch }] = await Promise.all([
+  { GasCloud }, { FirePatch }, { STYLES }] = await Promise.all([
   import('/src/ai/Bot.js'),
   import('/src/entities/Worm.js'),
   import('/src/weapons/index.js'),
@@ -49,6 +49,7 @@ const [{ Bot, BOT_LEVELS }, { Worm }, { WEAPONS, BOMBLET, AIR_MISSILE, SPLITLET,
   import('/src/core/TurnManager.js'),
   import('/src/entities/Gas.js'),
   import('/src/entities/Fire.js'),
+  import('/src/ai/styles.js'),
 ]);
 const WEAPON_INDEX = Object.fromEntries(WEAPONS.map((w, i) => [w.id, i]));
 
@@ -265,6 +266,8 @@ function noteAvail(s) {
 function instrument(s, cfg) {
   // Бот за «человека»: та же сцена, только кнопки жмёт Bot
   s.bots[0] = new SimBot(s, cfg.level0);
+  // Характеры (ai/styles.js) — только по просьбе: сводки меряют ровного бота
+  for (const team of [0, 1]) if (s.bots[team]) s.bots[team].style = STYLES.find((x) => x.id === cfg[`style${team}`]) ?? null;
   if (cfg.level0 === 'sim_all' || cfg.level1 === 'sim_all') {
     for (const team of [0, 1]) {
       if ((team === 0 ? cfg.level0 : cfg.level1) !== 'sim_all') continue;

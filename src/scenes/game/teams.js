@@ -22,6 +22,7 @@ import { equippedSkin } from '../../platform/skins.js';
 import { myCosmetics } from '../../platform/cosmetics.js';
 import { haptic as tgHaptic } from '../../platform/telegram.js';
 import { Bot } from '../../ai/Bot.js';
+import { styleFor } from '../../ai/styles.js';
 
 export const Teams = {
   /**
@@ -103,9 +104,11 @@ export const Teams = {
       this.bots = this.match.teams.map((t) => new Bot(this, t.level ?? 'fighter'));
       return;
     }
-    this.bots = this.match.teams.map(
-      (t) => (t.control === 'bot' ? new Bot(this, t.level) : null),
-    );
+    // Обычный бой: у каждого соперника свой характер, от зерна боя (ai/styles.js).
+    // Кампании и испытания — ровный бот: их сложность измерена
+    const free = this.match.mode === 'quick';
+    this.bots = this.match.teams.map((t, i) => (t.control === 'bot'
+      ? new Bot(this, t.level, t.style ?? (free ? styleFor(`${this.seed}:${i}`) : null)) : null));
   },
 
   /** Первой ходит команда человека; если людей нет — просто первая. */
