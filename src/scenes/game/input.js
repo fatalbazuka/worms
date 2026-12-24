@@ -152,6 +152,12 @@ export const Input = {
       if (this.charging) this.cancelCharge();
       return;
     }
+    // Отход: стрелять нечем — «Огонь» (пробел) заканчивает ход раньше
+    if (this.turn.retreating) {
+      if (pressed && !this._firePressed) this.endRetreat();
+      this._firePressed = pressed;
+      return;
+    }
     this._firePressed = pressed;
     if (pressed && !this.charging) this.beginCharge();
     else if (!pressed && this.charging) this.releaseCharge();

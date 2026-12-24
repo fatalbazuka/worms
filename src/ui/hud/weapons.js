@@ -43,7 +43,7 @@ export const weapons = {
 
     this.slot = {
       plate,
-      icon: this.fix(s.add.image(bx + 42, by + bh / 2, 'icon_bazooka')
+      icon: this.fix(s.add.image(bx + 42, by + bh / 2, 'hand_bazooka')
         .setOrigin(0.5).setScale(1.3), DEPTH.HUD + 1),
       name: this.fix(s.add.text(bx + 78, by + 15, '', inkFont(20, 800, '#2a1c06')), DEPTH.HUD + 1),
       ammo: this.fix(s.add.text(bx + 78, by + 43, '', inkFont(16, 800, '#5a4413')), DEPTH.HUD + 1),
@@ -76,7 +76,7 @@ export const weapons = {
     this.stripBottom = y + r;
     for (let i = 0; i < n; i++) {
       const cx = x0 + i * step;
-      const icon = this.fix(s.add.image(cx, y, 'icon_bazooka'), DEPTH.HUD + 1).setVisible(false);
+      const icon = this.fix(s.add.image(cx, y, 'hand_bazooka'), DEPTH.HUD + 1).setVisible(false);
       const badge = this.fix(s.add.text(cx + r * 0.68, y + r * 0.66, '', font(21, 900, '#ffffff'))
         .setOrigin(0.5).setStroke('#10131a', 6), DEPTH.HUD + 2);
       const zone = this.fix(s.add.zone(cx - step / 2, y - r - 8, step, r * 2 + 16).setOrigin(0, 0).setInteractive(), DEPTH.HUD + 1);

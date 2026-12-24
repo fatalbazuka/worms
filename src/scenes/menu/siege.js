@@ -10,7 +10,7 @@ import { UI, font } from '../../ui/theme.js';
 import { siegeMatch } from '../../core/match.js';
 import { BOSS_EVERY, RECORD_COINS, weekKey } from '../../core/siege.js';
 import { dayKey } from '../../core/daily.js';
-import { siegeRecord } from '../../platform/siege.js';
+import { siegeRecord, sendSiegeRun } from '../../platform/siege.js';
 import { fetchSiege } from '../../net/server.js';
 
 export class SiegePart {
@@ -47,7 +47,7 @@ export class SiegePart {
     this._back(() => this.showModes());
     y += 226;
     // Таблица недели: приходит после экрана, без сервера её просто нет
-    const res = await fetchSiege();
+    const res = (await sendSiegeRun()) ?? await fetchSiege();
     if (this.section !== this.showSiege || !big.active || !res) return;
     week = res.week;
     const line = (text, size, color, x = cx, ox = 0.5) => {

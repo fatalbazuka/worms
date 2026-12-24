@@ -22,6 +22,7 @@ import { UI, font, ensureButton, ensureIcon } from '../theme.js';
 import { sfx } from '../../audio/Sfx.js';
 import { music } from '../../audio/Music.js';
 import { EMOTES } from '../../core/emotes.js';
+import { isCasualRoom } from '../../net/rooms.js';
 import { TOP_H } from './layout.js';
 import { openBugDialog } from '../BugDialog.js';
 
@@ -296,7 +297,9 @@ export const service = {
     const s = this.scene;
     if (this.homeAskAt && Date.now() - this.homeAskAt < 3000) { this.homeAskAt = 0; s.toMenu(); return; }
     this.homeAskAt = Date.now();
-    this.homeBtn?.label.setText('Точно? Ещё раз').setColor('#ff9a9a');
+    // Живой бой на рейтинг: выйти — отдать победу сопернику
+    const costly = Boolean(s.net && !s.net.isDuel && !s.net.isParty && s.net.connected && s.turn.state !== 'over' && !isCasualRoom(s.room));
+    this.homeBtn?.label.setText(costly ? 'Выйти — поражение' : 'Точно? Ещё раз').setColor('#ff9a9a');
   },
 
   /** Переключить звуки (клавиша M, кнопка динамика); иконка и подсказка — следом. */

@@ -235,6 +235,13 @@ export const aimDraw = {
     const side = w.facing >= 0 ? 1 : -1;
     g.lineStyle(3 / z, 0xffffff, 0.7).lineBetween(o.x + side * 14 / z, o.y - 4 / z, o.x + side * 40 / z, o.y - 18 / z);
     g.fillStyle(0xffffff, 0.7).fillCircle(o.x + side * 40 / z, o.y - 18 / z, 4 / z);
+    // Враг в шаге за размахом: боец сам сделает рывок (BatWeapon.lunge) — пунктир до места удара
+    const to = scene.turn?.weapon?.lunge?.(scene, w, side);
+    if (to) {
+      g.fillStyle(0x8ef0a0, 0.9);
+      for (let d = 10; d < Math.abs(to.x - w.x); d += 9) g.fillCircle(w.x + side * d, w.y - 3 / z, 2.4 / z);
+      g.lineStyle(2.5 / z, 0x8ef0a0, 0.9).strokeCircle(to.x, to.y - 14, 15);
+    }
     if (!this.timingLabel) {
       this.timingLabel = scene.rig.world(scene.add.text(0, 0, '', font(22, 800, '#ffffff')).setOrigin(0.5, 1)
         .setDepth(DEPTH.AIM).setStroke('#0b1018', 5));
@@ -394,6 +401,23 @@ export const aimDraw = {
     if (weapon.trace) this._drawLaserPath(o, d.x, d.y, weapon);
   },
 
+  /** Кукла вуду: чем кончится попадание — здоровье стрелка и цели после выстрела. */
+  _drawVoodoo(w, weapon) {
+    const me = this.worm;
+    const show = Boolean(w && weapon.outcome && me);
+    if (!show) { this.voodooLabel?.setVisible(false); return; }
+    const mate = !w.isMonster && w.team === me.team;
+    const out = mate ? null : weapon.outcome(w, me.health);
+    const sum = me.health + w.health;
+    const text = mate ? `${Math.ceil(sum / 2)} | ${Math.floor(sum / 2)}` : out.pin ? `-${out.pin}` : `+${out.mine - me.health} | -${out.take}`;
+    if (!this.voodooLabel) {
+      this.voodooLabel = this.scene.rig.world(this.scene.add.text(0, 0, '', font(22, 800, '#e3b8ff')).setOrigin(0.5, 1)
+        .setDepth(DEPTH.AIM).setStroke('#0b1018', 5));
+    }
+    this.voodooLabel.setText(text).setScale(1 / (this.scene.rig.zoom || 1))
+      .setPosition(w.x, w.centerY - 34).setVisible(true);
+  },
+
   /**
    * Лазер: пунктир луча до первой стены и начало отскока — куда отразится,
    * видно, а дальше уже расчёт игрока.
@@ -412,5 +436,6 @@ export const aimDraw = {
         this.gfx.fillCircle(x0 + ((x1 - x0) * t) / len, y0 + ((y1 - y0) * t) / len, (i === 0 ? 2.2 : 1.8) / Math.min(1, zoom));
       }
     });
+    this._drawVoodoo(path.hit, weapon);
   },
 };

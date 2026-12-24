@@ -168,8 +168,24 @@ export const Tactics = {
     if (!this.replaying && !this.isBotTurn() && this.isLocalTeam(this.turn.currentTeam)) {
       this.tips?.show('tac_retreat', '🏃 После выстрела — 3 секунды отойти в укрытие: стик или трос, если остался');
     }
+    this.retreatAt = performance.now();
     if (this.walkLeft != null) this.walkLeft = Math.max(this.walkLeft, 160);
     if (this.isLocalTeam(this.turn.currentTeam) && !this.replaying) this.fx.banner('Отход!', '#9fd2ff', 900);
+  },
+
+  /** Можно ли закончить отход раньше: свой отход после выстрела, и палец уже не с самого выстрела. */
+  canEndRetreat() {
+    const t = this.turn;
+    return Boolean(t.retreating && t.retreated && this.canPlayerAct() && !this.coach && !t.activeWorm?.zip
+      && performance.now() - (this.retreatAt ?? 0) >= 300);
+  },
+
+  /** «Готово»: отход не нужен — ход кончается сразу, как по часам (TurnManager.update). */
+  endRetreat() {
+    if (!this.canEndRetreat()) return false;
+    this.turn.timeLeft = 0;
+    this.haptic?.('tap');
+    return true;
   },
 
   /** «Окопаться»: вместо выстрела — защита до своего следующего хода. */

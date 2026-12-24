@@ -81,14 +81,15 @@ export const Result = {
     const mine = this.myTeamIndex;
     let text;
     if (winner < 0) text = 'Ничья';
-    // Лобби 3–4: победителя — по имени игрока, пустое место — по цвету
+    // Лобби 3–4: победителя — по имени игрока (или честно: бот — лобби так и пишет)
     else if (this.match.partySeats) {
       const seat = this.match.partySeats[winner];
-      text = winner === mine ? 'Победа!' : `Победа: ${seat ? seat.name : TEAM_NAMES[winner]}!`;
+      text = winner === mine ? 'Победа!'
+        : seat ? `Победа: ${seat.name}!` : `Победа: ${TEAM_NAMES[winner]} (бот)!`;
     }
     // Вечеринка: команд много, и людей может быть несколько — победителя
-    // называем по цвету
-    else if (this.match.party) text = `Победа: ${TEAM_NAMES[winner]}!`;
+    // называем по цвету (и честно говорим, если это бот)
+    else if (this.match.party) text = `Победа: ${TEAM_NAMES[winner]}${this.match.teams[winner]?.control === 'bot' ? ' (бот)' : ''}!`;
     else if (solo) text = winner === mine ? 'Победа!' : 'Поражение';
     else text = `Победа: ${TEAM_NAMES[winner]}!`;
     // Против соперника цвет — итог (победа или нет), а не команда: синее
@@ -149,10 +150,12 @@ export const Result = {
       if (winner >= 0) finishLive(this.room, this.seed, winner === mine);
       else dropLive(this.room, this.seed);
     }
-    this.fx.sound(winner === mine ? 'victory' : 'defeat');
+    // Повод для праздника: своя победа, а в хотсите — любая (победил кто-то из своих)
+    const good = winner >= 0 && (winner === mine || !solo);
+    this.fx.sound(good ? 'victory' : 'defeat');
     // Тема боя уходит, следом — короткая заставка. В хотсите победил
     // кто-то из своих, это праздник; ничья и проигрыш — грустное «ва-ва»
-    music.sting(winner >= 0 && (winner === mine || !solo) ? 'victory' : 'defeat');
+    music.sting(good ? 'victory' : 'defeat');
     // Первая настоящая победа (не испытание): дальше «Играть» — с «Бойцом»
     if (solo && winner >= 0 && winner === mine && this.match.mode !== 'challenge') {
       markWon();
@@ -161,11 +164,11 @@ export const Result = {
     // Итог — голосом, поверх всего: в хотсите кричит победитель, иначе — ты
     if (winner >= 0 && !solo) voice.say('win', { team: winner, force: true });
     else if (winner >= 0) voice.say(winner === mine ? 'win' : 'lose', { team: mine, force: true });
-    if (winner >= 0 && (winner === mine || !solo)) {
+    if (good) {
       this.fx.confetti();
       fireworks(this, this.fx, CFG.VIEW_W, CFG.VIEW_H, DEPTH.HUD + 10);
     }
-    haptic(winner === mine ? 'win' : 'lose');
+    haptic(good ? 'win' : 'lose');
     // Иконку на экран Домой сами не предлагаем: только кнопкой в меню и
     // в профиле, когда игрок захотел
 
@@ -365,11 +368,18 @@ export const Result = {
     // В сетевом бою тапом никуда не уходим: там есть выбор — реванш или
     // меню, — и случайное касание не должно решать за игрока.
     if (this.net?.connected) {
+      this._rematchSub = sub;
+      if (this.net.peerLeft) {
+        sub.setText('соперник ушёл — реванша не будет');
+        this.gameOverUi.push(this._mainButton('В меню', () => this.toMenu(), 'menu'));
+        return;
+      }
       sub.setText('реванш начнётся, когда согласятся оба');
-      this.gameOverUi.push(this._mainButton('Реванш', () => {
+      this._rematchBtn = this._mainButton('Реванш', () => {
         this.net.wantRematch();
-        sub.setText('ждём соперника…');
-      }));
+        if (!this.net.peerLeft) sub.setText('ждём соперника…');
+      }, 'rematch');
+      this.gameOverUi.push(this._rematchBtn);
       this.gameOverUi.push(this._sideButton('В меню', () => this.toMenu(), 'menu'));
       return;
     }

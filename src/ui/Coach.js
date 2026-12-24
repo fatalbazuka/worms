@@ -43,7 +43,7 @@
  */
 import { CFG, DEPTH } from '../config.js';
 import { WEAPONS } from '../weapons/index.js';
-import { font, inkFont, drawHintCard, UI } from './theme.js';
+import { font, inkFont, drawHintCard } from './theme.js';
 import { haptic } from '../platform/telegram.js';
 import { solveShot, placeTarget } from './coachAim.js';
 import { markLesson, skipTutorial } from '../platform/onboard.js';

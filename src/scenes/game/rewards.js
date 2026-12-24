@@ -370,7 +370,7 @@ export const Rewards = {
     place();
     this.tweens.add({ targets: pivot, k: 1, duration: 460, ease: 'Back.easeOut', onUpdate: place });
     this.fx.confetti();
-    this.fx.sound('pickup');
+    this.fx.sound('levelUp');
     haptic('win');
     // Карточка уходит сама: экран итога под ней нужен целиком
     this.time.delayedCall(3200, () => {

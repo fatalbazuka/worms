@@ -440,7 +440,11 @@ export const Net = {
   /** Соперник вышел сам (net/session.js, bye). over — уже с экрана итога: реванша не будет. */
   onPeerLeft(over) {
     if (!over) { this.onPeerGone('соперник вышел из боя'); return; }
-    if (this.turn.state === STATE.OVER) this.fx.banner('соперник ушёл — реванша не будет', '#ff9a9a', 2600);
+    if (this.turn.state !== STATE.OVER) return;
+    this.fx.banner('соперник ушёл — реванша не будет', '#ff9a9a', 2600);
+    // Итог уже на экране: кнопка «Реванш» никуда не ведёт — гасим её
+    if (this._rematchSub?.active) this._rematchSub.setText('соперник ушёл — реванша не будет');
+    if (this._rematchBtn?.active) { this._rematchBtn.disableInteractive().setAlpha(0.45); this._rematchBtn.label?.setAlpha(0.45); }
   },
 
   /**
