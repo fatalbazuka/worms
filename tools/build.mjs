@@ -111,11 +111,15 @@ const walkAssets = (dir, own) => {
 };
 walkAssets(join(out, 'assets'), null);
 const short = (h) => h.digest('hex').slice(0, 8);
+/** {файл: отпечаток} для файлов прямо в папке. */
+function eachHash(dir) {
+  return Object.fromEntries(readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name).sort()
+    .map((f) => [f, createHash('md5').update(readFileSync(join(dir, f))).digest('hex').slice(0, 6)]));
+}
 const assets = `window.WORMS_ASSETS = ${str(short(assetHash))};\n`
   + `window.WORMS_ASSET_DIRS = ${JSON.stringify(Object.fromEntries(Object.entries(dirHash).map(([k, h]) => [k, short(h)])))};\n`
-  // В items/ — у каждой картинки свой: новая не сбрасывает кэш остальных
-  + `window.WORMS_ASSET_FILES = ${JSON.stringify({ items: Object.fromEntries(readdirSync(join(out, 'assets', 'items')).sort()
-    .map((f) => [f, createHash('md5').update(readFileSync(join(out, 'assets', 'items', f))).digest('hex').slice(0, 6)])) })};\n`;
+  // У скинов (root) и в items/ — у каждой картинки свой: новая не сбрасывает кэш остальных
+  + `window.WORMS_ASSET_FILES = ${JSON.stringify({ root: eachHash(join(out, 'assets')), items: eachHash(join(out, 'assets', 'items')) })};\n`;
 
 writeFileSync(join(out, 'env.js'), [
   `// Сгенерировано npm run build (${new Date().toISOString()}).`,

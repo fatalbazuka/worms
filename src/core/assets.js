@@ -28,17 +28,18 @@ import { SKINS } from './skins.js';
  */
 
 /**
- * Адрес файла из assets/ с отпечатком (?v=…): в items/ — своим у каждого
- * файла (window.WORMS_ASSET_FILES: там сотни картинок, и новая не должна
- * заставлять качать заново все), в остальных — своим у папки
+ * Адрес файла из assets/ с отпечатком (?v=…): у скинов (прямо в assets/, папка
+ * 'root') и в items/ — своим у каждого файла (window.WORMS_ASSET_FILES: новая
+ * картинка не должна заставлять качать заново все), в остальных — своим у папки
  * (window.WORMS_ASSET_DIRS), запасной — общий WORMS_ASSETS. Их пишут в env.js
  * deploy/40-worms-env.sh и tools/build.mjs. Картинки кэшируются на год,
  * а имена у них без хэшей: без отпечатка перерисованный скин оставался бы у
  * игроков старым. Отпечатка нет (npm run dev, тесты) — адрес как есть.
  */
 export function assetUrl(path) {
-  const [, dir = '', file = ''] = path.split('/');
-  const v = globalThis.WORMS_ASSET_FILES?.[dir]?.[file] ?? globalThis.WORMS_ASSET_DIRS?.[dir.includes('.') ? 'root' : dir] ?? globalThis.WORMS_ASSETS;
+  const at = path.split('/').slice(1);
+  const file = at.pop() ?? '', dir = at[0] ?? 'root';
+  const v = globalThis.WORMS_ASSET_FILES?.[dir]?.[file] ?? globalThis.WORMS_ASSET_DIRS?.[dir] ?? globalThis.WORMS_ASSETS;
   return v ? `${path}${path.includes('?') ? '&' : '?'}v=${encodeURIComponent(v)}` : path;
 }
 

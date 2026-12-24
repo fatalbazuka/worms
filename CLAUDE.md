@@ -83,6 +83,7 @@
 | «Задачи дня» | правила и выбор по дню — src/core/puzzles.js (зеркало — server/lib/puzzles.js); набор — только `node tools/puzzles.mjs --gen`, после правок физики/карт — `--check`; сцена — src/scenes/game/puzzle.js, меню — src/scenes/menu/puzzles.js, сервер — server/puzzles.mjs |
 | Звук (эффекты, музыка) | «звук игры → файл» — таблицы в src/audio/samples.js; новый звук — строка там (поле `synth` — что звучит, пока записи нет) и вызов `sfx.play('имя')`; файлы — `python3 tools/build_audio.py` (сырые дубли assets/raw/audio → assets/audio); плеер — src/audio/Sfx.js, Music.js |
 | Картинки оружия | листы 4×4 на зелёном в assets/raw/items → `python3 tools/build_items.py`; имена — в src/core/assets.js (HANDS/SHOTS) |
+| Скины бойца | листы 4×4 в assets/raw/skins → `python3 tools/build_smiley.py <имя>`; рост тела — таблица SCALE там же (тело — как у смайлика), список — src/core/skins.js |
 
 ## Экономия токенов
 - Поиск по коду идёт мимо `.ignore` (vendor, en.js, набор задач, сырые картинки). Перевод

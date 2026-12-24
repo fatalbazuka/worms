@@ -21,7 +21,7 @@ export const RELEASE = {
 • бьёте по боссу все за один круг — урон растёт
 • первая победа дня над каждым боссом — 60 монет
 
-И ещё: игра и рейтинг загружаются быстрее, особенно на Android.
+И ещё: игра и рейтинг загружаются быстрее, а скины за кампанию больше не мельче остальных.
 
 Где искать: «Режимы» → «Пати на босса».`,
   en: `👹 New mode: Boss party!
@@ -33,7 +33,7 @@ Team up with one, two or three friends against a single boss: by room code, on o
 • hit the boss with everyone in one round and the damage grows
 • the first win of the day over each boss pays 60 coins
 
-Also: the game and the rating load faster, especially on Android.
+Also: the game and the rating load faster, and campaign skins are no longer smaller than the rest.
 
 Where to find it: Modes → Boss party.`,
 };
