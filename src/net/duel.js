@@ -84,7 +84,7 @@ import { reportProblem } from '../platform/report.js';
  */
 
 /** Уровень ИИ для хода соперника-бота по duel.relay.k (server/duels.mjs RELAY_K). */
-const RELAY_AI = { 1: 'rookie', 2: 'fighter', 3: 'sniper', 4: 'ace' };
+const RELAY_AI = { 1: 'rookie', 2: 'fighter', 3: 'sniper', 4: 'ace', 5: 'pro' };
 
 /**
  * Дуэль — правила башни, но ход длиннее: никто не ждёт за экраном, а

@@ -272,7 +272,7 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
     && moverOf(d) !== meId && Boolean(simOf(moverOf(d)));
   const otherOf = (d, id) => (d.p1 === id ? d.p2 : d.p1);
   /**
-   * Сила ИИ бота в этой дуэли, 1..4: его уровень и рейтинг (simbots.simSweat) —
+   * Сила ИИ бота в этой дуэли, 1..5: его уровень и рейтинг (simbots.simSweat) —
    * набрал больше, играет злее. Новичку (меньше 5 партий) — всегда 1.
    */
   const sweatOf = (botId, humanId) => {
@@ -334,7 +334,7 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
       // Ход бота наступил — игра соперника разыграет его сама (ai/Bot.js) и
       // покажет повтором, как обычный ход соперника. Поле и его значения —
       // без слов «бот» и «уровень» (ответ виден в инструментах разработчика):
-      // relay.k — сила ИИ, 1..4 (sweatOf; клиент — RELAY_AI в net/duel.js)
+      // relay.k — сила ИИ, 1..5 (sweatOf; клиент — RELAY_AI в net/duel.js)
       ...(botReadyFor(d, meId) ? { relay: { team: mover === d.p1 ? 0 : 1, k: sweatOf(mover, meId) } } : {}),
       ...(invite ? { invite: true } : {}),
       ...(d.chat_id ? { group: safeGroupView(d, meId) } : {}),

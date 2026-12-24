@@ -212,6 +212,7 @@ export const EN = {
  "Боец": "Fighter",
  "Снайпер": "Sniper",
   "Ас": "Ace",
+  "Профи": "Pro",
  "Ищем соперника без рейтинга…": "Looking for an unranked opponent…",
  "Ищем соперника…": "Looking for an opponent…",
  "Ищем соперника: подойдёт любой": "Looking for an opponent: anyone will do",
