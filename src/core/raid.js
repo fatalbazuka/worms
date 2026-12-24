@@ -26,7 +26,7 @@
  */
 export const RAID_BOSSES = {
   crab: {
-    kind: 'raid_crab', hp: 270, crowd: [1.12, 1.15, 1.38], title: 'Капитан Краб', hint: 'панцирь — вскрывать вдвоём',
+    kind: 'raid_crab', hp: 270, crowd: [1.2, 1.18, 1.38], title: 'Капитан Краб', hint: 'панцирь — вскрывать вдвоём',
     special: ['shell', 'marks'],
   },
   shaman: {
@@ -34,12 +34,12 @@ export const RAID_BOSSES = {
     special: ['totems', 'curse', 'marks'],
   },
   robot: {
-    kind: 'raid_robot', hp: 165, crowd: [0.82, 1, 1.3], title: 'Железный Смайл', hint: 'щит снимают две кнопки — вставайте вдвоём',
+    kind: 'raid_robot', hp: 165, crowd: [0.84, 0.95, 1.28], title: 'Железный Смайл', hint: 'щит снимают две кнопки — вставайте вдвоём',
     special: ['drones', 'marks'],
   },
 
   kraken: {
-    kind: 'raid_kraken', hp: 95, crowd: [1.05, 1.4, 1.65], title: 'Кракен', hint: 'рубите щупальца, вытаскивайте схваченных',
+    kind: 'raid_kraken', hp: 95, crowd: [1.05, 1.22, 1.65], title: 'Кракен', hint: 'рубите щупальца, вытаскивайте схваченных',
     special: ['grab', 'slam'],
   },
 
@@ -49,7 +49,7 @@ export const RAID_BOSSES = {
   },
 
   clock: {
-    kind: 'raid_clock', hp: 100, crowd: [1.05, 1.78, 2.25], title: 'Злые Ходики', hint: 'стрелка выбирает жертву — делите удар на всех',
+    kind: 'raid_clock', hp: 100, crowd: [1, 1.75, 2.2], title: 'Злые Ходики', hint: 'стрелка выбирает жертву — делите удар на всех',
     special: ['cuckoo', 'rest', 'cage'],
   },
 
