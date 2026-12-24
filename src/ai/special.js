@@ -2,6 +2,7 @@ import { CFG } from '../config.js';
 import { WEAPONS } from '../weapons/index.js';
 import { simulateFlight, muzzle } from './ballistics.js';
 import { SCORE } from './scoring.js';
+import { LASER_SPARK, LASER_END, LASER_SAFE } from '../weapons/instant.js';
 
 /**
  * Бот и оружие «со своим лицом»: решатели лучей (цепная молния, кукла вуду,
@@ -17,11 +18,13 @@ import { SCORE } from './scoring.js';
  *
  * Как бот решает, что ствол к месту (шкала — scoring.js, меньше — лучше):
  *   цепная молния — считает всю цепь тем же правилом, что сам ствол
- *     (ChainWeapon.chain): кучка врагов — выгодно, свой в цепи — штраф;
- *   кукла вуду    — только когда у цели здоровья заметно больше, чем у
- *     стрелка: ценится снятое у врага и (чуть дешевле) полученное самим;
+ *     (ChainWeapon.links: цепь или дуга из земли): кучка врагов — выгодно,
+ *     свой в цепи — штраф;
+ *   кукла вуду    — тем же расчётом, что ствол (VoodooWeapon.outcome): снятое
+ *     у врага, чуть дешевле — полученное самим, или укол;
  *   лазер         — веер лучей настоящим путём луча (LaserWeapon.trace:
- *     прожиг, рикошеты с прибавкой урона); лучший проверяется на дрожь руки;
+ *     прожиг, рикошеты с прибавкой урона, искры рикошетов); лучший
+ *     проверяется на дрожь руки;
  *   пчёлы         — каждая пчела летит своим полётом самонаводки от места,
  *     где разбился улей (разброс скорости ±20 % берётся средним — случайных
  *     чисел оценка не тянет);
@@ -33,8 +36,8 @@ import { SCORE } from './scoring.js';
  *     и кто в нём окажется к концу хода;
  *   ледышка       — пропущенный ход врага: дороже, когда своим грозит
  *     добивание, врагов больше или цель здорова; уже замёрзшего не морозит;
- *   маяк          — удар придёт через ход, цель может уйти: в треть цены
- *     (замёрзшая не уйдёт — в полную).
+ *   маяк          — удар придёт через ход: прицепился к врагу — почти в
+ *     полную, рядом на земле — в треть (цель уйдёт; замёрзшая — нет).
  *
  * Подводные камни: всё — по живому состоянию сцены, без случайности (в
  * решении бота случайны только mind() и withError — scene.turnRng). Шаг
@@ -65,15 +68,18 @@ export const specialMethods = {
     const facing = target.x >= worm.x ? 1 : -1;
     const cost = this.ammoCost(weapon);
     let best = null;
-    for (const oy of [0, -9, 9]) {
+    // Ещё и под ноги, и над головой: молния, ушедшая в землю рядом, бьёт дугой
+    for (const oy of [0, -9, 9, 40, -40]) {
       const ang = this._aimAngle(worm, target.x, target.centerY + oy);
       if (ang == null) continue;
       const dx = Math.cos(ang) * facing, dy = -Math.sin(ang);
       const m = muzzle(this.scene, worm, dx, dy);
       const hit = this.beamHit(m.x, m.y, dx, dy, weapon.range, worm);
-      if (!hit.worm || this.isOwn(hit.worm, worm)) continue;
+      if (hit.worm && this.isOwn(hit.worm, worm)) continue;
+      const links = weapon.links(this.scene, hit, worm);
+      if (!links.length) continue;
       let gain = 0, pen = 0;
-      for (const { worm: w, dmg } of weapon.chain(this.scene, hit.worm, worm)) {
+      for (const { worm: w, dmg } of links) {
         if (this.isOwn(w, worm)) { pen += this.level.selfRisk * 4; continue; }
         const d = w.guard ? dmg * 0.5 : dmg;
         gain += Math.min(d, w.health) + (d >= w.health ? SCORE.KILL : 0);
@@ -85,13 +91,12 @@ export const specialMethods = {
   },
 
   /**
-   * Кукла вуду: здоровье стрелка и задетого — поровну. Смысл есть, только
-   * когда у врага его заметно больше: снятое у него — в полную цену,
-   * полученное самим — чуть дешевле (0.7).
+   * Кукла вуду: здоровье поровну или укол (VoodooWeapon.outcome). Снятое у
+   * врага — в полную цену, полученное самим — чуть дешевле (0.7).
    */
   solveVoodoo(worm, target, weaponIndex) {
     const weapon = WEAPONS[weaponIndex];
-    if (!this.scene.worms.includes(target) || target.health - worm.health < 20) return null;
+    if (!this.scene.worms.includes(target)) return null;
     const facing = target.x >= worm.x ? 1 : -1;
     for (const oy of [0, -9, 9]) {
       const ang = this._aimAngle(worm, target.x, target.centerY + oy);
@@ -99,10 +104,10 @@ export const specialMethods = {
       const dx = Math.cos(ang) * facing, dy = -Math.sin(ang);
       const m = muzzle(this.scene, worm, dx, dy);
       const f = this.beamHit(m.x, m.y, dx, dy, weapon.range, worm).worm;
-      if (!f || this.isOwn(f, worm) || f.health - worm.health < 20) continue;
-      const sum = worm.health + f.health;
-      const mine = Math.ceil(sum / 2), theirs = sum - mine;
-      const gain = (f.health - theirs) + (Math.min(CFG.MAX_HEALTH, mine) - worm.health) * 0.7;
+      if (!f || this.isOwn(f, worm)) continue;
+      const out = weapon.outcome(f, worm.health);
+      const gain = out.pin ? Math.min(out.pin, f.health) + (out.pin >= f.health ? SCORE.KILL : 0)
+        : out.take + (Math.min(CFG.MAX_HEALTH, out.mine) - worm.health) * 0.7;
       return { angle: ang, power: 0.35, facing, weapon: weaponIndex, score: SCORE.BASE - gain + this.ammoCost(weapon) };
     }
     return null;
@@ -125,10 +130,20 @@ export const specialMethods = {
       const m = muzzle(this.scene, worm, dx, dy);
       const path = weapon.trace(this.scene, m.x, m.y, dx, dy, worm);
       const hit = path.hit;
-      if (!hit) return MISS;
-      if (hit === worm || this.isOwn(hit, worm)) return SCORE.OWN_HIT;
-      const ex = { ...weapon.explosion, damage: weapon.explosion.damage + weapon.bounceBonus * path.bounces };
-      return this.scoreImpacts([{ kind: 'worm', x: hit.x, y: hit.centerY, worm: hit }], target, worm, ex);
+      if (hit && (hit === worm || this.isOwn(hit, worm))) return SCORE.OWN_HIT;
+      const bonus = weapon.bounceBonus * path.bounces;
+      let score = hit ? this.scoreImpacts([{ kind: 'worm', x: hit.x, y: hit.centerY, worm: hit }], target, worm,
+        { ...weapon.explosion, damage: weapon.explosion.damage + bonus }) : MISS;
+      // Искры рикошетов и ожог в конце луча: только прибавка, если рядом враг
+      const burn = (x, y, ex) => {
+        const s = this.scoreImpacts([{ kind: 'terrain', x, y, worm: null }], target, worm, ex);
+        if (s < SCORE.BASE) score = Math.min(score, SCORE.BASE) - (SCORE.BASE - s);
+      };
+      path.segs.forEach(([x0, y0], i) => {
+        if (i > 0 && Math.hypot(worm.x - x0, worm.centerY - y0) >= LASER_SAFE) burn(x0, y0, LASER_SPARK);
+      });
+      if (!hit && path.wall) burn(path.end.x, path.end.y, { ...LASER_END, damage: LASER_END.damage + bonus });
+      return score;
     };
     const top = [];
     const keep = (angle, facing) => {
@@ -328,20 +343,23 @@ export const specialMethods = {
   },
 
   /**
-   * Маяк: где лёг — метка (в бойца — у него под ногами), удар придёт в конце
-   * хода соперника. Цель успевает уйти — польза в треть (по замеру боёв
-   * бот-бот удар чаще приходит в пустое место); замёрзшая не уйдёт. Рядом уже есть метка — вторую туда же не кладём.
+   * Маяк: удар придёт в конце хода соперника. Прицепился к врагу
+   * (BeaconWeapon.stickTo) — от удара не уйти: 0.85 цены. Лёг на землю
+   * рядом — цель успеет уйти, польза в треть; замёрзшая не уйдёт. Рядом
+   * уже есть метка — вторую туда же не кладём.
    */
   scoreBeacon(res, target, self, weapon) {
     const miss = Math.hypot(res.x - target.x, res.y - target.centerY);
     if (res.kind === 'water' || res.y > CFG.WATER_Y - 2) return SCORE.BASE + miss + 300;
     const hit = res.kind === 'worm' && res.worm ? res.worm : null;
-    const mx = hit ? hit.x : res.x, my = hit ? hit.y : res.y;
+    const stuck = weapon.stickTo(this.scene, res.x, res.y, self, hit);
+    const at = stuck ?? hit ?? res;
+    const mx = at.x, my = at.y;
     for (const m of this.scene.marks ?? []) {
       if (m.alive !== false && Math.hypot(m.x - mx, m.y - my) < 70) return SCORE.BASE + 60;
     }
     const s = this.scoreImpacts([{ kind: 'terrain', x: mx, y: my, worm: null }], target, self, weapon.explosion);
     if (s >= SCORE.BASE) return s;
-    return SCORE.BASE - (SCORE.BASE - s) * (target.iced ? 1 : 0.35);
+    return SCORE.BASE - (SCORE.BASE - s) * (stuck ? 0.85 : target.iced ? 1 : 0.35);
   },
 };

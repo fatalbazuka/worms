@@ -655,11 +655,13 @@ export const Combat = {
   _noteHit(w, cause) {
     if (cause === 'падение') return;
     const turn = this.turn.turnNumber;
-    // Ожог перчика (entities/Fire.js): виноват поджёгший, оружие — перчик
-    if (this._burnBy) {
-      const o = this._burnBy.owner;
+    // Ожог перчика (entities/Fire.js) и газ (Gas.js): виноват тот, кто пустил
+    const by0 = this._burnBy ?? this._gasBy;
+    if (by0) {
+      const o = by0.owner;
+      const name = WEAPONS_BY_ID[this._burnBy ? 'pepper' : 'gas']?.name ?? '';
       w.lastHit = o
-        ? { team: o.team, weapon: WEAPONS_BY_ID.pepper?.name ?? '', who: this._whoLabel(o.team), turn }
+        ? { team: o.team, weapon: name, who: this._whoLabel(o.team), turn }
         : { team: -1, weapon: 'взрыв', who: null, turn };
       return;
     }

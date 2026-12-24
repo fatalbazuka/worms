@@ -1,4 +1,3 @@
-import { localWeaponRules } from '../core/localWeaponRules.js';
 /**
  * Боец: состояние, геометрия корпуса и своя пиксельная физика.
  *
@@ -27,7 +26,7 @@ import { localWeaponRules } from '../core/localWeaponRules.js';
  *   • tools/sim/agent.js оборачивает Worm.prototype.damage и kill;
  *   • причины урона ('падение', 'утонул', 'бита', 'бумеранг', 'газ',
  *     'кактус', 'взрыв', 'сеть', 'огонь', 'вихрь', 'пузырь', 'вантуз',
- *     'тряска', 'апперкот') — машинные ключи: их читают GameScene,
+ *     'тряска', 'апперкот', 'ком') — машинные ключи: их читают GameScene,
  *     core/knockouts.js и tools/sim, это не текст интерфейса;
  *   • kill() необратим, а protocol.applyState мёртвого не воскрешает.
  *     Поэтому в показе чужого хода (scene.replaying) боец сам не гибнет:
@@ -660,7 +659,7 @@ export class Worm {
     // нельзя — «Поражение» на первой минуте игры закрывало вкладку
     if (this.scene.match?.tutorial && this.team === this.scene.myTeamIndex) return;
     // Окопался — вдвое меньше (вода топит мимо урона, через kill)
-    if (this.guard && !(cause === 'вуду' && localWeaponRules(this.scene))) amount = Math.ceil(amount / 2);
+    if (this.guard && cause !== 'вуду') amount = Math.ceil(amount / 2);
     this.health = Math.max(0, this.health - amount);
     // Показ чужого хода: урон по-настоящему, но гибель — только по снимку
     // (kill необратим, а снимок мёртвого не воскрешает): _downInShow ниже

@@ -115,11 +115,20 @@ export class FirePatch {
   /**
    * Конец хода (GameScene.tickHazards, у ходившего): кто стоит в огне и в
    * этот ход не обжигался — ожог; потом на ход меньше, кончились — гаснет.
-   * @returns {number} сколько бойцов обожгло
+   * Монстра, что стоит в огне, жжёт так же — раз за ход, без подскока.
+   * @returns {number} сколько бойцов и монстров обожгло
    */
   tick() {
     let hit = 0;
     for (const w of this.scene.worms) if (this._burn(w)) hit++;
+    const turn = this.scene.turn?.turnNumber ?? 0;
+    for (const m of [...(this.scene.monsters ?? [])]) {
+      if (!m.alive || m.burnTurn === turn) continue;
+      if (Math.abs(m.x - this.x) > this.r + m.def.w / 2 || m.y < this.y - 10 || m.y > this.y + 8) continue;
+      m.burnTurn = turn;
+      m.damage(this.dmg, { x: this.x, y: this.y, owner: this.owner, weapon: null });
+      hit++;
+    }
     this.turns--;
     if (this.turns <= 0) this.destroy();
     else for (const f of this.flames) f.v.setAlpha(0.6 + 0.2 * this.turns);

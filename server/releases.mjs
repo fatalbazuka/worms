@@ -11,27 +11,31 @@
  * дописывает news.mjs.
  */
 export const RELEASE = {
-  id: '2026-12-23',
+  id: '2026-12-24',
   ru: `🎄 Вышло обновление Smiles!
 
-Добавили:
-• новую главу кампании «Кража праздника» — пять боёв и четыре босса, за каждого — скин
-• «Осаду» — волны чудищ, усиления и общая таблица недели
-• «Рулетку» — каждый круг обоим выпадает одно и то же оружие
-• новые достижения и новогодний наряд
+Переделали оружие, которое редко брали в бой:
+• Снежный ком катится и растёт, Крот роет стену насквозь
+• Маяк цепляется к врагу, Липучка взрывается быстрее
+• Цепная молния бьёт дугой из земли, Лазер жжёт искрами
+• Вампир прямым попаданием пьёт досуха, Кукла вуду колет слабых
+• с Битой боец сам делает рывок к врагу
 
-Исправили:
-• поворот экрана и отмену выстрела
-• кнопки «Поделиться» и «Позвать друга» на сайте`,
+Ещё:
+• новые взрывы, дым и брызги
+• бой идёт плавнее, игра открывается быстрее
+• поправили «Осаду» и бой вживую`,
   en: `🎄 Smiles has been updated!
 
-New:
-• campaign chapter “The Stolen Holiday” — five battles, four bosses, a skin for each
-• Siege — waves of monsters, upgrades and a shared weekly table
-• Roulette — both sides get the same random weapon each round
-• new achievements and a festive look
+We reworked the weapons people rarely picked:
+• the Snowball rolls and grows, the Mole digs right through walls
+• the Beacon sticks to an enemy, the Sticky Bomb goes off sooner
+• Chain Lightning arcs from the ground, the Laser burns with sparks
+• a direct Vampire hit drinks it all, the Voodoo Doll pricks the weak
+• with the Bat your fighter dashes at the enemy
 
-Fixed:
-• screen rotation and cancelling a shot
-• the Share and Invite a friend buttons on the website`,
+Also:
+• new explosions, smoke and splashes
+• smoother battles and faster loading
+• fixes for Siege and live battles`,
 };

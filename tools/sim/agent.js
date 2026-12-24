@@ -120,7 +120,7 @@ BLAST_OWNER.set(SPLITLET.explosion, 'mortar');
 BLAST_OWNER.set(STATUE.explosion, 'statue');
 const CAUSE_OWNER = {
   'бита': 'bat', 'бумеранг': 'boomerang', 'апперкот': 'uppercut', 'огонь': 'pepper', 'вихрь': 'twister',
-  'пузырь': 'bubble', 'вантуз': 'plunger', 'тряска': 'quake', 'газ': 'gas',
+  'пузырь': 'bubble', 'вантуз': 'plunger', 'тряска': 'quake', 'газ': 'gas', 'вуду': 'voodoo', 'ком': 'dirtball',
 };
 // fallFoe — урон чужим от падения после выстрела (входит и в foeDamage):
 // бита, апперкот, магнит, пузырь, вихрь, трясучка бьют в основном им
@@ -159,7 +159,11 @@ Worm.prototype.damage = function (amount, cause = '') {
   }
   const src = cur.blast ?? (CAUSE_OWNER[cause] ? { id: CAUSE_OWNER[cause], team: t?.team } : null);
   // Монстры и события места ходят после выстрела — их урон не на ствол
-  const key = src?.id ?? (cur.monsterPhase ? 'monsters' : (t?.weapon && t.fired ? t.weapon : 'env'));
+  // Лучи (лазер, дробовик, молния) бьют внутри fire() — ещё до onFired, а взрыв
+  // у них составлен на месте (не weapon.explosion): тогда — на то, что в руках
+  const hand = game()?.turn.weapon;
+  const key = src?.id ?? (cur.monsterPhase ? 'monsters'
+    : t?.weapon && t.fired ? t.weapon : t && hand?.instant ? hand.id : 'env');
   // «Свои» — свои тому, чей это заряд: мина бьёт в чужой ход
   const team = src ? src.team : t?.team;
   const own = team != null && this.team === team;

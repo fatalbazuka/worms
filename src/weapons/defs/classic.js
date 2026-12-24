@@ -87,11 +87,12 @@ export const CLASSIC = [
     startAmmo: 0,
     projectile: {
       radius: 6, windScale: 0.15, gravityScale: 1.15,
-      digRadius: 9, digTime: 0.55, pointed: true, trailStyle: 'dust',
+      digRadius: 9, digTime: 0.55, tapBoom: true, pointed: true, trailStyle: 'dust',
     },
     sound: 'launch',
     explosion: { radius: 52, damageRadius: 78, damage: 40, knockback: 260, shake: 0.008 },
-    hint: 'вгрызается в землю и рвётся в толще',
+    hint: 'роет насквозь и рвётся рядом с врагом; тапни — раньше',
+    tapHint: 'тапни по экрану — крот взорвётся',
   }),
 
   // 4. Банан прыгуч до неприличия: попасть им — вопрос чтения рельефа,

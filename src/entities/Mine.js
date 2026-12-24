@@ -1,5 +1,6 @@
 import { CFG, DEPTH } from '../config.js';
 import { has, fitScale } from '../core/assets.js';
+import { gapTo } from '../core/bodies.js';
 
 /**
  * Мина.
@@ -133,6 +134,8 @@ export class Mine {
    * убивала своего: ход кончается сразу после установки, хозяин стоит
    * вплотную, и первым, кого замечает взведённая мина, оказывается он.
    * Но и вечной поблажки нет — отошёл и вернулся, значит сам виноват.
+   * Монстров замечает только мина, которую кто-то поставил: ничьи мины карты
+   * рвались бы под чудищами сами.
    */
   _someoneClose() {
     for (const w of this.scene.worms) {
@@ -141,6 +144,7 @@ export class Mine {
       if (w === this.owner && !this.ownerLeft) continue;
       if (Math.hypot(w.x - this.x, w.centerY - this.y) <= CFG.MINE_TRIGGER) return true;
     }
+    if (this.owner) for (const m of this.scene.monsters ?? []) if (m.alive && gapTo(m, this.x, this.y) <= CFG.MINE_TRIGGER) return true;
     return false;
   }
 

@@ -1,5 +1,4 @@
 import { rangeProjectile } from '../core/rangeBalance.js';
-import { localWeaponRules } from '../core/localWeaponRules.js';
 /**
  * Снаряд с самописной физикой: жизнь, кадр и порядок правил подшага.
  *
@@ -101,7 +100,7 @@ export class Projectile {
 
   /**
    * Подшаг. Порядок правил несущий (и повторён в ai/ballistics.js):
-   * поле магнита, вихрь, трясучка, бурение, бумеранг, сплит по сети, доворот самонаводки, бег овцы,
+   * поле магнита, вихрь, трясучка, бумеранг, сплит по сети, бурение, доворот самонаводки, бег овцы,
    * прилипший и лежащий, интегрирование, вылет за мир, высота взвода
    * авиаракеты, боец на отрезке, земля на отрезке, касание земли.
    */
@@ -113,7 +112,6 @@ export class Projectile {
     // Вихрь идёт по земле, трясучка трясёт карту — своим ходом, без полёта
     if (p.twister) { this._twisterStep(dt, p); return; }
     if (p.quake) { this._quakeStep(dt, p); return; }
-    if (this.digging) { this._digStep(dt); return; }
     if (p.boomerang) { this._boomerangStep(dt, p); return; }
     // Сплит по сети: соперник разделил ракету в этот момент полёта. Или
     // бот «тапнул» (splitSend): его тап, как и тап игрока (combat.trySplit),
@@ -124,6 +122,7 @@ export class Projectile {
       if (this.split() && this.splitSend) this.scene.net?.sendSplit?.({ turn: this.scene.turn.turnNumber, t });
       return;
     }
+    if (this.digging) { this._digStep(dt); return; }
     if (p.homing && this.age >= p.homeDelay) this._steer(dt, p);
     // Овца на земле: бежит сама
     if (this.walking) { this._walkStep(dt, p); return; }
@@ -176,7 +175,7 @@ export class Projectile {
     // точкой: на большой скорости подшаг длиннее бойца, и снаряд проходил
     // сквозь него насквозь. Крот на полной силе улетал за цель на треть
     // экрана и рвался там.
-    const wormHit = this.weapon.id === 'dynamite' && localWeaponRules(this.scene)
+    const wormHit = this.weapon.id === 'dynamite'
       ? null : this._wormOnSegment(this.x, this.y, nx, ny);
     if (wormHit) {
       // Истукан бойца не замечает: бьёт и падает дальше (_smash)
@@ -225,7 +224,8 @@ export class Projectile {
     const a0 = Math.atan2(this.vy, this.vx);
     const kids = [-0.24, 0, 0.24].map((da) => new Projectile(this.scene, this.x, this.y,
       Math.cos(a0 + da) * speed, Math.sin(a0 + da) * speed, child, this.owner));
-    for (const k of kids) { k.insideGround = false; k.ownerGrace = 0; }
+    // Точка вылета (launch) — от матери: тактика (_blastMul) считает по ней взвод и прямое попадание
+    for (const k of kids) { k.insideGround = false; k.ownerGrace = 0; k.launch = this.launch; }
     this.scene.projectiles.push(...kids);
     this.scene.fx?.dust(this.x, this.y, 6);
     this.scene.fx?.sound('shot');

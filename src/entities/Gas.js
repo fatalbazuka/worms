@@ -1,5 +1,6 @@
 import { CFG, DEPTH } from '../config.js';
 import { has, animSprite, fitScale } from '../core/assets.js';
+import { gapTo } from '../core/bodies.js';
 
 /** Тяжёлый газ: шаг стекания, px; на сколько шагов растекается при рождении и за ход. */
 const FLOW_STEP = 12;
@@ -112,15 +113,24 @@ export class GasCloud {
 
   /**
    * Конец хода: травим тех, кто внутри, сносимся ветром, стареем.
-   * @returns {number} сколько бойцов задело
+   * @returns {number} сколько бойцов и монстров задело
    */
   tick() {
     const s = this.scene;
     let hit = 0;
-    for (const w of s.worms) {
-      if (!w.alive || !this.contains(w)) continue;
-      w.damage(this.dmg, 'газ');
-      s._countHit?.(w, this.dmg);
+    // Чей газ — того и выбывание, хоть ход уже чужой (combat._noteHit)
+    s._gasBy = this;
+    try {
+      for (const w of s.worms) {
+        if (!w.alive || !this.contains(w)) continue;
+        w.damage(this.dmg, 'газ');
+        s._countHit?.(w, this.dmg);
+        hit++;
+      }
+    } finally { s._gasBy = null; }
+    for (const m of [...(s.monsters ?? [])]) {
+      if (!m.alive || gapTo(m, this.x, this.y) > this.r) continue;
+      m.damage(this.dmg, { x: this.x, y: this.y, owner: this.owner, weapon: null });
       hit++;
     }
     this.x = Math.round(this.x + Math.max(-30, Math.min(30, (s.wind ?? 0) * 0.12)));

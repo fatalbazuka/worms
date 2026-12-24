@@ -1,5 +1,6 @@
 import { storyHomingTarget, storyTargets } from '../core/storyTargets.js';
-import { localWeaponRules } from '../core/localWeaponRules.js';
+import { bodies, gapTo } from '../core/bodies.js';
+import { DIG_SPEED, DIG_SENSE } from '../entities/ProjectileMotion.js';
 import { CFG } from '../config.js';
 
 /**
@@ -190,6 +191,7 @@ export function simulateFlight(scene, x0, y0, vx, vy, weapon, owner = null, opts
   let x = x0, y = y0;
   let fuse = p.fuse || 0;
   let bounces = 0, pierced = 0, touched = false;
+  let dug = false;                             // крот уже рыл: снова встретит землю — взрыв
 
   for (let t = 0; t < maxTime; t += DT) {
     // Коснулся земли — со следующего кадра мелкий шаг, как в игре
@@ -218,7 +220,7 @@ export function simulateFlight(scene, x0, y0, vx, vy, weapon, owner = null, opts
           const d = Math.hypot(w.x - x, w.centerY - y);
           if (d < bd) { bd = d; foe = w; }
         }
-        foe ??= storyHomingTarget(scene, weapon, owner, x, y, 700);
+        foe = storyHomingTarget(scene, owner, x, y, bd) ?? foe;
         if (foe) {
           const cur = Math.atan2(vy, vx);
           let d = Math.atan2(foe.centerY - y, foe.x - x) - cur;
@@ -283,6 +285,10 @@ export function simulateFlight(scene, x0, y0, vx, vy, weapon, owner = null, opts
       if (p.deploy === 'mine') return { kind: 'mine', x: fx, y: fy, worm: null, time: age };
       if (p.sticky) return { kind: 'terrain', x: fx, y: fy, worm: null, time: age + (fuse > 0 ? fuse : (p.stickFuse || 3)) };
       if (p.pierce > 0 && pierced < (p.pierceTimes ?? 1)) {
+        // Сплошная толща — рвётся на поверхности (ProjectileMotion._pierce)
+        if (!openBelow(solid, W, H, Math.round(hx), Math.round(hy), p.pierce * ((p.pierceTimes ?? 1) - pierced) + 13)) {
+          return { kind: 'terrain', x: hx, y: hy, worm: null, time: age };
+        }
         pierced++;
         tubeX = Math.round(hx); tubeY0 = Math.round(hy) - 13; tubeY1 = Math.round(hy) + p.pierce + 13;
         x = hx; y = hy;
@@ -290,13 +296,20 @@ export function simulateFlight(scene, x0, y0, vx, vy, weapon, owner = null, opts
         vy = Math.max(vy, 260);
         continue;
       }
-      if (p.digRadius > 0) return digEnd(hx, hy, vx, vy, p, H, age);
+      if (p.digRadius > 0 && !dug) {
+        const end = digEnd(scene, hx, hy, vx, vy, p, owner, age);
+        if (end.kind !== 'exit') return end;
+        // Прошёл насквозь — летит дальше с той стороны
+        dug = true;
+        x = end.x; y = end.y;
+        continue;
+      }
       if (bounce > 0) {
         const n = surfaceNormal(solid, W, H, hx, hy);
         const v = bounceOff(vx, vy, n.nX, n.nY, bounce, friction);
         vx = v.vx; vy = v.vy;
         touched = true;
-        if (p.maxBounces > 0 && (++bounces >= p.maxBounces || (localWeaponRules(scene) && Math.hypot(vx, vy) < 42))) {
+        if (p.maxBounces > 0 && (++bounces >= p.maxBounces || Math.hypot(vx, vy) < 42)) {
           return { kind: 'terrain', x: fx, y: fy, worm: null, time: age };
         }
         x = fx + n.nX * 1.5;
@@ -335,13 +348,45 @@ function splitParts(scene, x, y, vx, vy, p) {
     Math.cos(a0 + da) * speed, Math.sin(a0 + da) * speed, p.split, null));
 }
 
-/** Крот бурит по курсу digTime секунд, не быстрее 6 px за подшаг игры: где он кончит. */
-function digEnd(hx, hy, vx, vy, p, H, age) {
+/** Есть ли пустота под касанием в пределах пролома гири и бура (ProjectileMotion._pierce). */
+function openBelow(solid, W, H, ix, iy, deep) {
+  if (ix < 0 || ix >= W) return true;
+  for (let d = 14; d <= deep && iy + d < CFG.WATER_Y; d++) {
+    const yy = iy + d;
+    if (yy >= H || (yy >= 0 && solid[yy * W + ix] !== 1)) return true;
+  }
+  return false;
+}
+
+/**
+ * Крот под землёй (ProjectileMotion._digStep): роет по курсу до digTime
+ * секунд, рвётся в ближайшей к врагу точке; вышел на воздух — kind 'exit',
+ * точка — уже в воздухе. Ход вырезан только в уме: землю не трогаем.
+ */
+function digEnd(scene, hx, hy, vx, vy, p, owner, age) {
+  const t = scene.terrain;
   const speed = Math.hypot(vx, vy) || 1;
-  const len = Math.min(speed, 6 * 60 * CFG.SUBSTEPS) * (p.digTime || 0.5);
-  const ex = hx + (vx / speed) * len;
-  const ey = Math.min(H - 4, hy + (vy / speed) * len);
-  return { kind: ey >= CFG.WATER_Y ? 'water' : 'terrain', x: ex, y: ey, worm: null, time: age + (p.digTime || 0.5) };
+  const ux = vx / speed, uy = vy / speed;
+  const dt = DT / CFG.SUBSTEPS;
+  const step = Math.min(Math.min(speed, DIG_SPEED) * dt, 6);
+  const foes = bodies(scene).filter((w) => w.alive && (owner == null || w.team !== owner.team));
+  const a = p.digRadius + 3, b = p.digRadius + 8;
+  let x = hx, y = hy, last = Infinity, time = 0;
+  while (time < (p.digTime || 0.5)) {
+    time += dt;
+    x += ux * step; y += uy * step;
+    let near = Infinity;
+    for (const w of foes) {
+      const d = gapTo(w, x, y);
+      if (d <= DIG_SENSE && d < near) near = d;
+    }
+    if (near > last || near < 12 || y > t.height - 4) break;
+    last = near;
+    if (y < CFG.WATER_Y && !t.solidAt(x + ux * a, y + uy * a) && !t.solidAt(x + ux * b, y + uy * b)) {
+      return { kind: 'exit', x: x + ux * b, y: y + uy * b, worm: null, time: age + time };
+    }
+  }
+  return { kind: y >= CFG.WATER_Y ? 'water' : 'terrain', x, y, worm: null, time: age + time };
 }
 
 /** Нормаль к земле в (cx, cy) — как Terrain.normalAt(x, y, 5), только без вызова на пиксель. */
@@ -440,11 +485,12 @@ export function ghostFlight(scene, x0, y0, vx, vy, weapon, owner = null, opts = 
 }
 
 /**
- * Овца (projectile.walker): летит как снаряд, села на пол — бежит туда, куда
+ * Овца и снежный ком (projectile.walker): летит как снаряд, села на пол — бежит туда, куда
  * летела (ProjectileMotion._landWalker, _walkStep — шаги повторены здесь:
  * ступенька CLIMB 7 px, прыжок на стену, разворот после двух неудач, обрыв —
  * падает и бежит дальше). Рвётся о бойца (своего стрелка — после 2 с), по
- * тапу (opts.splitAt) или по фитилю. opts.near {x, y} — куда нужно: в ответе
+ * тапу (opts.splitAt) или по фитилю (у кома rollFuse — с касания пола).
+ * opts.near {x, y} — куда нужно: в ответе
  * tapAt — миг, когда овца была ближе всего к этой точке (тап бота), и взрыв
  * считается там; без near — бежит до бойца или фитиля.
  */
@@ -454,13 +500,15 @@ function walkerFlight(scene, x0, y0, vx, vy, p, owner, opts) {
   const gravity = CFG.GRAVITY * (p.gravityScale ?? 1);
   const windA = scene.wind * (p.windScale ?? 1);
   const dt = DT / CFG.SUBSTEPS;
-  const fuse = p.fuse || 7;
+  let fuse = p.fuse || (p.rollFuse > 0 ? CFG.PROJECTILE_MAX_LIFE : 7);
+  let rolls = !(p.rollFuse > 0);
   const speed = p.walkSpeed ?? 70;
   const CLIMB = 7;
   const HW = CFG.WORM_W / 2 + 4, HH = CFG.WORM_H / 2 + 6;
   const splitAt = opts?.splitAt ?? null;
   const near = opts?.near ?? null;
   const worms = scene.worms.filter((w) => w.alive);
+  const monsters = (scene.monsters ?? []).filter((m) => m.alive);
   const boxes = wormBoxes(scene, null);
   let x = x0, y = y0;
   let walking = false, air = false, dir = 0, hopX = null, fails = 0;
@@ -483,6 +531,7 @@ function walkerFlight(scene, x0, y0, vx, vy, p, owner, opts) {
         if (w === owner && age < 2) continue;
         if (Math.abs(w.x - x) < HW && Math.abs(w.centerY - (y - 6)) < HH) return end('worm', x, y - 4, w, age);
       }
+      for (const m of monsters) if (gapTo(m, x, y - 6) < 6) return end('worm', x, y - 4, m, age);
       if (air) {
         vy += CFG.GRAVITY * dt;
         const nx = x + vx * dt, ny = y + vy * dt;
@@ -533,6 +582,10 @@ function walkerFlight(scene, x0, y0, vx, vy, p, owner, opts) {
         if (wx >= bl && wx <= br && wy >= bt && wy <= bb) return { kind: 'worm', x: wx, y: wy, worm: boxes[i], time: age };
       }
     }
+    if (monsters.length) {
+      const hit = monsterImpact(monsters, x, y, nx, ny, age);
+      if (hit) return hit;
+    }
     const ray = t.raycast(x, y, nx, ny);
     if (!ray.hit) { x = nx; y = ny; continue; }
     if (ray.y >= CFG.WATER_Y) return end('water', ray.x, ray.y, null, age);
@@ -540,6 +593,7 @@ function walkerFlight(scene, x0, y0, vx, vy, p, owner, opts) {
     x = ray.freeX; y = ray.freeY;
     if (n.y < -0.45) {
       walking = true; air = false;
+      if (!rolls) { rolls = true; fuse = Math.min(fuse, age + p.rollFuse); }
       dir = dir || (vx ? Math.sign(vx) : (owner?.facing ?? 1));
       vx = 0; vy = 0;
     } else {

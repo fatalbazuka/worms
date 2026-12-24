@@ -43,7 +43,7 @@ import { Projectile } from '../entities/Projectile.js';
  * @property {number} friction     касательное трение при отскоке (доля, что остаётся)
  * @property {number} fuse         фитиль, с от вылета (0 — только от удара)
  * @property {number} digRadius    >0 — крот: бурит ходом такого радиуса, px
- * @property {number} digTime      сколько секунд бурит
+ * @property {number} digTime      сколько секунд роет самое большее (чует врага — рвётся раньше)
  * @property {number} pierce       >0 — гиря/бур: проламывает перекрытие на столько px вглубь
  * @property {number} [pierceTimes=1] сколько перекрытий подряд (бур)
  * @property {boolean} sticky      липучка: прилипает к первой поверхности
@@ -60,6 +60,7 @@ import { Projectile } from '../entities/Projectile.js';
  * @property {'mine'|null} deploy  'mine' — легла и стала миной (магнитная мина)
  * @property {boolean} [walker]    овца: приземлилась — бежит сама
  * @property {number} [walkSpeed=70] скорость бега овцы, px/с
+ * @property {number} [rollFuse=0] снежный ком: фитиль с первого касания пола, с
  * @property {boolean} [tapBoom]   тап в полёте (как сплит) подрывает на месте: граната,
  *                                 овца; магнит на тот же тап зависает (его onDetonate)
  * @property {number} [cruise=0]   базука: на вершине дуги (vy перестал быть < 0)

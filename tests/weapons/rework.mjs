@@ -42,8 +42,14 @@ const r = await np.evaluate(async () => {
     for (let k = 0; k < 40; k++) {
       const x = cursor;
       cursor += span + 220;
-      if (cursor > t.width - 200) cursor = 260;
       const top = 230;
+      if (cursor > t.width - 200) {
+        // Карта кончилась — стенды прошлых проверок стереть и начать сначала
+        cursor = 260;
+        for (let y = 0; y < top + 200; y++) t.solid.fill(0, y * t.width, (y + 1) * t.width);
+        t.maskCtx.clearRect(0, 0, t.width, top + 200);
+        continue;
+      }
       if (t.solidInRect(x - 60, top - 220, x + span + 60, top + 70)) continue;
       t.stamp([{ kind: 'rect', x: x - 40, y: top, w: span + 80, h: 70 }]);
       return { x, y: top };
@@ -167,6 +173,64 @@ const r = await np.evaluate(async () => {
     }
   }
 
+  // Крот: стену проходит насквозь и рвётся под землёй рядом с врагом
+  {
+    const b = flat(260);
+    if (b) {
+      bench([shooter, target]);
+      stand(shooter, b.x);
+      stand(target, b.x + 240);
+      t.stamp([{ kind: 'rect', x: b.x + 110, y: b.y - 90, w: 40, h: 92 }]);
+      const m = WEAPONS_BY_ID.mole.fire(s, shooter.x + 8, shooter.centerY, 700, -120, shooter)[0];
+      s.projectiles.push(m);
+      let through = false;
+      for (let i = 0; i < 120 && m.alive; i++) { frame(); through ||= Boolean(m.dug); }
+      out.wall = through;
+      settle();
+    }
+    const c = flat(200);
+    if (b && c) {
+      stand(target, c.x + 150);
+      // Полого: крутой ушёл бы под врагом глубже, чем чует (DIG_SENSE)
+      const d = new Projectile(s, target.x - 80, target.y - 20, 620, 230, WEAPONS_BY_ID.mole, shooter);
+      s.projectiles.push(d);
+      let under = false, at = null;
+      for (let i = 0; i < 120 && d.alive; i++) { frame(); under ||= Boolean(d.digging); at = Math.round(Math.hypot(d.x - target.x, d.y - target.centerY)); }
+      out.mole = { through: out.wall, under, at, dmg: 100 - target.health };
+      settle();
+    }
+  }
+  // Бита: враг в шаге за размахом — рывок и удар; далеко — боец на месте
+  {
+    const b = flat(200);
+    if (b) {
+      bench([shooter, target]);
+      stand(shooter, b.x);
+      stand(target, b.x + 90);
+      WEAPONS_BY_ID.bat.fire(s, shooter.x, shooter.centerY, 700, -300, shooter);
+      const near = { step: Math.round(shooter.x - b.x), dmg: 100 - target.health };
+      stand(shooter, b.x);
+      stand(target, b.x + 180);
+      WEAPONS_BY_ID.bat.fire(s, shooter.x, shooter.centerY, 700, -300, shooter);
+      out.bat = { near, far: { step: Math.round(shooter.x - b.x), dmg: 100 - target.health } };
+      settle();
+    }
+  }
+  // Гиря в сплошную землю: пустоты под полом нет — рвётся на поверхности и достаёт стоящего рядом
+  {
+    const b = flat(260);
+    if (b) {
+      bench([shooter, target]);
+      stand(shooter, b.x + 250);
+      t.stamp([{ kind: 'rect', x: b.x - 40, y: b.y + 70, w: 340, h: 60 }]);   // плита толще пролома
+      stand(target, b.x + 100);
+      const g = new Projectile(s, b.x + 60, b.y - 200, 0, 0, WEAPONS_BY_ID.weight, null);
+      s.projectiles.push(g);
+      for (let i = 0; i < 300 && g.alive; i++) frame();
+      out.weight = { pierced: g.pierced ?? 0, dy: Math.round(g.y - b.y), dmg: 100 - target.health };
+      settle();
+    }
+  }
   // Кассета: тап в полёте — раскрывается в воздухе, пять бомблетов высоко над землёй
   {
     const b = flat(200);
@@ -189,6 +253,7 @@ const r = await np.evaluate(async () => {
     const b = flat(120);
     if (b) {
       bench([]);
+      t.destroyCircle(b.x + 60, b.y + 44, 14);   // полость под полом: есть куда проламывать
       const dr = new Projectile(s, b.x + 60, b.y - 200, 0, 0, WEAPONS_BY_ID.drill, null);
       s.projectiles.push(dr);
       for (let i = 0; i < 300 && dr.alive && !(dr.pierced >= 1 && dr.y > b.y + 16); i++) frame();
@@ -218,6 +283,12 @@ check('лазер: тонкую перегородку прожигает — щ
     && r.laser.thick.cuts === 0 && r.laser.thick.bounces >= 1 && !r.laser.thick.hitFoe, JSON.stringify(r.laser));
 check('кассета: тап в полёте — раскрылась в воздухе, пять бомблетов высоко над землёй',
   r.cluster && r.cluster.tapped && r.cluster.kids === 5 && r.cluster.airborne, JSON.stringify(r.cluster));
+check('крот: проходит стену насквозь; под землёй рвётся рядом с врагом',
+  r.mole && r.mole.through && r.mole.under && r.mole.at <= 44 && r.mole.dmg >= 10, JSON.stringify(r.mole));
+check('бита: до врага в шаге за размахом — рывок и удар; далёкого не достаёт и стоит',
+  r.bat && r.bat.near.step > 10 && r.bat.near.step <= 45 && r.bat.near.dmg > 0 && r.bat.far.step === 0 && r.bat.far.dmg === 0, JSON.stringify(r.bat));
+check('гиря: в сплошной земле не хоронит взрыв, рвётся на поверхности',
+  r.weight && r.weight.pierced === 0 && Math.abs(r.weight.dy) < 14 && r.weight.dmg > 0, JSON.stringify(r.weight));
 check('бур: тап после первого пролома — рвётся тут же, а не на третьем перекрытии',
   r.drill && r.drill.pierced === 1 && r.drill.tapped && r.drill.gone && r.drill.boomY === r.drill.y, JSON.stringify(r.drill));
 

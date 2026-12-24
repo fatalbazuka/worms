@@ -30,17 +30,25 @@ import { font } from '../../ui/theme.js';
 import { animSprite } from '../../core/assets.js';
 
 export const Novel = {
-  /** Метка «Маяка»: через turns концов хода сюда упадёт удар. */
-  addMark(x, y, owner, weaponId, turns) {
+  /** Метка «Маяка»: через turns концов хода сюда упадёт удар. on — боец, к которому прицепилась (ходит с ним). */
+  addMark(x, y, owner, weaponId, turns, on = null) {
     this.marks ??= [];
     const m = { x: Math.round(x), y: Math.round(y), owner: owner ?? null, weapon: weaponId, turns, alive: true };
     // На плывущем островке — едет с ним (affixes/isles.js onIsleMove): удар
     // туда, где метка нарисована. Снимок хранит x, applyNovel узнаёт островок заново
-    const k = this.terrain?.isleAt?.(m.x, m.y) ?? -1;
+    m.on = on;
+    const k = on ? -1 : this.terrain?.isleAt?.(m.x, m.y) ?? -1;
     if (k >= 0) { m.isle = k; m.rel = m.x - this.terrain.isles[k].bx - this.terrain.isles[k].ox; }
     this._markView(m);
     this.marks.push(m);
     return m;
+  },
+
+  /** Метка на бойце — там, где он сейчас; погиб — остаётся, где стоял. */
+  _followMark(m) {
+    if (!m.on) return;
+    if (!m.on.alive || m.on.down) { m.on = null; return; }
+    m.x = Math.round(m.on.x); m.y = Math.round(m.on.y);
   },
 
   /** Картинка метки: мигающий прицел на земле и цифра «сколько ходов». */
@@ -72,8 +80,8 @@ export const Novel = {
     v.g.lineStyle(2, 0xff4a3a, 0.22 * pulse);
     v.g.lineBetween(m.x, m.y - 4 - r, m.x, m.y - 420);
     v.label.setText(m.turns <= 1 ? '!' : String(m.turns - 1));
-    v.label.setPosition(m.x, m.y - 46);   // метка на плывущем островке едет
-    v.spr?.setPosition(m.x, m.y + 2);
+    v.label.setPosition(m.x, m.y - (m.on ? 74 : 46));   // метка на плывущем островке едет
+    v.spr?.setPosition(m.x, m.y + 2 - (m.on ? CFG.WORM_H - 4 : 0));   // на бойце — у него на макушке
   },
 
   _dropMark(m) {
@@ -94,6 +102,7 @@ export const Novel = {
     let n = 0;
     for (const m of this.marks) {
       if (!m.alive) continue;
+      this._followMark(m);
       m.turns--;
       if (m.turns > 0) { this._drawMark(m, 0); continue; }
       const w = WEAPONS_BY_ID[m.weapon];
@@ -147,7 +156,7 @@ export const Novel = {
   _novelStep() {
     if (this.marks?.length) {
       const t = (this.time?.now ?? 0) / 1000;
-      for (const m of this.marks) this._drawMark(m, t);
+      for (const m of this.marks) { this._followMark(m); this._drawMark(m, t); }
     }
     this._iceStep();
   },
@@ -173,8 +182,10 @@ export const Novel = {
 
   /** Для снимка: метки и лёд (поле novel; нет ни того ни другого — null). */
   captureNovel() {
+    for (const m of this.marks ?? []) this._followMark(m);
     const marks = (this.marks ?? []).filter((m) => m.alive).map((m) => ({
       x: m.x, y: m.y, turns: m.turns, w: m.weapon, owner: this.worms.indexOf(m.owner),
+      ...(m.on?.alive ? { on: this.worms.indexOf(m.on) } : null),
     }));
     const iced = [];
     this.worms.forEach((w, i) => { if (w.alive && w.iced) iced.push(i); });
@@ -187,7 +198,8 @@ export const Novel = {
     this.marks = [];
     for (const m of n?.marks ?? []) {
       if (!WEAPONS_BY_ID[m.w]) continue;
-      this.addMark(m.x, m.y, this.worms[m.owner] ?? null, m.w, m.turns);
+      const on = Number.isInteger(m.on) ? this.worms[m.on] : null;
+      this.addMark(m.x, m.y, this.worms[m.owner] ?? null, m.w, m.turns, on?.alive ? on : null);
     }
     const iced = new Set(n?.iced ?? []);
     this.worms.forEach((w, i) => { w.iced = iced.has(i); });

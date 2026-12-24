@@ -14,7 +14,6 @@
 import { CFG } from '../../config.js';
 import { Crate } from '../../entities/Crate.js';
 import { WEAPONS, WEAPON_RARITY } from '../../weapons/index.js';
-import { localWeaponRules } from '../../core/localWeaponRules.js';
 import { arsenalOf } from '../../core/loadout.js';
 
 export const Crates = {
@@ -36,7 +35,7 @@ export const Crates = {
     }
     if (!spots.length) return;
     const drop = (kind) => {
-      if (kind === 'weapon' && localWeaponRules(this) && Array.isArray(this.rules.only)
+      if (kind === 'weapon' && Array.isArray(this.rules.only)
         && !WEAPONS.some((w, i) => i < arsenalOf(this.rules).count && w.startAmmo !== null
           && this.rules.only.includes(w.id) && (this.tactics || w.id !== 'guard'))) kind = 'health';
       const pick = kind === 'weapon' ? this._crateWeapon() : null;
@@ -70,7 +69,7 @@ export const Crates = {
     const ars = arsenalOf(this.rules);
     const allowed = (w, i) => i < ars.count && w.startAmmo !== null
       && (!this.rules.only || this.rules.only.includes(w.id))
-      && (!localWeaponRules(this) || this.tactics || w.id !== 'guard');
+      && (this.tactics || w.id !== 'guard');
     const pool = (rar) => WEAPONS.map((w, i) => ({ w, i }))
       .filter(({ w, i }) => allowed(w, i) && w.rarity === rar);
     // Шансы редкостей: свои у правил арсенала 2 (обычное и так есть на
@@ -84,7 +83,7 @@ export const Crates = {
     }
     let list = pool(rarity);
     if (!list.length) { list = pool('common'); rarity = 'common'; }
-    if (!list.length && localWeaponRules(this)) {
+    if (!list.length) {
       list = WEAPONS.map((w, i) => ({ w, i })).filter(({ w, i }) => allowed(w, i));
       if (list.length) {
         const item = list[rng.int(0, list.length - 1)];

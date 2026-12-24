@@ -1,11 +1,11 @@
-import { localWeaponRules } from '../core/localWeaponRules.js';
 import { CFG } from '../config.js';
 import { WEAPONS } from '../weapons/index.js';
 import { ClusterWeapon } from '../weapons/Weapon.js';
+import { LUNGE } from '../weapons/instant.js';
 import { BOT_LEVELS, MOVE_WEAPONS, kindOf } from './levels.js';
 import { positionMethods } from './position.js';
 import { solverMethods } from './solvers.js';
-import { scoringMethods } from './scoring.js';
+import { scoringMethods, SCORE } from './scoring.js';
 import { specialMethods } from './special.js';
 import { mixin } from '../core/mixin.js';
 
@@ -110,8 +110,6 @@ export { BOT_LEVELS };
  *
  * ИЗВЕСТНЫЕ ПРОБЛЕМЫ (оставлены нарочно — исправление меняет выбор бота и
  * замеры docs/ascent-curve.md):
- *   • Для старых сетевых повторов decide сохраняет историческую оценку
- *     троса от последней примеренной точки ходьбы. Офлайн — от позиции бойца.
  *   • Бот тянет из scene.turnRng — того же потока, что разлёт кассеты и
  *     ящики. При повторе хода бота в дуэли из команд (бота там нет) бомблеты
  *     ложатся иначе, пока снимок не выровняет. Исправление — свой поток
@@ -163,7 +161,7 @@ export class Bot {
   update(dt, walkDt = dt) {
     const worm = this.scene.turn.activeWorm;
     if (!worm || !worm.alive) return;
-    if (localWeaponRules(this.scene) && this.scene.canAct?.() === false) return;
+    if (this.scene.canAct?.() === false) return;
 
     this.frameDt = dt;
     this.timer += dt;
@@ -310,7 +308,7 @@ export class Bot {
   /** Заряд копится видимо, как у игрока на удержании кнопки. */
   _charge(worm) {
     const scene = this.scene;
-    if (localWeaponRules(scene) && this.plan.power >= 1 && scene.charging
+    if (this.plan.power >= 1 && scene.charging
       && scene.charge + Math.min(this.frameDt, CFG.CHARGE_MAX_DT) / CFG.CHARGE_TIME >= 1) {
       // _tickCharge срабатывает после Bot.update; иначе он выпустит
       // полный заряд сам, и бот не поставит рассчитанный тап снаряду.
@@ -439,17 +437,15 @@ export class Bot {
     const quick = this.scene.rules?.roulette ? {} : { weapons: MOVE_WEAPONS };
     let move = null;
     const x0 = worm.x, y0 = worm.y;
-    const local = localWeaponRules(this.scene);
-    const walkBudget = local && Number.isFinite(this.scene.walkLeft) ? this.scene.walkLeft : 120;
+    const walkBudget = Number.isFinite(this.scene.walkLeft) ? this.scene.walkLeft : 120;
     for (const spot of this.noWalk || walkBudget < 45 ? [] : this.walkableSpots(worm, Math.min(120, walkBudget))) {
       worm.x = spot.x; worm.y = spot.y;
       const shot = yield* this._shotSteps(worm, 1, quick);
       const sc = shot ? shot.score + risk(spot.x, spot.y) : Infinity;
       if (shot && (!move || sc < move.s)) move = { x: spot.x, shot, s: sc };
     }
-    // В локальном бою считаем трос от настоящего положения бойца.
-    // Старый сетевой повтор оставляем без изменения.
-    if (local) { worm.x = x0; worm.y = y0; }
+    // Трос считаем от настоящего положения бойца, а не от последней примерки
+    worm.x = x0; worm.y = y0;
     // И точки, куда подтянет трос.
     let hook = null;
     let closer = null;      // точка, откуда до цели просто ближе
@@ -569,6 +565,8 @@ export class Bot {
       const shot = this.solve(worm, target, wi);
       yield;
       if (!shot) continue;
+      // Редкий патрон не для промаха: никого не заденет — остаёмся при базуке
+      if (best && shot.score >= SCORE.BASE && this._sparesAmmo(WEAPONS[wi])) continue;
       // Слабый бот путается в стволах: оценка с шумом, свой на каждый ствол,
       // — иногда хватается не за лучший
       if (this.level.pickNoise) shot.score += (mind.noise(wi) - 0.5) * this.level.pickNoise;
@@ -609,6 +607,12 @@ export class Bot {
     };
   }
 
+  /** Ствол с запасом, у которого промах — просто промах (не поле, облако, метка или мина). */
+  _sparesAmmo(w) {
+    return w.startAmmo !== null && !this.scene.rules?.roulette && ['ballistic', 'ghost'].includes(kindOf(w))
+      && w.explosion.damage > 0 && !w.fieldWeapon && !w.gas && !w.shellWeapon;
+  }
+
   /**
    * Стоит ли считать этот ствол, когда уже есть выстрел с оценкой score.
    * Чистое попадание базукой перебить можно только тем, что бьёт сильнее
@@ -620,16 +624,16 @@ export class Bot {
     const clean = score < 14;
     switch (kindOf(w)) {
       case 'beam': return ctx.los && ctx.dist < 260;
-      case 'bat': return ctx.dist < 70;
+      case 'bat': return ctx.dist < w.range + LUNGE;
       case 'placed': return ctx.dist < 110;
       case 'air': return ctx.openSky && (!clean || ctx.crowd > 0);
       case 'mine': return !clean && (ctx.crowd > 0 || !ctx.los);
       case 'teleport': return false;
       // Лучи со своим правилом: цепь — к кучке или когда базука не достаёт;
-      // вуду — когда у цели здоровья заметно больше; лазер и призрак —
+      // вуду — когда у цели здоровья заметно больше или хотя бы уколоть; лазер и призрак —
       // когда чистого выстрела нет (за стенкой, за горой)
       case 'chain': return ctx.los && ctx.dist < w.range && (!clean || ctx.crowd > 0);
-      case 'voodoo': return ctx.los && ctx.dist < w.range && ctx.hpGap >= 20;
+      case 'voodoo': return ctx.los && ctx.dist < w.range && (!clean || ctx.hpGap >= 2 * w.pin);
       case 'laser': case 'ghost': return !clean;
       default:
         if (w.projectile.homing || w.projectile.boomerang) {
@@ -651,7 +655,7 @@ export class Bot {
     if (!best) return null;
     const rng = this.scene.turnRng;
     let angle = best.angle + (rng() * 2 - 1) * this.level.angleErr;
-    if (localWeaponRules(this.scene)) angle = Math.max(-CFG.AIM_ANGLE_LIMIT, Math.min(CFG.AIM_ANGLE_LIMIT, angle));
+    angle = Math.max(-CFG.AIM_ANGLE_LIMIT, Math.min(CFG.AIM_ANGLE_LIMIT, angle));
     const power = Math.min(1, Math.max(CFG.CHARGE_MIN + 0.05,
       best.power * (1 + (rng() * 2 - 1) * this.level.powerErr)));
     const out = { angle, power, facing: best.facing, weapon: best.weapon };

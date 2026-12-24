@@ -28,7 +28,8 @@ export const TOWER = [
   }),
 
   // 14. Липкая бомба: прилипает к первой поверхности — стене, потолку,
-  // полу — и рвётся через три секунды. Можно заминировать уступ над чужой головой.
+  // полу — и рвётся через полторы секунды: убежать нельзя, можно только
+  // смотреть. Достаёт под потолком и за углом. До COMPAT 12 фитиль был 3 с.
   new Weapon({
     id: 'sticky',
     rarity: 'rare',
@@ -38,10 +39,9 @@ export const TOWER = [
     startAmmo: 0,
     crateAmmo: 2,
     sound: 'toss',
-    projectile: { radius: 6, windScale: 0.5, sticky: true, stickFuse: 3, trailStyle: 'goo' },
-    // Урон 46 → 50 по замеру баланса: фитиль даёт цели время, взрыв должен быть весомее базуки
-    explosion: { radius: 44, damageRadius: 82, damage: 60, knockback: 320, shake: 0.007, fx: 'goo' },
-    hint: 'липнет к стене или потолку на 3 с; попадание в бойца взрывает сразу',
+    projectile: { radius: 6, windScale: 0.5, sticky: true, stickFuse: 1.4, trailStyle: 'goo' },
+    explosion: { radius: 44, damageRadius: 92, damage: 56, knockback: 320, shake: 0.007, fx: 'goo' },
+    hint: 'липнет к стене и потолку и рвётся; в бойца — сразу',
   }),
 
   // 15. Батут: пружина на полу. Свой — лифт на этаж выше, чужой — ловушка.

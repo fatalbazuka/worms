@@ -1,5 +1,4 @@
 import { bodies, gapTo } from '../core/bodies.js';
-import { localWeaponRules } from '../core/localWeaponRules.js';
 /**
  * Правила движения снаряда — методы Projectile, примешанные к
  * Projectile.prototype (Projectile.js, там же порядок их вызова в _substep).
@@ -20,6 +19,10 @@ import { localWeaponRules } from '../core/localWeaponRules.js';
  */
 import { CFG } from '../config.js';
 import { storyHomingTarget } from '../core/storyTargets.js';
+
+/** Крот: не быстрее стольких px/с под землёй; за сколько px чует врага. */
+export const DIG_SPEED = 320;
+export const DIG_SENSE = 44;
 
 export const ProjectileMotion = {
   /**
@@ -259,12 +262,13 @@ export const ProjectileMotion = {
    */
   _onGround(ray, p) {
     if (p.smash > 0 && (this.smashed ?? 0) < p.smash) { this._smashAt(ray.x, ray.y, p, null); return; }
-    if (p.walker) { this._landWalker(ray); return; }
+    if (p.walker) { this._landWalker(ray, p); return; }
     if (p.deploy === 'mine') { this._deployMine(ray); return; }
     if (p.sticky) { this._stick(ray, p); return; }
     // Гиря (pierce) и бур (pierceTimes — несколько перекрытий подряд)
     if (p.pierce > 0 && (this.pierced ?? 0) < (p.pierceTimes ?? 1)) { this._pierce(ray, p); return; }
-    if (p.digRadius > 0) { this._startDig(ray, p); return; }
+    // Крот роет один раз: вышел на воздух и встретил землю снова — взрыв
+    if (p.digRadius > 0 && !this.dug) { this._startDig(ray, p); return; }
     if (p.bounciness > 0) { this._bounce(ray, p); return; }
     // Заряд с фитилём и без отскока (динамит) ложится и ждёт фитиля, а не
     // рвётся от касания земли
@@ -279,15 +283,19 @@ export const ProjectileMotion = {
     this.detonate(ray.x, ray.y);
   },
 
-  /** Овца: приземлилась — побежала туда, куда летела; боком о стену — отлетает. */
-  _landWalker(ray) {
+  /**
+   * Овца и снежный ком: приземлились — побежали туда, куда летели; боком о
+   * стену — отлетают. У кома фитиль (rollFuse) пошёл с первого касания пола.
+   */
+  _landWalker(ray, p) {
     this.x = ray.freeX; this.y = ray.freeY;
     const n = this.terrain.normalAt(ray.x, ray.y, 5);
     if (n.y < -0.45) {
       this.walking = true; this.air = false;
       this.dir = this.dir ?? (this.vx ? Math.sign(this.vx) : (this.owner?.facing ?? 1));
       this.vx = 0; this.vy = 0;
-      this.scene.fx?.sound('jump');
+      if (p.rollFuse > 0 && this.fuseLeft <= 0) this.fuseLeft = p.rollFuse;
+      this.scene.fx?.sound(p.rollFuse > 0 ? 'thunk' : 'jump');
     } else {
       // Ударилась боком о стену — отлетает и разворачивается
       this.dir = -(Math.sign(this.vx) || 1);
@@ -318,11 +326,23 @@ export const ProjectileMotion = {
   /**
    * Гиря: первый пол проламывает насквозь (колонна кругов r = 13 на
    * pierce px вглубь) и летит дальше вниз. Пролом считается одинаково и
-   * при показе хода сопернику — как ходы крота.
+   * при показе хода сопернику — как ходы крота. Под точкой касания пустоты
+   * нет на всю глубину, что осталась (у бура — на все проломы), — сплошная
+   * толща: рвётся сразу, на поверхности, иначе взрыв уходил вглубь и никого
+   * не доставал.
    */
   _pierce(ray, p) {
-    this.pierced = (this.pierced ?? 0) + 1;
     const r = 13;
+    const ix = Math.round(ray.x), iy = Math.round(ray.y);
+    const deep = p.pierce * ((p.pierceTimes ?? 1) - (this.pierced ?? 0)) + r;
+    let open = false;
+    for (let d = r + 1; d <= deep && iy + d < CFG.WATER_Y && !open; d++) open = !this.terrain.solidAt(ix, iy + d);
+    if (!open) {
+      this.x = ray.x; this.y = ray.y;
+      this.detonate(ray.x, ray.y);
+      return;
+    }
+    this.pierced = (this.pierced ?? 0) + 1;
     for (let d = 0; d <= p.pierce; d += 6) this._carve(Math.round(ray.x), Math.round(ray.y + d), r);
     this.x = ray.x; this.y = ray.y;
     this.vx *= 0.25;
@@ -331,10 +351,11 @@ export const ProjectileMotion = {
     this.scene.fx?.sound('thunk');
   },
 
-  /** Крот: в землю — и бурит digTime секунд (_digStep), потом взрыв. */
+  /** Крот: в землю — и роет не дольше digTime секунд (_digStep). */
   _startDig(ray, p) {
     this.digging = true;
     this.digLeft = p.digTime;
+    this.digNear = Infinity;     // как близко к врагу был в прошлый подшаг
     this.x = ray.x; this.y = ray.y;
     this.scene.rig.shake(90, 0.002);
   },
@@ -373,7 +394,7 @@ export const ProjectileMotion = {
     if (p.maxBounces > 0) {
       this.bounces = (this.bounces ?? 0) + 1;
       this.scene.fx?.sound('jump');
-      if (this.bounces >= p.maxBounces || (localWeaponRules(this.scene) && Math.hypot(rx, ry) < 42)) {
+      if (this.bounces >= p.maxBounces || Math.hypot(rx, ry) < 42) {
         this.x = ray.freeX; this.y = ray.freeY;
         this.detonate(this.x, this.y);
         return;
@@ -398,7 +419,7 @@ export const ProjectileMotion = {
    * поверхностью. Вперёд на шаг (walkSpeed px/с): ступенька до CLIMB px —
    * шагает, выше — прыгает, под ногами пусто — падает (и бежит дальше там,
    * где упала). Две неудачные попытки перепрыгнуть одну стену — разворот.
-   * Задела бойца (своего — только после первых секунд) — взрыв.
+   * Задела бойца (своего — только после первых секунд) или монстра — взрыв.
    * dir здесь — ±1, сторона бега.
    */
   _walkStep(dt, p) {
@@ -411,6 +432,9 @@ export const ProjectileMotion = {
         this.detonate(this.x, this.y - 4);
         return;
       }
+    }
+    for (const m of s.monsters ?? []) {
+      if (m.alive && gapTo(m, this.x, this.y - 6) < 6) { this.detonate(this.x, this.y - 4); return; }
     }
     if (this.air) {
       this.vy += CFG.GRAVITY * dt;
@@ -462,12 +486,14 @@ export const ProjectileMotion = {
   },
 
   /**
-   * Самонаводка: доворот курса к ближайшему врагу стрелка (до 700 px) не
-   * быстрее homing рад/с; скорость не меньше homeSpeed (380 px/с).
+   * Самонаводка: доворот курса к ближайшему врагу стрелка — бойцу или
+   * монстру «Истории» и «Осады» (до 700 px) — не быстрее homing рад/с;
+   * скорость не меньше homeSpeed (380 px/с).
    */
   _steer(dt, p) {
-    const foe = this._nearestFoe(700)
-      ?? storyHomingTarget(this.scene, this.weapon, this.owner, this.x, this.y, 700);
+    let foe = this._nearestFoe(700);
+    const reach = foe ? Math.hypot(foe.x - this.x, foe.centerY - this.y) : 700;
+    foe = storyHomingTarget(this.scene, this.owner, this.x, this.y, reach) ?? foe;
     if (!foe) return;
     const want = Math.atan2(foe.centerY - this.y, foe.x - this.x);
     const cur = Math.atan2(this.vy, this.vx);
@@ -545,24 +571,47 @@ export const ProjectileMotion = {
   },
 
   /**
-   * Бурение крота: по курсу не дальше 6 px за подшаг, за собой — ход
-   * радиусом digRadius (_carve). Кончилось время или дошёл до низа мира —
-   * взрыв.
+   * Бурение крота: по курсу не быстрее DIG_SPEED, за собой — ход радиусом
+   * digRadius (_carve). Рвётся там, где ближе всего к врагу (чует его за
+   * DIG_SENSE px), по тапу, когда кончилось время или дошёл до низа мира.
+   * Вышел из земли на воздух — летит дальше (dug): стену проходит насквозь.
    */
   _digStep(dt) {
-    const p = this.weapon.projectile;
+    const p = this.weapon.projectile, t = this.terrain;
     this.digLeft -= dt;
 
     const speed = Math.hypot(this.vx, this.vy) || 1;
-    const step = Math.min(speed * dt, 6);
-    this.x += (this.vx / speed) * step;
-    this.y += (this.vy / speed) * step;
+    const ux = this.vx / speed, uy = this.vy / speed;
+    const step = Math.min(Math.min(speed, DIG_SPEED) * dt, 6);
+    this.x += ux * step;
+    this.y += uy * step;
 
     this._carve(Math.round(this.x), Math.round(this.y), p.digRadius);
 
-    if (this.digLeft <= 0 || this.y > this.terrain.height - 4) {
+    const near = this._digFoe();
+    if (near > this.digNear || near < 12 || this.digLeft <= 0 || this.y > t.height - 4) {
       this.detonate(this.x, this.y);
+      return;
     }
+    this.digNear = near;
+    const a = p.digRadius + 3, b = p.digRadius + 8;
+    if (this.y < CFG.WATER_Y && !t.solidAt(this.x + ux * a, this.y + uy * a) && !t.solidAt(this.x + ux * b, this.y + uy * b)) {
+      this.digging = false;
+      this.dug = true;
+      this.scene.fx?.dust(this.x, this.y, 8);
+    }
+  },
+
+  /** Далеко ли ближайший враг крота, px; дальше DIG_SENSE — Infinity. */
+  _digFoe() {
+    let best = Infinity;
+    const team = this.owner?.team;
+    for (const w of bodies(this.scene)) {
+      if (!w.alive || w.down || (team != null && w.team === team)) continue;
+      const d = gapTo(w, this.x, this.y);
+      if (d <= DIG_SENSE && d < best) best = d;
+    }
+    return best;
   },
 
   /**
