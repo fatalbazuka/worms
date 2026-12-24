@@ -52,7 +52,8 @@ import { ChainWeapon, VoodooWeapon, GhostWeapon, EarthWeapon } from '../weapons/
  *   moves              — ходит ли ногами и тросом за лучшей позицией;
  *   sense              — вероятность за ход «вспомнить» каждый не-базучный ствол;
  *   pickNoise          — шум в оценке ствола: выбирает не всегда лучший;
- *   passive            — мишень: стоит и пропускает ход.
+ *   passive            — мишень: стоит и пропускает ход;
+ *   pro, style         — свой ход (ai/pro.js) и свой характер вместо выданного.
  */
 export const BOT_LEVELS = {
   // Мишень для испытаний: стоит и пропускает ход
@@ -92,6 +93,14 @@ export const BOT_LEVELS = {
 // для соперника в дуэли с высоким рейтингом (net/duel.js RELAY_AI, k = 4);
 // в меню и кампаниях его нет.
 BOT_LEVELS.ace = { ...BOT_LEVELS.sniper, id: 'ace', name: 'Ас', angleErr: 0.006, powerErr: 0.008 };
+// «Профи» — играет всерьёз (ai/pro.js): ищет лучшее место и ствол, сталкивает в
+// воду, не промахивается и прячется. Тоже только соперник в дуэли (k = 5)
+BOT_LEVELS.pro = {
+  ...BOT_LEVELS.sniper, id: 'pro', name: 'Профи', pro: true, angleErr: 0, powerErr: 0, coarse: 17, refine: 3,
+  // Маяк и газ бьют потом — от них успевают уйти
+  weapons: BOT_LEVELS.sniper.weapons.filter((w) => w !== 'beacon' && w !== 'gas'),
+  style: { id: 'pro', love: [], prey: 4, cover: 1, dig: 100, whim: 0 },
+};
 
 /** Во что боту обходится патрон: бесконечная базука — даром, остальное по редкости. */
 export const AMMO_COST = { common: 4, rare: 8, epic: 12, legendary: 18 };

@@ -84,7 +84,7 @@ export const styleMethods = {
 
   /** Насколько ствол по вкусу в этот ход, в очках оценки; без характера — 0. */
   fondness(w) {
-    if (!this.style) return 0;
+    if (!this.style || this.level.pro) return 0;
     if (this.loves(w)) return this.whimsical() ? WHIM : LOVE;
     const again = this.lastShot === w.id ? AGAIN : 0;
     return (this.whimsical() && !PLAIN.includes(w.id) ? CURIOUS : 0) - again;
@@ -139,6 +139,7 @@ export const styleMethods = {
   /** Идти ли после выстрела (TurnManager, отход тактики): считает куда — coverTo. */
   wantsCover() {
     const w = this.scene.turn.activeWorm;
+    if (this.level.pro) { this.coverTo = null; return Boolean(w); }      // сам решит (pro.js proLeave)
     this.coverTo = this.style && w?.grounded ? this.afterSpot(w) : null;
     return this.coverTo != null;
   },

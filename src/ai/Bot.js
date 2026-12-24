@@ -8,6 +8,7 @@ import { solverMethods } from './solvers.js';
 import { scoringMethods, SCORE } from './scoring.js';
 import { specialMethods } from './special.js';
 import { styleMethods } from './styles.js';
+import { proMethods } from './pro.js';
 import { mixin } from '../core/mixin.js';
 
 export { BOT_LEVELS };
@@ -72,7 +73,8 @@ export { BOT_LEVELS };
  *   styles.js    — характер соперника: любимые стволы, укрытие после
  *                  выстрела, «Окопаться» (только обычный бой и дуэли);
  *   special.js   — оружие со своим лицом: лучи цепной молнии, вуду и лазера,
- *                  оценки пчёл, магнита, газа, ледышки и маяка.
+ *                  оценки пчёл, магнита, газа, ледышки и маяка;
+ *   pro.js       — «Профи»: свой поиск хода и расчёт отброса.
  *
  * РАЗДУМЬЕ ПО КУСОЧКАМ. Полный перебор на слабом телефоне — до секунды, и
  * игра замирала перед ходом бота. Поэтому decideSteps, bestShotSteps и
@@ -133,7 +135,7 @@ export class Bot {
   constructor(scene, level = 'fighter', style = null) {
     this.scene = scene;
     this.level = BOT_LEVELS[level] ?? BOT_LEVELS.fighter;
-    this.style = this.level.passive ? null : style;
+    this.style = this.level.passive ? null : this.level.style ?? style;
     this.lastShot = null;     // чем стрелял в прошлый ход (styles.js fondness)
     this.reset();
   }
@@ -149,7 +151,10 @@ export class Bot {
     this.stuck = 0;           // сколько секунд не сдвинулся с места (фаза walk)
     this._mind = null;
     this.job = null;          // идущее раздумье (_decide)
+    this.grid = null;         // грубая сетка решателя на время прикидки (pro.js)
     this.whim = null;         // захотелось ли любимого ствола (styles.js fondness)
+    this.leaving = 0;         // сколько раз выбирал, куда отойти (pro.js proLeave)
+    this.looking = null;      // выбирает прямо сейчас (генератор proLook)
     this.coverTo = null;      // куда отойти после выстрела (styles.js wantsCover); null — стоять
   }
 
@@ -218,8 +223,13 @@ export class Bot {
     }, wait);
   }
 
-  /** По кусочкам — только вживую: симуляция подменяет decide, перемотка не ждёт кадров. */
-  _sliced() { return this.decide === plainDecide && this.bestShot === plainBestShot && !this.scene._turbo; }
+  /**
+   * По кусочкам — только вживую: симуляция подменяет decide, перемотка не ждёт
+   * кадров. «Профи» думает секундами — он и в перемотке по кусочкам: разом экран бы замер.
+   */
+  _sliced() {
+    return this.decide === plainDecide && this.bestShot === plainBestShot && (!this.scene._turbo || Boolean(this.level.pro));
+  }
 
   /**
    * Решить (plan) и продолжить then. Вживую — фаза plan: по THINK_MS за
@@ -327,6 +337,8 @@ export class Bot {
     }
     if (!scene.charging) scene.beginCharge();
     if (scene.charge >= this.plan.power) {
+      // Сила копится кадрами и проскакивает нужную на процент-другой; профи отпускает ровно
+      if (this.level.pro) scene.charge = this.plan.power;
       scene.releaseCharge();
       // Сплит-ракета и граната: «тап» в нужный момент полёта — тем же
       // полем, каким делит ракету соперник по сети (граната на тап рвётся)
@@ -383,6 +395,7 @@ export class Bot {
     const turn = this.scene.turn;
     if (turn.state !== 'aim' || !this.plan) return;
     if (turn.retreating) {
+      if (turn.retreated && this.level.pro) { if (!this.proLeave(worm, walkDt)) turn.endTurn(); return; }
       // Отход после обычного выстрела (retreated): куда — уже решил wantsCover
       const to = turn.retreated ? this.coverTo : this.plan.retreatTo;
       if (to != null && Math.abs(to - worm.x) > 3) { if (worm.grounded) worm.walk(to > worm.x ? 1 : -1, walkDt); }
@@ -428,6 +441,10 @@ export class Bot {
 
   /** То же по шагам: yield — где можно прерваться до следующего кадра. */
   * decideSteps(worm, { allowMove = false } = {}) {
+    if (this.level.pro) {
+      const plan = yield* this.proSteps(worm, allowMove);
+      if (plan) return plan;
+    }
     // Вода подходит к ногам — сперва наверх, стрелять потом
     const flood = this.scene.rules?.flood;
     const drowning = !!flood && this.floodNear() && worm.y > CFG.WATER_Y - flood.step * 2 - 40;
@@ -752,4 +769,4 @@ const plainBestShot = Bot.prototype.bestShot;
 // Группы методов — на Bot.prototype, как если бы они были в теле класса:
 // this, переопределения в наследниках (SimBot) и подмены на прототипе
 // (tools/sim/agent.js оборачивает decide) работают как прежде (core/mixin.js)
-mixin(Bot, positionMethods, solverMethods, scoringMethods, specialMethods, styleMethods);
+mixin(Bot, positionMethods, solverMethods, scoringMethods, specialMethods, styleMethods, proMethods);
