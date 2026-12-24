@@ -29,6 +29,9 @@ export const RAID_SHOTS = {
 
   dragon: shot('raid_fireball', 'Огненный шар', 0xff7a2a, 'shot_raid_fireball', { pointed: true }),
 
+  fist: shot('raid_fist', 'Кулак Джинна', 0xffc83a, 'mon_raid_fist_slam', { radius: 16, windScale: 0 },
+    { radius: 40, damageRadius: 84, damage: 44, knockback: 360, shake: 0.014 }),
+
   /** Удар с неба по метке: шире и больнее, зато виден целый круг. */
   strike: shot('raid_strike', 'Удар с неба', 0xff5a3a, 'shot_airmissile', { radius: 9, windScale: 0, pointed: true },
     { radius: 44, damageRadius: 92, damage: 38, knockback: 380, shake: 0.012 }),

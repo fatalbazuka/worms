@@ -19,11 +19,12 @@
 /**
  * Боссы пати. special — по кругу, что босс делает в конце каждого круга; hp —
  * здоровье на одного игрока (raidBossHp). draft — ещё не нарисован: в меню и в
- * «любом боссе» его нет, но сыграть можно (node tools/raid.mjs --boss id).
+ * «любом боссе» его нет, но сыграть можно (node tools/raid.mjs --boss id);
+ * arsenal — у пати на этот бой всё оружие игры.
  */
 export const RAID_BOSSES = {
   crab: {
-    kind: 'raid_crab', hp: 170, title: 'Капитан Краб', hint: 'панцирь — вскрывать вдвоём',
+    kind: 'raid_crab', hp: 225, title: 'Капитан Краб', hint: 'панцирь — вскрывать вдвоём',
     special: ['shell', 'marks'],
   },
   shaman: {
@@ -31,7 +32,7 @@ export const RAID_BOSSES = {
     special: ['totems', 'curse', 'marks'],
   },
   robot: {
-    kind: 'raid_robot', hp: 185, title: 'Железный Смайл', hint: 'щит снимают две кнопки — вставайте вдвоём',
+    kind: 'raid_robot', hp: 165, title: 'Железный Смайл', hint: 'щит снимают две кнопки — вставайте вдвоём',
     special: ['drones', 'marks'],
   },
 
@@ -51,7 +52,7 @@ export const RAID_BOSSES = {
   },
 
   genie: {
-    kind: 'raid_genie', hp: 145, draft: true, title: 'Джинн', hint: 'загадывает оружие — ранит только оно',
+    kind: 'raid_genie', hp: 160, arsenal: true, title: 'Джинн', hint: 'загадывает оружие — ранит только оно',
     special: ['fist', 'marks'],
   },
 
@@ -85,16 +86,18 @@ export function raidBoss(id, seed = 0) {
   return RAID_BOSS_IDS[(Number(seed) >>> 0) % RAID_BOSS_IDS.length];
 }
 
-/** Здоровье босса: на каждого игрока, с двоих — чуть больше, чем вдвое меньше четверых. */
+/** Здоровье босса: на каждого игрока; вчетвером связка длиннее, а выручать проще — босс крепче. */
 export function raidBossHp(id, seats) {
   const n = Math.max(2, Math.min(4, seats));
-  return Math.round(RAID_BOSSES[id].hp * n * (n === 2 ? 1.05 : n === 3 ? 1 : 0.95));
+  return Math.round(RAID_BOSSES[id].hp * n * (n === 2 ? 0.85 : n === 3 ? 1 : 1.12));
 }
 
 /** Сбит: сколько кругов ждёт друга; сколько здоровья у поднятого; как близко подойти, px. */
 export const KO_ROUNDS = 3;
 export const REVIVE_HP = 45;
 export const REVIVE_R = 40;
+/** Падение больнее не бьёт: удары босса и так сбрасывают с островов. */
+export const FALL_MAX = 18;
 /** Лёжа стреляет вполсилы. */
 export const KO_DAMAGE = 0.5;
 

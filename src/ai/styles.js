@@ -125,7 +125,7 @@ export const styleMethods = {
       for (const w of s.worms) if (w !== worm && w.alive && this.isOwn(w, worm) && Math.abs(w.x - x) < 60 && Math.abs(w.y - y) < 60) c += 0.4;
       if (y > CFG.WATER_Y - DRY) c += 0.6;
       for (const m of s.mines ?? []) if (m.alive !== false && Math.hypot(m.x - x, m.y - y) < 80) c += 3;
-      return c + (s.battleAffix?.danger(x, y) ?? 0) / 20;
+      return c + ((s.battleAffix?.danger(x, y) ?? 0) + (s.raid ? s._raidCost(worm, x, y) : 0)) / 20;
     };
     const here = cost(worm.x, worm.y);
     let best = null;

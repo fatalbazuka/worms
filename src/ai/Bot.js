@@ -283,7 +283,14 @@ export class Bot {
       });
       return;
     }
-    worm.walk(dx > 0 ? 1 : -1, walkDt);
+    const dir = dx > 0 ? 1 : -1;
+    const hop = this.plan.jumpAt?.[0];      // через яму — прыжком (raid.js)
+    if (hop !== undefined && (hop - worm.x) * dir <= 1) {
+      this.plan.jumpAt = this.plan.jumpAt.slice(1);
+      worm.jump(dir);
+      return;
+    }
+    worm.walk(dir, walkDt);
   }
 
   /** Летим по тросу; долетели — короткая пауза и целимся с нового места. */
@@ -452,7 +459,8 @@ export class Bot {
     const here = yield* this._shotSteps(worm);
     // Аффикс боя: метка удара под ногами — плохо, источник рядом — хорошо
     // (entities/BattleAffix.danger); оценка места прибавляется к оценке выстрела
-    const risk = (x, y) => this.scene.battleAffix?.danger(x, y) ?? 0;
+    // («Пати на босса»: уходить с кнопки или от друга ради выстрела — тоже)
+    const risk = (x, y) => (this.scene.battleAffix?.danger(x, y) ?? 0) + (this.scene.raid ? this.scene._raidCost(worm, x, y) * 0.5 : 0);
     const hereRisk = risk(worm.x, worm.y);
     const hs = here ? here.score + hereRisk : Infinity;
     const rush = allowMove ? this.rushWeapons(worm, here) : null;
@@ -589,7 +597,7 @@ export class Bot {
     const mind = this.mind();
     const ctx = this.situation(worm, target);
     let best = null;
-    for (const wi of this.weaponChoices(opts.weapons)) {
+    for (const wi of this.weaponChoices(target.only ?? opts.weapons, Boolean(target.only))) {
       if (best && !this.worthTrying(wi, ctx, best.score)) continue;
       const shot = this.solve(worm, target, wi);
       yield;
@@ -707,14 +715,13 @@ export class Bot {
    * Доступное оружие этого уровня с патронами, базука первой. Не-базучные
    * стволы слабый уровень «вспоминает» не каждый ход (level.sense), и
    * решение держится весь ход — иначе бот передумывал бы на каждом
-   * пересчёте. only — ограничить список.
+   * пересчёте. only — ограничить список; forced — брать и незнакомое
+   * (Джинн пускает к себе один ствол, entities/raidGenie.js).
    * @returns {number[]} индексы в WEAPONS
    */
-  weaponChoices(only = null) {
+  weaponChoices(only = null, forced = Boolean(this.scene.rules?.roulette)) {
     const mind = this.mind();
     const out = [];
-    // «Рулетка»: выбора нет — любой уровень бьёт тем, что выпало
-    const forced = Boolean(this.scene.rules?.roulette);
     for (let i = 0; i < WEAPONS.length; i++) {
       const w = WEAPONS[i];
       if (!forced && !this.knows(w)) continue;

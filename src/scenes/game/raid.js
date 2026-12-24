@@ -30,9 +30,10 @@
 import { CFG, DEPTH, TEAM_COLORS, TEAM_NAMES } from '../../config.js';
 import { animSprite } from '../../core/assets.js';
 import {
-  RAID_BOSSES, KO_ROUNDS, REVIVE_HP, REVIVE_R, KO_DAMAGE, CAGE, CURSE, TOTEM_OPEN, bossMul, chainMul, newRaid, raidBoss,
+  RAID_BOSSES, KO_ROUNDS, REVIVE_HP, REVIVE_R, KO_DAMAGE, FALL_MAX, CAGE, CURSE, TOTEM_OPEN, bossMul, chainMul, newRaid, raidBoss,
 } from '../../core/raid.js';
 import { STATE } from '../../core/TurnManager.js';
+import { WORKSHOP_WEAPON_COUNT } from '../../core/loadout.js';
 import { battleXp } from '../../core/levels.js';
 import { raidMatch } from '../../core/match.js';
 import { subRng } from '../../core/rng.js';
@@ -72,7 +73,9 @@ export const Raid = {
 
   /** Патроны спасателя: поверх «Арсенала боя», всем одинаково (setup, до первого хода). */
   _raidKit() {
+    const all = RAID_BOSSES[this.raid.boss].arsenal;     // Джинну нужен весь арсенал
     for (const row of this.turn.ammo) {
+      if (all) for (let i = 0; i < WORKSHOP_WEAPON_COUNT; i++) if (row[i] !== null) row[i] = Math.max(row[i], 3);
       for (const [id, n] of Object.entries(KIT)) {
         const i = WEAPONS.findIndex((w) => w.id === id);
         if (i >= 0 && row[i] !== null) row[i] += n;
@@ -224,6 +227,7 @@ export const Raid = {
       return 0;
     }
     if (by && by !== 'env' && by.team !== w.team) return 0;
+    if (cause === 'падение') return Math.min(amount, FALL_MAX);
     // Проглоченного снаружи не достать — только сам босс (_raidEnv)
     if (!this._raidEnvNow && this._raidCage(w)?.def.hides) return 0;
     if (this._blastBy === 'env') {
@@ -341,6 +345,7 @@ export const Raid = {
     this._raidClock = 0;
     const w = this.turn.activeWorm;
     if (!w) return;
+    for (const m of this.monsters) if (m.alive) m.brain?.turnStart?.(m, w);
     if (this._raidCage(w)) {
       this._raidShakes = CAGE.shakes;
       this.turn.timeLeft = CAGE.time;
@@ -447,7 +452,7 @@ export const Raid = {
   _raidTotemsEnd() {
     const all = this._raidTotems();
     if (!all.some((t) => t.mem.broken)) return;
-    for (const t of all) { t.mem.broken = 0; t.hp = t.maxHp; }
+    for (const t of all) if (t.mem.broken) { t.mem.broken = 0; t.hp = Math.ceil(t.maxHp / 2); }
     this.raidSay('Близнец поднял тотем! Ломайте за один круг', '#c69cff', 1700);
   },
 
@@ -523,12 +528,14 @@ export const Raid = {
     const busy = [...this.worms.filter((w) => w.alive), ...this.monsters.filter((x) => x.alive)];
     const spots = this._siegeSpots().filter((p) => busy.every((o) => Math.hypot(o.x - p.x, o.y - p.y) > 90)
       && !this.terrain.solidInRect(p.x - 20, p.y - 78, p.x + 20, p.y - 6));
-    const W = this.terrain.width;
+    // Каждому бойцу — свой, до которого он достанет: рядом со всеми сразу не встать
+    const mates = this.worms.filter((w) => w.alive);
     const put = [];
     for (let i = 0; i < n; i++) {
-      const lane = spots.filter((p) => p.x >= (W * i) / n && p.x < (W * (i + 1)) / n
-        && put.every((q) => Math.hypot(q.x - p.x, q.y - p.y) > 240));
-      if (lane.length) put.push(lane[Math.floor(rng() * lane.length)]);
+      const w = mates[i % mates.length];
+      const lane = spots.filter((p) => put.every((q) => Math.hypot(q.x - p.x, q.y - p.y) > 240))
+        .map((p) => ({ ...p, v: Math.abs(Math.hypot(w.x - p.x, w.y - p.y) - 260) + rng() * 200 }));
+      if (lane.length) put.push(lane.reduce((a, b) => (b.v < a.v ? b : a)));
     }
     if (put.length < 2) return false;
     for (const p of put) this.addMonster('raid_totem', p.x, p.y);
@@ -553,6 +560,7 @@ export const Raid = {
       .sort((a, b) => rank(a) - rank(b) || Math.hypot(a.x - worm.x, a.y - worm.y) - Math.hypot(b.x - worm.x, b.y - worm.y))
       .map((m) => ({
         x: m.x, y: m.y, centerY: m.centerY, health: Math.min(m.hp, 100), alive: true, team: -1, guard: false, boss: true, monster: m,
+        only: m.brain?.only?.(m) ?? null,
       }));
   },
 
@@ -569,7 +577,9 @@ export const Raid = {
     if (this.raid.curse === worm.team && mates.length) cost += Math.max(0, Math.min(...mates.map(far)) - CURSE.near + 20);
     const cursed = this.raid.curse >= 0 && this.raid.curse !== worm.team && this.worms.find((w) => w.team === this.raid.curse && w.alive);
     if (cursed && !down.length) cost += Math.max(0, far(cursed) - CURSE.near + 20) * 0.6;
-    for (const k of this.raid.marks) if (Math.hypot(k.x - x, k.y - y) < 104) cost += 500;
+    // Совсем уйти некуда — хоть на край метки: там бьёт слабее
+    for (const k of this.raid.marks) cost += Math.max(0, 104 - Math.hypot(k.x - x, k.y - y)) * 5;
+    for (const m of this.monsters) if (m.alive) cost += m.brain?.cost?.(m, worm, x, y) ?? 0;
     return cost;
   },
 

@@ -1,9 +1,10 @@
 /**
  * Боссы «Пати на босса» (match.mode 'raid', core/raid.js): решения чудищ
- * raid_crab, raid_shaman, raid_robot, их тотемов и клетки. Здесь же собраны
- * все (RAID_KINDS, RAID_BRAINS) — и разборные: raidKraken.js, raidDoll.js,
- * raidClock.js, raidGenie.js, raidDragon.js. Общий мозг и чем чудища отличаются — raidKit.js; тело, физика
- * и урон — Monster; ход боя, нокаут и спасение — scenes/game/raid.js.
+ * raid_crab, raid_shaman, тотемов и клетки. Здесь же собраны все (RAID_KINDS,
+ * RAID_BRAINS) — и те, у кого свой файл: raidRobot.js, raidKraken.js,
+ * raidDoll.js, raidClock.js, raidGenie.js, raidDragon.js. Общий мозг и чем
+ * чудища отличаются — raidKit.js; тело, физика и урон — Monster; ход боя,
+ * нокаут и спасение — scenes/game/raid.js.
  *
  * Порядок ходов: после хода КАЖДОГО игрока босс кидает снаряд в того, на кого
  * злится (кто бил последним), а в конце круга — одно особое действие из
@@ -27,6 +28,7 @@
  */
 import { SHELL, CAGE } from '../core/raid.js';
 import { bossBrain } from './raidKit.js';
+import { ROBOT } from './raidRobot.js';
 import { KRAKEN } from './raidKraken.js';
 import { DOLL } from './raidDoll.js';
 import { CLOCK } from './raidClock.js';
@@ -43,27 +45,22 @@ export const RAID_KINDS = {
     boss: true, hp: 320, w: 90, h: 130, image: 'mon_shaman', size: 150, name: 'Шаман', brain: 'raid_shaman',
     down: 'mon_shaman_down', fallback: 'mon_boss', tint: 0x7ad06a,
   },
-  raid_robot: {
-    boss: true, hp: 390, w: 110, h: 140, image: 'mon_robot', size: 160, name: 'Железный Смайл', brain: 'raid_robot',
-    down: 'mon_robot_down', fallback: 'mon_boss', tint: 0xb8c4d8,
-  },
   // still — взрывом не подбросить
-  raid_totem: { still: true, hp: 40, w: 30, h: 70, image: 'mon_totem', size: 80, name: 'Тотем', color: 0x9a6a3a, brain: 'raid_totem' },
+  raid_totem: { still: true, hp: 32, w: 30, h: 70, image: 'mon_totem', size: 80, name: 'Тотем', color: 0x9a6a3a, brain: 'raid_totem' },
   raid_cage: { still: true, holds: true, bite: CAGE.bite, cause: 'клетка', hp: 55, w: 50, h: 70, color: 0x8a94a8, image: 'mon_raid_cage', size: 84, name: 'Клетка', brain: 'raid_cage' },
-  ...KRAKEN.kinds, ...DOLL.kinds, ...CLOCK.kinds, ...GENIE.kinds, ...DRAGON.kinds,
+  ...ROBOT.kinds, ...KRAKEN.kinds, ...DOLL.kinds, ...CLOCK.kinds, ...GENIE.kinds, ...DRAGON.kinds,
 };
 
 /** Что упаковать в запись хода: [поле, сколько значений] (core/raid.js packMem). */
 const PACK = {
   raid_crab: [['cyc', 4], ['aim', 5], ['rage', 2], ['shell', 2], ['crack', 5]],
   raid_shaman: [['cyc', 4], ['aim', 5], ['rage', 2], ['open', 4]],
-  raid_robot: [['cyc', 4], ['aim', 5], ['rage', 2]],
   raid_totem: [['broken', 2]],
   raid_cage: [['held', 5]],
 };
 
 export const RAID_BRAINS = {
-  ...KRAKEN.brains, ...DOLL.brains, ...CLOCK.brains, ...GENIE.brains, ...DRAGON.brains,
+  ...ROBOT.brains, ...KRAKEN.brains, ...DOLL.brains, ...CLOCK.brains, ...GENIE.brains, ...DRAGON.brains,
 
   raid_crab: bossBrain('crab', PACK.raid_crab, {
     pose: 'mon_crab_attack',
@@ -113,11 +110,6 @@ export const RAID_BRAINS = {
       if (all.length) return [`Неуязвим · сломать за круг: ${left}`, '#c69cff'];
       return m.mem.open ? ['Открыт — бейте все!', '#8ef0a0'] : null;
     },
-  }),
-
-  raid_robot: bossBrain('robot', PACK.raid_robot, {
-    pose: 'mon_robot_attack',
-    look: (m) => (m.mem.rage ? 'mon_robot_rage' : null),
   }),
 
   /** Тотем-близнец: сломанный стоит до конца круга — вдруг добьют и второй. */

@@ -17,6 +17,10 @@
  * Мозг (brain) — методы, которые зовёт сцена, все необязательны (HOOKS):
  *   aimable(m, team) — цель ли для самонаводки; нет метода — цель;
  *   rank(m, worm)    — очередь цели для бота: меньше — важнее, -1 — не стрелять;
+ *   only(m)          — чем боту в неё стрелять: id стволов; нет метода — чем угодно;
+ *   cost(m, worm, x, y) — насколько плохо бойцу-боту стоять в точке (ai/raid.js);
+ *   step(m, dt)      — каждый кадр у того, кто ведёт ход: следить, двигаться;
+ *   turnStart(m, w)  — начался ход бойца w (у того, кто его ведёт);
  *   bar(m)           — {hp, max} для полосы сверху, если жизнь босса — в частях;
  *   frame(m)         — каждый кадр у всех (и у зрителя): расставить m.extras —
  *                      свои картинки сверх view; их уберёт Monster.destroyView;
@@ -35,7 +39,7 @@ import { RAID_BOSSES, SPECIAL_NAMES, RAGE } from '../core/raid.js';
 import { RAID_SHOTS } from '../weapons/raidShots.js';
 import { Projectile } from './Projectile.js';
 
-const HOOKS = ['aimable', 'rank', 'bar', 'frame', 'onDie', 'holdAt', 'release'];
+const HOOKS = ['aimable', 'rank', 'only', 'cost', 'step', 'turnStart', 'bar', 'frame', 'onDie', 'holdAt', 'release'];
 
 /** Углы броска по порядку: обычный навес, круче, полого, почти в зенит. */
 const ANGLES = [55, 70, 38, 80, 20];
@@ -90,7 +94,7 @@ export function throwAt(m, t, weapon, pose) {
  *                  scenes/game/raid.js _raidSpecial;
  *   shoot(m, t)  — свой бросок в цель t вместо обычного снаряда;
  *   guard(m,src) — множитель урона по боссу, 0 — неуязвим;
- *   aimable(m), rank(m, worm), bar(m), frame(m), onDie(m), holdAt(m), release(m) — см. шапку;
+ *   методы сцены из HOOKS — см. шапку;
  *   look, color, label — поза, краска и подпись по памяти.
  */
 export function bossBrain(id, pack, own) {

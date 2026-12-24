@@ -430,6 +430,8 @@ export class Monster {
   /** Шаг физики: падение, ползание слизня, уколы кактуса. */
   update(dt) {
     if (!this.alive) return;
+    this.brain?.step?.(this, dt);
+    if (!this.alive) return;
     if (this.def.fixed) { this._sync(); return; }       // стоит в воде (Кракен)
     // Вода поднялась до монстра — тонет и стоя, как боец (Worm.update)
     if (this.y > CFG.DROWN_Y) {
