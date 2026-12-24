@@ -523,7 +523,7 @@ export function createDuels({ db, players, analytics, notify, onRated = () => {}
     if (!w || !l) return null;
     const r = settle(w.rating, l.rating);
     // Бот-победитель — не выше потолка своего уровня (simbots); delta — сколько потерял проигравший
-    const after = w.sim ? cappedWin(w.sim, w.rating, r.winner) : r.winner;
+    const after = w.sim ? cappedWin(w.sim, w.rating, r.winner, players.leaderRating()) : r.winner;
     players.rate(w.id, after, l.id, r.loser);
     q.setDelta.run(r.delta, r.loss, d.id);
     return { winnerId: w.id, loserId: l.id, before: w.rating, after, delta: r.delta };

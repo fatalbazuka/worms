@@ -99,6 +99,8 @@ export function createPlayers({ db, now = () => Date.now(), adminIds = new Set()
     setCode: db.prepare('update player set code = ? where id = ? and code is null'),
     won: db.prepare(`update player set rating = ?, wins = wins + 1, streak = streak + 1, season_games = season_games + 1,
                      best_streak = max(best_streak, streak + 1) where id = ?`),
+    // Первый из людей в таблице: за ним тянутся боты (server/simbots.mjs)
+    leader: db.prepare('select max(rating) as r from player where sim is null and wins + losses > 0 and banned_at is null'),
     lost: db.prepare('update player set rating = ?, losses = losses + 1, streak = 0, season_games = season_games + 1 where id = ?'),
     duels: db.prepare(`select * from match where (p1 = ? or p2 = ?) and status in ('confirmed', 'disputed')
                        order by settled_at desc limit ?`),
@@ -233,6 +235,9 @@ export function createPlayers({ db, now = () => Date.now(), adminIds = new Set()
     q.lost.run(loserRating, loserId);
   }
 
+  /** Рейтинг первого из людей (боты не в счёт); никто не играл — 0. */
+  const leaderRating = () => q.leader.get().r ?? 0;
+
   /** Игрок наружу: без служебных полей, с местом в таблице и статистикой. */
   function view(p, { self = false } = {}) {
     if (!p) return null;
@@ -279,7 +284,7 @@ export function createPlayers({ db, now = () => Date.now(), adminIds = new Set()
   return {
     byId: (id) => q.byId.get(id),
     byTg: (tgId) => q.byTg.get(Number(tgId)),
-    upsertTg, markApp, byLogin, setLogin, byEmail, setEmail, view, isAdmin, duelHistory, codeOf, byCode, rate,
+    upsertTg, markApp, byLogin, setLogin, byEmail, setEmail, view, isAdmin, duelHistory, codeOf, byCode, rate, leaderRating,
     publicId, idFor, resolve, setBlocked, isBlocked, addTitle, setSource,
     /** Регистрация с сайта по почте: id u<hex>, без Telegram. */
     createEmail: (email, name, passHash) => {
