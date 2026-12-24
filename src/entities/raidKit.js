@@ -22,6 +22,7 @@
  *   cost(m, worm, x, y) — насколько плохо бойцу-боту стоять в точке (ai/raid.js);
  *   step(m, dt)      — каждый шаг у того, кто ведёт ход: следить, двигаться; true —
  *                      сдвинул тело сам (прыжок), падать не надо; m.busy держит ход;
+ *   sign(m)          — знак над бойцом {team, text, color, r} или null: каждый кадр у всех;
  *   turnStart(m, w)  — начался ход бойца w (у того, кто его ведёт);
  *   bar(m)           — {hp, max} для полосы сверху, если жизнь босса — в частях;
  *   frame(m)         — каждый кадр у всех (и у зрителя): расставить m.extras —
@@ -42,7 +43,7 @@ import { RAID_BOSSES, SPECIAL_NAMES, RAGE } from '../core/raid.js';
 import { RAID_SHOTS } from '../weapons/raidShots.js';
 import { Projectile } from './Projectile.js';
 
-const HOOKS = ['aimable', 'rank', 'only', 'cost', 'step', 'turnStart', 'bar', 'frame', 'onDie', 'holdAt', 'release', 'fall'];
+const HOOKS = ['aimable', 'rank', 'only', 'cost', 'step', 'turnStart', 'sign', 'bar', 'frame', 'onDie', 'holdAt', 'release', 'fall'];
 
 /** Углы броска по порядку: обычный навес, круче, полого, почти в зенит. */
 const ANGLES = [55, 70, 38, 80, 20];
@@ -116,7 +117,7 @@ export function bossBrain(id, pack, own) {
       const { hp, max } = this.bar?.(m) ?? { hp: m.hp, max: m.maxHp };
       if (!m.mem.rage && hp < max * RAGE.at) {
         m.mem.rage = 1;
-        s.raidSay(`${m.name} в ярости — бьёт больнее!`, '#ff7a5a', 1600);
+        s.raidSay(`${m.name} в ярости — удары больнее!`, '#ff7a5a', 1600);
       }
       if (end) this.special(m);
       else {

@@ -65,7 +65,7 @@ export const Raid = {
     this.raid = this.match.mode === 'raid'
       ? newRaid(raidBoss(this.match.raid?.boss, this.seed), this.match.teams.length) : null;
     this.raidUi = null;
-    this._raidViews = { marks: [], key: '', curse: null };
+    this._raidViews = { marks: [], key: '', signs: [] };
     this._raidTurn = -1;        // ход, который этот клиент уже начал (_raidTurnStart)
     this._raidShakes = 0;       // сколько рывков клетки осталось за ход
     this._raidClock = 0;        // бот трясёт клетку раз в 0.4 с
@@ -282,7 +282,7 @@ export const Raid = {
     const p = this._raidShore(m);
     if (!p) return false;
     m.x = p.x; m.y = p.y; m.vy = 0;
-    this.raidSay(`${m.name} выбрался из воды`, '#9fd8ff', 1300);
+    this.raidSay(`${m.name} снова на берегу`, '#9fd8ff', 1300);
     return true;
   },
 
@@ -315,6 +315,7 @@ export const Raid = {
   /** Кадр боя: метки и проклятие видят все, решает — только ведущий ход (own). */
   _raidStep(dt, own) {
     this._raidMarksView();
+    this._raidSignsView();
     this._raidHide();
     this._raidBar();
     if (!own || this.turn.state === STATE.OVER || this.gameOverUi) return;
@@ -667,7 +668,7 @@ export const Raid = {
     if (!m.label) {
       if (!text) return;
       m.label = this.rig.world(this.add.text(m.x, m.top - 34, '', font(17, 800, color))
-        .setOrigin(0.5, 1).setStroke('#10131a', 5).setDepth(DEPTH.WORM + 3));
+        .setOrigin(0.5, 1).setAlign('center').setStroke('#10131a', 5).setDepth(DEPTH.WORM + 3));
     }
     const key = `${text}|${color}`;
     if (m.labelText === key) return;
@@ -682,7 +683,7 @@ export const Raid = {
     this.fx.pickup?.(m.x, m.top - 10, text, '#c69cff');
   },
 
-  /** Метки ударов и знак проклятия — по состоянию, пересобираются при перемене. */
+  /** Метки ударов — по состоянию, пересобираются при перемене. */
   _raidMarksView() {
     const r = this.raid, v = this._raidViews;
     const key = r.marks.map((k) => `${k.x}:${k.y}`).join('|');
@@ -695,11 +696,36 @@ export const Raid = {
         return this.rig.world(this.add.circle(x, y - 3, 22, 0xff4a2a, 0.35).setStrokeStyle(3, 0xffd166, 0.9).setDepth(DEPTH.FX));
       });
     }
-    const w = r.curse >= 0 ? this.worms.find((x) => x.team === r.curse && x.alive) : null;
-    if (!w) { v.curse?.destroy(); v.curse = null; return; }
-    v.curse ??= this.rig.world(this.add.text(0, 0, 'ПРОКЛЯТ · друг, встань рядом', font(17, 900, '#c69cff'))
-      .setOrigin(0.5, 1).setStroke('#10131a', 5).setDepth(DEPTH.WORM + 3));
-    v.curse.setPosition(Math.round(w.x), Math.round(w.y - CFG.WORM_H - 34));
+  },
+
+  /**
+   * Знаки над бойцами: {team, text, color, r} — проклятие и то, что показывает
+   * мозг чудища (raidKit.js sign). r — круг, в который зовут друзей.
+   */
+  _raidSignsView() {
+    const want = this.monsters.map((m) => (m.alive ? m.brain?.sign?.(m) : null));
+    if (this.raid.curse >= 0) want.push({ team: this.raid.curse, text: 'ПРОКЛЯТ · друг, встань рядом', color: '#c69cff', r: CURSE.near });
+    const views = this._raidViews.signs;
+    let n = 0;
+    for (const q of want) {
+      const w = q && this.worms.find((x) => x.team === q.team && x.alive);
+      if (!w) continue;
+      const v = views[n++] ??= {
+        ring: this.rig.world(this.add.circle(0, 0, 10).setDepth(DEPTH.WORM - 1)),
+        text: this.rig.world(this.add.text(0, 0, '', font(17, 900)).setOrigin(0.5, 1).setStroke('#10131a', 5).setDepth(DEPTH.WORM + 3)),
+      };
+      const key = `${q.text}|${q.color}`;
+      if (v.key !== key) {
+        v.key = key;
+        const c = parseInt(q.color.slice(1), 16);
+        v.ring.setRadius(q.r).setFillStyle(c, 0.07).setStrokeStyle(2, c, 0.55);
+        v.text.setText(q.text).setColor(q.color);
+      }
+      v.ring.setPosition(Math.round(w.x), Math.round(w.y));
+      const half = v.text.width / 2 + 6;
+      v.text.setPosition(Math.round(Math.max(half, Math.min(this.terrain.width - half, w.x))), Math.round(w.y - CFG.WORM_H - 44));
+    }
+    for (const v of views.splice(n)) { v.ring.destroy(); v.text.destroy(); }
   },
 
   /** Полоса босса под верхней панелью (relayout зовёт заново). */

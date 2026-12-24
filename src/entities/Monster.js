@@ -386,7 +386,7 @@ export class Monster {
     if (this.kind === 'cactus') this.scene.explode(x, y, CACTUS_BURST, null);
     else if (this.kind === 'slime') this.scene.fx.splash?.(x, this.y);
     else if (this.def.boss) {
-      this.scene.fx.banner(`${this.def.name} повержен!`, '#ffe27a', 2000);
+      this.scene.fx.banner(`${this.scene.raid ? 'Босс' : this.def.name} повержен!`, '#ffe27a', 2000);
       this._fallView();
       this.scene.explode(x, y, { radius: 50, damageRadius: 0, damage: 0, knockback: 0, shake: 0.014 }, null);
     }
