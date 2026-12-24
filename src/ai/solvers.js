@@ -59,7 +59,8 @@ export const solverMethods = {
   ammoCost(weapon) {
     if (weapon.startAmmo === null) return 0;
     const left = this.scene.turn.ammoOf(WEAPONS.indexOf(weapon));
-    return (AMMO_COST[weapon.rarity] ?? 6) / Math.max(1, Math.min(3, left));
+    const cost = (AMMO_COST[weapon.rarity] ?? 6) / Math.max(1, Math.min(3, left));
+    return this.level.pro ? cost / 2 : cost;            // профи патронов на потом не копит
   },
 
   /**
@@ -119,8 +120,9 @@ export const solverMethods = {
 
     // Отскоки и фитиль считать дороже прямого полёта, а точнее от мелкой
     // сетки они не становятся: исход всё равно решает рельеф. Сетка реже
-    const n = plain ? this.level.coarse : Math.max(7, this.level.coarse - 4);
-    const refine = plain ? this.level.refine : Math.min(1, this.level.refine);
+    const grid = this.grid ?? this.level;
+    const n = plain ? grid.coarse : Math.max(7, grid.coarse - 4);
+    const refine = plain ? grid.refine : Math.min(1, grid.refine);
     for (let i = 0; i < n; i++) {
       const angle = lo + ((hi - lo) * i) / (n - 1);
       for (let p = 0.35; p <= 1.001; p += 0.1625) tryShot(angle, p);
@@ -147,8 +149,8 @@ export const solverMethods = {
     // сравниваются честно: у прыгучих разброс исхода больше
     if (top.length) {
       top.sort((a, b) => a.score - b.score);
-      const da = Math.max(0.012, this.level.angleErr * 0.7);
-      const dp = Math.max(0.015, this.level.powerErr * 0.7);
+      const da = Math.max(this.level.pro ? 0.004 : 0.012, this.level.angleErr * 0.7);
+      const dp = Math.max(this.level.pro ? 0.004 : 0.015, this.level.powerErr * 0.7);
       let robust = null;
       for (const c of top.slice(0, 3)) {
         let sum = c.score;
@@ -195,7 +197,8 @@ export const solverMethods = {
       const m = muzzle(this.scene, worm, dx, dy);
       const one = this.scoreImpacts(this.pelletHits(m.x, m.y, dx, dy, weapon, worm), target, worm, weapon.explosion);
       // Второй выстрел: ожидаемо ещё ~70% урона первого
-      const score = one - (shots > 1 ? Math.max(0, SCORE.BASE - one) * 0.7 : 0) + this.ammoCost(weapon);
+      const more = Math.max(0, SCORE.BASE - one) * 0.7;
+      const score = one - (shots > 1 ? (this.level.pro ? Math.min(25, more) : more) : 0) + this.ammoCost(weapon);
       if (!best || score < best.score) best = { angle: ang, power: 0.35, facing, weapon: weaponIndex, score };
     }
     return best;
