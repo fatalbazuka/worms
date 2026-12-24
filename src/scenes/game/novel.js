@@ -107,7 +107,10 @@ export const Novel = {
       if (m.turns > 0) { this._drawMark(m, 0); continue; }
       const w = WEAPONS_BY_ID[m.weapon];
       const shots = w?.strike?.(this, m) ?? [];
-      if (shots.length) this.fx?.flare?.(m.x, m.y, 'strike', 1);   // только вид: луч с неба в метку
+      if (shots.length) {      // только вид и звук: луч с неба в метку
+        this.fx?.flare?.(m.x, m.y, 'strike', 1);
+        this.fx?.sound('skyStrike');
+      }
       this.projectiles.push(...shots);
       this._dropMark(m);
       n += shots.length;
@@ -172,6 +175,7 @@ export const Novel = {
     w.iced = false;
     w.skipping = true;
     this.fx.flare(w.x, w.centerY, 'ice', 1);
+    this.fx.sound('iceBreak');
     this.fx.banner('Лёд — ход пропущен', '#9fd8ff', 1300);
     const turn = t.turnNumber;
     this.time.delayedCall(1100, () => {

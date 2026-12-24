@@ -139,6 +139,7 @@ export const isles = {
     const from = t.isles[i].ox;
     const n = Math.ceil(Math.abs(dx) / SUBSTEP);
     let done = 0;
+    if (!s.fastForward) s.fx?.sound('creak');
     const step = () => {
       if (ba._dead) return;
       done += 1;

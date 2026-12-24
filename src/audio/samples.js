@@ -107,6 +107,14 @@ export const SFX_SAMPLES = {
   gravity: { file: 'gravity_shift', gain: 0.55, synth: null },
   coin: { file: 'coin', gain: 0.45, synth: 'pickup' },
   chest: { file: 'chest_open', gain: 0.6, synth: 'pickup' },
+  bounce: { file: 'grenade_bounce', gain: 0.6, synth: 'thunk', jitter: 0.08, gap: 60 },
+  mineBeep: { file: 'mine_beep', gain: 0.5, synth: 'beacon' },
+  iceBreak: { file: 'ice_shatter', gain: 0.6, synth: 'pop' },
+  heal: { file: 'spring_heal', gain: 0.55, synth: 'pickup' },
+  meteor: { file: 'meteor_impact', gain: 0.45, synth: 'explosion', gap: 250 },
+  skyStrike: { file: 'sky_strike', gain: 0.5, synth: 'whistle' },
+  creak: { file: 'island_creak', gain: 0.7, synth: 'rumble' },
+  levelUp: { file: 'level_up', gain: 0.6, synth: 'achievement' },
 };
 
 /**
