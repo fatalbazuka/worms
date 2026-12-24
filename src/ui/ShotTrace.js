@@ -45,7 +45,7 @@ export class ShotTrace {
     this.last = null;       // { worm, x0, y0, kind, deg, pct, points, land }
     this.live = null;       // снаряд, за которым пишем след
     this.gfx = scene.rig.world(scene.add.graphics().setDepth(DEPTH.AIM - 1));
-    this.label = scene.rig.world(scene.add.text(0, 0, '', font(15, 800, '#e8f0ff'))
+    this.label = scene.rig.world(scene.add.text(0, 0, '', font(19, 800, '#e8f0ff'))
       .setOrigin(0.5, 0).setDepth(DEPTH.AIM + 1).setVisible(false));
     this.label.setStroke('#10131a', 4);
   }

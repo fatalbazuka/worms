@@ -121,7 +121,7 @@ export const aimDraw = {
     if (!this.hintLabel) {
       // Nunito игра не загружает: обычно здесь системный шрифт, а не «Worms UI»
       this.hintLabel = scene.rig.world(scene.add.text(0, 0, 'коснись', {
-        fontFamily: 'Nunito, system-ui, sans-serif', fontSize: '15px', fontStyle: '800',
+        fontFamily: 'Nunito, system-ui, sans-serif', fontSize: '20px', fontStyle: '800',
         color: UI.ink, backgroundColor: UI.hint, padding: { x: 7, y: 3 },
       }).setOrigin(0.5, 1).setDepth(DEPTH.AIM));
     }
@@ -236,7 +236,7 @@ export const aimDraw = {
     g.lineStyle(3 / z, 0xffffff, 0.7).lineBetween(o.x + side * 14 / z, o.y - 4 / z, o.x + side * 40 / z, o.y - 18 / z);
     g.fillStyle(0xffffff, 0.7).fillCircle(o.x + side * 40 / z, o.y - 18 / z, 4 / z);
     if (!this.timingLabel) {
-      this.timingLabel = scene.rig.world(scene.add.text(0, 0, '', font(18, 800, '#ffffff')).setOrigin(0.5, 1)
+      this.timingLabel = scene.rig.world(scene.add.text(0, 0, '', font(22, 800, '#ffffff')).setOrigin(0.5, 1)
         .setDepth(DEPTH.AIM).setStroke('#0b1018', 5));
     }
     this.timingLabel.setText(running ? 'жми, когда в зелёном!' : 'жми — пустить стрелку')
@@ -258,7 +258,7 @@ export const aimDraw = {
   _cancelLabel(x, y, on) {
     const s = this.scene;
     if (!this.cancelText) {
-      this.cancelText = s.rig.world(s.add.text(0, 0, '', font(14, 800, '#ffd0d0'))
+      this.cancelText = s.rig.world(s.add.text(0, 0, '', font(19, 800, '#ffd0d0'))
         .setOrigin(0.5, 1).setStroke('#10131a', 5).setDepth(DEPTH.AIM + 1));
     }
     this.cancelText.setText(on ? 'отпусти — выстрела не будет' : 'передумал? верни палец в круг')

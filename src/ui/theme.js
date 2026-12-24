@@ -55,7 +55,18 @@ export const UI = {
   fontFamily: '"Worms UI", "Trebuchet MS", system-ui, sans-serif',
 };
 
-/** Шрифт интерфейса: размер + начертание, остальное одинаково. */
+/** Тёмный ли цвет надписи ('#rrggbb'): такие пишут только по светлой плашке. */
+function isInk(color) {
+  if (!/^#[0-9a-f]{6}$/i.test(color)) return false;
+  const n = parseInt(color.slice(1), 16);
+  return (n >> 16) * 0.3 + (n >> 8 & 255) * 0.59 + (n & 255) * 0.11 < 90;
+}
+
+/**
+ * Шрифт интерфейса: размер + начертание, остальное одинаково. Тёмному тексту
+ * обводка не нужна: она тоже тёмная, съедает просветы в буквах, и строка на
+ * жёлтом читалась пятном.
+ */
 export function font(size, weight = 800, color = UI.text) {
   return {
     fontFamily: UI.fontFamily,
@@ -63,8 +74,13 @@ export function font(size, weight = 800, color = UI.text) {
     fontStyle: `${weight}`,
     color,
     stroke: '#141821',
-    strokeThickness: Math.max(2, Math.round(size / 7)),
+    strokeThickness: isInk(color) ? 0 : Math.max(2, Math.round(size / 7)),
   };
+}
+
+/** Чернила на светлой плашке: подсказки, «Понятно», плашка ствола. */
+export function inkFont(size, weight = 800, color = UI.ink) {
+  return font(size, weight, color);
 }
 
 /**
