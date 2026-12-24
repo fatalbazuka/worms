@@ -29,6 +29,20 @@ import { TURN_TIPS } from './tactics.js';
 
 export const DuelUi = {
   /**
+   * Места кнопок повтора: «Пропустить» — на месте карточки ствола (в показе
+   * её нет), «Пересмотреть» — над ней, если она стоит посередине. Зовёт и
+   * Hud после пересборки: раньше после поворота кнопки оставались на старом
+   * месте, часто за краем экрана.
+   */
+  _placeDuelButtons(hud = this.hud) {
+    if (!this.skipBtn?.active) return;
+    const x = CFG.VIEW_W / 2, h = hud?.hand;
+    const over = h && h.x < x && h.x + h.w > x;
+    this.skipBtn.setPosition(over ? h.x + h.w / 2 : x, CFG.VIEW_H - 66);
+    this.rewatchBtn.setPosition(x - (over ? 20 : 0), over ? h.y - 34 : CFG.VIEW_H - 40);
+  },
+
+  /**
    * Дуэль по переписке (net/duel.js): сессия притворяется сетевой, и сцена
    * ведёт себя как в онлайне — только соперник не в сети, а в истории.
    */
@@ -38,16 +52,16 @@ export const DuelUi = {
     this.net.attach(this);
     this._netStatus(`⚔️ ${this.net.opponent.name} · восстанавливаю ходы…`);
     // «Пересмотреть ход» — внизу посередине, между стиком и рычагом
-    const x = CFG.VIEW_W / 2, y = CFG.VIEW_H - 34;
-    this.rewatchBtn = this.rig.ui(this.add.text(x, y, '↺ Пересмотреть ход', font(20, 800, '#1a1408'))
-      .setOrigin(0.5).setPadding(16, 8, 16, 8).setBackgroundColor('#ffd166')
+    this.rewatchBtn = this.rig.ui(this.add.text(0, 0, '↺ Пересмотреть ход', font(20, 800, '#1a1408'))
+      .setOrigin(0.5).setPadding(16, 12, 16, 12).setBackgroundColor('#ffd166')
       .setScrollFactor(0).setDepth(DEPTH.HUD + 14).setVisible(false));
     this._tapButton(this.rewatchBtn, () => this.rewatchDuel());
     // «Пропустить повтор» — там же, пока идёт показ хода соперника
-    this.skipBtn = this.rig.ui(this.add.text(x, y, '▶▶ Пропустить повтор', font(20, 800, '#1a1408'))
-      .setOrigin(0.5).setPadding(16, 8, 16, 8).setBackgroundColor('#ffd166')
+    this.skipBtn = this.rig.ui(this.add.text(0, 0, '▶▶ Пропустить повтор', font(24, 800, '#1a1408'))
+      .setOrigin(0.5).setPadding(20, 22, 20, 22).setBackgroundColor('#ffd166')
       .setScrollFactor(0).setDepth(DEPTH.HUD + 14).setVisible(false));
     this._tapButton(this.skipBtn, () => { this.haptic('tap'); this.net?.skipShow?.(); });
+    this._placeDuelButtons();
     // Часы своего хода идут с первого действия игрока. Тап по самим кнопкам
     // повтора — не действие: иначе «Пересмотреть» гасла бы под пальцем
     const begin = (pointer, over) => {

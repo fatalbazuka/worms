@@ -21,7 +21,7 @@
  *   общий pointerdown сцены не шлёт.
  */
 import { CFG, DEPTH } from '../config.js';
-import { font, drawHintCard, UI } from './theme.js';
+import { inkFont, font, drawHintCard } from './theme.js';
 import { haptic } from '../platform/telegram.js';
 
 const KEY = 'worms.tips.v1';
@@ -84,14 +84,18 @@ export class Tips {
     const W = CFG.VIEW_W;
     const hud = s.hud;
     const top = (hud?.strip ? hud.stripBottom + 14 : 120);
+    // Строка «что делает ствол» стоит на том же месте — уступает
+    if (hud?.compact) hud.tipText?.setVisible(false);
     const w = Math.min(W - 40, 640), x = (W - w) / 2;
     const fix = (o, d) => s.rig.ui(o.setScrollFactor(0).setDepth(d));
-    const body = fix(s.add.text(x + 20, top + 16, t.text, font(22, 800, UI.ink))
-      .setWordWrapWidth(w - 150), DEPTH.HUD + 13);
+    const body = fix(s.add.text(x + 20, top + 16, t.text, inkFont(23))
+      .setWordWrapWidth(w - 186), DEPTH.HUD + 13);
     const h = Math.max(70, body.height + 32);
     const g = fix(s.add.graphics(), DEPTH.HUD + 12);
     drawHintCard(g, x, top, w, h, 16);
-    const ok = fix(s.add.text(x + w - 18, top + h / 2, 'Понятно', font(20, 900, '#3a7a1e')).setOrigin(1, 0.5), DEPTH.HUD + 13);
+    // «Понятно» — кнопкой: зелёным словом на жёлтом его не принимали за неё
+    g.fillStyle(0x3a7a1e, 1).fillRoundedRect(x + w - 150, top + h / 2 - 25, 136, 50, 14);
+    const ok = fix(s.add.text(x + w - 82, top + h / 2, 'Понятно', font(22, 900, '#ffffff')).setOrigin(0.5), DEPTH.HUD + 13);
     const zone = fix(s.add.zone(x, top, w, h).setOrigin(0, 0).setInteractive({ useHandCursor: true }), DEPTH.HUD + 14);
     zone.on('pointerdown', () => { haptic('tap'); this._next(); });
     const rect = { x, y: top, w, h };

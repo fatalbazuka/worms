@@ -91,7 +91,9 @@ export const buttons = {
     const dj = (FR + gap + JR) * 0.7071;
     const jumpCx = withButtons ? Math.round(fireCx - dj) : W - 24 - JR;
     const jumpCy = withButtons ? Math.round(fireCy - dj) : H - 24 - JR;
-    if (!still) this._holdRound(jumpCx, jumpCy, JR, 'jump', 'jumpQueued');
+    // Что бледнеет, пока ход не твой (_dimControls)
+    this.moveControls = this.stickGfx ? [this.stickGfx] : [];
+    if (!still) this.moveControls.push(...this._holdRound(jumpCx, jumpCy, JR, 'jump', 'jumpQueued'));
     // Где прыжок — обучение (ui/Coach.js) прикрывает его тенью
     this.jumpPad = still ? null : { x: jumpCx, y: jumpCy, r: JR };
     this.serviceEnd = lx2 + B;
@@ -105,8 +107,9 @@ export const buttons = {
     if (s.hookPerTurn > 0) {
       ensureButton(s, `ui-hooks-${pw}x${ph}`, pw, ph, 'flat');
       this.hookPlate = this.fix(s.add.image(lx + pw / 2, py + ph / 2, `ui-hooks-${pw}x${ph}`));
-      this.fix(s.add.text(lx + 16, py + ph / 2, 'ТРОС', font(20, 800)).setOrigin(0, 0.5), DEPTH.HUD + 1);
+      const label = this.fix(s.add.text(lx + 16, py + ph / 2, 'ТРОС', font(20, 800)).setOrigin(0, 0.5), DEPTH.HUD + 1);
       this.hookGfx = this.fix(s.add.graphics(), DEPTH.HUD + 1);
+      this.moveControls.push(this.hookPlate, label, this.hookGfx);
       this.hookX = lx + pw - 14;
       this.hookY = py + ph / 2;
       this.uiRects.push({ x: lx, y: py, w: pw, h: ph });
@@ -128,6 +131,17 @@ export const buttons = {
         aimDown: { x: lx3 + B / 2, y: rowLow + B / 2 },
       });
     }
+  },
+
+  /**
+   * Чужой ход, полёт, разбор — стик, прыжок и тросы бледнеют, как рычаг:
+   * яркие, но мёртвые кнопки читались как «игра зависла».
+   */
+  _dimControls(scene) {
+    const live = scene.canPlayerAct();
+    if (live === this.controlsLive) return;
+    this.controlsLive = live;
+    for (const o of this.moveControls) o.setAlpha(live ? 1 : 0.4);
   },
 
   // ---------------------------------------------------------- сами кнопки
@@ -198,12 +212,13 @@ export const buttons = {
     img.setInteractive(new Phaser.Geom.Circle(img.width / 2, img.height / 2, r),
       Phaser.Geom.Circle.Contains);
     const iconKey = ensureIcon(s, iconName, Math.round(r * 1.05));
-    if (iconKey) this.fix(s.add.image(cx, cy, iconKey), DEPTH.HUD + 1);
+    const icon = iconKey ? this.fix(s.add.image(cx, cy, iconKey), DEPTH.HUD + 1) : null;
     this.uiRects.push({ x: cx - r, y: cy - r, w: r * 2, h: r * 2, round: true });
 
     this._register(img,
       () => { s.moveInput[action] = true; },
       () => { if (action !== 'jumpQueued') s.moveInput[action] = false; });
+    return icon ? [img, icon] : [img];
   },
 
   /**

@@ -23,6 +23,7 @@ import { puzzleMatch } from '../../core/match.js';
 import {
   puzzlesOfDay, goalText, hintText, PUZZLE_TRIES, PUZZLE_COINS, ALL_SOLVED_COINS, puzzleStreakBonus,
 } from '../../core/puzzles.js';
+import { CFG } from '../../config.js';
 import { dayKey } from '../../core/daily.js';
 import { islandVariant } from '../../core/shapes.js';
 import { puzzleDay, puzzleStreak, adoptServerPuzzles } from '../../platform/puzzles.js';
@@ -137,7 +138,8 @@ export class PuzzlesPart {
     const goal = this.add.text(cx, 176, goalText(p), font(this.fz(this.portrait ? 34 : 30), 900, '#ffe27a'))
       .setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(w);
     this.items.push(goal);
-    const wind = p.wind ? `ветер: ${p.wind < 0 ? '←' : '→'} ${Math.abs(Math.round(p.wind))}` : 'ветра нет';
+    // Та же десятибалльная шкала, что в бою (ui/hud/topBar.js)
+    const wind = p.wind ? `ветер: ${p.wind < 0 ? '←' : '→'} ${Math.round((Math.abs(p.wind) / CFG.WIND_MAX) * 10)} из 10` : 'ветра нет';
     const arms = Object.keys(p.weapons).map((id) => WEAPON_NAME[id] ?? id).join(', ');
     const lines = [
       `Оружие: ${arms} · ${wind}`,

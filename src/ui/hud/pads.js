@@ -96,7 +96,7 @@ export const pads = {
     this.padPull = null;       // {dx, dy} — палец тянет, экранные пиксели
     this.padGfx = this.fix(this.scene.add.graphics(), DEPTH.HUD);
     // Подпись под кругом отмены — пока игрок не привык (GameScene.cancelHint)
-    this.cancelLabel = this.fix(this.scene.add.text(0, 0, 'отпусти здесь — отмена', font(18, 800, '#ffe0e0'))
+    this.cancelLabel = this.fix(this.scene.add.text(0, 0, 'отпусти здесь — отмена', font(21, 800, '#ffe0e0'))
       .setOrigin(0.5, 0).setStroke('#10131a', 5).setVisible(false), DEPTH.HUD + 1);
     // Надпись на кнопке удара (бита, апперкот — game/input.js tapTiming)
     this.padLabel = this.fix(this.scene.add.text(0, 0, '', font(22, 900, '#1a1410'))

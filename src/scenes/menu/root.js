@@ -247,19 +247,22 @@ export class RootPart {
     y += h + 10;
     const path = pathState({ duelsLive: this.duelsLive ?? 0, pastTutorial: !tutorialSkipped() });
     if (path) y = this._pathRow(cx, y + 100, w, path) + 100 + 8;
-    // «Все режимы ›» — тихой ссылкой справа: выбор бота, Подъём, испытания…
-    const link = this.add.text(cx + w / 2 - 6, y + 22, 'Все режимы ›', font(this.fz(26), 800, UI.textDim))
-      .setOrigin(1, 0.5);
-    this.items.push(link);
+    // «Все режимы ›» — тихой плашкой справа: выбор бота, Подъём, испытания…
+    // Голой серой ссылкой её не замечали и не попадали (28 CSS-пикселей)
+    const link = this.add.text(cx + w / 2 - 2, y + 26, 'Все режимы ›', font(this.fz(26), 800, '#fff1d6'))
+      .setOrigin(1, 0.5).setPadding(20, 9, 18, 10);
     const lw = link.displayWidth + 24;
-    const zone = this.add.zone(cx + w / 2 - lw / 2, y + 22, lw, 52).setInteractive({ useHandCursor: true });
+    const pill = this.add.graphics();
+    pill.fillStyle(0x10131a, 0.5).fillRoundedRect(cx + w / 2 - 2 - link.width, y + 26 - link.height / 2, link.width, link.height, 18);
+    this.items.push(pill, link);
+    const zone = this.add.zone(cx + w / 2 - lw / 2, y + 26, lw, 80).setInteractive({ useHandCursor: true });
     const go = () => this.showModes();
     zone.on('pointerup', () => { if (!this._dragging) { haptic('tap'); go(); } });
     this.items.push(zone);
-    this.buttons['all-modes'] = { x: cx + w / 2 - lw / 2, y: y + 22 + this.oy, w: lw, h: 52, enabled: true };
+    this.buttons['all-modes'] = { x: cx + w / 2 - lw / 2, y: y + 26 + this.oy, w: lw, h: 80, enabled: true };
     this.buttonHandlers ??= {};
     this.buttonHandlers['all-modes'] = go;
-    return y + 48;
+    return y + 56;
   }
 
   /**

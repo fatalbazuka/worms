@@ -262,7 +262,7 @@ export class WidgetsPart {
   /** «← назад» в левом нижнем углу; по умолчанию — на главный. */
   _back(onTap = () => this.showRoot()) {
     const n = this.items.length;
-    this._button('back', 108, this.bottomY(52), '← назад', '', onTap, { w: 180, h: 60, titleSize: 22 });
+    this._button('back', 122, this.bottomY(54), '← назад', '', onTap, { w: 212, h: 78, titleSize: 27 });
     // Не прокручивается вместе с разделом: на своё экранное место, поверх содержимого
     this._pinToScreen(n);
   }

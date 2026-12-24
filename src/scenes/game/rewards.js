@@ -32,9 +32,10 @@ export const Rewards = {
     const text = koSummary(this.kos, { won: winner === this.myTeamIndex, myTeam: this.myTeamIndex, boss: this.match.mode === 'story' && this.match.boss
       ? (this.monsters.find((m) => m.def.boss)?.name ?? true) : Boolean(this.match.boss) });
     if (!text) return;
-    const t = this.rig.ui(this.add.text(CFG.VIEW_W / 2, y, text, font(19, 800, '#e8f0ff'))
+    const t = this.rig.ui(this.add.text(CFG.VIEW_W / 2, y, text, font(21, 800, '#e8f0ff'))
       .setOrigin(0.5).setScrollFactor(0).setDepth(DEPTH.HUD + 11).setStroke('#10131a', 5)
-      .setWordWrapWidth(CFG.VIEW_W - 40).setAlign('center').setAlpha(0));
+      .setAlpha(0));
+    if (t.width > 624) t.setScale(624 / t.width);
     this.tweens.add({ targets: t, alpha: 1, duration: 300, delay: 450 });
     this.gameOverUi?.push(t);
   },
@@ -50,10 +51,10 @@ export const Rewards = {
     this.time.delayedCall(350, () => this.fx.sound('achievement'));
     const W = CFG.VIEW_W, H = CFG.VIEW_H;
     const portrait = H > W;
-    const cw = portrait ? Math.min(W - 80, 520) : Math.min(420, W / 2 - 300);
-    if (cw < 260) return;
+    const cw = portrait ? Math.min(W - 80, 520) : Math.min(420, W / 2 - 380);
+    if (cw < 240) return;
     const x0 = portrait ? (W - cw) / 2 : 24 + (CFG.CORNER || 0);
-    let y = portrait ? TOP_H + 150 : H / 2 - 170;
+    let y = portrait ? TOP_H + 90 : H / 2 - 170;
     this._achBox = { x: x0, y, cw };
     const ui = (o, d = 13) => {
       o.stick = 'ach';
@@ -92,8 +93,8 @@ export const Rewards = {
     if (!b) return { dx: 0, dy: 0, fits: true };
     const W = CFG.VIEW_W, H = CFG.VIEW_H, portrait = H > W;
     const x = portrait ? (W - b.cw) / 2 : 24 + (CFG.CORNER || 0);
-    const y = portrait ? TOP_H + 150 : H / 2 - 170;
-    const move = { dx: x - b.x, dy: y - b.y, fits: portrait || b.cw <= W / 2 - 276 };
+    const y = portrait ? TOP_H + 90 : H / 2 - 170;
+    const move = { dx: x - b.x, dy: y - b.y, fits: portrait || b.cw <= W / 2 - 356 };
     b.x = x; b.y = y;
     return move;
   },

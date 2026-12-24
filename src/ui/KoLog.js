@@ -13,6 +13,7 @@ import { font, cssColor } from './theme.js';
 
 const LIFE = 5200;
 const MAX = 4;
+const SIZE = 22;   // на телефоне это 12 CSS-пикселей: 18 (10) в бою не читались
 
 export class KoLog {
   constructor(scene) {
@@ -31,8 +32,9 @@ export class KoLog {
   add(team, text) {
     const s = this.scene;
     const color = cssColor(TEAM_COLORS[team] ?? 0xffffff);
-    const t = s.rig.ui(s.add.text(0, 0, `✖ ${text}`, font(18, 800, color))
-      .setOrigin(1, 0).setScrollFactor(0).setDepth(DEPTH.HUD + 4).setStroke('#10131a', 5).setAlpha(0));
+    const t = s.rig.ui(s.add.text(0, 0, `✖ ${text}`, font(SIZE, 800, color))
+      .setOrigin(1, 0).setScrollFactor(0).setDepth(DEPTH.HUD + 4).setStroke('#10131a', 5).setAlpha(0)
+      .setPadding(10, 3, 10, 4).setBackgroundColor('rgba(16,19,26,0.62)'));
     this.rows.unshift(t);
     while (this.rows.length > MAX) this.rows.pop().destroy();
     this._layout();
@@ -48,7 +50,7 @@ export class KoLog {
 
   _layout() {
     const p = this._place();
-    this.rows.forEach((t, i) => t.setPosition(p.x, p.y + i * 26));
+    this.rows.forEach((t, i) => t.setPosition(p.x, p.y + i * 40));
   }
 
   clear() {
