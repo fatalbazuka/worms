@@ -66,12 +66,15 @@ async function battle(boss) {
     const { net } = s;
     s.hud.setHelp(false);
     s.botFor = (team) => (net.connected && net.drives(team) ? s.bots[team] : null);
+    // Босс слабый у обоих одинаково: за несколько ходов дойдёт до ярости, смены тела и гибели
+    for (const m of s.monsters) m.hp = Math.ceil(m.hp * 0.3);
     window.__look = () => {
       const r = s.captureRaid();
       return {
         бойцы: s.worms.map((w) => `${w.alive ? w.health : 'x'}${w.ko ? `K${w.ko}` : ''}@${Math.round(w.x)}:${Math.round(w.y)}`).join(' '),
         бой: JSON.stringify({ ...r, mon: 0 }),
-        чудища: r.mon.map((m) => `${m.k}#${m.id} ${m.hp}/${m.max} ${m.x}:${m.y} ${JSON.stringify(m.mem)}`).sort().join(' | '),
+        чудища: r.mon.map((m) => `${m.k}#${m.id} ${m.hp}/${m.max} ${JSON.stringify(m.mem)}`).sort().join(' | '),
+        места: Object.fromEntries(r.mon.map((m) => [m.id, [m.x, m.y]])),
         земля: String(s.terrain.hash()),
       };
     };
@@ -86,6 +89,10 @@ async function battle(boss) {
       return (s.turn.turnNumber > n && s.turn.state === 'aim') || s.turn.state === 'over' ? window.__look() : null;
     }, from, { timeout: 90000, polling: 'raf' }).then((h) => h.jsonValue())));
     const poses = await Promise.all(pages.map((p) => p.evaluate(() => new Promise((ok) => { setTimeout(() => ok(window.__poses()), 700); }))));
+    // Место чудища в снимке целое, дальше оно оседает на землю само: пиксель-другой — не расхождение
+    const [one, two] = at.map((v) => v.места);
+    const near = Object.keys(one).every((id) => two[id] && one[id].every((v, i) => Math.abs(v - two[id][i]) <= 2));
+    for (const v of at) v.места = near ? 'рядом' : JSON.stringify(v.места);
     const bad = Object.keys(at[0]).filter((q) => at[0][q] !== at[1][q]);
     check(`${boss} ход ${k}: бой у обоих один`, !bad.length, bad.map((q) => `${q}: ${at[0][q]} ≠ ${at[1][q]}`).join('\n'));
     check(`${boss} ход ${k}: и выглядит одинаково`, poses[0] === poses[1], poses[0] === poses[1] ? '' : `${poses[0]}\n≠ ${poses[1]}`);

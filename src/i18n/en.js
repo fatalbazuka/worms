@@ -2373,4 +2373,13 @@ export const EN = {
  "Шаровая молния": "Ball lightning",
  "Кулак Джинна": "Genie's fist",
  "Удар с неба": "Sky strike",
+ "Низ разбит — добейте верх за этот круг!": "Bottom broken — finish the top this round!",
+ "Верх разбит — добейте низ за этот круг!": "Top broken — finish the bottom this round!",
+ "Матрёна раскрылась — внутри ещё одна!": "Matryona opened up — another one inside!",
+ "Последняя, самая маленькая! Она убегает": "The last and the smallest! She runs away",
+ "Срослась! Верх и низ разбейте за один круг": "She mended! Break top and bottom in one round",
+ "Чернильный плевок": "Ink spit",
+ "Яйцо-бомба": "Egg bomb",
+ "Ложка": "Spoon",
+ "Шестерня": "Cog",
 };
