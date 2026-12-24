@@ -192,7 +192,7 @@ const base = bossBrain('doll', [['cyc', 2], ['aim', 5], ['rage', 2], ['stage', 3
     },
   },
   /** Прыжок малютки — у того, кто ведёт ход; зритель видит его записью. */
-  move(m, dt) {
+  step(m, dt) {
     if (!m.mem.hop) return false;
     const f = m.flight;
     if (f && (f.t += dt) < DOLLS.air) {

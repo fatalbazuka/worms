@@ -277,7 +277,7 @@ export const Raid = {
     const p = this._raidShore(m);
     if (!p) return false;
     m.x = p.x; m.y = p.y; m.vy = 0;
-    this.raidSay(`${m.name} выбрался из воды`, '#9fd8ff', 1300);
+    this.raidSay(`${m.name} снова на берегу`, '#9fd8ff', 1300);
     return true;
   },
 

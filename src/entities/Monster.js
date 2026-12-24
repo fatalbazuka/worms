@@ -386,7 +386,7 @@ export class Monster {
     if (this.kind === 'cactus') this.scene.explode(x, y, CACTUS_BURST, null);
     else if (this.kind === 'slime') this.scene.fx.splash?.(x, this.y);
     else if (this.def.boss) {
-      this.scene.fx.banner(`${this.def.name} повержен!`, '#ffe27a', 2000);
+      this.scene.fx.banner(`${this.scene.raid ? 'Босс' : this.def.name} повержен!`, '#ffe27a', 2000);
       this._fallView();
       this.scene.explode(x, y, { radius: 50, damageRadius: 0, damage: 0, knockback: 0, shake: 0.014 }, null);
     }
@@ -430,8 +430,9 @@ export class Monster {
   /** Шаг физики: падение, ползание слизня, уколы кактуса. */
   update(dt) {
     if (!this.alive) return;
-    if (this.def.fixed) { this._sync(); return; }       // стоит в воде (Кракен)
-    if (this.brain?.move?.(this, dt)) { this._sync(); return; }     // летит сам (прыжок малютки Матрёны)
+    const moved = this.brain?.step?.(this, dt);
+    if (!this.alive) return;
+    if (moved || this.def.fixed) { this._sync(); return; }       // летит сам (малютка Матрёны) или стоит в воде (Кракен)
     // Вода поднялась до монстра — тонет и стоя, как боец (Worm.update)
     if (this.y > CFG.DROWN_Y) {
       this.scene.fx.splash?.(this.x, CFG.WATER_Y);

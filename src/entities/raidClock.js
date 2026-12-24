@@ -10,14 +10,14 @@
  *
  * Порядок в конце круга: полночь (mem.bong — крыша подпрыгнула), через
  * CLOCKS.after секунд кукушка роняет будильник и улетает домой, потом — новая
- * кукушка или клетка. Всё это время m.busy держит ход; ведёт move.
+ * кукушка или клетка. Всё это время m.busy держит ход; ведёт step.
  *
  * Кукушка (raid_cuckoo) висит над бойцом mem.prey и после каждого хода летит за
  * ним. Пока её не сбили, дверцы открыты (mem.open): часам больнее ×CLOCKS.open.
  * Сбитая (mem.fell) падает и лежит до конца хода.
  *
  * Экспорт CLOCK {kinds, brains}; числа — core/raid.js CLOCKS, снаряды — RAID_SHOTS.clock и bell.
- * Подводные камни: угол стрелки и взмах гирь — только вид, у каждого свои;
+ * Подводные камни: угол стрелки, взмах гирь и крыльев — только вид, у каждого свои;
  * стрелку вешаем за кольцо, а не за точку из RAID_ART (там низ картинки).
  */
 import { CLOCKS, SPECIAL_NAMES, RAID_BOSSES } from '../core/raid.js';
@@ -112,7 +112,7 @@ const CUCKOO = {
     if (b.mem.fell) b.vanish(); else follow(b);
     return b.busy;
   },
-  move(b, dt) {
+  step(b, dt) {
     if (b.mem.fell) return false;       // сбита: падает как все
     const f = b.flight;
     if (!f) return true;
@@ -148,19 +148,19 @@ const CUCKOO = {
   },
   aimable: (b) => !b.mem.fell,
   rank: (b) => (b.mem.fell ? -1 : 1),
-  tint: () => null,
   sync(b) {
     partLabel(b, b.mem.fell || b.mem.home ? '' : 'Сбейте!', '#ffb15a');
     this.frame(b);
     if (!b.mem.fell || b.plucked) return;
     b.plucked = true;
+    b.showPose('mon_raid_cuckoo_down', null);
     const f = partImage(b.scene, 'fx_raid_feathers', b.x, b.centerY, { depth: 2, scale: 0.6 });
     if (f) b.scene.tweens.add({ targets: f, scale: f.scale * 1.7, y: f.y - 24, alpha: 0, duration: 900, onComplete: () => f.destroy() });
   },
+  /** Машет крыльями — по своим часам: _pose не трогает постоянную позу. */
   frame(b) {
-    const { fell, home } = b.mem;
-    const pose = `mon_raid_cuckoo${fell ? '_down' : Math.floor(b.scene.time.now / 260) % 2 ? '_attack' : ''}`;
-    if (b.imageKey !== pose) b.showPose(pose, null);
+    const { fell, home } = b.mem, now = b.scene.time.now;
+    if (!fell && !(now < b.flapAt)) { b.flapAt = now + 520; b._pose('mon_raid_cuckoo_attack', 260); }
     b.extras ??= [partImage(b.scene, 'shot_raid_bell', b.x, b.y, { depth: 0.1, scale: 0.55 })].filter(Boolean);
     for (const egg of b.extras) egg.setVisible(!fell && !home).setPosition(b.x, b.y + 12);
   },
@@ -218,7 +218,7 @@ const base = bossBrain('clock', [['cyc', 3], ['aim', 5], ['rage', 2], ['hand', 5
     return m.mem.open ? CLOCKS.open : 1;
   },
   /** Конец круга по частям (см. шапку) и присмотр за стрелкой: показывает только на стоящего. */
-  move(m, dt) {
+  step(m, dt) {
     const s = m.scene;
     if (!m.mem.bong) {
       if (m.mem.hand && !s._raidUp(victim(m))) turnHand(m);
