@@ -330,6 +330,7 @@ export const Raid = {
         const p = m.brain.holdAt(m);
         w.x = p.x; w.y = w.fallStartY = p.y;
         w.vx = 0; w.vy = 0;
+        w.grounded = true;      // висит спокойно — ход его не ждёт (Worm.settled)
       }
     }
     if (this.turn.state !== STATE.AIM || !this._raidCage(this.turn.activeWorm)) return;
@@ -347,10 +348,11 @@ export const Raid = {
     const w = this.turn.activeWorm;
     if (!w) return;
     for (const m of this.monsters) if (m.alive) m.brain?.turnStart?.(m, w);
-    if (this._raidCage(w)) {
+    const held = this._raidCage(w);
+    if (held) {
       this._raidShakes = CAGE.shakes;
       this.turn.timeLeft = CAGE.time;
-      if (w.team === this.myTeamIndex) this.fx.banner('Ты в клетке! Тапай — тряси прутья', '#ffb15a', 2200);
+      if (w.team === this.myTeamIndex) this.fx.banner(held.def.plea ?? 'Ты в клетке! Тапай — тряси прутья', '#ffb15a', 2200);
     } else if (w.ko) {
       this.walkLeft = 0;
       this.hooksLeft = 0;

@@ -12,7 +12,8 @@
  *            никого. Поле обязательно в pack;
  *   grips  — держит на весу: каждый кадр ставит пленника в brain.holdAt(m);
  *   hides  — пленника не видно и взрывом не достать (проглочен);
- *   bite, cause — укус пленника в конце круга и его причина.
+ *   bite, cause — укус пленника в конце круга и его причина;
+ *   plea   — плашка пленнику в его ход вместо «Ты в клетке!…».
  *
  * Мозг (brain) — методы, которые зовёт сцена, все необязательны (HOOKS):
  *   aimable(m, team) — цель ли для самонаводки; нет метода — цель;
@@ -27,7 +28,8 @@
  *                      свои картинки сверх view; их уберёт Monster.destroyView;
  *   holdAt(m)        — {x, y} ног пленника (def.grips);
  *   release(m)       — отпустить пленника, не погибая; нет метода — гибнет сама;
- *   onDie(m).
+ *   onDie(m);
+ *   fall(m)          — повержен, у всех: свои картинки к поваленной позе def.down.
  *
  * Правила: память — целые от нуля, меньше размера в pack; случайность —
  * только subRng(зерно, соль + ход); act, hurt, roundEnd и specials зовёт один
@@ -40,7 +42,7 @@ import { RAID_BOSSES, SPECIAL_NAMES, RAGE } from '../core/raid.js';
 import { RAID_SHOTS } from '../weapons/raidShots.js';
 import { Projectile } from './Projectile.js';
 
-const HOOKS = ['aimable', 'rank', 'only', 'cost', 'step', 'turnStart', 'bar', 'frame', 'onDie', 'holdAt', 'release'];
+const HOOKS = ['aimable', 'rank', 'only', 'cost', 'step', 'turnStart', 'bar', 'frame', 'onDie', 'holdAt', 'release', 'fall'];
 
 /** Углы броска по порядку: обычный навес, круче, полого, почти в зенит. */
 const ANGLES = [55, 70, 38, 80, 20];

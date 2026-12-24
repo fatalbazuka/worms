@@ -19,7 +19,7 @@ export const RAID_SHOTS = {
   shaman: shot('raid_skull', 'Череп', 0xd8d0b8, 'shot_skull', {}, { damage: 19 }),
   robot: shot('raid_rocket', 'Ракета', 0xb0b8c8, 'shot_homing', { pointed: true }, { damage: 21 }),
 
-  kraken: shot('raid_ink', 'Чернильный плевок', 0x3a2a7a, 'shot_raid_ink', { pointed: true }),
+  kraken: shot('raid_ink', 'Чернильный плевок', 0x3a2a7a, 'shot_raid_ink', { pointed: true }, { damage: 28, damageRadius: 74 }),
 
   doll: shot('raid_egg', 'Яйцо-бомба', 0xd9402a, 'shot_raid_egg', { pointed: true }),
   /** Ложка малютки: бьёт слабее, зато швыряет далеко. */
@@ -29,7 +29,7 @@ export const RAID_SHOTS = {
 
   genie: shot('raid_bolt', 'Шаровая молния', 0x4ac8ff, 'shot_raid_bolt', { pointed: true }),
 
-  dragon: shot('raid_fireball', 'Огненный шар', 0xff7a2a, 'shot_raid_fireball', { pointed: true }),
+  dragon: shot('raid_fireball', 'Огненный шар', 0xff7a2a, 'shot_raid_fireball', { pointed: true }, { damage: 37, damageRadius: 80, fx: 'fire' }),
 
   fist: shot('raid_fist', 'Кулак Джинна', 0xffc83a, 'mon_raid_fist_slam', { radius: 16, windScale: 0 },
     { radius: 40, damageRadius: 84, damage: 44, knockback: 360, shake: 0.014 }),
