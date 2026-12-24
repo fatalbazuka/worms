@@ -19,7 +19,8 @@
  *   rank(m, worm)    — очередь цели для бота: меньше — важнее, -1 — не стрелять;
  *   only(m)          — чем боту в неё стрелять: id стволов; нет метода — чем угодно;
  *   cost(m, worm, x, y) — насколько плохо бойцу-боту стоять в точке (ai/raid.js);
- *   step(m, dt)      — каждый кадр у того, кто ведёт ход: следить, двигаться;
+ *   step(m, dt)      — каждый шаг у того, кто ведёт ход: следить, двигаться; true —
+ *                      сдвинул тело сам (прыжок), падать не надо; m.busy держит ход;
  *   turnStart(m, w)  — начался ход бойца w (у того, кто его ведёт);
  *   bar(m)           — {hp, max} для полосы сверху, если жизнь босса — в частях;
  *   frame(m)         — каждый кадр у всех (и у зрителя): расставить m.extras —
@@ -110,7 +111,8 @@ export function bossBrain(id, pack, own) {
       const s = m.scene;
       const end = s._raidRoundEnds();
       if (end) s._raidRoundEnd();
-      if (!m.mem.rage && m.hp < m.maxHp * RAGE.at) {
+      const { hp, max } = this.bar?.(m) ?? { hp: m.hp, max: m.maxHp };
+      if (!m.mem.rage && hp < max * RAGE.at) {
         m.mem.rage = 1;
         s.raidSay(`${m.name} в ярости — бьёт больнее!`, '#ff7a5a', 1600);
       }

@@ -22,6 +22,8 @@ export const RAID_SHOTS = {
   kraken: shot('raid_ink', 'Чернильный плевок', 0x3a2a7a, 'shot_raid_ink', { pointed: true }),
 
   doll: shot('raid_egg', 'Яйцо-бомба', 0xd9402a, 'shot_raid_egg', { pointed: true }),
+  /** Ложка малютки: бьёт слабее, зато швыряет далеко. */
+  spoon: shot('raid_spoon', 'Ложка', 0xc98a4a, 'shot_raid_spoon', { radius: 7, pointed: true }, { radius: 24, damage: 16, knockback: 380 }),
 
   clock: shot('raid_cog', 'Шестерня', 0xe0a030, 'shot_raid_cog', { pointed: true }),
 

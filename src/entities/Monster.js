@@ -400,7 +400,7 @@ export class Monster {
     const k = ownDown && (has(this.scene, ownDown) ? ownDown
       : this.imageKey === 'mon_boss' ? 'mon_boss_down' : null);
     if (k && has(this.scene, k)) {
-      const down = this.scene.rig.world(this.scene.add.image(x, this.y, k).setOrigin(0.5, 1)
+      const down = this.scene.rig.world(this.scene.add.image(x, this.y, k).setOrigin(RAID_ART[k]?.[0] ?? 0.5, 1)
         .setScale((this.def.size * (this.foundryView ? 1 : 0.82)) / (this.scene.textures.get(k).getSourceImage().height || 1))
         .setDepth(DEPTH.WORM).setFlipX(this.facing > 0));
       if (k !== ownDown && this.def.tint) down.setTint(this.def.tint);
@@ -430,9 +430,9 @@ export class Monster {
   /** Шаг физики: падение, ползание слизня, уколы кактуса. */
   update(dt) {
     if (!this.alive) return;
-    this.brain?.step?.(this, dt);
+    const moved = this.brain?.step?.(this, dt);
     if (!this.alive) return;
-    if (this.def.fixed) { this._sync(); return; }       // стоит в воде (Кракен)
+    if (moved || this.def.fixed) { this._sync(); return; }       // летит сам (малютка Матрёны) или стоит в воде (Кракен)
     // Вода поднялась до монстра — тонет и стоя, как боец (Worm.update)
     if (this.y > CFG.DROWN_Y) {
       this.scene.fx.splash?.(this.x, CFG.WATER_Y);

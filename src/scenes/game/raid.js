@@ -630,7 +630,8 @@ export const Raid = {
     }
     for (const m of this.monsters) if (m.alive && !keep.has(m)) m.vanish();
     this.monsters = this.monsters.filter((m) => m.alive);
-    r.ids = Math.max(r.ids, ...this.monsters.map((m) => m.rid ?? 0));
+    // Недостающих завёл addMonster — счётчик возвращаем снимку
+    r.ids = Math.max(int(st.ids, 0, 1e6), ...this.monsters.map((m) => m.rid ?? 0));
     this._raidSync();
   },
 
