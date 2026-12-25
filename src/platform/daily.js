@@ -18,7 +18,7 @@
  */
 import {
   normalize, rollDay, addBattle, claimTask, claimStreak, payForBox, hasReward, dayKey, mergeDaily,
-  buyFreeze, spendCoins,
+  buyFreeze, spendCoins, addProgress, taskWeapon,
 } from '../core/daily.js';
 import { noteLedger, SERVER_ROW } from '../core/ledger.js';
 import { deviceId } from './deviceId.js';
@@ -53,6 +53,16 @@ export function recordBattle(stats, won) {
   save(res.state);
   return { coins: res.coins, done: res.done };
 }
+
+/** По ходу боя: добил, утопил, трюк. @returns {string[]} выполненные этим задания */
+export function bumpDaily(stats) {
+  const res = addProgress(load(), dayKey(), stats);
+  if (res.moved) save(res.state);
+  return res.done;
+}
+
+/** Оружие невыполненного задания дня — его дают в бою с ботом. */
+export function dailyWeapon() { return taskWeapon(load(), dayKey()); }
 
 export function claimDailyTask(id) {
   const res = claimTask(load(), dayKey(), id);

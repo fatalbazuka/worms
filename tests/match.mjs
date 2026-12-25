@@ -201,6 +201,16 @@ check('срок из инлайн-запроса бота: 10м, 1ч, 3d — д�
   r = D.addBattle(c1.state, day, big, true);
   check('уже выполненное задание второй раз не «выполняется»', r.done.length === 0);
 
+  // Подвиги: добитый оружием дня засчитан сразу, без монет за бой; оружие выдают, пока не готово
+  const gun = D.TASK_BY_ID[D.tasksFor(day)[0]];
+  const p1 = D.addProgress(D.rollDay(D.emptyState(), day), day, { [gun.stat]: 1 });
+  const p2 = D.addProgress(p1.state, day, { [gun.stat]: 99 });
+  check('задание оружия: сразу в счёт, монет за бой нет, оружие дают до выполнения',
+    p1.state.tasks[0].progress === 1 && p1.state.coins === 0 && D.taskWeapon(p1.state, day) === gun.weapon
+      && p2.done.join() === gun.id && D.taskWeapon(p2.state, day) === null);
+  const { WEAPONS: ALL_GUNS } = await import('../src/weapons/index.js');
+  check('оружие заданий есть в реестре', D.TASKS.every((t) => !t.weapon || ALL_GUNS.some((w) => w.id === t.weapon)));
+
   // Монеты за бои — только за первые BATTLE_COIN_LIMIT в сутки
   let s2 = D.rollDay(D.emptyState(), day);
   let got = 0;

@@ -289,7 +289,7 @@ export class ProgressPart {
     this.section = this.showTasks;
     this._clear();
     const st = dailyState();
-    this._title('Задания', 'обновляются каждый день в полночь');
+    this._title('Задания', 'новые каждый день · оружие дадим в бою');
     const W = this.W;
     this._coinBadge(W - 40, 72, true);
     // В вертикальном экране всё в один столбец; в горизонтальном задания
@@ -305,22 +305,35 @@ export class ProgressPart {
       const key = `menu-task-${cw}x${ch}-${variant}`;
       ensureButton(this, key, cw, ch, variant);
       this.items.push(this.add.image(cx, y + ch / 2, key).setAlpha(t.claimed ? 0.5 : 1));
-      const left = cx - cw / 2 + 24;
+      // Значок: оружие дня в перчатке или эмодзи трюка — как у достижений
+      // Картинки боя едут фоном: место держим, значок встанет, когда доедет
+      const pic = Boolean(def.icon);
+      if (pic && !this.textures.exists(def.icon)) {
+        this.textures.once(`addtexture-${def.icon}`, () => {
+          if (this.sys.isActive() && this.section === this.showTasks) this.showTasks();
+        });
+      } else if (pic) {
+        this.items.push(this.add.image(cx - cw / 2 + 60, y + ch / 2, def.icon)
+          .setScale(fitScale(this, def.icon, 76)).setAlpha(t.claimed ? 0.5 : 1));
+      }
+      const left = cx - cw / 2 + (pic ? 112 : 24);
       const ink = done && !t.claimed ? '#2a1c06' : UI.text;
       this.items.push(this.add.text(left, y + 20, def.text, font(this.fz(25), 800, ink)).setOrigin(0, 0));
+      const label = this.items.at(-1), room = cx + cw / 2 - 160 - left;
+      if (label.width > room) label.setScale(room / label.width);
       // Полоса прогресса и число
-      const bw = cw - 230, by = y + ch - 48;
+      const bw = cw - 230 - (pic ? 88 : 0), by = y + ch - 48;
       const k = Math.min(1, t.progress / def.goal);
       this._bar(left, by, bw, 16, k, done ? 0x6ee36e : 0xffc247, { bgAlpha: 0.85, min: 6, skipEmpty: true });
       this.items.push(this.add.text(left + bw + 12, by, `${t.progress}/${def.goal}`, font(this.fz(19), 800, ink)).setOrigin(0, 0.5));
       // Справа — награда или кнопка «Забрать»
       const rx = cx + cw / 2 - 80;
       if (done && !t.claimed) {
-        this._button(`task-${t.id}`, rx, y + ch / 2, `+${def.coins}`, 'забрать', () => {
+        this._button(`task-${t.id}`, rx, y + ch / 2, `+${def.coins}`, 'взять', () => {
           const got = claimDailyTask(t.id);
           if (got) { haptic('win'); sfx.play('coin'); this._coinBurst(rx, y + ch / 2); }
           this.showTasks();
-        }, { w: 140, h: 84, variant: 'primary', titleSize: 26, hintSize: 16, depth: 2 });
+        }, { w: 140, h: 84, variant: 'primary', titleSize: 26, hintSize: this.portrait ? 13 : 16, depth: 2 });
       } else {
         this.items.push(this.add.image(rx - 34, y + ch / 2, this._coinTexture()).setScale(0.8).setAlpha(t.claimed ? 0.5 : 1));
         this.items.push(this.add.text(rx - 12, y + ch / 2, t.claimed ? '✓' : `${def.coins}`,
@@ -336,6 +349,11 @@ export class ProgressPart {
       ? `Серия: ${st.streak} ${plural(st.streak, 'день', 'дня', 'дней')} подряд · на ${STREAK_BOX_DAY}-й день — коробка · заморозок: ${st.freezes ?? 0}`
       : `Заходи каждый день: на ${STREAK_BOX_DAY}-й день подряд — коробка`,
       font(this.fz(19), 700, UI.textDim)).setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(wide ? W * 0.36 : cw));
+
+    if (st.tasks.some((t) => t.progress < TASK_BY_ID[t.id].goal)) {
+      const by = y + (wide ? 190 : 130);
+      this._button('tasks-go', cx, by, 'В бой', '', () => this.showTower(), { w: 260, h: 84, variant: 'primary', titleSize: 30 });
+    }
 
     // Только задания и серия: коробка и украшения — в магазине, достижения —
     // в профиле, позвать друга — на главном

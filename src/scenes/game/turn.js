@@ -23,6 +23,8 @@ import { subRng } from '../../core/rng.js';
 import { STATE } from '../../core/TurnManager.js';
 import { weaponIcon, fitScale } from '../../core/assets.js';
 import { arsenalOf, battleLoadout, loadoutApplies, loadoutAmmo, WORKSHOP_WEAPON_COUNT } from '../../core/loadout.js';
+import { TASK_AMMO, TASK_BY_ID } from '../../core/daily.js';
+import { dailyState, dailyWeapon } from '../../platform/daily.js';
 import { WEAPONS } from '../../weapons/index.js';
 import { MISSION_BY_ID } from '../../campaign/missions.js';
 import { checkObjective, snapshot } from '../../campaign/objectives.js';
@@ -208,10 +210,30 @@ export const Turn = {
     for (const row of this.turn.ammo) {
       for (const i of this.loadoutIdx) if (row[i] !== null) row[i] += loadoutAmmo(WEAPONS[i]);
     }
+    this._taskAmmo();
     // В дуэли плашку показываем только в начале партии: открывают её десятки раз
     if (this.mailTurns >= this.match.teams.length) return;
     this.time.delayedCall(this.raid ? 3700 : this.variant?.intro || this.isleLayout ? 3300 : 700, () => this._announceLoadout());
     this._cardsWait = true;   // подсказки «один раз» ждут, пока плашка покажется (_tipsTick)
+  },
+
+  /**
+   * Оружие задания дня — игроку в руки: Святая и авиаудар в обычном бою
+   * редки, и задание с ними было бы невыполнимым. Только бой с ботом на этом
+   * устройстве: сеть, дуэль и «Башня дня» остаются равными для всех.
+   */
+  _taskAmmo() {
+    const bots = this.match.teams.filter((t) => t.control === 'bot').length;
+    if (this.match.mode !== 'quick' || this.match.fallback || this.net || this.match.teams.length - bots !== 1) return;
+    const i = WEAPONS.findIndex((w) => w.id === dailyWeapon());
+    const row = this.turn.ammo[this.match.teams.findIndex((t) => t.control !== 'bot')];
+    if (i < 0 || row[i] === null) return;
+    row[i] += TASK_AMMO;
+    // Напомнить, ради чего оно тут, — когда уйдут карточки начала боя
+    this.time.delayedCall(7000, () => {
+      const t = dailyState().tasks.find((x) => TASK_BY_ID[x.id].weapon);
+      if (t && !this.gameOverUi) this.achToasts.push([{ ...TASK_BY_ID[t.id], task: true, at: t.progress }]);
+    });
   },
 
   /** Плашка «Арсенал боя: …» с иконками — на пару секунд, бою не мешает. */

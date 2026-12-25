@@ -7,11 +7,15 @@
  * слева под ней (по центру там встаёт плашка «Твой ход»). Открылось сразу
  * несколько — показываются по очереди, а не стопкой: 2,7 с, звук и вибрация.
  *
+ * Ею же показываются «Задания» дня (поле task): напоминание в начале боя с
+ * оружием дня и «выполнено» по ходу боя.
+ *
  * Экспорт: AchToasts (файл AchToast.js, класс во множественном числе) —
  * GameScene и MenuScene: push(list) на открытые достижения, clear() перед
  * экраном итога. Очередь чистится и при выходе из сцены.
  */
 import { font } from './theme.js';
+import { fitScale } from '../core/assets.js';
 import { sfx } from '../audio/Sfx.js';
 import { haptic } from '../platform/telegram.js';
 
@@ -63,9 +67,11 @@ export class AchToasts {
     const h = 74, icon = 50;
     const parts = [];
     const add = (o) => { parts.push(this.adopt(o.setScrollFactor(0))); return o; };
-    const title = add(s.add.text(0, 0, `🏅 Достижение: ${a.title}`, font(22, 800, '#ffe27a')).setOrigin(0, 0.5));
+    // Задание дня: с полем at — напоминание в начале боя, без него — выполнено
+    const remind = a.at !== undefined;
+    const title = add(s.add.text(0, 0, a.task ? `${remind ? '🎯' : '✅'} Задание: ${a.text}` : `🏅 Достижение: ${a.title}`, font(22, 800, '#ffe27a')).setOrigin(0, 0.5));
     const reward = [a.coins ? `+${a.coins} монет` : '', a.boxes ? 'коробка со скином' : ''].filter(Boolean).join(' · ');
-    const sub = add(s.add.text(0, 0, reward || a.desc, font(17, 700, '#8ef0a0')).setOrigin(0, 0.5));
+    const sub = add(s.add.text(0, 0, remind ? `${a.at} из ${a.goal} · награда ${a.coins} монет` : a.task ? `+${a.coins} монет — забери в «Сегодня»` : reward || a.desc, font(17, 700, '#8ef0a0')).setOrigin(0, 0.5));
     const w = Math.round(Math.max(300, Math.max(title.width, sub.width) + icon + 52));
     const left = center ? x - w / 2 : x;
     const g = s.add.graphics();
@@ -73,8 +79,9 @@ export class AchToasts {
     g.lineStyle(3, 0xffc247, 0.95).strokeRoundedRect(0, 0, w, h, 20);
     parts.unshift(this.adopt(g.setScrollFactor(0)));
     g.setDepth(title.depth - 1);
-    const key = `emoji_${a.icon}`;
-    const img = s.textures.exists(key) ? add(s.add.image(0, 0, key).setScale(icon / 128)) : null;
+    const key = a.task ? a.icon : `emoji_${a.icon}`;
+    const k = s.textures.exists(key) ? fitScale(s, key, icon) : 1;
+    const img = s.textures.exists(key) ? add(s.add.image(0, 0, key).setScale(k)) : null;
     // Раскладка внутри плашки — от её левого верхнего угла
     const lay = (ox, oy) => {
       g.setPosition(ox, oy);
@@ -88,9 +95,8 @@ export class AchToasts {
     const pos = { ...from };
     lay(pos.x, pos.y);
     s.tweens.add({ targets: pos, x: left, y, duration: 380, ease: 'Back.easeOut', onUpdate: () => lay(pos.x, pos.y) });
-    if (img) s.tweens.add({ targets: img, angle: { from: -25, to: 0 }, scale: { from: icon / 128 * 1.6, to: icon / 128 }, duration: 520, ease: 'Back.easeOut' });
-    sfx.play('achievement');
-    haptic('win');
+    if (img) s.tweens.add({ targets: img, angle: { from: -25, to: 0 }, scale: { from: k * 1.6, to: k }, duration: 520, ease: 'Back.easeOut' });
+    if (!remind) { sfx.play('achievement'); haptic('win'); }
     const timer = s.time.delayedCall(2700, () => {
       s.tweens.add({
         targets: pos, x: from.x, y: from.y, duration: 320, ease: 'Cubic.easeIn',

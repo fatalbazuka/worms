@@ -12,7 +12,9 @@
 import { CFG } from '../../config.js';
 import { battleEndStats, isLongShot, shotStats } from '../../core/achievements.js';
 import { bumpAch, checkAchievements } from '../../platform/achievements.js';
-import { recordBattle } from '../../platform/daily.js';
+import { recordBattle, bumpDaily } from '../../platform/daily.js';
+import { TASK_BY_ID, isLiveStat } from '../../core/daily.js';
+import { WEAPONS } from '../../weapons/index.js';
 import { TOP_H } from '../../ui/Hud.js';
 
 /** Удары вплотную: к вибрации — короткая пауза и наезд, как у взрыва. */
@@ -39,9 +41,36 @@ export const BattleStats = {
    */
   _recordDaily(won) {
     if (!this._vsOpponent) return null;
-    return recordBattle({
+    this._finishTrick();   // последний выстрел — тоже в задания
+    const res = recordBattle({
       ...this.battleStats, battles: 1, wins: won ? 1 : 0, online: this.net?.connected ? 1 : 0,
     }, won);
+    return { ...res, done: [...(this._tasksDone ?? []), ...res.done] };
+  },
+
+  /** Задания, которые засчитываются сразу: выполнил — плашка, как у достижения. */
+  _bumpTasks(stats) {
+    if (!this._achSolo) return;
+    const live = Object.fromEntries(Object.entries(stats).filter(([k]) => isLiveStat(k)));
+    if (!Object.keys(live).length) return;
+    const done = bumpDaily(live);
+    if (!done.length) return;
+    (this._tasksDone ??= []).push(...done);
+    if (this.gameOverUi) return;
+    this.achToasts?.push(done.map((id) => ({ ...TASK_BY_ID[id], task: true })));
+  },
+
+  /**
+   * Враг выбит: чем — в задание оружия. Задели его в этот ход — по
+   * последнему удару, если он мой (мина и огонь перчика добивают и в ход
+   * соперника); столкнули без урона в мой ход — по оружию в руке.
+   */
+  _taskKill(worm) {
+    const hit = worm.lastHit;
+    const now = hit && hit.turn === this.turn.turnNumber;
+    if (now ? hit.team !== this.myTeamIndex : !this._myStrike()) return;
+    const w = now ? WEAPONS.find((x) => x.name === hit.weapon) : this.turn.weapon;
+    if (w) this._bumpTasks({ [`kill_${w.id}`]: 1 });
   },
 
   /**
@@ -127,7 +156,7 @@ export const BattleStats = {
       weapon: t.weapon, hang: t.hang, sprung: t.sprung, hits: t.hit.size,
       kills: t.kills, drowns: t.drowns, far: t.far, back: t.back,
     });
-    if (Object.keys(add).length) bumpAch(add);
+    if (Object.keys(add).length) { bumpAch(add); this._bumpTasks(add); }
   },
 
   /**

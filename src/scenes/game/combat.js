@@ -623,6 +623,7 @@ export const Combat = {
       this.battleStats.kills++;
       this.clip?.mark(3);
     }
+    if (!this.replaying && worm.team !== this.myTeamIndex) this._taskKill(worm);
     // Выбыл в показе чужого хода — взрыв уже был показан (onWormDown)
     if (!worm.down) this.fx.explosion(worm.x, worm.centerY, 26);
     // Воронка гибели — по целым и в журнал хода (d — номер бойца), по порядку

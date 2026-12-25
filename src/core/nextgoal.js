@@ -21,7 +21,7 @@ import { COS_LABEL } from './cosmetics.js';
  * action — куда ведёт тап: tasks (задания), skins (коробки), road (дорога
  * наград), achievements, battle (просто сыграть ещё) — маршрутизирует меню.
  *
- * ИНВАРИАНТЫ: taskLeftText знает каждый stat из daily.TASKS (иначе —
+ * ИНВАРИАНТЫ: taskLeftText знает каждый stat из daily.TASKS без slot 'gun' и 'trick' (иначе —
  * безликое «Ещё N»); все строки — ключи или шаблоны перевода (en.js).
  * Подводный камень: plural(n, [one, few, many]) — не то же, что
  * MenuScene.plural(n, one, few, many): подпись другая.
@@ -56,6 +56,14 @@ export function taskLeftText(stat, n) {
     case 'grenadeHits': return `Попади гранатой ещё ${n} ${plural(n, TIMES)}`;
     default: return `Ещё ${n}`;
   }
+}
+
+/** Что осталось: подвиги (оружие, трюк) — своим текстом и счётом, остальное — «ещё N». */
+function taskText(def, progress) {
+  if (def.slot === 'gun' || def.slot === 'trick') {
+    return def.goal > 1 ? `${def.text} · ${progress}/${def.goal}` : def.text;
+  }
+  return taskLeftText(def.stat, def.goal - progress);
 }
 
 /** Подарок за уровень одной строкой: «коробка», «+100 монет», «трос». */
@@ -98,7 +106,7 @@ export function nextGoal({ daily, boxes = 0, allSkins = false, level = null, ach
   if (open.length) {
     const { t, def, k } = open[0];
     return {
-      kind: 'task', text: `${taskLeftText(def.stat, def.goal - t.progress)} — +${def.coins} монет`,
+      kind: 'task', text: `${taskText(def, t.progress)} — +${def.coins} монет`,
       progress: k, action: 'battle',
     };
   }
