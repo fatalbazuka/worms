@@ -29,7 +29,9 @@ export const RELEASE = {
 • на главной четыре кнопки: «Кампания», «Дуэль», «С ботом» и «С друзьями»
 • задания, задачи и башня дня собраны в «Сегодня»
 • главы и «Подъём» теперь в одной «Кампании» — весь прогресс на месте
-• «Осаду», «Рулетку» и пробный «Ребаланс» убрали`,
+• «Осаду», «Рулетку» и пробный «Ребаланс» убрали
+
+🔧 Исправили: в повторе хода погибший боец больше не стоит с 1 здоровья, а гибнет сразу`,
   en: `👹 Boss party now works by turns!
 
 Call your friends to fight a boss whenever it suits you: nobody has to be online at the same time.
@@ -47,5 +49,7 @@ Where to find it: With friends → Boss party.
 • the home screen has four buttons: Campaign, Duel, vs Bot and With friends
 • daily tasks, puzzles and the daily tower now live in Today
 • chapters and the Ascent share one Campaign, all your progress is safe
-• Siege, Roulette and the trial Rebalance are gone`,
+• Siege, Roulette and the trial Rebalance are gone
+
+🔧 Fixed: in turn replays a defeated fighter no longer stands there with 1 health, they go down right away`,
 };
