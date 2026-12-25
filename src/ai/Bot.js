@@ -486,8 +486,7 @@ export class Bot {
     // С места плохо: прикидываем пару точек рядом, куда можно дойти ногами.
     // С чужой точки считаем только дешёвые стволы: дошли — прицелимся
     // заново уже всем, что есть
-    // («Рулетка»: ствол один, его и считаем)
-    const quick = this.scene.rules?.roulette ? {} : { weapons: rush ? [...MOVE_WEAPONS, ...rush] : MOVE_WEAPONS };
+    const quick = { weapons: rush ? [...MOVE_WEAPONS, ...rush] : MOVE_WEAPONS };
     let move = null;
     const x0 = worm.x, y0 = worm.y;
     const walkBudget = Number.isFinite(this.scene.walkLeft) ? this.scene.walkLeft : 120;
@@ -665,7 +664,7 @@ export class Bot {
 
   /** Ствол с запасом, у которого промах — просто промах (не поле, облако, метка или мина). */
   _sparesAmmo(w) {
-    return w.startAmmo !== null && !this.scene.rules?.roulette && ['ballistic', 'ghost'].includes(kindOf(w))
+    return w.startAmmo !== null && ['ballistic', 'ghost'].includes(kindOf(w))
       && w.explosion.damage > 0 && !w.fieldWeapon && !w.gas && !w.shellWeapon;
   }
 
@@ -736,7 +735,7 @@ export class Bot {
    * (Джинн пускает к себе один ствол, entities/raidGenie.js).
    * @returns {number[]} индексы в WEAPONS
    */
-  weaponChoices(only = null, forced = Boolean(this.scene.rules?.roulette)) {
+  weaponChoices(only = null, forced = false) {
     const mind = this.mind();
     const out = [];
     for (let i = 0; i < WEAPONS.length; i++) {

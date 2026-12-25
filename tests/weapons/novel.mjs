@@ -9,11 +9,10 @@
  * — плюс краевые случаи (вода, край карты, погибший стрелок, свои) и снимок хода
  * (метки, лёд и насыпь переживают captureState → applyState).
  */
-import { advancedMenu, waitMenu } from '../browser.mjs';
+import { waitMenu } from '../browser.mjs';
 import { URL, check, browser, errors } from './env.mjs';
 
 const np = await browser.newPage({ viewport: { width: 1280, height: 720 } });
-await advancedMenu(np);
 np.on('pageerror', (e) => errors.push(`pageerror(оружие COMPAT 8): ${e.message}`));
 
 /**
@@ -658,7 +657,6 @@ await fresh(31337);
 // ком земли закрывает проём
 {
   const tp = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  await advancedMenu(tp);
   tp.on('pageerror', (e) => errors.push(`pageerror(башня, COMPAT 8): ${e.message}`));
   await tp.addInitScript(() => localStorage.setItem('worms.play.v1', JSON.stringify({ level: 'rookie' })));
   await tp.goto(`${URL}/?seed=4242`, { waitUntil: 'domcontentloaded' });

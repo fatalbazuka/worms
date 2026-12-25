@@ -115,12 +115,6 @@ export const ACHIEVEMENTS = [
     desc: 'Пройди 10 боёв кампании', stat: 'story', target: 10, coins: 200 },
   { id: 'story_all', group: 'milestones', icon: 'snowman', title: 'Конец — делу венец',
     desc: 'Пройди всю кампанию', stat: 'story', target: STORY.length, coins: 800, boxes: 1 },
-  { id: 'siege_5', group: 'milestones', icon: 'bricks', title: 'Стена',
-    desc: 'Отбей 5 волн «Осады»', stat: 'siege', target: 5, coins: 150 },
-  { id: 'siege_10', group: 'milestones', icon: 'slime', title: 'Не пройдут!',
-    desc: 'Отбей 10 волн «Осады»', stat: 'siege', target: 10, coins: 300 },
-  { id: 'siege_20', group: 'milestones', icon: 'barrel', title: 'Крепкий тыл',
-    desc: 'Отбей 20 волн «Осады»', stat: 'siege', target: 20, coins: 700, boxes: 1 },
 
   // --- коллекция ---
   { id: 'skins_5', group: 'collection', icon: 'box', title: 'Гардероб',
@@ -274,12 +268,12 @@ export function battleEndStats({ won = false, mode = '', myTurns = 0, hurt = tru
  * @param {object} p.stars     звёзды испытаний: { id: 0..3 }
  * @returns {object} { счётчик: значение }
  */
-export function progressStats({ level = 1, streak = 0, skins = [], cos = {}, ascent = [], stars = {}, story = null, siege = 0 } = {}) {
+export function progressStats({ level = 1, streak = 0, skins = [], cos = {}, ascent = [], stars = {}, story = null } = {}) {
   const done = new Set(ascent);
   const chapters = CHAPTERS.filter((ch) => chapterCleared(ch.id, done));
   const known = new Set(SKINS.map((s) => s.id));
   return {
-    story: story?.size ?? 0, siege: int(siege),
+    story: story?.size ?? 0,
     level: int(level),
     streak: int(streak),
     skins: new Set(skins.filter((id) => known.has(id))).size,

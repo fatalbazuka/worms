@@ -12,7 +12,7 @@
  * «⏱ 10 мин» у имени соперника.
  *
  * Экспорт: DuelsPart — методы для MenuScene.prototype (через src/core/mixin.js).
- * Зовут: карточка «Дуэль» и плашка «Твой ход» на главном, топ друзей
+ * Зовут: «ДУЭЛЬ» и плашка «Твой ход» (у новичка) на главном, топ друзей
  * и знакомых, «Путь новичка», глубокие ссылки в MenuScene.create, ?rival=,
  * возврат из боя (returnTo duels), тесты (showDuels, showDuelPick, challengeFriend,
  * duelNoteText, buttonHandlers['duel-turn'], section === showDuels).

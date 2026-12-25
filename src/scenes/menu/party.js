@@ -45,14 +45,14 @@ export class PartyPart {
     if (this.party) { this.showPartyRoom(); return; }
     this.section = this.showCompany;
     this._clear();
-    this._title('👥 Лобби', 'бой на 3–4 · каждый со своего телефона');
+    this._title('👥 С друзьями', 'каждый со своего телефона');
     const cx = this.W / 2;
     const w = Math.min(this.W - 64, 560);
-    this._button('party-create', cx, 236, 'Создать комнату', 'получишь код для друзей',
+    this._button('party-create', cx, 236, 'Создать комнату', 'бой на 3–4 · получишь код для друзей',
       () => this.createParty(), { w, h: 104, variant: 'primary', titleSize: 32, hintSize: 26 });
     this._button('party-join', cx, 362, 'Войти по коду', 'код — у того, кто создал',
       () => this.askPartyCode(), { w, h: 104, titleSize: 32, hintSize: 26 });
-    this._button('party-raid', cx, 488, '👹 Пати на босса', 'вместе против босса · ходите, когда удобно',
+    this._button('party-raid', cx, 488, '👹 Пати на босса', 'вместе против босса',
       () => this.showRaid(), { w, h: 104, titleSize: 32, hintSize: 26, variant: 'red' });
     this.items.push(this.add.text(cx, 566,
       ['Пустые места займут боты.', 'Вылетел — доиграет бот.'],

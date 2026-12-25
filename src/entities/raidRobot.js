@@ -26,7 +26,7 @@ function placeButtons(m) {
   const s = m.scene, w = s.terrain.width;
   const rng = subRng(s.seed >>> 0, 0xb077 + s.raid.round);
   const mates = s.worms.filter((o) => o.alive);
-  const all = s._siegeSpots();
+  const all = s._raidSpots();
   const flat = (p) => [-40, -20, 20, 40].every((d) => all.some((q) => q.x === p.x + d && Math.abs(q.y - p.y) <= 22));
   const onFoot = (o) => walkAndJump(o, WALK).filter((p) => Math.abs(p.x - o.x) > 90 && p.y < CFG.WATER_Y - 20);
   const climb = (p) => Math.min(...mates.map((o) => Math.hypot(o.x - p.x, o.y - p.y) + 2 * Math.max(0, o.y - p.y)));

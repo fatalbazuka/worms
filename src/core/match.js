@@ -3,7 +3,6 @@ import { CHALLENGE_BY_ID } from '../campaign/challenges.js';
 import { ASCENT_BY_ID, chapterOf } from '../campaign/ascent.js';
 import { PUZZLES } from '../campaign/puzzleSet.js';
 import { STORY_BY_ID } from '../campaign/story.js';
-import { siegeSeed } from '../core/siege.js';
 import { isTowerRoom } from '../net/rooms.js';
 
 /**
@@ -23,7 +22,7 @@ import { isTowerRoom } from '../net/rooms.js';
  *
  * СХЕМА ОПИСАНИЯ (что читают GameScene, net/*, loadout, аналитика):
  *   mode      — 'quick' | 'campaign' | 'ascent' | 'daily' | 'challenge' |
- *               'puzzle' | 'story' | 'siege' | 'roulette' | 'raid' | 'online' | 'duel'; строки ходят в server/analytics.mjs
+ *               'puzzle' | 'story' | 'raid' | 'online' | 'duel'; строки ходят в server/analytics.mjs
  *               (MODES), core/loadout.js loadoutApplies и GameScene;
  *   teams     — [{ worms, control: 'human' | 'bot', level? (id BOT_LEVELS) }];
  *   rules     — { turnTime, hook (тросов за ход), walk (запас шагов),
@@ -159,9 +158,8 @@ export function islandsMatch(botLevel = null) {
 }
 
 /**
- * Секретный режим «Вечеринка»: 3–4 команды на «Островках», каждая —
- * человек (по очереди на одном телефоне) или бот. Спрятан от обычного
- * меню (вход — пять тапов по заголовку «Режимы»), рейтинг не трогает.
+ * Бой 3–4 команд на «Островках»: основа живого «Лобби» (net/party.js, см.
+ * lobbyMatch ниже). Каждая команда — человек или бот; рейтинг не трогает.
  * seats — по месту на команду: 'human' или уровень бота ('rookie'…).
  * Вода поднимается позже: на круг уходит больше ходов, чем вдвоём.
  */
@@ -235,31 +233,13 @@ export function tutorialMatch(lesson = 1) {
  * ни заданий — итог свой (game/result.js → _rangeOver). Арсенал боя
  * (core/loadout.js) сюда не применяется: режим не из его списка.
  */
-export function rangeMatch({ balance = false, shape = 'islands' } = {}) {
-  const m = shape === 'tower' ? towerMatch(null) : islandsMatch(null);
-  return {
-    ...m,
-    mode: 'range', rangeBalance: balance,
-    teams: [{ worms: 1, control: 'human' }, { worms: 3, control: 'bot', level: 'dummy' }],
-    rules: { ...m.rules, flood: null, unlimited: true, turnTime: 90, affix: false },
-  };
-}
-
-/**
- * «Осада»: трое против бесконечных волн чудищ на «Островках» без воды.
- * Волны, усиления и итог — scenes/game/siege.js, правила — core/siege.js.
- * week — «Осада недели»: зерно недели, итог идёт в общую таблицу
- * (server/siege.mjs); без неё — случайная карта, только свой рекорд.
- */
-export function siegeMatch(week = null) {
+export function rangeMatch() {
   const m = islandsMatch(null);
   return {
     ...m,
-    mode: 'siege', layout: 'large',
-    ...(week ? { siegeWeek: week, seed: siegeSeed(week) } : {}),
-    teams: [{ worms: 3, control: 'human' }],
-    rules: { ...m.rules, turnTime: 40, flood: null, affix: false, crateChance: 0.25,
-      ammo: { grenade: 4, shotgun: 3, homing: 1, sticky: 1 } },
+    mode: 'range',
+    teams: [{ worms: 1, control: 'human' }, { worms: 3, control: 'bot', level: 'dummy' }],
+    rules: { ...m.rules, flood: null, unlimited: true, turnTime: 90, affix: false },
   };
 }
 
@@ -287,15 +267,6 @@ export function raidMatch({ boss = 'random', seats = null, game = null, myTeam =
       partySeats: game.seats.map((s) => ({ ...s })),
     } : {}),
   };
-}
-
-/**
- * «Рулетка»: «Островки» двое на двое, оружие на каждый круг выдаёт барабан
- * (core/roulette.js). botLevel null — вдвоём на одном телефоне.
- */
-export function rouletteMatch(botLevel = 'fighter') {
-  const m = islandsMatch(botLevel);
-  return { ...m, mode: 'roulette', rules: { ...m.rules, roulette: true, crateChance: 0, affix: false, turnTime: 35 } };
 }
 
 /** Варианты настроек быстрой игры — для меню и проверки сохранённых. */

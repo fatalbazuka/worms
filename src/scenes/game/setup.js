@@ -189,9 +189,6 @@ export const Setup = {
   _initState() {
     this.overButtons = null;
     this.overHandlers = null;
-    // «Осада» прошлого боя: иначе её волны пошли бы в обычной партии
-    this.siege = null;
-    this.siegeCards = null;
     // «Пати на босса»: состояние боя до расстановки (game/raid.js)
     this._raidInit();
     // Phaser на рестарте уничтожает все объекты сцены — ссылка на прошлую
@@ -362,8 +359,6 @@ export const Setup = {
     if (this.match.puzzle) { this._puzzleIntro(); return; }
     // «История»: строка миссии и плашка с её особенностью (game/story.js)
     if (this.match.mode === 'story') this._storyIntro();
-    // «Осада»: первая волна и её плашка (game/siege.js)
-    if (this.match.mode === 'siege') { this._siegeBegin(); return; }
     // «Пати на босса»: босс, его повадки и полоса здоровья (game/raid.js)
     if (this.raid) { this._raidBegin(); return; }
     const later = (ms, text) => {

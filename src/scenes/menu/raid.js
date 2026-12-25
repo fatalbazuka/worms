@@ -74,7 +74,7 @@ export class RaidPart {
     const t = this.add.text(rx, y, `Первая победа дня над каждым боссом — ${RAID_COINS} монет.`, font(this.fz(this.fs(14)), 700, UI.textDim))
       .setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(w);
     this.items.push(t);
-    this._back(() => this.showModes());
+    this._back(() => this.showCompany());
     this._scrollable(Math.max(y + t.height, end) + 20);
     this._loadRaids();
   }

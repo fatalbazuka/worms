@@ -30,31 +30,6 @@ import { plural } from './format.js';
 
 export class ProgressPart {
   /**
-   * Плашка уровня на главном: «Ур. 5», тонкая полоса опыта и значок
-   * следующего подарка. Тап — «Дорога наград». x — левый край.
-   */
-  _levelBadge(x, y, w) {
-    const lv = levelState();
-    const h = 62, cx = x + w / 2;
-    this.items.push(this._plate(x + w / 2, y, w, h, 0x8fe3ff));
-    const label = this.add.text(x + 22, y, `Ур. ${lv.level}`, font(this.fz(28), 900, '#ffe27a')).setOrigin(0, 0.5);
-    this.items.push(label);
-    // Полоса — между надписью и значком подарка; число опыта не пишем:
-    // мелким не читалось, а полоса и так говорит «сколько ещё»
-    const bx = x + 34 + label.width, bw = Math.max(40, x + w - 66 - bx);
-    this._bar(bx, y, bw, 14, lv.progress, 0x8fe3ff);
-    // Что дадут на следующем — маленьким значком в конце
-    const icon = this._rewardIcon(x + w - 32, y, rewardFor(lv.level + 1), 38);
-    if (icon) this.tweens.add({ targets: icon, scale: icon.scale * 1.15, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
-    const zone = this.add.zone(cx, y, w, h).setInteractive({ useHandCursor: true });
-    zone.on('pointerdown', () => { haptic('tap'); label.setScale(0.92); });
-    zone.on('pointerout', () => label.setScale(1));
-    zone.on('pointerup', () => { label.setScale(1); if (!this._dragging) this.showRoad(); });
-    this.items.push(zone);
-    this.buttons.level = { x: cx, y: y + this.oy, w, h, enabled: true };
-  }
-
-  /**
    * Значок подарка: монета (горка из трёх — если куча), коробка, образец
    * украшения. @returns {object|null} главный объект значка
    */
@@ -364,7 +339,7 @@ export class ProgressPart {
 
     // Только задания и серия: коробка и украшения — в магазине, достижения —
     // в профиле, позвать друга — на главном
-    this._tabs('battle');
+    this._back(() => this.showToday());
   }
 
   /**

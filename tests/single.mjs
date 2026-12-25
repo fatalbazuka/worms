@@ -8,7 +8,7 @@
  * помешать и что миссии кампании собираются в играбельные карты.
  */
 import { chromium } from 'playwright';
-import { launchOptions, advancedMenu } from './browser.mjs';
+import { launchOptions } from './browser.mjs';
 
 const BASE = process.argv[2] || 'http://127.0.0.1:5173';
 
@@ -24,7 +24,6 @@ const browser = await chromium.launch(
   launchOptions(),
 );
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, hasTouch: true });
-await advancedMenu(page);
 page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
 page.on('console', (m) => {
   const t = m.text();
@@ -130,19 +129,14 @@ await page.evaluate(() => {
   m.streakShown = true;
   m.showRoot();
 });
-// --- простая главная (по умолчанию у игрока; остальные наборы включают
-// «Расширенный интерфейс» — browser.mjs advancedMenu) ---
+// --- главная: четыре входа в игру, «Сегодня» и «Ещё режимы» ---
 const rootKeys = () => page.evaluate(() => Object.keys(window.__WORMS__.scene.getScene('Menu').buttons));
-await page.evaluate(() => {
-  localStorage.removeItem('worms.menu.v1');
-  window.__WORMS__.scene.getScene('Menu').showRoot();
-});
-let simpleKeys = await rootKeys();
-check('простая главная: три кнопки ДУЭЛЬ · С БОТОМ · С ДРУЗЬЯМИ, плитки ежедневного и «Все режимы», без карточек и без «ИГРАТЬ»',
-  ['mode-duel', 'mode-bot', 'mode-lobby', 'battle', 'skins', 'top', 'account',
-    'simple-story', 'simple-tasks', 'simple-puzzles', 'simple-daily', 'all-modes'].every((k) => simpleKeys.includes(k))
-    && !['play', 'company', 'ascent-card', 'tasks', 'duel', 'modes', 'level', 'sound', 'music'].some((k) => simpleKeys.includes(k)),
-  simpleKeys.join(', '));
+const homeKeys = await rootKeys();
+check('главная: Кампания, ДУЭЛЬ, С БОТОМ, С ДРУЗЬЯМИ, «Сегодня», «Ещё режимы» — и больше ничего лишнего',
+  ['story-card', 'mode-duel', 'mode-bot', 'mode-lobby', 'today', 'modes', 'battle', 'skins', 'top', 'account'].every((k) => homeKeys.includes(k))
+    && homeKeys.every((k) => ['story-card', 'mode-duel', 'mode-bot', 'mode-lobby', 'today', 'modes', 'battle', 'skins', 'top', 'account',
+      'hero', 'rating', 'coins-shop', 'box', 'path'].includes(k)),
+  homeKeys.join(', '));
 // Кнопки сами бой не запускают: «С БОТОМ» — выбор силы бота, назад — на главную
 await menuTap('mode-bot');
 const botPick = await page.evaluate(() => {
@@ -154,41 +148,20 @@ const botPick = await page.evaluate(() => {
 check('«С БОТОМ» открывает выбор силы бота, бой сам не стартует; «назад» — на главную',
   ['tower-rookie', 'tower-fighter', 'tower-sniper'].every((k) => botPick.keys.includes(k)) && !botPick.game && botPick.home,
   JSON.stringify(botPick));
-// «Расширенный интерфейс» — переключатель в профиле: главная под окном
-// перерисовывается сразу, с карточками
-await menuTap('account');
-await page.waitForSelector('[data-set=advanced]', { timeout: 5000 });
-const advLabel = await page.evaluate(() => document.querySelector('[data-set=advanced]').textContent);
-await page.click('[data-set=advanced]');
-await page.waitForTimeout(300);
-const advAfter = await page.evaluate(() => ({
-  label: document.querySelector('[data-set=advanced]')?.textContent,
-  saved: JSON.parse(localStorage.getItem('worms.menu.v1') ?? '{}'),
-}));
-await page.click('.acc-close');
-await page.waitForSelector('.acc-shade', { state: 'detached', timeout: 5000 });
-await page.waitForTimeout(200);
-simpleKeys = await rootKeys();
-check('в профиле «Расширенный интерфейс» включает карточки',
-  /выкл/.test(advLabel) && /вкл$/.test(advAfter.label ?? '') && advAfter.saved.advanced === true
-    && ['duel', 'company', 'ascent-card', 'tasks'].every((k) => simpleKeys.includes(k)) && !simpleKeys.includes('mode-bot'),
-  `${advLabel} → ${advAfter.label}; ${simpleKeys.join(', ')}`);
-
-const rootButtons = await page.evaluate(
-  () => Object.keys(window.__WORMS__.scene.getScene('Menu').buttons));
-// Главная — карточки режимов: «Позвать друга» теперь на экране дуэлей,
-// вкладки «Дуэли» нет (дуэли — карточкой и плашкой «Твой ход»)
-check('на главном карточки: Дуэль, Бой с ботом, Лобби, Подъём, задания, Башня дня, турниры, ещё режимы; вкладки Играть·Скины·Рейтинг·Профиль',
-  ['duel', 'play', 'company', 'ascent-card', 'tasks', 'daily-card', 'tournaments', 'modes', 'battle', 'top', 'skins', 'account'].every((k) => rootButtons.includes(k))
-    && !rootButtons.includes('duels') && !rootButtons.includes('friend')
-    && !rootButtons.includes('social') && !rootButtons.includes('tower') && !rootButtons.includes('aim-mode'),
-  rootButtons.join(', '));
+await menuTap('today');
+const todayKeys = await rootKeys();
+await openSection('showCompany');
+const friendKeys = await rootKeys();
+check('«Сегодня» — задания, задачи, башня; «С друзьями» — комната и босс',
+  ['tasks', 'puzzles', 'daily'].every((k) => todayKeys.includes(k))
+    && ['party-create', 'party-join', 'party-raid'].every((k) => friendKeys.includes(k)), `${todayKeys} | ${friendKeys}`);
+await openSection('showRoot');
 await menuTap('modes');
 const modeButtons = await page.evaluate(
   () => Object.keys(window.__WORMS__.scene.getScene('Menu').buttons));
-check('в режимах: бой с ботом, бой по сети, Кампания, Подъём, Башня дня, Испытания',
-  ['tower', 'online', 'story', 'ascent', 'daily', 'challenges'].every((k) => modeButtons.includes(k))
-    && !modeButtons.includes('social') && !modeButtons.includes('campaign') && !modeButtons.includes('quick'),
+check('«Ещё режимы»: бой по сети, испытания, полигон',
+  ['online', 'challenges', 'range'].every((k) => modeButtons.includes(k))
+    && !['roulette', 'party', 'siege', 'balance', 'tower', 'story'].some((k) => modeButtons.includes(k)),
   modeButtons.join(', '));
 
 // --- «Кампания»: карточка на главном → главы; запертый бой не открыть,
@@ -198,7 +171,7 @@ await openSection('showRoot');
 await menuTap('story-card');
 const storyMap = await page.evaluate(() => {
   const m = window.__WORMS__.scene.getScene('Menu');
-  return { on: m.section === m.showStory, first: m.buttons['story-cm-1']?.enabled, second: m.buttons['story-cm-2']?.enabled };
+  return { on: m.section === m.showStory && Boolean(m.buttons['campaign-ascent']), first: m.buttons['story-cm-1']?.enabled, second: m.buttons['story-cm-2']?.enabled };
 });
 check('карточка «Кампания» открывает главы: первый бой открыт, второй заперт',
   storyMap.on && storyMap.first === true && storyMap.second === false, JSON.stringify(storyMap));
@@ -920,8 +893,8 @@ await page.evaluate(() => { window.__WORMS__.scene.getScene('Menu').streakShown 
 // Выбор прицела — экран «Прицел» (из профиля): три схемы, отмечена текущая
 await openSection('showAim');
 const pillLabel = await page.evaluate(() => Boolean(window.__WORMS__.scene.getScene('Menu').buttons['aim-buttons']));
-await openSection('showRoot');
-await menuTap('play');
+await openSection('showTower');
+await menuTap('tower-rookie');
 await gameReady();
 await page.waitForFunction(() => window.__WORMS__.scene.getScene('Game').canPlayerAct(), null, { timeout: 40000 });
 const btnHud = await page.evaluate(() => {
@@ -942,7 +915,6 @@ check('прицел «кнопки»: на башне ▲▼ и «Огонь», 
 // --- новичок: первая «Играть» — обучение, после него «В бой!» с «Новичком» ---
 {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  await advancedMenu(ctx);
   const p2 = await ctx.newPage();
   p2.on('pageerror', (e) => errors.push(`pageerror(новичок): ${e.message}`));
   await p2.addInitScript(() => {

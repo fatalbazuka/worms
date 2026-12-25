@@ -2,8 +2,8 @@
  * Личный кабинет (HTML-окно поверх игры, Overlay). Аккаунт — это Telegram:
  * имя и аватар оттуда, входить отдельно не нужно; на сайте — вход по почте
  * или виджетом Telegram (SiteAuth). Здесь статистика, титулы, история боёв,
- * кнопки к турнирам, таблице лидеров, достижениям и настройкам (в том
- * числе «Расширенный интерфейс» главной), музыка и звуки,
+ * кнопки к турнирам, таблице лидеров, «Дороге наград», достижениям и
+ * настройкам, музыка и звуки,
  * иконка на рабочий стол, выход
  * (сайт), почта и пароль для входа на сайте. Достижения живут на
  * устройстве и без входа — кнопка к ним есть и у гостя.
@@ -35,6 +35,7 @@ import { openBugDialog } from './BugDialog.js';
 import { music } from '../audio/Music.js';
 import { sfx } from '../audio/Sfx.js';
 import { achState } from '../platform/achievements.js';
+import { levelState } from '../platform/levels.js';
 import { LANG } from '../i18n/index.js';
 import { assetUrl } from '../core/assets.js';
 
@@ -95,6 +96,17 @@ export const fmtDate = (ms) => (ms ? new Intl.DateTimeFormat(LANG === 'en' ? 'en
   day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
 }).format(new Date(ms)) : '');
 
+/** «📲 На рабочий стол» — предложение Telegram поставить иконку; звать при canOfferHomeScreen(). */
+function homeScreenButton() {
+  return el('button', { class: 'acc-btn', type: 'button', onclick: () => addToHomeScreen() }, '📲 На рабочий стол');
+}
+
+/** «🎁 Уровень 5 · награды» — «Дорога наград» в меню. */
+function roadButton(onRoad) {
+  return el('button', { class: 'acc-btn', type: 'button',
+    onclick: () => { closeAccountDialog(); onRoad(); } }, `🎁 Уровень ${levelState().level} · награды`);
+}
+
 /** «🏅 Достижения 5/30» — витрина в меню (раздел рисует меню, окно закрывается). */
 function achButton(onAch) {
   const st = achState();
@@ -105,9 +117,9 @@ function achButton(onAch) {
 /**
  * Открыть кабинет. onTop — таблица лидеров, onTours — турниры, onAch —
  * витрина достижений (их меню показывает само); settings — кнопки настроек
- * { advanced: { label, toggle }, aim, lang, ui: { label, go } } (settingsRow).
+ * { aim, lang, ui: { label, go } } (settingsRow). onRoad — «Дорога наград».
  */
-export function openAccountDialog({ onTop = null, onTours = null, onAch = null, settings = null } = {}) {
+export function openAccountDialog({ onTop = null, onTours = null, onAch = null, onRoad = null, settings = null } = {}) {
   const ov = openOverlay({ closed: () => { current = null; } });
   current = ov;
   const { box } = ov;
@@ -118,8 +130,8 @@ export function openAccountDialog({ onTop = null, onTours = null, onAch = null, 
   const render = () => {
     box.replaceChildren(closeButton());
     view = null;
-    if (!loggedIn()) { guestView(box, render, onAch); box.append(settingsRow(settings)); return; }
-    view = profileView(box, { onTop, onTours, onAch, history });
+    if (!loggedIn()) { guestView(box, render, onAch, onRoad); box.append(settingsRow(settings)); return; }
+    view = profileView(box, { onTop, onTours, onAch, onRoad, history });
     box.append(settingsRow(settings));
   };
   render();
@@ -155,31 +167,20 @@ function swapNodes(old, fresh) {
   return fresh;
 }
 
-/**
- * Настройки — расширенный интерфейс, прицел, язык, управление. Раньше
- * висели плашками на главном экране и мешали «Играть». У переключателя с
- * toggle() окно не закрывается: надпись меняется на месте (toggle
- * возвращает новую).
- */
+/** Настройки — прицел, язык, управление. */
 function settingsRow(settings) {
   const row = el('div', { class: 'acc-row' });
   if (!settings) return row;
   const wrap = el('div', {}, el('div', { class: 'ov-sec' }, 'Настройки'), row);
-  for (const key of ['advanced', 'aim', 'lang', 'ui']) {
+  for (const key of ['aim', 'lang', 'ui']) {
     const s = settings[key];
     if (!s) continue;
-    if (s.toggle) {
-      const btn = el('button', { class: 'acc-btn', type: 'button', 'data-set': key,
-        onclick: () => { btn.textContent = s.toggle(); } }, s.label);
-      row.append(btn);
-      continue;
-    }
     row.append(el('button', { class: 'acc-btn', type: 'button', onclick: () => { closeAccountDialog(); s.go(); } }, s.label));
   }
   return wrap;
 }
 
-function guestView(box, render, onAch) {
+function guestView(box, render, onAch, onRoad) {
   const note = inTelegram()
     ? 'Не получилось войти через Telegram. Проверь связь и попробуй ещё раз.'
     : 'Войди — и будут дуэли, рейтинг, сезоны и турниры. Сыгранное без входа перенесётся в аккаунт.';
@@ -196,7 +197,9 @@ function guestView(box, render, onAch) {
     }, 'Войти ещё раз')));
   }
   const row = el('div', { class: 'acc-row' }, musicButton(), soundButton());
+  if (onRoad) row.append(roadButton(onRoad));
   if (onAch) row.append(achButton(onAch));
+  if (canOfferHomeScreen()) row.append(homeScreenButton());
   children.push(row);
   box.append(...children);
 }
@@ -280,7 +283,7 @@ function historyBlock(history, onRetry = null) {
  * Профиль вошедшего. Возвращает блоки, которые обновляются на месте, когда
  * придут свежие данные (openAccountDialog): шапку и историю боёв.
  */
-function profileView(box, { onTop, onTours, onAch, history }) {
+function profileView(box, { onTop, onTours, onAch, onRoad, history }) {
   const p = player();
   const summary = profileSummary(p);
   const hist = historyBlock(history);
@@ -292,11 +295,10 @@ function profileView(box, { onTop, onTours, onAch, history }) {
     onclick: () => { closeAccountDialog(); onTours(); } }, '🏆 Турниры'));
   if (onTop) row.append(el('button', { class: 'acc-btn', type: 'button',
     onclick: () => { closeAccountDialog(); onTop(); } }, 'Таблица лидеров'));
+  if (onRoad) row.append(roadButton(onRoad));
   if (onAch) row.append(achButton(onAch));
   const row2 = el('div', { class: 'acc-row' }, musicButton(), soundButton());
-  if (canOfferHomeScreen()) {
-    row2.append(el('button', { class: 'acc-btn', type: 'button', onclick: () => addToHomeScreen() }, '📲 На рабочий стол'));
-  }
+  if (canOfferHomeScreen()) row2.append(homeScreenButton());
   // С сайта по логину — кнопка «Выйти»; в Telegram выходить некуда
   if (!inTelegram()) {
     row2.append(el('button', { class: 'acc-btn', type: 'button',

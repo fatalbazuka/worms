@@ -13,7 +13,7 @@
  * SEED=random — случайная карта, VIEWPORT=932x430 — другие пропорции окна.
  */
 import { chromium } from 'playwright';
-import { checker, launchOptions, waitGame, waitMenu, watchErrors, advancedMenu } from './browser.mjs';
+import { checker, launchOptions, waitGame, waitMenu, watchErrors } from './browser.mjs';
 
 const URL = process.argv[2] || 'http://127.0.0.1:5173';
 const BIOME = 'forest';
@@ -34,7 +34,6 @@ const browser = await chromium.launch(
 // проверять её надо не только на 16:9. Пример: VIEWPORT=932x430 npm test
 const [vpW, vpH] = (process.env.VIEWPORT || '1280x720').split('x').map(Number);
 const page = await browser.newPage({ viewport: { width: vpW, height: vpH }, hasTouch: true });
-await advancedMenu(page);
 
 watchErrors(page, errors);
 
@@ -118,7 +117,6 @@ check('логический экран подогнан под пропорци�
 // 720, и просьбы повернуть телефон в меню нет — она появляется только в
 // бою. Проверяем на пропорциях iPhone: 1179x2556.
 const portrait = await browser.newPage({ viewport: { width: 393, height: 852 } });
-await advancedMenu(portrait);
 await portrait.goto(`${URL}/?biome=${BIOME}${seedParam}`, { waitUntil: 'domcontentloaded' });
 await portrait.waitForFunction(() => window.__WORMS__?.scene.isActive('Menu')
   && Object.keys(window.__WORMS__.scene.getScene('Menu').buttons).length > 0, null, { timeout: 40000 });
@@ -131,7 +129,7 @@ const portraitMenu = await portrait.evaluate(() => {
     ratio: Math.abs(r.width / r.height - g.scale.width / g.scale.height),
     rotate: getComputedStyle(document.getElementById('rotate')).display,
     // Экран занят целиком: «Играть» — в нижней половине, вкладки — у края
-    playY: m.buttons.play.y, tabY: m.buttons.account.y,
+    playY: (m.buttons['mode-lobby'] ?? m.buttons.play).y, tabY: m.buttons.account.y,
   };
 });
 // 852/393 ≈ 2.168 → 720 * 2.168 ≈ 1561

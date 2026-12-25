@@ -94,6 +94,7 @@ export function sourceLabel(source) {
   if (source.startsWith('src_')) return `метка ${source.slice(4)}`;
   return names[source] ?? source;
 }
+// siege и roulette убраны из игры: остались для прошлых дней и не обновившихся страниц
 const MODES = new Set(['quick', 'campaign', 'ascent', 'daily', 'challenge', 'online', 'duel', 'fallback', 'hotseat', 'party', 'story', 'siege', 'roulette', 'raid']);
 
 /** Шаги воронки и их подписи в отчёте — по порядку, как их проходит новичок. */

@@ -23,7 +23,13 @@ export const RELEASE = {
 
 Награды прежние: первая победа дня над каждым боссом — 60 монет.
 
-Где искать: «Режимы» → «Пати на босса».`,
+Где искать: «С друзьями» → «Пати на босса».
+
+🧹 И навели порядок в меню:
+• на главной четыре кнопки: «Кампания», «Дуэль», «С ботом» и «С друзьями»
+• задания, задачи и башня дня собраны в «Сегодня»
+• главы и «Подъём» теперь в одной «Кампании» — весь прогресс на месте
+• «Осаду», «Рулетку» и пробный «Ребаланс» убрали`,
   en: `👹 Boss party now works by turns!
 
 Call your friends to fight a boss whenever it suits you: nobody has to be online at the same time.
@@ -35,5 +41,11 @@ Call your friends to fight a boss whenever it suits you: nobody has to be online
 
 Rewards are the same: the first win of the day over each boss pays 60 coins.
 
-Where to find it: Modes → Boss party.`,
+Where to find it: With friends → Boss party.
+
+🧹 We also tidied up the menu:
+• the home screen has four buttons: Campaign, Duel, vs Bot and With friends
+• daily tasks, puzzles and the daily tower now live in Today
+• chapters and the Ascent share one Campaign, all your progress is safe
+• Siege, Roulette and the trial Rebalance are gone`,
 };

@@ -80,7 +80,6 @@ import { createReports, SERVER_VERSION } from './reports.mjs';
 import { createShop, SKIN_NAMES } from './shop.mjs';
 import { createDailyTower } from './dailytower.mjs';
 import { createPuzzles } from './puzzles.mjs';
-import { createSiege } from './siege.mjs';
 import { createSaves } from './saves.mjs';
 import { createAdmin } from './admin.mjs';
 import { createMedia } from './media.mjs';
@@ -156,7 +155,6 @@ export function createApp({
   const saves = createSaves({ db, now });
   const daily = createDailyTower({ db, players, dayOf: () => analytics.dayOf(), now });
   const puzzles = createPuzzles({ db, dayOf: () => analytics.dayOf(), now });
-  const siege = createSiege({ db, dayOf: () => analytics.dayOf(), now });
   const admin = createAdmin({ db, players, analytics, tournaments, shop, saves, api, now, log });
   // Дуэли заводятся ниже (им нужны друзья, а друзьям — бот): боту — ссылка
   let groups = null;
@@ -215,7 +213,7 @@ export function createApp({
   const hookSecret = botToken ? webhookSecret(botToken, secret) : '';
 
   const app = {
-    db, api, bot, players, tournaments, analytics, bootlog, reports, shop, promos, saves, daily, puzzles, siege, admin, media, weekly,
+    db, api, bot, players, tournaments, analytics, bootlog, reports, shop, promos, saves, daily, puzzles, admin, media, weekly,
     friends, seasons, social, duels, raids, simbots, auth, matches, limits, log, groups,
   };
   const dispatch = createRouter([

@@ -44,7 +44,7 @@ export class PuzzlesPart {
     const cx = this.W / 2;
     const wait = this.add.text(cx, 190, 'загружаю…', font(this.fz(this.fs(14)), 700, UI.textDim)).setOrigin(0.5, 0);
     this.items.push(wait);
-    this._tabs('battle');
+    this._back(() => this.showToday());
     const res = await fetchPuzzles();
     if (this.section !== this.showPuzzles) return;
     wait.destroy();

@@ -1,17 +1,16 @@
 /**
- * «Режимы» и всё, что из них открывается («Кампания» — своя часть,
- * menu/story.js): бой с ботом на башне, секретная
- * «Вечеринка», «Башня дня», карта кампании «Подъём», «Испытания» и их
- * вводные перед боем.
+ * «Ещё режимы», «Сегодня» и всё, что из них открывается: испытания, «Башня
+ * дня», полигон; выбор силы бота; карта кампании «Подъём» и вводные перед боем.
  *
- * Экспорт: ModesPart — методы для MenuScene.prototype (через src/core/mixin.js).
- * Зовут: плитка «Ещё режимы», карточка «Подъём» и плитка «Башня дня» на
- * главном, возврат из боя (registry returnTo: challenges, daily, ascent),
- * тесты (showDailyTower — await, showTower…).
+ * Экспорт: ModesPart — методы для MenuScene.prototype (через src/core/mixin.js);
+ * todayWaiting() — есть ли что забрать сегодня (точка на главной).
+ * Зовут: главная (menu/root.js), возврат из боя (registry returnTo:
+ * challenges, daily, ascent), тесты (showDailyTower — await, showTower…).
  *
- * Навигация: «Режимы», «Подъём» и «Башня дня» открываются с главного —
- * внизу у них вкладки (возврат — «Играть»); бой с ботом, испытания,
- * «Вечеринка» и вводные — второй уровень, у них «назад».
+ * Навигация: «Ещё режимы», «Сегодня» и обе кампании открываются с главной —
+ * внизу у них вкладки. Главы (menu/story.js) и «Подъём» — один раздел
+ * «Кампания» с переключателем сверху (_campaignTabs). Остальное — второй
+ * уровень, у него «назад».
  *
  * Подводные камни:
  *   - showAscentBrief/showChallengeBrief кладут в section стрелку, а не
@@ -23,17 +22,18 @@
  *     стали давать награду (claimChapterBoxes) — при каждом открытии карты.
  */
 import { UI, font } from '../../ui/theme.js';
-import { TEAM_COLORS, TEAM_NAMES } from '../../config.js';
-import { towerMatch, rookieMatch, challengeMatch, ascentMatch, dailyMatch, partyMatch, rangeMatch, rouletteMatch } from '../../core/match.js';
+import { towerMatch, rookieMatch, challengeMatch, ascentMatch, dailyMatch, rangeMatch } from '../../core/match.js';
 import { onboardStage } from '../../platform/onboard.js';
 import { CHALLENGES, challengeOpen, totalStars, STAR_COINS } from '../../campaign/challenges.js';
-import { STORY } from '../../campaign/story.js';
 import { adminOpen } from '../../platform/player.js';
 import { ASCENT, CHAPTERS, ascentOpen, ascentStarTurns, bossName, chapterOf } from '../../campaign/ascent.js';
 import { AFFIXES, DEFAULT_AFFIXES } from '../../entities/Affixes.js';
 import { ascentDone, ascentStars, claimChapterBoxes } from '../../platform/ascent.js';
 import { challengeStars } from '../../platform/challenges.js';
-import { siegeRecord } from '../../platform/siege.js';
+import { TASK_BY_ID, dayKey } from '../../core/daily.js';
+import { dailyState, rewardWaiting } from '../../platform/daily.js';
+import { PUZZLES } from '../../campaign/puzzleSet.js';
+import { puzzleDay } from '../../platform/puzzles.js';
 import { dailyTowerStreak, dailyTowerWon } from '../../platform/dailytower.js';
 import { streakBonus } from '../../core/dailytower.js';
 import { fetchDailyTower } from '../../net/server.js';
@@ -43,145 +43,79 @@ import { grantBoxes, grantChapterSkins } from '../../platform/skins.js';
 import { SKIN_BY_ID } from '../../core/skins.js';
 import { plural } from './format.js';
 
+/** Подпись «Задач дня»: сколько решено сегодня (или зов). */
+function puzzleHint() {
+  const solved = puzzleDay(dayKey()).filter((e) => e.s).length;
+  return solved ? `решено ${solved} из 3` : 'три в день';
+}
+
+/** Точка: задачи есть, а сегодня ещё ни одной попытки. */
+function puzzlesWaiting() {
+  return PUZZLES.length > 0 && puzzleDay(dayKey()).every((e) => e.t === 0);
+}
+
+/** Есть что забрать или решить сегодня — точка на «Сегодня» (menu/root.js). */
+export const todayWaiting = () => rewardWaiting() || puzzlesWaiting();
+
 /** Кнопка «В бой» на вводной перед боем. */
 const startStyle = (portrait) => (portrait
   ? { variant: 'primary', w: 360, h: 88, titleSize: 30 } : { variant: 'primary', w: 300, h: 66 });
 
 export class ModesPart {
-  /**
-   * Режимы: бой с ботом, бой по сети, Подъём, Башня дня, Задачи дня, Испытания,
-   * «Вечеринка» (её же открывают пять тапов по заголовку за 2,5 с).
-   */
+  /** «Ещё режимы»: то, чего нет на главной, — живой бой, испытания, полигон. */
   showModes() {
     this.section = this.showModes;
-    this.towerBack = null;
     this._clear();
-    const title = this._title('Режимы');
-    // Секрет: пять тапов по заголовку — «Вечеринка» на 3–4 команды
-    title.setInteractive({ useHandCursor: false });
-    title.on('pointerdown', () => {
-      const t = Date.now();
-      this.partyTaps = (this.partyTaps ?? []).filter((x) => t - x < 2500).concat(t);
-      if (this.partyTaps.length >= 5) { this.partyTaps = []; haptic('win'); this.showParty(); }
-    });
-    const cx = this.W / 2;
+    this._title('Ещё режимы');
     const stars = totalStars(challengeStars());
-    const done = ascentDone().size;
-    // Подписи — одной короткой строкой: длинные мельчили до нечитаемого.
-    // Тринадцать одинаковых строк подряд не читались — разложены по поводу:
-    // с кем, каждый день, кампании, проба оружия. Строка в кавычках — заголовок
-    const modes = [
-      'Против соперника',
-      ['tower', 'Бой с ботом', 'выбери силу · или вдвоём', () => this.showTower()],
-      ['online', 'Бой по сети', 'живой соперник · на рейтинг', () => this.showOnline()],
-      ['roulette', 'Рулетка', 'каждый круг — случайный ствол', () => this.showRoulette()],
-      ['party', 'Вечеринка', '3–4 команды · один телефон', () => this.showParty()],
-      ['raid', 'Пати на босса', '2–4 игрока · выручай друзей', () => this.showRaid()],
-      'Кампании',
-      ['story', 'Кампания', this._storyModeHint(), () => this.showStory()],
-      ['ascent', 'Кампания «Подъём»', `пройдено ${done} из ${ASCENT.length}`, () => this.showAscent()],
-      ['challenges', 'Испытания', `★ ${stars} из ${CHALLENGES.length * 3}`, () => this.showChallenges()],
-      'Каждый день',
-      ['daily', 'Башня дня', 'одна башня на всех', () => this.showDailyTower()],
-      ['puzzles', 'Задачи дня', 'три позиции · один выстрел', () => this.showPuzzles()],
-      ['siege', 'Осада', this._siegeModeHint(), () => this.showSiege()],
-      'Проба оружия',
-      ['range', 'Полигон', 'всё оружие · 10 новинок · мишени', () => this.start(rangeMatch())],
-      ['balance', 'Ребаланс · башня', 'пробные параметры оружия · офлайн', () => this.start(rangeMatch({ balance: true, shape: 'tower' }))],
-      ['balance-islands', 'Ребаланс · островки', 'провалы, вода и укрытия · офлайн', () => this.start(rangeMatch({ balance: true }))],
-    ];
-    // «Классика» и «Свои правила» убраны из списка: старые широкие карты
-    // дублировали Подъём. Экраны остались для тестов (menu/legacy.js)
-    // В портрете — столбиком, в ландшафте — в две колонки
-    const cols = this.portrait ? 1 : 2;
-    const w = this.portrait ? Math.min(this.W - 64, 620) : Math.min(420, (this.W - 96) / 2);
-    const h = this.portrait ? 92 : 72, step = this.portrait ? 104 : 84;
-    let top = 128, col = 0;
-    modes.forEach((mode) => {
-      if (typeof mode === 'string') {
-        if (col) { top += step; col = 0; }
-        this.items.push(this.add.text(cx - (cols === 1 ? w / 2 : w + 12) + 6, top + 8, mode,
-          font(this.fz(this.portrait ? 25 : 22), 800, UI.textDim)).setOrigin(0, 0));
-        top += this.portrait ? 48 : 40;
-        return;
-      }
-      const [key, title, hint, go] = mode;
-      const x = cols === 1 ? cx : cx + (col ? 1 : -1) * (w / 2 + 12);
-      const y = top + h / 2;
-      if (++col === cols) { col = 0; top += step; }
-      const look = { story: ['red', this._storyEmblem()], tower: ['green', 'ui_ic_quick'], online: ['blue', 'ui_ic_duel'], siege: ['purple', 'ui_ic_tours'], roulette: ['orange', 'ui_ic_quick'], ascent: ['wood', 'ui_ic_modes'],
-        daily: ['wood', 'ui_ic_tours'], puzzles: ['orange', 'ui_ic_tasks'], challenges: ['wood', 'ui_ic_tasks'], range: ['green', 'ui_ic_modes'], balance: ['orange', 'ui_ic_modes'], 'balance-islands': ['orange', 'ui_ic_modes'], party: ['purple', 'ui_ic_friend'], raid: ['red', 'ui_ic_friend'] }[key];
-      this._button(key, x, y, title, hint, go,
-        { w, h, titleSize: 30, hintSize: 26, variant: look[0], icon: look[1] });
-    });
-    // Открыты с главного («Ещё режимы») — внизу вкладки, возврат — «Играть»
+    this._bigRows([
+      ['online', 'Бой по сети', 'живой соперник · на рейтинг', () => this.showOnline(), 'blue', 'ui_ic_duel'],
+      ['challenges', 'Испытания', `★ ${stars} из ${CHALLENGES.length * 3}`, () => this.showChallenges(), 'orange', 'ui_ic_tasks'],
+      ['range', 'Полигон', 'всё оружие · мишени', () => this.start(rangeMatch()), 'green', 'ui_ic_modes'],
+    ]);
     this._tabs('battle');
-    // Невысокий экран — список крутится, а не уходит под вкладки
-    this._scrollable(top + (col ? step : 0) + 6);
   }
 
-  _siegeModeHint() {
-    const { best } = siegeRecord();
-    return best ? `рекорд: волн ${best}` : 'волны чудищ · усиления';
+  /** «Сегодня»: всё ежедневное — задания, задачи дня, башня дня. Точка — есть что забрать или решить. */
+  showToday() {
+    this.section = this.showToday;
+    this._clear();
+    this._title('Сегодня', 'обновляется каждый день в полночь');
+    const { tasks } = dailyState();
+    const done = tasks.filter((t) => t.progress >= (TASK_BY_ID[t.id]?.goal ?? Infinity)).length;
+    this._bigRows([
+      ['tasks', 'Задания', `${done} из ${tasks.length}`, () => this.showTasks(), 'orange', 'ui_ic_tasks', rewardWaiting()],
+      ['puzzles', 'Задачи дня', puzzleHint(), () => this.showPuzzles(), 'blue', 'ui_ic_tasks', puzzlesWaiting()],
+      ['daily', 'Башня дня', dailyTowerWon(dayKey()) ? 'взята · одна на всех' : 'одна башня на всех', () => this.showDailyTower(), 'green', 'ui_ic_tours'],
+    ]);
+    this._tabs('battle');
   }
 
-  /** Подпись «Кампании» в списке режимов: следующий бой или звёзды. */
-  _storyModeHint() {
-    const { done, total, max, next } = this._storySummary();
-    return next ? `${done.size} из ${STORY.length} · дальше: ${next.title}` : `★ ${total} из ${max}`;
+  /** Крупные строки под заголовком: [ключ, название, подпись, куда, цвет, значок, точка]. */
+  _bigRows(rows) {
+    const w = Math.min(this.W - 64, 620), h = this.portrait ? 124 : 96;
+    rows.forEach(([key, title, hint, go, variant, icon, dot], i) => {
+      const y = 170 + h / 2 + i * (h + 18);
+      this._button(key, this.W / 2, y, title, hint, go, { w, h, titleSize: 36, hintSize: 26, variant, icon });
+      if (dot) this._dot(this.W / 2 + w / 2 - 12, y - h / 2 + 12);
+    });
   }
 
   /**
-   * Секретный режим «Вечеринка»: 3–4 команды на одной башне. Каждое место —
-   * человек (ходят по очереди с одного телефона) или бот. Тап по месту
-   * меняет его: человек → бот → … Рейтинг не трогает.
+   * Низ экрана «Кампании»: вкладки меню, над ними — переключатель «Главы /
+   * Подъём» (on — 'story' | 'ascent'). Прибит к экрану: карта крутится под
+   * ним. Звать вместо _tabs, до _scrollable (footH — занятое снизу).
    */
-  showParty() {
-    this.section = this.showParty;
-    this._clear();
-    this._title('🎉 Вечеринка', 'тап по месту — человек или бот');
-    const cx = this.W / 2;
-    const kinds = ['human', 'rookie', 'fighter'];
-    const label = { human: '🙂 Человек', rookie: '🤖 Бот-новичок', fighter: '🤖 Бот-боец' };
-    this.partySeats ??= ['human', 'human', 'rookie'];
-    const seats = this.partySeats;
-    const w = Math.min(this.W - 64, 560), h = this.portrait ? 76 : 62, step = h + 14;
-    const y0 = 190;
-    seats.forEach((k, i) => {
-      this._button(`party-${i}`, cx, y0 + i * step, `${TEAM_NAMES[i]}: ${label[k]}`, '', () => {
-        seats[i] = kinds[(kinds.indexOf(k) + 1) % kinds.length];
-        this.showParty();
-      }, { w, h, titleSize: 24 });
-      this.items.push(this.add.circle(cx - w / 2 + 26, y0 + i * step, 11, TEAM_COLORS[i]).setStrokeStyle(2, 0x0b1018));
+  _campaignTabs(on) {
+    const cx = this.W / 2, w = 220;
+    const tabH = this._tabs('battle');
+    const n = this.items.length, y = this.bottomY(0) - tabH - 38;
+    [['campaign-story', 'Главы', 'story', () => this.showStory()],
+      ['campaign-ascent', 'Подъём', 'ascent', () => this.showAscent()]].forEach(([key, label, id, go], i) => {
+      this._button(key, cx + (i ? 1 : -1) * (w / 2 + 8), y, label, '', go, { w, h: 64, variant: id === on ? 'active' : 'normal' });
     });
-    const yN = y0 + seats.length * step + 10;
-    const bw = (w - 14) / 2;
-    this._button('party-3', cx - bw / 2 - 7, yN, '3 команды', '', () => { this.partySeats = seats.slice(0, 3); this.showParty(); },
-      { w: bw, h: 52, titleSize: 20, variant: seats.length === 3 ? 'active' : 'normal' });
-    this._button('party-4', cx + bw / 2 + 7, yN, '4 команды', '', () => {
-      this.partySeats = seats.length === 4 ? seats : [...seats, 'rookie'];
-      this.showParty();
-    }, { w: bw, h: 52, titleSize: 20, variant: seats.length === 4 ? 'active' : 'normal' });
-    const humans = seats.filter((k) => k === 'human').length;
-    this._button('party-go', cx, yN + 96, 'В БОЙ',
-      humans ? `людей: ${humans} · по очереди` : 'только боты — смотри, кто победит',
-      () => this.start(partyMatch(seats)), { w, h: 96, variant: 'primary', big: true });
-    this._back(() => this.showModes());
-  }
-
-  /** «Рулетка»: с ботом любой силы или вдвоём; правила — core/roulette.js. */
-  showRoulette() {
-    this.section = this.showRoulette;
-    this._clear();
-    this._title('Рулетка', 'барабан даёт обеим сторонам один ствол на круг');
-    [['fighter', 'Против бота: Боец', 'считает выстрел и пользуется тросом'],
-      ['rookie', 'Против бота: Новичок', 'стоит на месте, целится грубо'],
-      ['sniper', 'Против бота: Снайпер', 'промахивается редко'],
-      [null, 'Вдвоём на одном телефоне', 'ходы по очереди']].forEach(([level, title, hint], i) => {
-      this._button(`roulette-${level ?? 'hotseat'}`, this.W / 2, 196 + i * 106, title, hint, () => this.start(rouletteMatch(level)),
-        i ? this.rowStyle : { ...this.rowStyle, variant: 'primary' });
-    });
-    this._back(() => this.showModes());
+    this._pinToScreen(n);
+    this.footH = (this.footH ?? tabH) + 76;
   }
 
   /** «Бой с ботом»: сила бота или вдвоём на одном телефоне; выбор запоминается. */
@@ -215,8 +149,7 @@ export class ModesPart {
     // С другом — всегда шахматная партия: каждый со своего телефона, когда удобно
     this._button('tower-friend', cx, y0 + step * 4, '⚔️ С другом', 'дуэль · каждый со своего телефона',
       () => this._inviteFriend(), big);
-    // С простой главной («С БОТОМ») назад — на неё же, а не в «Все режимы»
-    this._back(() => { if (this.towerBack === 'root') { this.towerBack = null; this.showRoot(); } else this.showModes(); });
+    this._back();
   }
 
   /** Башня дня: таблица дня, моё место, «В бой». Без сервера — просто бой. */
@@ -227,8 +160,7 @@ export class ModesPart {
     const cx = this.W / 2;
     const wait = this.add.text(cx, 190, 'загружаю таблицу…', font(this.fz(this.fs(14)), 700, UI.textDim)).setOrigin(0.5, 0);
     this.items.push(wait);
-    // С главного (плитка «Башня дня») и из «Режимов» — внизу вкладки
-    this._tabs('battle');
+    this._back(() => this.showToday());
     const local = (() => {
       const d = new Date();
       return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -300,7 +232,7 @@ export class ModesPart {
     const done = ascentDone();
     const stars = ascentStars();
     const total = ASCENT.reduce((a, m) => a + (stars[m.id] ?? 0), 0);
-    this._title('Подъём', `пройдено ${done.size} из ${ASCENT.length} · ★ ${total} из ${ASCENT.length * 3}`);
+    this._title('Кампания', `пройдено ${done.size} из ${ASCENT.length} · ★ ${total} из ${ASCENT.length * 3}`);
     // Главы, пройденные раньше, чем за них стали давать коробку, — задним числом
     const fresh = claimChapterBoxes();
     // И скины глав (тоже задним числом) — отдельной плашкой ниже
@@ -431,8 +363,7 @@ export class ModesPart {
       }
       this.buttons[`up-${m.id}`] = { x: r.x, y: r.y + this.oy, w: rad * 2, h: rad * 2, enabled: open };
     }
-    // С главного (карточка «Подъём») и из «Режимов» — внизу вкладки
-    this._tabs('battle');
+    this._campaignTabs('ascent');
     this._scrollable(bottom + 40);
     // Открыли — текущий бой на виду, посередине экрана
     const mid = (this.bottomY(this.footH ?? 96) + 160) / 2;

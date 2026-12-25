@@ -4,13 +4,11 @@
  * так что порядок частей важен.
  * Оружие башни и эмодзи-предметы: на настоящей башне, своя страница.
  */
-import { advancedMenu } from '../browser.mjs';
 import { URL, check, browser, errors } from './env.mjs';
 
 // --- оружие башни и эмодзи-предметы: на настоящей башне ---
 {
   const tp = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  await advancedMenu(tp);
   tp.on('pageerror', (e) => errors.push(`pageerror(башня): ${e.message}`));
   await tp.addInitScript(() => localStorage.setItem('worms.play.v1', JSON.stringify({ level: 'rookie' })));
   await tp.goto(`${URL}/?seed=4242`, { waitUntil: 'domcontentloaded' });

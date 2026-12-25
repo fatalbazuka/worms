@@ -95,7 +95,7 @@ function unfold(m, top) {
 function hop(m) {
   const s = m.scene, t = s.terrain;
   const off = (o, r) => (p) => Math.hypot(o.x - p.x, o.y - p.y) > r;
-  const spots = s._siegeSpots().filter((p) => off(m, DOLLS.hop)(p) && !t.solidInRect(p.x - 24, p.y - 72, p.x + 24, p.y - 6)
+  const spots = s._raidSpots().filter((p) => off(m, DOLLS.hop)(p) && !t.solidInRect(p.x - 24, p.y - 72, p.x + 24, p.y - 6)
     && s.worms.every((w) => !w.alive || off(w, 130)(p)));
   if (!spots.length) return;
   const p = spots[Math.floor(subRng(s.seed >>> 0, 0xd011 + s.turn.turnNumber)() * spots.length)];

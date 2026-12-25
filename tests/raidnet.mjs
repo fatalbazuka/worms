@@ -17,7 +17,7 @@
  */
 import { createServer } from 'node:http';
 import { chromium } from 'playwright';
-import { checker, launchOptions, watchErrors, waitMenu, advancedMenu } from './browser.mjs';
+import { checker, launchOptions, watchErrors, waitMenu } from './browser.mjs';
 import { openDb } from '../server/db.mjs';
 import { createApp } from '../server/index.mjs';
 import { signInitData } from '../server/lib/telegram.js';
@@ -60,7 +60,6 @@ const browser = await chromium.launch(launchOptions());
 async function open(i, query = '') {
   const ctx = await browser.newContext({ viewport: { width: 640, height: 360 }, hasTouch: true });
   const page = await ctx.newPage();
-  await advancedMenu(page);
   watchErrors(page, errors, `[${USERS[i].first_name}] `);
   page.on('console', (m) => { if (m.text().startsWith('[duel]')) errors.push(`[${USERS[i].first_name}] ${m.text()}`); });
   await page.route('**/telegram-web-app.js', (r) => r.abort());

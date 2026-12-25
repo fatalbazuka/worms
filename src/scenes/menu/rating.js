@@ -82,6 +82,10 @@ export class RatingPart {
     }
 
     if (kind === 'rating') this._seasonLine(still);
+    // Сами турниры (запись, сетка, матч) — окном отсюда; лестницу _renderTop
+    // кончает выше кнопки
+    else this._button('tourneys', cx, this._topBottom() - 34, '🏆 Открыть турниры', '', () => this.openTournaments(),
+      { w: Math.min(this.W - 48, 460), h: 68, titleSize: 26, variant: 'primary' });
     this._topData(kind, () => fetchTop(10, kind).then((rows) => ({ rows: [...rows], me: rows.me })), ({ rows, me }) => {
       this.topRows = Object.assign([...rows], { me });   // как отдаёт fetchTop
       this._renderTop(this.topRows, kind);
@@ -261,6 +265,11 @@ export class RatingPart {
     this.items.push(zone);
   }
 
+  /** Нижний край содержимого топа — над вкладками или «назад» и строкой «ты на N месте». */
+  _topBottom() {
+    return this.bottomY(this.topFrom === 'tab' ? (this.footH ?? 96) + 52 : 110);
+  }
+
   /**
    * Топ-10 лестницей: тройка — на пьедестале в своих скинах (первый в
    * короне и радуется), дальше ступени вниз — место, моделька, ник, лига
@@ -270,7 +279,7 @@ export class RatingPart {
     const W = this.W, cx = W / 2;
     const me = player();
     const top = 210;
-    let bottom = this.bottomY(this.topFrom === 'tab' ? (this.footH ?? 96) + 52 : 110);
+    let bottom = this._topBottom() - (kind === 'tourney' ? 112 : 0);
     if (!rows.length) {
       this.items.push(this.add.text(cx, top + 20, kind === 'tourney'
         ? 'пока ни одного чемпиона — турниры впереди' : 'пока пусто — сыграй первый бой по сети на рейтинг',

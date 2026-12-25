@@ -42,7 +42,7 @@ function makeWish(m, say) {
   const mates = s.worms.filter((o) => o.alive && !o.ko);
   const gap = (p) => Math.min(...mates.map((o) => Math.hypot(o.x - p.x, o.y - p.y)));
   const price = CLOSE.has(w.id) ? gap : (p) => Math.abs(p.x - s.terrain.width / 2) + rng() * 500;
-  const spots = s._siegeSpots().filter((p) => gap(p) > 70 && !s.terrain.solidInRect(p.x - 40, p.y - 200, p.x + 40, p.y - 6))
+  const spots = s._raidSpots().filter((p) => gap(p) > 70 && !s.terrain.solidInRect(p.x - 40, p.y - 200, p.x + 40, p.y - 6))
     .map((p) => ({ ...p, v: price(p) }));
   if (spots.length) {
     const p = spots.reduce((a, b) => (b.v < a.v ? b : a));

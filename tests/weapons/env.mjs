@@ -7,7 +7,7 @@
  * импортировать, молча получит класс (линтер этого не заметит).
  */
 import { chromium } from 'playwright';
-import { checker, launchOptions, waitMenu, watchErrors, advancedMenu } from '../browser.mjs';
+import { checker, launchOptions, waitMenu, watchErrors } from '../browser.mjs';
 
 export const URL = process.argv[2] || 'http://127.0.0.1:5173';
 
@@ -15,7 +15,6 @@ export const { check, failures } = checker();
 
 export const browser = await chromium.launch(launchOptions());
 export const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
-await advancedMenu(page);
 export const errors = [];
 watchErrors(page, errors);
 

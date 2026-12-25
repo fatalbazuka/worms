@@ -119,7 +119,6 @@ import { Rewards } from './game/rewards.js';
 import { Puzzle } from './game/puzzle.js';
 import { Novel } from './game/novel.js';
 import { Story } from './game/story.js';
-import { Siege } from './game/siege.js';
 import { Raid } from './game/raid.js';
 
 export default class GameScene extends Phaser.Scene {
@@ -219,7 +218,6 @@ export default class GameScene extends Phaser.Scene {
     if (this.room || this.net?.isDuel) this._netStatus(undefined, this.netStatusColor);
     this.waitStage = null;
     this._moveResult();
-    this._siegeLayout();
     this._raidLayout();
     this.coach?.relayout();
   }
@@ -384,7 +382,6 @@ export default class GameScene extends Phaser.Scene {
   _shutdown() {
     // Сессия дуэли живёт одну сцену: перезапуск собирает её заново
     if (this.net?.isDuel) { this.net.destroy(); this.net = null; }
-    if (this.siege) this._siegeLeave();
     this.trackRec?.stop();
     this.trackRec = null;
     this.trackPlay?.stop();
@@ -440,4 +437,4 @@ export default class GameScene extends Phaser.Scene {
 }
 
 mixin(GameScene, Setup, World, Spawn, Teams, Turn, Crates, Input, Camera, Combat, Tactics,
-  Net, Track, DuelUi, Emotes, Share, BattleStats, Result, Rewards, Puzzle, Novel, Story, Siege, Raid);
+  Net, Track, DuelUi, Emotes, Share, BattleStats, Result, Rewards, Puzzle, Novel, Story, Raid);

@@ -58,6 +58,20 @@ const KNOWN = new Set([...Object.keys(RAID_KINDS), 'drone']);
 const int = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(Number(v) || 0)));
 
 export const Raid = {
+  /** Где сейчас можно встать: standSpots земли помнит карту до взрывов, здесь — по нынешней тверди. */
+  _raidSpots() {
+    const t = this.terrain, out = [];
+    for (let x = 40; x < t.width - 40; x += 10) {
+      for (let y = 61; y < CFG.DROWN_Y - 70; y++) {
+        if (!t.solidAt(x, y) || t.solidAt(x, y - 1)) continue;
+        if (t.solidInRect(x - 14, y - 46, x + 14, y - 5)) continue;
+        if (!t.solidAt(x - 12, y + 10) || !t.solidAt(x + 12, y + 10)) continue;
+        out.push({ x, y: y - 1 });
+      }
+    }
+    return out;
+  },
+
   // ------------------------------------------------------------ начало боя
 
   /** Состояние боя — до расстановки (setup._initState): боссу оно нужно с рождения. */
@@ -278,7 +292,7 @@ export const Raid = {
   /** Где можно встать ближе всего к утонувшему (или боссу, свалившемуся в воду). */
   _raidShore(w) {
     const d = (p) => Math.abs(p.x - w.x) + Math.max(0, w.y - p.y) * 0.5;
-    return this._siegeSpots().reduce((a, b) => (!a || d(b) < d(a) ? b : a), null);
+    return this._raidSpots().reduce((a, b) => (!a || d(b) < d(a) ? b : a), null);
   },
 
   /** Поставить бойца на берег: место проверено по середине, на склоне край земли достаёт до боков. */
@@ -540,7 +554,7 @@ export const Raid = {
     const rng = subRng(this.seed >>> 0, 0x70e3 + this.turn.turnNumber);
     const n = Math.max(2, seats - 1);     // один игрок запасной: кто-то сбит — остальные справятся
     const busy = [...this.worms.filter((w) => w.alive), ...this.monsters.filter((x) => x.alive)];
-    const spots = this._siegeSpots().filter((p) => busy.every((o) => Math.hypot(o.x - p.x, o.y - p.y) > 90)
+    const spots = this._raidSpots().filter((p) => busy.every((o) => Math.hypot(o.x - p.x, o.y - p.y) > 90)
       && !this.terrain.solidInRect(p.x - 20, p.y - 78, p.x + 20, p.y - 6));
     // Каждому бойцу — свой, до которого он достанет: рядом со всеми сразу не встать
     const mates = this.worms.filter((w) => w.alive);

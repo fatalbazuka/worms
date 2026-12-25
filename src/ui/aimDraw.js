@@ -1,4 +1,3 @@
-import { rangeProjectile } from '../core/rangeBalance.js';
 /**
  * Рисование прицеливания (миксин AimController.prototype): прицел, шкала
  * силы, подсказка рогатки, точки и пунктир троса, начало дуги броска,
@@ -134,7 +133,7 @@ export const aimDraw = {
    * как пойдёт из руки.
    */
   _drawThrowArc(o, vx, vy, weapon) {
-    const p = rangeProjectile(this.scene, weapon);
+    const p = weapon.projectile;
     const terrain = this.scene.terrain;
     const d = Math.hypot(vx, vy) || 1;
     // Точка вылета — как у настоящего выстрела: у потолка ствол упирается в
@@ -388,7 +387,7 @@ export const aimDraw = {
       this.gfx.lineStyle(3, 0xffffff, 0.35)
         .lineBetween(o.x, o.y, o.x - d.x * pull, o.y - d.y * pull);
       this.gfx.fillStyle(0xffffff, 0.5).fillCircle(o.x - d.x * pull, o.y - d.y * pull, 7);
-      const pr = rangeProjectile(this.scene, this.scene.turn.weapon);
+      const pr = this.scene.turn.weapon.projectile;
       if (pr?.fuse > 0 && pr.bounciness > 0) this._drawThrowArc(o, shot.vx, shot.vy, this.scene.turn.weapon);
       // Батут бросает самого бойца: начало его дуги, без ветра
       if (this.scene.turn.weapon.id === 'spring') {

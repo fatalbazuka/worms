@@ -18,7 +18,7 @@
  *     и кнопка пропадает, когда иконка стоит.
  */
 import { chromium } from 'playwright';
-import { checker, launchOptions, waitGame, waitMenu, watchErrors, advancedMenu } from './browser.mjs';
+import { checker, launchOptions, waitGame, waitMenu, watchErrors } from './browser.mjs';
 
 const URL = process.argv[2] || 'http://127.0.0.1:5173';
 
@@ -36,7 +36,6 @@ async function openPage({ startParam = null, cloud = {}, local = null, viewport,
     viewport: viewport ?? { width: 932, height: 430 },   // iPhone в ландшафте
     hasTouch: true,
   });
-  await advancedMenu(page);
   watchErrors(page, errors);
   await page.route('**/telegram-web-app.js', (r) => r.abort());
 
@@ -216,9 +215,16 @@ check('«позвать друга» открывает родной выбор 
 
 // -------------------------------------------------------- на экран Домой
 
-await page.evaluate(() => window.__WORMS__.scene.getScene('Menu').showRoot());
-const homeBtn = await page.evaluate(() => window.__WORMS__.scene.getScene('Menu').buttons.home ?? null);
-check('в меню есть кнопка «На экран Домой», пока иконки нет', Boolean(homeBtn));
+// Кнопка — в профиле: открыть его и поискать (tap — и нажать)
+const homeButton = (p, tap = false) => p.evaluate((t) => {
+  window.__WORMS__.scene.getScene('Menu').openAccount();
+  const b = [...document.querySelectorAll('.acc-btn')].find((x) => x.textContent.includes('На рабочий стол'));
+  if (t) b?.click();
+  document.querySelector('.acc-close')?.click();
+  return Boolean(b);
+}, tap);
+const homeBtn = await homeButton(page);
+check('в профиле есть кнопка «На рабочий стол», пока иконки нет', Boolean(homeBtn));
 
 // Доигранная партия: иконку сами не предлагаем — только по кнопке
 await page.evaluate(() => {
@@ -238,16 +244,13 @@ check('после партии иконку на экран Домой сами 
 // Кнопка в меню — предложение Telegram; иконка поставлена → кнопка пропадает
 await page.evaluate(() => window.__WORMS__.scene.getScene('Game').toMenu());
 await menuReady(page);
-const homeNow = await page.evaluate(() => window.__WORMS__.scene.getScene('Menu').buttons.home ?? null);
-if (homeNow) await tapButton(page, homeNow);
+await homeButton(page, true);
 const offeredByTap = await page.waitForFunction(
   () => Telegram.WebApp.__calls.includes('addToHomeScreen'), null, { timeout: 8000 },
 ).then(() => true).catch(() => false);
-check('по кнопке «На экран Домой» Telegram предлагает иконку', offeredByTap);
-await page.evaluate(() => window.__WORMS__.scene.getScene('Menu').showRoot());
-await page.waitForTimeout(300);
-const homeAfter = await page.evaluate(() => window.__WORMS__.scene.getScene('Menu').buttons.home ?? null);
-check('когда иконка стоит, кнопки в меню нет', homeAfter === null);
+check('по кнопке «На рабочий стол» Telegram предлагает иконку', offeredByTap);
+await page.waitForTimeout(600);
+check('когда иконка стоит, кнопки в профиле нет', !(await homeButton(page)));
 
 // Результат боя ушёл в облако
 const cloudAfter = await page.evaluate(() => JSON.parse(Telegram.WebApp.CloudStorage.__store.get('worms_player_v1')));
@@ -392,8 +395,8 @@ await guest.close();
 
 const old = await openPage({ old: true });
 await menuReady(old);
-const oldHome = await old.evaluate(() => window.__WORMS__.scene.getScene('Menu').buttons.home ?? null);
-check('старый клиент без иконки — кнопки нет и ничего не падает', oldHome === null);
+const oldHome = await homeButton(old);
+check('старый клиент без иконки — кнопки нет и ничего не падает', oldHome === false);
 await old.close();
 
 await browser.close();

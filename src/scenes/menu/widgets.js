@@ -24,7 +24,6 @@ import { CFG } from '../../config.js';
 import { isNewbie } from '../../platform/onboard.js';
 import { haptic } from '../../platform/telegram.js';
 import { sfx } from '../../audio/Sfx.js';
-import { leagueOf, nextLeague, leagueProgress, toNextLeague } from '../../platform/league.js';
 import { isDesktop } from '../../platform/device.js';
 import { SKIN_BY_ID } from '../../core/skins.js';
 import { skinState } from '../../platform/skins.js';
@@ -241,21 +240,6 @@ export class WidgetsPart {
     }
   }
 
-  /** Маленькая квадратная кнопка со значком (звук и музыка на главном). */
-  _iconButton(key, x, y, icon, onTap, size = 52) {
-    const texKey = `menu-icon-btn-${size}`;
-    ensureButton(this, texKey, size, size, 'normal');
-    const img = this.add.image(x, y, texKey).setOrigin(0.5);
-    const glyph = this.add.image(x, y, ensureIcon(this, icon, Math.round(size * 0.62)));
-    this.items.push(img, glyph);
-    img.setInteractive({ useHandCursor: true });
-    img.on('pointerdown', () => { img.setScale(0.94); haptic('tap'); });
-    img.on('pointerout', () => img.setScale(1));
-    img.on('pointerup', () => { img.setScale(1); if (!this._dragging) onTap(); });
-    this.buttons[key] = { x, y: y + this.oy, w: size, h: size, enabled: true };
-    return img;
-  }
-
   /**
    * Прибить к экрану всё, что добавлено в items начиная с from: не уезжает
    * при прокрутке раздела (камера прокручена на oy — его и прибавляем) и
@@ -418,42 +402,6 @@ export class WidgetsPart {
     this.items.push(this.add.rectangle(x, y, w, h, 0x0b1220, bgAlpha).setOrigin(0, 0.5));
     if (skipEmpty && k <= 0) return;
     this.items.push(this.add.rectangle(x, y, Math.max(min, w * k), h, color).setOrigin(0, 0.5));
-  }
-
-  /**
-   * Полоса лиги: где игрок внутри своей ступени и сколько до следующей.
-   *
-   * Голое число рейтинга не говорит ни много это, ни мало. Полоса отвечает
-   * на оба вопроса сразу — видно и положение внутри лиги, и цель.
-   */
-  _leagueBar(cx, y, rating, w = 420, size = 12) {
-    const h = size > 12 ? 14 : 10;
-    const cur = leagueOf(rating);
-    const next = nextLeague(rating);
-    const left = cx - w / 2;
-
-    const fill = Math.max(3, Math.round(w * leagueProgress(rating)));
-    if (hasArt(this, 'groove') && hasArt(this, 'fill')) {
-      // Нарисованный желобок и золотая заливка: толще прежней полоски
-      const gh = h + 12;
-      this.items.push(this.add.image(left - 6, y - gh / 2 - 6, ensureArt(this, `menu-groove-${w}x${gh}`, w, gh, 'groove', 0.4)).setOrigin(0, 0));
-      const fw = Math.max(gh, Math.round((w - 8) * leagueProgress(rating)));
-      this.items.push(this.add.image(left - 2, y - (gh - 8) / 2 - 6, ensureArt(this, `menu-fill-${fw}x${gh - 8}`, fw, gh - 8, 'fill', 0.4)).setOrigin(0, 0));
-    } else {
-      this.items.push(this.add.rectangle(left, y, w, h, 0x0b1220, 0.85).setOrigin(0, 0.5));
-      this.items.push(this.add.rectangle(left, y, fill, h, cur.color).setOrigin(0, 0.5));
-    }
-
-    this.items.push(this.add.text(left, y + 14, cur.name, font(this.fz(size), 800, cur.text))
-      .setOrigin(0, 0));
-    // Почти дотянул — одна победа: так и сказать, ярко и с пульсом
-    const gap = next ? toNextLeague(rating) : null;
-    const close = gap != null && gap <= 24;
-    const hint = this.add.text(left + w, y + 14,
-      next ? (close ? `одна победа до «${next.name}»!` : `до «${next.name}» ещё ${gap}`) : 'выше некуда',
-      font(this.fz(size), close ? 900 : 700, close ? '#ffd166' : UI.textDim)).setOrigin(1, 0);
-    this.items.push(hint);
-    if (close) this.tweens.add({ targets: hint, alpha: 0.55, duration: 650, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
   }
 
   /**

@@ -270,19 +270,6 @@ export const topBar = {
 
   /** Против бойцов — босс, а не команда: полоса и число — его здоровье. @returns {boolean} */
   _bossBar(scene, b) {
-    // «Осада» (game/siege.js): вместо второй команды — волна и сколько чудищ осталось
-    if (scene.siege) {
-      const left = scene._siegeLeft();
-      const max = b.waveNo === scene.siege.wave ? Math.max(b.waveMax, left) : left;
-      if (b.waveNo !== scene.siege.wave || b.waveLeft !== left) {
-        b.waveNo = scene.siege.wave;
-        b.name?.setText(`Волна ${b.waveNo}`).setScale(1);
-        b.cnt.setText(String(left));
-      }
-      b.waveLeft = left; b.waveMax = max;
-      b.bar.width += (b.width * (max ? left / max : 0) - b.bar.width) * 0.15;
-      return true;
-    }
     const bosses = (scene.monsters ?? []).filter((m) => m.def.boss);
     if (!bosses.length && !b.bossMax) return false;
     const hp = bosses.reduce((a, m) => a + m.hp, 0);

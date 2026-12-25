@@ -1,4 +1,3 @@
-import { rangeBlast, rangeBalance } from '../core/rangeBalance.js';
 /**
  * Оружие COMPAT 8 — своя механика у каждого (описания — defs/compat8.js):
  *
@@ -122,11 +121,11 @@ export class IceWeapon extends Weapon {
   }
 
   onDetonate(scene, projectile, x, y) {
-    scene.explode(x, y, rangeBlast(scene, this.explosion, this), projectile.owner);
+    scene.explode(x, y, this.explosion, projectile.owner);
     if (y > CFG.WATER_Y) return null;
     for (const w of scene.worms) {
       if (!live(w) || w.y >= CFG.DROWN_Y) continue;
-      if (Math.hypot(w.x - x, w.centerY - y) > (rangeBalance(scene) ? 52 : this.freeze)) continue;
+      if (Math.hypot(w.x - x, w.centerY - y) > this.freeze) continue;
       w.iced = true;
       scene.fx?.flare(w.x, w.centerY, 'ice', 1);
     }
@@ -181,7 +180,7 @@ export class VampireWeapon extends Weapon {
     const owner = projectile.owner;
     const foes = bodies(scene).filter((w) => live(w) && owner && !sameSide(scene, w.team, owner.team))
       .map((w) => ({ w, hp: w.health, x: w.x, y: w.centerY }));
-    scene.explode(x, y, rangeBlast(scene, this.explosion, this), owner);
+    scene.explode(x, y, this.explosion, owner);
     let lost = 0;
     for (const f of foes) {
       const d = Math.max(0, f.hp - (f.w.alive ? f.w.health : 0));
@@ -391,11 +390,6 @@ export class SnowballWeapon extends Weapon {
 
   onDetonate(scene, projectile, x, y) {
     const blast = this.blastAt(projectile.age);
-    if (rangeBalance(scene)) {
-      const k = this.growth(projectile.age);
-      blast.damage += Math.round(k * 6);
-      blast.damageRadius += Math.round(k * 8);
-    }
     scene.explode(x, y, blast, projectile.owner);
     // Только вид: снег разлетается, чем больше ком — тем шире
     scene.fx?.flare?.(Math.round(x), Math.round(y), 'snow', this.growth(projectile.age));

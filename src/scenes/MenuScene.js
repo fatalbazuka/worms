@@ -11,7 +11,7 @@
  *   root.js     главный («Играть»): шапка, плашки, карточки режимов
  *   progress.js уровень и дорога наград, достижения, задания, бонус серии
  *   shop.js     магазин, скины, украшения, промокод, коробка
- *   modes.js    «Режимы»: бот на башне, вечеринка, башня дня, Подъём, испытания
+ *   modes.js    «Режимы»: бот на башне, башня дня, Подъём, испытания
  *   puzzles.js  «Задачи дня»: три задачи, таблица дня, вводная задачи
  *   story.js    «Кампания»: карточка на главном, главы с тропами, карточка боя
  *   legacy.js   «Свои правила» и «Классика» — только для тестов
@@ -67,7 +67,7 @@
  * не показывать окно серии). Русские строки — ключи src/i18n/en.js.
  *
  * Скрытое: пять тапов по имени на главном — оверлей диагностики экрана
- * (index.html), пять тапов по заголовку «Режимов» за 2,5 с — «Вечеринка».
+ * (index.html).
  */
 import { CFG } from '../config.js';
 import { onAccountChange } from '../net/server.js';
@@ -95,7 +95,6 @@ import { DuelsPart } from './menu/duels.js';
 import { AccountPart } from './menu/account.js';
 import { PuzzlesPart } from './menu/puzzles.js';
 import { StoryPart } from './menu/story.js';
-import { SiegePart } from './menu/siege.js';
 import { RaidPart } from './menu/raid.js';
 
 /**
@@ -104,7 +103,7 @@ import { RaidPart } from './menu/raid.js';
  */
 const RETURN_TO = {
   challenges: 'showChallenges', daily: 'showDailyTower', ascent: 'showAscent', duels: 'showDuels',
-  puzzles: 'showPuzzles', story: 'showStory', siege: 'showSiege', raid: 'showRaid',
+  puzzles: 'showPuzzles', story: 'showStory', raid: 'showRaid',
   // Живой бой не начался — стол занят (game/net.js onTableBusy)
   online: 'showOnline',
   // Из итога «Лобби» — обратно в комнату ожидания
@@ -488,4 +487,4 @@ export default class MenuScene extends Phaser.Scene {
 }
 
 mixin(MenuScene, WidgetsPart, RootPart, ProgressPart, ShopPart, ModesPart, LegacyPart,
-  RatingPart, SeasonPart, OnlinePart, DuelsPart, AccountPart, PartyPart, PuzzlesPart, StoryPart, SiegePart, RaidPart);
+  RatingPart, SeasonPart, OnlinePart, DuelsPart, AccountPart, PartyPart, PuzzlesPart, StoryPart, RaidPart);
