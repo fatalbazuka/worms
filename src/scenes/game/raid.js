@@ -756,11 +756,17 @@ export const Raid = {
   _raidLayout() {
     if (!this.raid) return;
     for (const o of Object.values(this.raidUi ?? {})) o.destroy?.();
-    // В портрете справа — смайлики и меню боя
-    // В альбомной слева лента оружия, справа — «☺» и «⋯»: полоса между ними
-    const W = CFG.VIEW_W, tall = CFG.VIEW_H > W, hud = this.hud, y = TOP_H + 6, h = 44;
+    // В альбомной слева лента оружия, справа — «☺» и «⋯»: полоса между ними;
+    // в портрете лента во всю ширину — полоса под ней, подсказки ещё ниже
+    const W = CFG.VIEW_W, tall = CFG.VIEW_H > W, hud = this.hud, h = 44;
+    let y = TOP_H + 6;
+    if (tall && hud?.strip) {
+      hud.stripEnd ??= hud.stripBottom;
+      y = hud.stripEnd + 14;
+      hud.stripBottom = y + h;
+    }
     const from = !tall && hud?.strip ? hud.stripRight + 14 : 14, to = !tall && hud?.serviceLeft ? hud.serviceLeft - 14 : W - 14;
-    const w = Math.round(tall ? W - 190 : Math.min(to - from, W * 0.5, 640));
+    const w = Math.round(tall ? W - 28 : Math.min(to - from, W * 0.5, 640));
     const x = Math.round(tall ? 14 : Math.min(Math.max((W - w) / 2, from), to - w));
     const ui = (o, d) => this.rig.ui(o.setScrollFactor(0).setDepth(DEPTH.HUD + d));
     this.raidUi = {
