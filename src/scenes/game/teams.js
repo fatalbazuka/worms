@@ -99,6 +99,8 @@ export const Teams = {
 
   /** Боты партии: bots[team] — Bot для команды бота, null — для людей. */
   _setupBots() {
+    // Босс по переписке: места — людей, за них не ходит никто
+    if (this.match.raidId != null) { this.bots = this.match.teams.map(() => null); return; }
     // Лобби 3–4: бот у каждой команды — человека, ушедшего из боя, ведёт он
     if (this.match.partySeats) {
       this.bots = this.match.teams.map((t) => new Bot(this, t.level ?? 'fighter'));

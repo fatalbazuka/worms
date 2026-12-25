@@ -11,7 +11,7 @@
  *   root.js     главный («Играть»): шапка, плашки, карточки режимов
  *   progress.js уровень и дорога наград, достижения, задания, бонус серии
  *   shop.js     магазин, скины, украшения, промокод, коробка
- *   modes.js    «Режимы»: бот на башне, вечеринка, башня дня, Подъём, испытания
+ *   modes.js    «Режимы»: бот на башне, башня дня, Подъём, испытания
  *   puzzles.js  «Задачи дня»: три задачи, таблица дня, вводная задачи
  *   story.js    «Кампания»: карточка на главном, главы с тропами, карточка боя
  *   legacy.js   «Свои правила» и «Классика» — только для тестов
@@ -46,7 +46,9 @@
  * Глубокие ссылки (один раз за запуск, флаги в registry *LinkUsed):
  * ?tour=ID|list — турниры; ?rival=ID — вызов «обидчика» на дуэль; ?top=1 —
  * рейтинг, ?top=friends — топ друзей; ?duel=ID — сразу в дуэль; ?duels=1 —
- * список дуэлей (бот: «дуэль отменена»); код дуэли
+ * список дуэлей (бот: «дуэль отменена»); ?raid=ID — сразу в бой с боссом,
+ * startapp=raid_КОД или ?raidcode=КОД — занять место в пати, ?raids=1 — экран
+ * боссов; код дуэли
  * из startapp Telegram — принять вызов; startapp=party_КОД или ?party=КОД —
  * в комнату «Лобби» (joinParty). Шлёт их бот (server/: сообщения
  * про сезон, обгон друга, «твой ход», карточка вызова).
@@ -65,7 +67,7 @@
  * не показывать окно серии). Русские строки — ключи src/i18n/en.js.
  *
  * Скрытое: пять тапов по имени на главном — оверлей диагностики экрана
- * (index.html), пять тапов по заголовку «Режимов» за 2,5 с — «Вечеринка».
+ * (index.html).
  */
 import { CFG } from '../config.js';
 import { onAccountChange } from '../net/server.js';
@@ -73,7 +75,7 @@ import { flushLive, liveDue } from '../net/liveReport.js';
 import { forgetSession } from '../net/session.js';
 import { dressBackdrop } from '../ui/holiday.js';
 import { closeOverlay } from '../ui/Overlay.js';
-import { onHomeScreenChange, startDuelCode, startDuelId, startPartyCode } from '../platform/telegram.js';
+import { onHomeScreenChange, startDuelCode, startDuelId, startPartyCode, startRaidCode } from '../platform/telegram.js';
 import { music } from '../audio/Music.js';
 import { syncCampaignBoxes } from '../platform/skins.js';
 import { onAchievement } from '../platform/achievements.js';
@@ -93,7 +95,6 @@ import { DuelsPart } from './menu/duels.js';
 import { AccountPart } from './menu/account.js';
 import { PuzzlesPart } from './menu/puzzles.js';
 import { StoryPart } from './menu/story.js';
-import { SiegePart } from './menu/siege.js';
 import { RaidPart } from './menu/raid.js';
 
 /**
@@ -102,7 +103,7 @@ import { RaidPart } from './menu/raid.js';
  */
 const RETURN_TO = {
   challenges: 'showChallenges', daily: 'showDailyTower', ascent: 'showAscent', duels: 'showDuels',
-  puzzles: 'showPuzzles', story: 'showStory', siege: 'showSiege', raid: 'showRaid',
+  puzzles: 'showPuzzles', story: 'showStory', raid: 'showRaid',
   // Живой бой не начался — стол занят (game/net.js onTableBusy)
   online: 'showOnline',
   // Из итога «Лобби» — обратно в комнату ожидания
@@ -164,7 +165,8 @@ export default class MenuScene extends Phaser.Scene {
     // пару секунд загрузки новичок жал «ИГРАТЬ» и уходил не туда
     const params = new URLSearchParams(globalThis.location?.search ?? '');
     const toDuel = !this.registry.get('duelLinkUsed')
-      && ((/^\d+$/.test(params.get('duel') ?? '')) || Boolean(startDuelCode()) || Boolean(startDuelId()));
+      && ((/^\d+$/.test(params.get('duel') ?? '')) || Boolean(startDuelCode()) || Boolean(startDuelId())
+        || /^\d+$/.test(params.get('raid') ?? '') || Boolean(startRaidCode()));
     if (toDuel) this._showOpening();
     else this.showRoot();
 
@@ -233,6 +235,18 @@ export default class MenuScene extends Phaser.Scene {
       // Ссылка на дуэль от друга: принимаем и сразу в неё
       this.registry.set('duelLinkUsed', true);
       this.time.delayedCall(100, () => this.joinDuelByCode(startDuelCode()));
+    } else if (/^\d+$/.test(params.get('raid') ?? '') && !this.registry.get('duelLinkUsed')) {
+      // «👹 Ходить» из сообщения бота — сразу в бой с боссом
+      this.registry.set('duelLinkUsed', true);
+      this.time.delayedCall(100, () => this.openRaid(Number(params.get('raid'))));
+    } else if (startRaidCode() && !this.registry.get('duelLinkUsed')) {
+      // Место в пати по ссылке друга
+      this.registry.set('duelLinkUsed', true);
+      this.time.delayedCall(100, () => this.joinRaidByCode(startRaidCode()));
+    } else if (params.get('raids') === '1' && !this.registry.get('duelLinkUsed')) {
+      // «👹 К боссам» из сообщения «бой не засчитан»
+      this.registry.set('duelLinkUsed', true);
+      this.time.delayedCall(300, () => this.showRaid());
     } else if (startPartyCode() && !this.registry.get('partyLinkUsed')) {
       // Ссылка в «Лобби» от друга — сразу в комнату ожидания
       this.registry.set('partyLinkUsed', true);
@@ -473,4 +487,4 @@ export default class MenuScene extends Phaser.Scene {
 }
 
 mixin(MenuScene, WidgetsPart, RootPart, ProgressPart, ShopPart, ModesPart, LegacyPart,
-  RatingPart, SeasonPart, OnlinePart, DuelsPart, AccountPart, PartyPart, PuzzlesPart, StoryPart, SiegePart, RaidPart);
+  RatingPart, SeasonPart, OnlinePart, DuelsPart, AccountPart, PartyPart, PuzzlesPart, StoryPart, RaidPart);

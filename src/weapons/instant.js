@@ -1,4 +1,3 @@
-import { rangeBlast } from '../core/rangeBalance.js';
 /**
  * Мгновенное оружие: снаряда нет, всё решается в кадр выстрела.
  *
@@ -111,7 +110,7 @@ export class InstantWeapon extends Weapon {
    * дробин в одного бойца — урон и отброс в n раз.
    */
   onBeamHit(scene, x, y, dx, dy, owner, n = 1) {
-    const ex = rangeBlast(scene, this.explosion, this);
+    const ex = this.explosion;
     scene.explode(x, y, n === 1 ? ex : { ...ex, damage: ex.damage * n, knockback: ex.knockback * n }, owner);
   }
 }

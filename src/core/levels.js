@@ -37,8 +37,6 @@ export const XP = {
   firstClear: 30,   // первое прохождение миссии или боя «Подъёма»
   firstBoss: 60,    // первое прохождение босса главы
   star: 10,         // за каждую новую звезду испытания
-  wave: 4,          // за каждую отбитую волну «Осады»…
-  waveMax: 60,      // …но не больше стольких
 };
 
 /** Сколько опыта до второго уровня; каждый следующий — на LEVEL_STEP дороже. */
@@ -58,7 +56,7 @@ export const LEVEL_CAP = 600;
  * @param {number}  r.stars      сколько новых звёзд испытания добыто
  * @returns {{total:number, parts:Array<[string, number]>}} parts — из чего сложилось
  */
-export function battleXp({ won = false, hotseat = false, online = false, damage = 0, firstClear = 0, stars = 0, waves = 0 } = {}) {
+export function battleXp({ won = false, hotseat = false, online = false, damage = 0, firstClear = 0, stars = 0 } = {}) {
   const parts = [['бой', XP.battle]];
   // Вдвоём на одном телефоне победа и урон всегда «свои» — какая бы сторона
   // ни выиграла. Поэтому там только опыт за сам бой: сыграли — молодцы
@@ -69,7 +67,6 @@ export function battleXp({ won = false, hotseat = false, online = false, damage 
     if (dmg > 0) parts.push(['урон', dmg]);
     if (firstClear) parts.push(['первое прохождение', firstClear > 1 ? XP.firstBoss : XP.firstClear]);
     if (stars > 0) parts.push(['звёзды', stars * XP.star]);
-    if (waves > 0) parts.push(['волны', Math.min(XP.waveMax, waves * XP.wave)]);
   }
   return { total: parts.reduce((a, [, n]) => a + n, 0), parts };
 }

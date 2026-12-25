@@ -13,7 +13,7 @@
  *   AFFIX_SHOTS=папка node tests/affixes.mjs …   — по кадру на аффикс (390×844)
  */
 import { chromium } from 'playwright';
-import { checker, launchOptions, waitMenu, waitGame, watchErrors, advancedMenu } from './browser.mjs';
+import { checker, launchOptions, waitMenu, waitGame, watchErrors } from './browser.mjs';
 import { pickBattleAffix, battleAffixOf, ROTATION, BATTLE_AFFIXES } from '../src/core/battleAffix.js';
 
 const URL = process.argv[2] || 'http://127.0.0.1:5173';
@@ -61,7 +61,6 @@ if (D) {
 
 const browser = await chromium.launch(launchOptions());
 const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-await advancedMenu(page);
 const errors = [];
 watchErrors(page, errors);
 

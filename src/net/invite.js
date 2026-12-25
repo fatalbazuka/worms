@@ -1,6 +1,6 @@
 import { loggedIn, createDuel, prepareDuelChallenge, claimPartyRoom } from './server.js';
 import { copyText } from './transport.js';
-import { inTelegram, shareMessage, shareLink, duelLink, partyLink } from '../platform/telegram.js';
+import { inTelegram, shareMessage, shareLink, duelLink, partyLink, raidLink } from '../platform/telegram.js';
 import { savedTurnMs, turnTimeLabel } from './duelTime.js';
 
 /**
@@ -15,7 +15,8 @@ import { savedTurnMs, turnTimeLabel } from './duelTime.js';
  * «Зову на дуэль в Smiles ⚔️ Ходим по очереди, на ход — {0}. Твой ход
  * первый» — ни символа не менять без словаря), shareChessInvite (MenuScene),
  * inviteToChess (GameScene), shareParty — позвать в «Лобби» (menu/party.js,
- * GameScene).
+ * GameScene), shareRaid — место по ссылке в «Пати на босса» (menu/raid.js,
+ * game/duelUi.js).
  */
 export const chessShareText = (turnMs) => `Зову на дуэль в Smiles ⚔️ Ходим по очереди, на ход — ${turnTimeLabel(turnMs)}. Твой ход первый`;
 
@@ -61,6 +62,17 @@ export async function shareParty(room) {
   claimPartyRoom(room);
   const link = partyLink(room);
   if (shareLink(link, `Заходи в лобби Smiles! Код ${room}`)) return true;
+  copyText(link);
+  return false;
+}
+
+/**
+ * Позвать на босса ссылкой (server/raids.mjs: место по ссылке занимает тот, кто
+ * первым откроет). boss — имя босса. @returns {boolean} true — ушло в чат, false — скопировано
+ */
+export function shareRaid(code, boss) {
+  const link = raidLink(code);
+  if (shareLink(link, `Идём на босса в Smiles 👹 ${boss} один не сдастся — ходим по очереди, когда удобно`)) return true;
   copyText(link);
   return false;
 }

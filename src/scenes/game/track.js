@@ -24,8 +24,12 @@ export const Track = {
   /** Идёт показ хода по записи: бойцов, снаряды и предметы ведёт она, а не физика (GameScene.update). */
   get trackShow() { return Boolean(this.trackPlay?.active); },
 
-  /** Раз в кадр, до физики: своя запись — начать, вести или бросить. */
-  _trackRecTick() {
+  /**
+   * Раз в кадр, до физики: своя запись — начать, вести или бросить.
+   * turboMs — шаг перемотки (setTurbo): часы записи идут по игре, иначе
+   * промотанный ход и пересматривался бы в десять раз быстрее.
+   */
+  _trackRecTick(turboMs = 0) {
     const net = this.net, t = this.turn;
     const want = Boolean(net?.tracks && net.connected && t && t.turnNumber > 0 && t.state !== STATE.OVER
       && !this.fastForward && !this.replaying && !this.trackShow && !this.waitingPeer
@@ -36,7 +40,7 @@ export const Track = {
       rec = new TrackRecorder(this, { turn: t.turnNumber, send: net.isDuel ? null : (chunk) => net.sendTrack?.(chunk) });
       this.trackRec = rec;
     }
-    rec?.tick();
+    rec?.tick(turboMs);
   },
 
   /**

@@ -67,7 +67,6 @@ export const Result = {
     if (this.match.mode === 'puzzle') { this._puzzleOver(winner); return; }
     // «Полигон» — тоже свой: только «Ещё раз» и «В меню», без наград
     if (this.match.mode === 'range') { this._rangeOver(); return; }
-    if (this.match.mode === 'siege') { this._siegeOver(); return; }
     if (this.raid) { this._raidOver(winner === this.myTeamIndex); return; }
     if (this.net?.isDuel && !this.fastForward) {
       this.time.delayedCall(1800, () => this.tips?.show('duel_rating',
@@ -264,7 +263,7 @@ export const Result = {
     // Башня дня: итог — в таблицу дня, за первую победу дня монеты
     if (this.match.mode === 'daily') this._dailyResult(winner >= 0 && winner === mine);
     // Звёзды и карточка дня считают своё место от прежнего, низкого заголовка
-    // (как экраны «Осады» и «Задач») — поднимаем их вместе с ним
+    // (как экран «Задач») — поднимаем их вместе с ним
     const above = this.gameOverUi.slice(mark);
     for (const o of above) o.y -= RES_UP;
 
@@ -274,7 +273,7 @@ export const Result = {
     if (reward) track('battle', {
       mode: this.match.fallback ? 'fallback' : duel ? 'duel' : this.net?.isParty || this.match.partySeats ? 'party'
         : this.net?.connected ? 'online'
-          : ['campaign', 'challenge', 'ascent', 'daily', 'story', 'roulette'].includes(this.match.mode) ? this.match.mode : solo ? 'quick' : 'hotseat',
+          : ['campaign', 'challenge', 'ascent', 'daily', 'story'].includes(this.match.mode) ? this.match.mode : solo ? 'quick' : 'hotseat',
       won: winner >= 0 && winner === mine, turns: this.turn.turnNumber,
     });
 
@@ -528,7 +527,7 @@ export const Result = {
     if (alive) this.fx.confetti();
     this.time.delayedCall(350, () => {
       if (!this.gameOverUi) return;
-      this._overButton(-140, 'Ещё раз', () => this._startNext(rangeMatch({ balance: this.match.rangeBalance, shape: this.match.shape })), 'again');
+      this._overButton(-140, 'Ещё раз', () => this._startNext(rangeMatch()), 'again');
       this._overButton(140, 'В меню', () => this.toMenu(), 'menu');
     });
   },
@@ -696,20 +695,20 @@ export const Result = {
     // Из «Лобби» ушли совсем: остальным — bye, их место ведёт бот
     if (this.net?.isParty) this.registry.set('party', null);
     this.registry.set('seed', null);
-    // Из дуэли по переписке — к списку дуэлей (или куда попросили)
-    if (this.match.mode === 'duel') {
+    // Из боя по переписке — к списку дуэлей или боссам (или куда попросили)
+    if (this.byMail) {
       this.registry.set('duel', null);
-      this.registry.set('returnTo', returnTo ?? 'duels');
+      this.registry.set('returnTo', returnTo ?? (this.match.mode === 'raid' ? 'raid' : 'duels'));
     }
     forgetStartRoom();
     // «Что дальше» ведёт в свой раздел меню — это важнее списка режима
-    const goal = ['tasks', 'skins', 'road', 'achievements'].includes(returnTo) && this.match.mode !== 'duel';
+    const goal = ['tasks', 'skins', 'road', 'achievements'].includes(returnTo) && !this.byMail;
     if (goal) this.registry.set('returnTo', returnTo);
+    else if (this.byMail) { /* уже решено выше */ }
     // Из испытания — обратно к списку испытаний
     else if (this.match.mode === 'challenge' && !this.match.tutorial) this.registry.set('returnTo', 'challenges');
     else if (this.match.mode === 'ascent') this.registry.set('returnTo', 'ascent');
     else if (this.match.mode === 'story') this.registry.set('returnTo', 'story');
-    else if (this.match.mode === 'siege') this.registry.set('returnTo', 'siege');
     else if (this.match.mode === 'raid') this.registry.set('returnTo', 'raid');
     else if (this.match.mode === 'daily') this.registry.set('returnTo', 'daily');
     else if (this.match.mode === 'puzzle') this.registry.set('returnTo', 'puzzles');

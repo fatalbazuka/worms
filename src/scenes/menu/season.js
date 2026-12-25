@@ -1,24 +1,23 @@
 /**
- * Сезон и лента событий: строка сезона над топом и окно с наградами,
- * плашка сезона и лента «кто кого победил» на главном, праздник новой лиги
- * и итог прошедшего сезона.
+ * Сезон: строка сезона над топом и окно с наградами, праздник новой лиги и
+ * итог прошедшего сезона.
  *
  * Экспорт: SeasonPart — методы для MenuScene.prototype (через src/core/mixin.js);
- * seasonLeft (сколько до конца сезона), feedText (строка ленты на языке игры).
- * Зовут: showTop (строка сезона), showRoot (плашка, лента, _seasonResult —
- * не чаще раза в 20 с).
+ * seasonLeft (сколько до конца сезона).
+ * Зовут: showTop (строка сезона), showRoot (_seasonResult — не чаще раза в
+ * 20 с).
  *
  * Подводные камни:
- *   - Данные сезона и ленты кэшируются на экземпляре сцены на минуту
- *     (seasonData, feedCache): сцена одна на всю сессию.
+ *   - Данные сезона кэшируются на экземпляре сцены на минуту
+ *     (seasonData): сцена одна на всю сессию.
  *   - Итог сезона и праздник лиги — окна поверх главного; «видел» пишется в
  *     localStorage (worms.seasonSeen, worms.leagueParty) по «Забрать»:
  *     стёртое перерисовкой окно покажется в следующий раз.
  *   - Награды уже лежат на сервере подарком; «Забрать» только подтягивает
  *     их сразу (fetchShop + syncMe), без него они придут с синхронизацией.
  */
-import { UI, font, hasArt, ensureArt } from '../../ui/theme.js';
-import { syncMe, fetchSeason, fetchShop, fetchFeed } from '../../net/server.js';
+import { UI, font } from '../../ui/theme.js';
+import { syncMe, fetchSeason, fetchShop } from '../../net/server.js';
 import { haptic } from '../../platform/telegram.js';
 import { leagueOf, LEAGUES } from '../../platform/league.js';
 import { sfx } from '../../audio/Sfx.js';
@@ -26,32 +25,6 @@ import { applyServerOwned } from '../../platform/skins.js';
 import { fitScale } from '../../core/assets.js';
 import { SUB_Y } from './widgets.js';
 import { TOP_FRESH } from './format.js';
-import { tr } from '../../i18n/index.js';
-
-/** «победа», «победы» или «побед» после числа n. */
-const winsWord = (n) => (n % 10 === 1 && n % 100 !== 11 ? 'победа'
-  : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'победы' : 'побед');
-
-/**
- * Строка ленты из структуры сервера (server/social.mjs, data: who, foe,
- * delta, n, league, season): шаблон переводится целиком (ключ en.js с {0}…),
- * а имена подставляются как есть — их не склоняем и не переводим (имя
- * «Бронза» осталось бы «Bronze»). Старая строка без data — её text.
- */
-export function feedText(f) {
-  const d = f?.data;
-  if (!d?.who) return f?.text ?? '';
-  const fill = (tpl, ...v) => tr(tpl).replace(/\{(\d)\}/g, (_, i) => String(v[i] ?? ''));
-  if (f.kind === 'win' && d.foe) {
-    return d.delta > 0 ? fill('⚔️ {0}: победа над игроком {1} (+{2})', d.who, d.foe, d.delta)
-      : fill('⚔️ {0}: победа над игроком {1}', d.who, d.foe);
-  }
-  if (f.kind === 'streak' && d.n) return fill(`🔥 {0} — {1} ${winsWord(d.n)} подряд`, d.who, d.n);
-  const league = f.kind === 'league' && LEAGUES.find((l) => l.id === d.league);
-  if (league) return fill('⬆️ {0}: новая лига — {1}', d.who, tr(league.name));
-  if (f.kind === 'season' && d.season) return fill('🏆 {0} — чемпион сезона {1}', d.who, d.season);
-  return f.text ?? '';
-}
 
 /**
  * Сколько осталось до конца сезона: «5 д 3 ч», «3 ч 20 мин», «меньше минуты»;
@@ -160,88 +133,6 @@ export class SeasonPart {
     }
     add(this.add.text(cx, top + ph - 44, `в конце сезона — медаль, а рейтинг у всех снова 1000 · в зачёт — от ${s.minGames} боёв`,
       font(this.fz(15), 700, UI.textDim)).setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(pw - 40));
-  }
-
-  /**
-   * Плашка сезона на главном: «🏁 Сезон 1 · ещё 8 д» и справа «ты 5-й ›»
-   * (или «в зачёт: ещё 2 боя»). Данные — с сервера, раз в минуту.
-   * y — середина. @returns {number} высота плашки
-   */
-  _seasonCard(cx, y, w) {
-    let h = 54, g, flag = '🏁 ', ty = y, lx = cx - w / 2 + 18, rx = cx + w / 2 - 18;
-    if (hasArt(this, 'ribbon')) {
-      // Красная лента с клетчатым флажком; надписи — на полотнище
-      h = 84;
-      g = this.add.image(cx, y, ensureArt(this, `menu-ribbon-${w}x${h}`, w, h, 'ribbon', 1));
-      flag = '';
-      ty = y + h * 0.04;
-      lx = cx - w / 2 + h * 0.62;
-      rx = cx + w / 2 - h * 0.5;
-    } else {
-      g = this.add.graphics();
-      g.fillStyle(0x2a1f40, 0.96).fillRoundedRect(cx - w / 2, y - h / 2, w, h, 16);
-      g.lineStyle(3, 0xffd166, 0.85).strokeRoundedRect(cx - w / 2, y - h / 2, w, h, 16);
-    }
-    const left = this.add.text(lx, ty, `${flag}Сезон`, font(this.fz(30), 900, '#ffe27a')).setOrigin(0, 0.5);
-    const right = this.add.text(rx, ty, 'награды ›', font(this.fz(26), 800, '#fff1d6')).setOrigin(1, 0.5);
-    const zone = this.add.zone(cx, y, w, h).setInteractive({ useHandCursor: true });
-    zone.on('pointerup', () => { if (!this._dragging) { haptic('tap'); this._openRating('all'); } });
-    this.items.push(g, left, right, zone);
-    this.buttons.season = { x: cx, y: y + this.oy, w, h, enabled: true };
-    const fill = (s) => {
-      if (!s || !left.active) return;
-      left.setText(`${flag}Сезон ${s.n}`);
-      const me = s.me;
-      right.setText(me?.eligible ? `ты ${me.rank}-й ›` : me ? `в зачёт: ещё ${s.minGames - me.games} ›` : 'награды ›');
-      right.setColor(me?.eligible ? '#b6ffc4' : '#fff1d6');
-    };
-    const now = Date.now();
-    if (this.seasonData && now - this.seasonData.at < 60_000) { fill(this.seasonData.s); return h; }
-    fetchSeason().then((s) => { this.seasonData = { at: Date.now(), s }; fill(s); }).catch(() => {});
-    return h;
-  }
-
-  /**
-   * Лента событий одной строкой над бойцом: сменяется раз в четыре секунды.
-   * Тап — в топ. Пустая лента — ничего.
-   */
-  _feedTicker(cx, y, w) {
-    // Нарисованный «пузырь» с хвостиком; без картинки — тёмная плашка
-    const art = hasArt(this, 'bubble');
-    // Пузырь — раньше надписи: позже созданный рисуется поверх
-    const bubble = art ? this.add.image(cx, y, '__DEFAULT').setOrigin(0.5, 0).setAlpha(0) : null;
-    const pill = this.add.text(cx, y + (art ? 4 : 0), '', font(this.fz(17), 800, '#ffe9c2')).setOrigin(0.5, 0)
-      .setPadding(12, 6, 12, 6).setAlpha(0);
-    if (!art) pill.setBackgroundColor('#1c1440');
-    if (bubble) this.items.push(bubble);
-    this.items.push(pill);
-    pill.setInteractive({ useHandCursor: true });
-    pill.on('pointerup', () => { if (!this._dragging) { haptic('tap'); this._openRating('all'); } });
-    const section = this.section;
-    const show = (items, i) => {
-      if (!pill.active || this.section !== section || !items.length) return;
-      const text = feedText(items[i % items.length]);
-      // Не влезла — обрезаем с «…», а не мельчим
-      let cut = text;
-      pill.setText(cut);
-      while (pill.width > w - 24 && cut.length > 8) {
-        cut = cut.slice(0, -2);
-        pill.setText(`${cut.trimEnd()}…`);
-      }
-      if (bubble) {
-        // Ширина пузыря — по надписи, шагом 24: текстур немного, и они общие
-        const bw = Math.min(w + 12, Math.ceil((pill.displayWidth + 40) / 24) * 24), bh = 64;
-        bubble.setTexture(ensureArt(this, `menu-bubble-${bw}x${bh}`, bw, bh, 'bubble', 0.5)).setY(y - 6);
-      }
-      const shown = bubble ? [pill, bubble] : pill;
-      this.tweens.add({ targets: shown, alpha: 1, duration: 260 });
-      this.tweens.add({ targets: shown, alpha: 0, delay: 3600, duration: 260,
-        onComplete: () => this.time.delayedCall(80, () => show(items, i + 1)) });
-    };
-    const now = Date.now();
-    const cached = this.feedCache && now - this.feedCache.at < 60_000 ? this.feedCache.items : null;
-    if (cached) { show(cached, 0); return; }
-    fetchFeed(12).then((items) => { this.feedCache = { at: Date.now(), items }; show(items, 0); }).catch(() => {});
   }
 
   /**

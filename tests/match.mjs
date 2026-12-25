@@ -19,6 +19,8 @@ import { findMatch, band, BAND_OPEN_AFTER } from '../src/net/matchmaker.js';
 import { isCasualRoom, randomRoom, queueOf } from '../src/net/rooms.js';
 import { isCasualRoom as serverCasual } from '../server/lib/rooms.js';
 import { COMPAT as clientCompat, COMPAT_HEADER as clientCompatHeader } from '../src/net/compat.js';
+import { RAID_BOSSES } from '../src/core/raid.js';
+import { RAID_BOSS_NAMES } from '../server/lib/raidBosses.js';
 import { COMPAT as serverCompat, COMPAT_HEADER as serverCompatHeader } from '../server/lib/compat.js';
 import { TURN_TIMES as clientTurnTimes, DEFAULT_TURN_MS as clientTurnDefault } from '../src/net/duelTime.js';
 import { TURN_TIMES as serverTurnTimes, DEFAULT_TURN_MS as serverTurnDefault, parseTurnTime } from '../server/lib/duelTime.js';
@@ -101,6 +103,9 @@ check('один в лобби никого не находит', findMatch(p('a'
 // --- номер совместимости боя: клиент и сервер согласны (иначе сервер не пустит в дуэль новую версию) ---
 check('номер совместимости и заголовок одинаковы у клиента и сервера',
   clientCompat === serverCompat && clientCompatHeader === serverCompatHeader, `${clientCompat} ${serverCompat}`);
+// Имена боссов в сообщениях бота — те же, что в игре, и сервер знает каждого
+check('боссы пати у сервера те же, что в игре', JSON.stringify(Object.entries(RAID_BOSSES).map(([id, b]) => [id, b.title]))
+  === JSON.stringify(Object.entries(RAID_BOSS_NAMES).map(([id, [ru]]) => [id, ru])));
 
 // --- режим боя по коду комнаты: клиент и сервер согласны ---
 {

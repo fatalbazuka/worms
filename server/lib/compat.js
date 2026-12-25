@@ -22,7 +22,7 @@
  *       молния, вуду, вампир, бита, ком земли);
  *  13 — «Пати на босса» в лобби.
  */
-export const COMPAT = 13;
+export const COMPAT = 14;
 export const COMPAT_HEADER = 'x-worms-compat';
 /** Текст для старой версии — он же ключ перевода (src/i18n/en.js). */
 export const UPDATE_TEXT = 'Вышла новая версия игры — перезапусти её';

@@ -119,7 +119,6 @@ import { Rewards } from './game/rewards.js';
 import { Puzzle } from './game/puzzle.js';
 import { Novel } from './game/novel.js';
 import { Story } from './game/story.js';
-import { Siege } from './game/siege.js';
 import { Raid } from './game/raid.js';
 
 export default class GameScene extends Phaser.Scene {
@@ -219,7 +218,6 @@ export default class GameScene extends Phaser.Scene {
     if (this.room || this.net?.isDuel) this._netStatus(undefined, this.netStatusColor);
     this.waitStage = null;
     this._moveResult();
-    this._siegeLayout();
     this._raidLayout();
     this.coach?.relayout();
   }
@@ -266,7 +264,7 @@ export default class GameScene extends Phaser.Scene {
     this._lastNow = now;
 
     // Свой ход в сети и дуэли — в запись (кадр — до физики этого кадра)
-    this._trackRecTick();
+    this._trackRecTick(turbo ? physDt * 1000 : 0);
     this._handleMovement(dt, realDt);
     // Чужой ход по записи ходившего: бойцов, снаряды и предметы ставит она,
     // их физика ниже в это время стоит (show)
@@ -285,7 +283,7 @@ export default class GameScene extends Phaser.Scene {
     if (!show) for (const c of this.crates) c.update(dt);
     // Живой бой, чужой ход: мину взрывает тот, кто ход ведёт, — снимок о её
     // фитиле не знает, и у ждущего она убила бы бойца всерьёз ещё до записи
-    const watch = this.net?.connected && !this.net.isDuel && this.awaitingPeer();
+    const watch = this.net?.connected && (!this.net.isDuel || this.net.isRaid) && this.awaitingPeer();
     if (!show && !watch) for (const m of this.mines) m.update(dt);
     if (this.mines.some((m) => !m.alive)) {
       this.mines = this.mines.filter((m) => m.alive);
@@ -302,7 +300,7 @@ export default class GameScene extends Phaser.Scene {
     }
     if (!this.coach) this._tipsTick();
     this.ambience?.update(dt);
-    // Чужой ход в «Пати на босса»: чудищ двигает запись, здесь — только вид
+    // Чужой ход и ожидание в «Пати на босса»: чудищ двигает запись, здесь — только вид
     for (const m of this.monsters) { if (show || watch) m._sync(); else m.update(dt); }
     if (this.monsters.some((m) => !m.alive)) this.monsters = this.monsters.filter((m) => m.alive);
     for (const g of this.gas) g.update(dt);
@@ -384,7 +382,6 @@ export default class GameScene extends Phaser.Scene {
   _shutdown() {
     // Сессия дуэли живёт одну сцену: перезапуск собирает её заново
     if (this.net?.isDuel) { this.net.destroy(); this.net = null; }
-    if (this.siege) this._siegeLeave();
     this.trackRec?.stop();
     this.trackRec = null;
     this.trackPlay?.stop();
@@ -440,4 +437,4 @@ export default class GameScene extends Phaser.Scene {
 }
 
 mixin(GameScene, Setup, World, Spawn, Teams, Turn, Crates, Input, Camera, Combat, Tactics,
-  Net, Track, DuelUi, Emotes, Share, BattleStats, Result, Rewards, Puzzle, Novel, Story, Siege, Raid);
+  Net, Track, DuelUi, Emotes, Share, BattleStats, Result, Rewards, Puzzle, Novel, Story, Raid);

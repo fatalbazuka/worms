@@ -7,11 +7,10 @@
  * Подводный камень: стенды двигают бойцов и режут землю — после этой части
  * страница закрывается, прежние стенды первой страницы не задеты.
  */
-import { advancedMenu, waitMenu } from '../browser.mjs';
+import { waitMenu } from '../browser.mjs';
 import { URL, check, browser, errors } from './env.mjs';
 
 const np = await browser.newPage({ viewport: { width: 1280, height: 720 } });
-await advancedMenu(np);
 np.on('pageerror', (e) => errors.push(`pageerror(переработка): ${e.message}`));
 await np.goto(`${URL}/?biome=forest&seed=777`, { waitUntil: 'domcontentloaded' });
 await waitMenu(np);

@@ -33,7 +33,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | scenes/MenuScene.js + menu/ | одна сцена на всё вне боя; разделы — методы `showXxx` |
 | scenes/GameScene.js + game/ | сцена боя для всех режимов: хотсит, бот, кампании, сеть, дуэль |
 
-**menu/**: `widgets` (кнопки, вкладки, плашки, кегль `fz`/`tMin` — общие кирпичи), `root` (главная «Играть»: простая — боец и три кнопки «ДУЭЛЬ · С БОТОМ · С ДРУЗЬЯМИ», каждая ведёт на экран выбора; расширенная — шапка и карточки режимов),
+**menu/**: `widgets` (кнопки, вкладки, плашки, кегль `fz`/`tMin` — общие кирпичи), `root` (главная «Играть»: «Кампания · ДУЭЛЬ · С БОТОМ · С ДРУЗЬЯМИ», «Сегодня» и «Ещё режимы»; каждая ведёт на экран выбора),
 `duels` (дуэли по переписке), `online` (лобби и бой вживую), `party` («Лобби» на 3–4), `rating` (топ, турниры),
 `season` (сезон и лента), `story` («Кампания»: карточка на главном, главы с тропами, карточка боя), `progress` (уровень, «Дорога наград», достижения), `shop` (скины,
 коробки, украшения), `modes` (режимы, «Подъём», испытания, «Башня дня»), `puzzles` («Задачи дня»:
@@ -63,11 +63,10 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | core/battleAffix.js | аффикс обычного боя: список, выбор по зерну (`rules.affix` в core/match.js), без сцены |
 | entities/storyBosses.js | боссы «Истории» (мозги для Monster): Капитан Краб с панцирем, Шаман с тотемами, Железный Смайл с фазами и дронами |
 | entities/fairBosses.js, winterBosses.js | боссы глав 5 («Ночная ярмарка») и 6 («Кража праздника»: Ком, Щелкунчик, Ёлка с подарками, Отморозок со стужей и кострами); aim.js — бросок в обход островов |
-| entities/siegeMobs.js | чудища «Осады»: Плевун, Лекарь, Толстяк |
 | entities/raidKit.js, raidBosses.js, raid<Имя>.js | боссы «Пати на босса»: договор мозгов и общие куски (raidKit), Краб и Шаман и сборка всех (raidBosses), по файлу на остальных; части тела — отдельные чудища; картинки и точки крепления — core/raidArt.js (генерирует tools/build_raid.py) |
 | entities/wormHalo.js | ореол бойца: общая картинка вместо обводки каждого кадра |
 | core/phaserTune.js | правки готового Phaser под слабые телефоны (зовёт main.js до создания игры) |
-| core/storyTargets.js | монстры как цели самонаводки и бота («История», «Осада») |
+| core/storyTargets.js | монстры как цели самонаводки и бота («Кампания», боссы) |
 | core/bodies.js | все, в кого можно попасть напрямую: бойцы и монстры кампании (оружие без взрыва, бумеранг, луч бота); sameSide — свои и союзники |
 | entities/BattleAffix.js + entities/affixes/*.js | аффикс боя в сцене: карточка, значок, фаза конца хода, метки, снимок `affix` (net/protocol); у каждого аффикса свой файл |
 | core/terrainIsles.js | острова маски: поиск, сдвиг `moveIsle` по абсолютному смещению (откат — Terrain.checkpoint) |
@@ -86,8 +85,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | campaign/missions.js | «Компостная куча» (широкие карты) |
 | campaign/ascent.js | «Подъём»: 20 боёв на башне, 4 главы, боссы |
 | campaign/story.js | «История»: 26 миссий в 6 главах — постановки под оружие, аффиксы, союзы, боссы (матч — core/match.js storyMatch, прогресс — platform/storyProgress.js) |
-| core/siege.js | «Осада» — бесконечные волны: состав волны, боссы, усиления, монеты (сцена — scenes/game/siege.js, рекорд — platform/siege.js, экран — scenes/menu/siege.js, таблица недели — server/siege.mjs) |
-| core/raid.js | «Пати на босса» — боссы, здоровье, нокаут, связка, память чудищ одним числом (сцена — scenes/game/raid.js, боты-друзья — ai/raid.js, снаряды — weapons/raidShots.js, рекорд — platform/raid.js, экран — scenes/menu/raid.js) |
+| core/raid.js | «Пати на босса» — боссы, здоровье, нокаут, связка, память чудищ одним числом (сцена — scenes/game/raid.js, боты-друзья — ai/raid.js, снаряды — weapons/raidShots.js, рекорд — platform/raid.js, сбор пати и свои бои — scenes/menu/raid.js, с друзьями — net/raids.js) |
 | campaign/challenges.js, objectives.js | испытания на три звезды; цели миссий |
 | ai/Bot.js + position.js, solvers.js, scoring.js, special.js, styles.js, pro.js | бот: фазы хода (вживую раздумье идёт по кусочкам, фаза `plan`), решатель выстрела, оценка; special.js — оружие со своим лицом (лучи молнии, вуду и лазера, оценки пчёл, магнита, газа, ледышки, маяка); styles.js — характер соперника (любимые стволы, укрытие, «Окопаться») в обычном бою и дуэлях, у кампаний его нет; pro.js — «Профи», сильнейший соперник дуэлей: лучшее место и ствол, толчок в воду, счёт потопа; замер — `node tools/sim/balance.mjs style` |
 | ai/ballistics.js, levels.js | симулятор траектории для бота; уровни бота `BOT_LEVELS` |
@@ -119,6 +117,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | net/liveReport.js | отчёт о рейтинговом живом бое, не дошедший до сервера; брошенный бой = поражение (`worms.live.v1`) |
 | net/sessionStore.js | запись живой партии на устройстве (`worms.session.v1`) — для возврата после перезапуска |
 | net/transport.js, supabase.js, connect.js | транспорт (Supabase Realtime или подставной из тестов) и выбор канала для партии и лобби |
+| net/raids.js | «Пати на босса» по переписке: та же сессия, что у дуэли (`RaidSession extends DuelSession`), но игроков 2–4 и показываются все ходы с моего последнего |
 | net/duel.js + duelRecord.js + duelStore.js | дуэль по переписке: запись хода ({k:'track'} или шаги с прореживанием), повтор хода соперника, очередь отправки |
 | net/duelTime.js | срок хода дуэли на выбор (10 мин, 1 час, 1 день, 3 дня), подписи и последний выбор (worms.duelTime.v1); список — как в server/lib/duelTime.js |
 | net/lobby.js, matchmaker.js, rooms.js, invite.js | лобби и столы, подбор по рейтингу, коды комнат и режим боя, приглашение в дуэль |
@@ -135,7 +134,6 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | platform/cloud.js, sync.js | облако Telegram и копия на сервере; свод всех хранилищ |
 | platform/{achievements,ascent,challenges,cosmetics,daily,dailytower,levels,puzzles,skins,storyProgress}.js | хранилища прогресса `worms.*.vN` |
 | platform/device.js | интерфейс для мыши или для пальцев |
-| platform/menu.js | главная простая или расширенная, режим «ИГРАТЬ» (`worms.menu.v1`) |
 | platform/story.js, clip.js | сторис и клипы |
 | platform/{league,onboard,path,nextgoal}.js | лиги, первые шаги, «Путь новичка», ближайшая цель |
 | audio/Sfx.js, Voice.js | эффекты (запись, а пока её нет — синтез WebAudio; владелец AudioContext, громкость, «звук выкл»), голоса смайликов |
@@ -155,6 +153,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | db.mjs | схема SQLite и миграции (`MIGRATIONS`, только дописывать) |
 | players.mjs | игроки: из Telegram, по почте, по логину |
 | matches.mjs, lib/elo.js | итог сетевого боя и Эло |
+| raids.mjs, routes/raids.mjs, lib/raidBosses.js | «Пати на босса» по переписке: приглашения ботом и по ссылке, очередь по снимку хода, срок (не сходил — бой не засчитан никому) |
 | duels.mjs, lib/duelTime.js | дуэли по переписке: ходы, сроки (срок хода — у дуэли, turn_ms), напоминания, бот-соперник |
 | releases.mjs, news.mjs | текст последнего обновления и его рассылка ботом: сама, раз на каждый новый id |
 | tournaments.mjs, weekly.mjs | турниры (сетка на выбывание), «Турнир недели» |
@@ -173,7 +172,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 
 * **tests/** — `run.mjs` поднимает сервер и гоняет наборы. Без браузера: `match`, `terrain`,
   `server`, `api`, `weapons`. В Chromium: `smoke` (игровой цикл), `desktop` (мышь и клавиатура),
-  `single` (меню и бот), `net` и `lobby` (два браузера), `party` (три браузера, «Лобби»), `raidnet` (два браузера против босса), `tower`, `supabase`, `telegram` и `tgapp`
+  `single` (меню и бот), `net` и `lobby` (два браузера), `party` (три браузера, «Лобби»), `raidnet` (трое против босса по переписке), `tower`, `supabase`, `telegram` и `tgapp`
   (поддельный Telegram), `duel` (дуэли по переписке), `affixes` (стенд на каждый аффикс боя;
   `AFFIX=id` у `net`/`duel` гоняет их с нужным аффиксом). Общие хелперы — tests/browser.mjs.
   Большие наборы разложены по частям: `api.mjs` и `weapons.mjs` — входы, которые по очереди

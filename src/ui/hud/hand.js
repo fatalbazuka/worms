@@ -86,7 +86,7 @@ export const hand = {
     const turn = scene.turn, wpn = turn.weapon;
     const mine = scene.isLocalTeam(turn.currentTeam) && !scene.isBotTurn() && !scene.replaying;
     if (!mine && !this._handReplay(scene)) {
-      const party = scene.net?.isParty ? scene.net : null;
+      const party = scene.net?.nameOf ? scene.net : null;
       const who = party ? party.nameOf(turn.currentTeam) : scene.net?.opponent?.name;
       return ['foe', who ? `Ходит ${who}` : scene.raid ? 'Ход друга' : 'Ход соперника',
         turn.state === STATE.AIM ? (turn.retreating ? 'отходит в укрытие' : 'целится…') : 'смотри, куда летит'];

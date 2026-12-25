@@ -7,7 +7,6 @@ import { skyDrop } from './Affixes.js';
 import { makeFoundryBrains } from './foundryBosses.js';
 import { makeFairBrains } from './fairBosses.js';
 import { makeWinterBrains } from './winterBosses.js';
-import { makeSiegeBrains } from './siegeMobs.js';
 import { RAID_BRAINS } from './raidBosses.js';
 
 /**
@@ -143,7 +142,6 @@ export const BRAINS = {
   ...makeFoundryBrains({ nearest, lob, label, roundEnds, cannon: CANNONBALL, rocket: ROBO_ROCKET }),
   ...makeFairBrains({ nearest, lob, label, roundEnds, warnMark }),
   ...makeWinterBrains({ nearest, label, roundEnds }),
-  ...makeSiegeBrains({ nearest, label, roundEnds }),
   ...RAID_BRAINS,
   // ------------------------------------------------------------ Капитан Краб
   crab: {

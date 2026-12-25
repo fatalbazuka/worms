@@ -24,7 +24,7 @@ import { mustUpdate } from '../platform/update.js';
  *
  * Соглашения об ошибках (переименовывать нельзя — у функций много импортёров):
  *   • то, что нужно экрану и без чего игра живёт (fetchSave, fetchShop,
- *     fetchDailyTower, submitDailyTower, fetchPuzzles, submitPuzzle, fetchSiege, submitSiege, uploadMedia, prepare*Challenge,
+ *     fetchDailyTower, submitDailyTower, fetchPuzzles, submitPuzzle, uploadMedia, prepare*Challenge,
  *     syncMe, knockRoom, fetchDuels, telegramLogin), — null без входа и
  *     при любой ошибке; fetchFriends без входа — пустой список;
  *   • reportResult — null без входа, {status:'error'} при ошибке;
@@ -336,18 +336,6 @@ export async function submitPuzzle(run) {
   try { return await call('POST', '/puzzles', run); } catch { return null; }
 }
 
-/** «Осада недели»: {week, seed, top, me, players} (server/siege.mjs). */
-export async function fetchSiege() {
-  if (!token) return null;
-  try { return await call('GET', '/siege'); } catch { return null; }
-}
-
-/** Забег «Осады недели»: {week, waves, kills} → то же + accepted. */
-export async function submitSiege(run) {
-  if (!token) return null;
-  try { return await call('POST', '/siege', run); } catch { return null; }
-}
-
 /**
  * Выложить картинку или клип на сервер — Telegram берёт сторис и «скачать»
  * только по ссылке. Тело — сами байты, не JSON, поэтому мимо call().
@@ -390,12 +378,6 @@ export async function prepareChallenge(room, link) {
 export async function prepareDuelChallenge(code, link) {
   if (!token) return null;
   try { return (await call('POST', '/challenge', { duel: code, link })).id ?? null; } catch { return null; }
-}
-
-/** Лента событий для главного: победы, серии, лиги (server/social.mjs). */
-export async function fetchFeed(limit = 12) {
-  const data = await call('GET', `/feed?limit=${limit}`);
-  return Array.isArray(data.items) ? data.items : [];
 }
 
 let seasonWait = null;   // {token, p} — запрос в пути
@@ -546,6 +528,44 @@ export async function confirmDuelEnd(id, body) {
 
 export async function resignDuel(id) {
   return (await call('POST', `/duels/${Number(id)}/resign`, {})).duel;
+}
+
+// ------------------------------------------------------------ «Пати на босса» по переписке
+
+/** Мои бои с боссами: {items, myTurn, max}. null — без входа или сервер молчит. */
+export async function fetchRaids() {
+  if (!token) return null;
+  try { return await call('GET', '/raids'); } catch { return null; }
+}
+
+/** Кого можно позвать: друзья, которым бот может написать. */
+export async function fetchRaidFriends() {
+  const r = await call('GET', '/raids/friends');
+  return Array.isArray(r.friends) ? r.friends : [];
+}
+
+/** Бой целиком, с историей ходов; turn — ход, который уже видели: ничего нового — без неё. */
+export async function fetchRaid(id, turn = null) {
+  return (await call('GET', `/raids/${Number(id)}${turn ? `?turn=${turn}` : ''}`)).raid;
+}
+
+/** Собрать пати: {boss, friends: [id…], link: мест по ссылке, turnMs}. */
+export async function createRaid(body) {
+  return (await call('POST', '/raids', body)).raid;
+}
+
+/** Занять место по коду из ссылки. */
+export async function joinRaid(code) {
+  return (await call('POST', '/raids/join', { code })).raid;
+}
+
+export async function sendRaidTurn(id, payload) {
+  return call('POST', `/raids/${Number(id)}/turn`, payload);
+}
+
+/** Выйти: бой не засчитывается всем. */
+export async function quitRaid(id) {
+  return (await call('POST', `/raids/${Number(id)}/quit`, {})).raid;
 }
 
 /** История боёв для кабинета: дуэли на рейтинг и матчи турниров. */

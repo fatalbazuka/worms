@@ -11,29 +11,45 @@
  * дописывает news.mjs.
  */
 export const RELEASE = {
-  id: '2026-12-25',
-  ru: `👹 Новый режим — «Пати на босса»!
+  id: '2026-12-26',
+  ru: `👹 «Пати на босса» теперь по переписке!
 
-Соберись вдвоём, втроём или вчетвером против одного босса: по коду комнаты, на одном телефоне или с ботами.
+Зови друзей на босса, когда удобно: никому не нужно быть в игре одновременно.
 
-• восемь боссов, к каждому свой подход: Кракен душит щупальцами, Дракон жжёт пол-арены, Джинн загадывает, чем его бить
-• сбитый не выбывает: подойди и подними друга
-• бьёте по боссу все за один круг — урон растёт
-• первая победа дня над каждым боссом — 60 монет
+• выбери босса и до троих друзей — и сразу делай первый ход
+• друзьям я пришлю кнопку прямо в бой и напишу, когда их очередь
+• кто-то не сходил вовремя — бой просто не засчитывается
+• нет друга в списке — позови по ссылке
 
-И ещё: игра и рейтинг загружаются быстрее, а скины за кампанию больше не мельче остальных.
+Награды прежние: первая победа дня над каждым боссом — 60 монет.
 
-Где искать: «Режимы» → «Пати на босса».`,
-  en: `👹 New mode: Boss party!
+Где искать: «С друзьями» → «Пати на босса».
 
-Team up with one, two or three friends against a single boss: by room code, on one phone or with bots.
+🧹 И навели порядок в меню:
+• на главной четыре кнопки: «Кампания», «Дуэль», «С ботом» и «С друзьями»
+• задания, задачи и башня дня собраны в «Сегодня»
+• главы и «Подъём» теперь в одной «Кампании» — весь прогресс на месте
+• «Осаду», «Рулетку» и пробный «Ребаланс» убрали
 
-• eight bosses, each needs its own trick: the Kraken chokes with tentacles, the Dragon burns half the arena, the Genie picks the weapon that can hurt it
-• a downed fighter is not out: walk up and lift your friend
-• hit the boss with everyone in one round and the damage grows
-• the first win of the day over each boss pays 60 coins
+🔧 Исправили: в повторе хода погибший боец больше не стоит с 1 здоровья, а гибнет сразу`,
+  en: `👹 Boss party now works by turns!
 
-Also: the game and the rating load faster, and campaign skins are no longer smaller than the rest.
+Call your friends to fight a boss whenever it suits you: nobody has to be online at the same time.
 
-Where to find it: Modes → Boss party.`,
+• pick a boss and up to three friends, then make the first move right away
+• I'll send your friends a button straight into the battle and tell them when it's their turn
+• if someone misses their turn, the battle simply doesn't count
+• friend not on the list? Invite them by link
+
+Rewards are the same: the first win of the day over each boss pays 60 coins.
+
+Where to find it: With friends → Boss party.
+
+🧹 We also tidied up the menu:
+• the home screen has four buttons: Campaign, Duel, vs Bot and With friends
+• daily tasks, puzzles and the daily tower now live in Today
+• chapters and the Ascent share one Campaign, all your progress is safe
+• Siege, Roulette and the trial Rebalance are gone
+
+🔧 Fixed: in turn replays a defeated fighter no longer stands there with 1 health, they go down right away`,
 };

@@ -105,29 +105,3 @@ import { check, fakeTg, BOT, clock, mediaDir, call, callAt, signed, login } from
   psrv.close();
   pdb.close();
 }
-
-// --- «Осада недели»: неделя и зерно у сервера и у игры одни, лучший забег, места ---
-{
-  const srv = await import('../../server/siege.mjs');
-  const cli = await import('../../src/core/siege.js');
-  const same = ['2026-12-20', '2026-12-21', '2026-12-27', '2027-01-01'].map((d) => [srv.weekKey(d), cli.weekKey(d)]);
-  check('осада: неделя с понедельника, у игры и сервера одна, зерно тоже',
-    same.every(([x, y]) => x === y && srv.siegeSeed(x) === cli.siegeSeed(x))
-      && same.map(([x]) => x).join() === '2026-12-14,2026-12-21,2026-12-21,2026-12-28', JSON.stringify(same));
-  const sdb = openDb(':memory:');
-  for (const id of ['a', 'b']) sdb.prepare('insert into player (id, name, created_at, seen_at) values (?, ?, 1, 1)').run(id, id);
-  const siege = srv.createSiege({ db: sdb, dayOf: () => '2026-12-23' });
-  const week = siege.board().week, a = { id: 'a' }, b = { id: 'b' };
-  siege.submit(a, { week, waves: 6, kills: 30 });
-  siege.submit(b, { week, waves: 6, kills: 41 });
-  const worse = siege.submit(a, { week, waves: 5, kills: 99 });
-  const stale = siege.submit(a, { week: '2026-12-14', waves: 50, kills: 1 });
-  check('осада: в таблице лучший забег, при равных волнах — больше чудищ, прошлая неделя мимо',
-    !worse.accepted && !stale.accepted && worse.me.waves === 6 && worse.me.place === 2 && worse.me.tries === 2
-      && worse.top.map((r) => r.name).join() === 'b,a', JSON.stringify(worse));
-  // Волна никогда не пустая: пустая засчиталась бы сразу, и рекорд рос бы сам
-  let empty = 0;
-  for (let n = 1; n <= 120; n++) { const w = cli.waveOf(srv.siegeSeed(week), n); if (!w.boss && !w.list.some((k) => k !== 'cactus')) empty++; }
-  check('осада: волн без единого чудища нет', empty === 0, String(empty));
-  sdb.close();
-}

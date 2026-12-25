@@ -30,7 +30,7 @@
  */
 import { createServer } from 'node:http';
 import { chromium } from 'playwright';
-import { checker, launchOptions, advancedMenu } from './browser.mjs';
+import { checker, launchOptions } from './browser.mjs';
 import { openDb } from '../server/db.mjs';
 import { createApp } from '../server/index.mjs';
 import { signInitData } from '../server/lib/telegram.js';
@@ -67,7 +67,6 @@ const USERS = [{ id: 811, first_name: 'Аня' }, { id: 812, first_name: 'Бор
 /** Страница «в Telegram» у игрока i: подписанный initData, телефон в портрете. */
 async function open(i, query = '') {
   const page = await browsers[i].newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  await advancedMenu(page);
   page.on('pageerror', (e) => errors.push(`[${i}] pageerror: ${e.message}`));
   page.on('console', (m) => {
     const t = m.text();
@@ -331,12 +330,14 @@ pages[1] = null;
 
 // --- по очереди: открыл по кнопке бота → повтор хода соперника → свой ход ---
 let turns = 1;
+let skipped = false;                 // дошли до хода, который Боря пропускает
 const replayChecks = [];
 const shownDamage = [];
 for (let k = 2; k <= 7; k++) {
   const i = k % 2 === 0 ? 0 : 1;    // чётные — Аня, нечётные — Боря (он ходил первым)
   if (k === 5) {
     // Боря не успел: срок хода вышел — ход пропущен, очередь у Ани
+    skipped = true;
     db.prepare('update duel set deadline = ? where id = ?').run(Date.now() - 1000, duelId);
     const t = await app.duels.tick();
     check('срок хода вышел — ход пропущен', t.skipped === 1, JSON.stringify(t));
@@ -345,17 +346,18 @@ for (let k = 2; k <= 7; k++) {
   }
   await pages[i]?.close();
   if (k === 2) {
-    // Аня открыла игру не по кнопке бота: на главном — «Твой ход в дуэли», один тап
+    // Аня открыла игру не по кнопке бота: на главном у «ДУЭЛЬ» число, один тап — сразу в неё
     pages[i] = await open(i);
-    await pages[i].waitForFunction(() => Boolean(window.__WORMS__?.scene.getScene('Menu')?.buttonHandlers?.['duel-turn']), null, { timeout: 40000 })
+    await pages[i].waitForFunction(() => { const m = window.__WORMS__?.scene.getScene('Menu'); return Boolean((m?.buttonHandlers?.['duel-turn'] ?? m?.buttonHandlers?.['mode-duel']) && m.duelsTurn === 1 && m.duelsNext); }, null, { timeout: 40000 })
       .catch(() => {});
     const strip = await pages[i].evaluate(() => {
       const m = window.__WORMS__.scene.getScene('Menu');
-      const has = Boolean(m.buttonHandlers?.['duel-turn']);
-      if (has) m.buttonHandlers['duel-turn']();
+      const go = m.buttonHandlers?.['duel-turn'] ?? m.buttonHandlers?.['mode-duel'];   // плашка — у новичка
+      const has = Boolean(go && m.duelsTurn === 1);
+      if (has) go();
       return has;
     });
-    check('на главном экране — «Твой ход в дуэли», ведёт прямо в неё', strip);
+    check('ждёт один твой ход — «ДУЭЛЬ» на главной ведёт прямо в эту дуэль', strip);
     if (!strip) { await pages[i].close(); pages[i] = await open(i, `?duel=${duelId}`); }
   } else {
     pages[i] = await open(i, `?duel=${duelId}`);
@@ -522,7 +524,8 @@ check('оба браузера, собрав дуэль с нуля, получ�
 check('сервер подтверждает: у следующего игрока итог каждого хода сошёлся',
   moves.filter((t) => t.seen_hash).length >= moves.length - 1
     && moves.every((t) => !t.seen_hash || t.seen_hash === t.hash), JSON.stringify(serverTurns));
-check('в истории есть пропуск по сроку', serverTurns.some((t) => t.kind === 'skip'));
+// Бой мог кончиться и раньше 5-го хода (меткий выстрел) — пропуска тогда не было
+if (skipped) check('в истории есть пропуск по сроку', serverTurns.some((t) => t.kind === 'skip'));
 {
   // Партия кончилась боем — соперник ходившего, собрав её, сам сообщил серверу,
   // что вышло у него (net/duel.js _confirmEnd → duels.confirm): итог сошёлся

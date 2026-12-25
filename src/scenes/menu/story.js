@@ -15,8 +15,8 @@
  * следующего боя.
  *
  * Экспорт: StoryPart — методы для MenuScene.prototype (через src/core/mixin.js).
- * Зовут: главная (_storyBanner: простая и расширенная, menu/root.js),
- * «Все режимы» (menu/modes.js), возврат из боя (registry returnTo 'story'
+ * Зовут: главная (_storyBanner, menu/root.js), переключатель
+ * «Главы / Подъём» (_campaignTabs, menu/modes.js), возврат из боя (registry returnTo 'story'
  * → showStory, MenuScene RETURN_TO), тесты.
  *
  * Данные — только по контракту ветки боя: campaign/story.js (STORY,
@@ -24,8 +24,8 @@
  * (storyDone, storyStars), core/match.js storyMatch. Наград за главы
  * контракт не даёт — у пройденной главы только печать «пройдена».
  *
- * Ключи кнопок (контракт с тестами): story-card (карточка на расширенной
- * главной), simple-story (на простой), story-<id> (узлы: enabled — можно
+ * Ключи кнопок (контракт с тестами): story-card (на главной),
+ * story-<id> (узлы: enabled — можно
  * открыть), story-go («В бой» в карточке боя), story-close.
  *
  * Подводные камни:
@@ -218,7 +218,7 @@ export class StoryPart {
       }
       if (next && list.includes(next)) focus = y;
     });
-    this._tabs('battle');
+    this._campaignTabs('story');
     this._scrollable(y);
     // Открыли — глава следующего боя на виду целиком, но не дальше нужного:
     // заголовок экрана уезжает, только если иначе её не видно (вернулись из

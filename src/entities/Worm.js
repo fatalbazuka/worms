@@ -40,6 +40,9 @@ import { CFG } from '../config.js';
 import { WormView } from './WormView.js';
 import { mixin } from '../core/mixin.js';
 
+/** Насколько повтор пересчётом может недодать урона погибшему, hp (Worm._fateDamage). */
+const FATE_SLACK = 8;
+
 /** На сколько корпус уже прямоугольника WORM_W с каждой стороны (ходьба, опора). */
 const INSET = 2;
 
@@ -669,6 +672,7 @@ export class Worm {
       amount = this.scene._raidHurt(this, amount, cause);
       if (amount <= 0) return;
     }
+    amount = this._fateDamage(amount);
     this.health = Math.max(0, this.health - amount);
     // Показ чужого хода: урон по-настоящему, но гибель — только по снимку
     // (kill необратим, а снимок мёртвого не воскрешает): _downInShow ниже
@@ -685,6 +689,21 @@ export class Worm {
     this.scene.onWormHurt?.(this, amount, cause);
     if (downInShow) this._downInShow(cause || 'взрыв');
     if (this.health <= 0) this.kill(cause);
+  }
+
+  /**
+   * Повтор пересчётом (без записи кадрами) расходится с настоящим ходом на
+   * пару hp: погибший вставал с 1 hp и пропадал уже по снимку, «ни за что».
+   * Итог хода известен (scene.showFate, net/duel.js _show): кто погиб, того
+   * добивает удар, после которого осталось бы не больше FATE_SLACK; кто
+   * уцелел — не падает. Только вид: здоровье и гибель ставит снимок.
+   */
+  _fateDamage(amount) {
+    const fate = this.scene.replaying && !this.scene.raid && this.scene.showFate?.[this.scene.worms.indexOf(this)];
+    if (!fate) return amount;
+    const left = this.health - amount;
+    if (!fate.alive) return left > 0 && left <= FATE_SLACK ? this.health : amount;
+    return left <= 0 ? Math.max(0, this.health - Math.max(1, fate.hp)) : amount;
   }
 
   heal(amount) {

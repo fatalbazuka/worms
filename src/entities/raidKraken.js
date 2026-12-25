@@ -90,7 +90,7 @@ function digBay(s) {
 function spotBy(s, p, me = null) {
   const rest = tents(s).filter((t) => t !== me);
   let best = null, cost = Infinity;
-  for (const q of s._siegeSpots()) {
+  for (const q of s._raidSpots()) {
     const c = Math.abs(dist(q, p) - TENT.reach);
     if (c >= cost || rest.some((t) => dist(t, q) < (t.mem.grow === STUMP ? 50 : 110))
       || s.terrain.solidInRect(q.x - 26, q.y - 108, q.x + 26, q.y - 6)) continue;

@@ -10,7 +10,9 @@
  *   • с кем играл дуэль по переписке, где оба сделали хотя бы по ходу
  *     (duel.turn > 2) — и с ботом-игроком (player.sim) так же, как с человеком:
  *     для игроков боты — люди (вызов боту без Telegram — «не пишем», как
- *     человеку с сайта).
+ *     человеку с сайта);
+ *   • с кем ходил на босса по переписке, где оба сделали хотя бы по ходу
+ *     (raid_seat.moves, server/raids.mjs).
  * Дружба взаимная: если ты мой друг, то и я твой. Спорные и неоконченные
  * бои не в счёт — иначе другом становился бы любой, кто прислал отчёт.
  *
@@ -51,7 +53,13 @@ const FRIENDS_CTE = `f(id) as (
     union select p1 from match where p2 = $me and status = 'confirmed'
     union select p2 from duel where p1 = $me and turn > 2
     union select p1 from duel where p2 = $me and turn > 2
+    union select b.player_id from raid_seat a join raid_seat b on b.raid_id = a.raid_id
+      where a.player_id = $me and a.moves > 0 and b.moves > 0 and b.player_id != $me
   )`;
+
+/** Бот может написать игроку: есть Telegram, не /muteall, не заблокировал и не забанен. */
+const REACHABLE = 'tg_id is not null and turn_msgs = 1 and blocked_at is null and banned_at is null';
+const reachable = (p) => Boolean(p?.tg_id && p.turn_msgs && !p.blocked_at && !p.banned_at);
 
 export function createFriends({ db, players, analytics, notify, invite, now = () => Date.now(), log = console }) {
   const q = {
@@ -70,7 +78,15 @@ export function createFriends({ db, players, analytics, notify, invite, now = ()
       or exists (select 1 from player where id = $a and referred_by = $b)
       or exists (select 1 from match where p1 = $a and p2 = $b and status = 'confirmed')
       or exists (select 1 from match where p1 = $b and p2 = $a and status = 'confirmed')
-      or exists (select 1 from duel where ((p1 = $a and p2 = $b) or (p1 = $b and p2 = $a)) and turn > 2)) as yes`),
+      or exists (select 1 from duel where ((p1 = $a and p2 = $b) or (p1 = $b and p2 = $a)) and turn > 2)
+      or exists (select 1 from raid_seat a join raid_seat b on b.raid_id = a.raid_id
+                   where a.player_id = $a and b.player_id = $b and a.moves > 0 and b.moves > 0)) as yes`),
+    // Кого можно позвать на босса: ему напишет бот (server/raids.mjs), значит —
+    // есть Telegram, не заглушил (/muteall) и не заблокировал. Недавние — сверху
+    callable: db.prepare(`with ${FRIENDS_CTE}
+      select id, name, photo, rating, seen_at, ${skinSql('player.id')} as skin from player
+      where id in (select id from f) and id != $me and ${REACHABLE}
+      order by seen_at desc limit ${FRIENDS_MAX}`),
     // Знакомые: друзья твоих друзей, которые тебе ещё не друзья, — пришли
     // по той же ссылке, позвали друга, сыграли с ним. Самые недавние сверху.
     // Позвать их на дуэль можно без общего чата: бот напишет сам
@@ -124,6 +140,13 @@ export function createFriends({ db, players, analytics, notify, invite, now = ()
         skin: safeSkin(r.skin), seenAt: r.seen_at, via: r.via,
       })),
     };
+  }
+
+  /** Кого позвать на босса (GET /api/raids/friends): друзья, которым бот может написать. */
+  function callable(meId) {
+    return q.callable.all({ me: meId }).map((r) => ({
+      id: players.idFor(r.id, meId), name: r.name, photo: r.photo ?? null, rating: r.rating, skin: safeSkin(r.skin), seenAt: r.seen_at,
+    }));
   }
 
   /**
@@ -183,5 +206,5 @@ export function createFriends({ db, players, analytics, notify, invite, now = ()
     return { sent: false, reason: 'failed' };
   }
 
-  return { list, isFriend, onRated, challenge };
+  return { list, isFriend, callable, reachable, onRated, challenge };
 }

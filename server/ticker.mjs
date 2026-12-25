@@ -42,6 +42,7 @@ export function shiftDeadlines(db, now = Date.now()) {
   if (gap < GAP_MIN) return 0;
   tx(db, () => {
     db.prepare("update duel set deadline = deadline + ? where status = 'active' and deadline > ?").run(gap, was);
+    db.prepare("update raid set deadline = deadline + ? where status = 'active' and deadline > ?").run(gap, was);
     db.prepare("update tournament_match set deadline = deadline + ? where status = 'pending' and deadline > ?").run(gap, was);
     db.prepare("insert or replace into setting (key, value) values ('alive_at', ?)").run(String(now));
   });
@@ -61,6 +62,7 @@ export function startTicker(handle, { log = console, every = TICK_MS, db = null 
     handle.bot.remind().catch((e) => log.error('[bot] напоминания', e));
     handle.bot.payTick?.().catch((e) => log.error('[bot] возврат звёзд', e));
     handle.duels.tick().catch((e) => log.error('[duels] tick', e));
+    handle.raids.tick().catch((e) => log.error('[raids] tick', e));
     try { handle.simbots.tick(); } catch (e) { log.error('[simbots] tick', e); }
     try { handle.seasons.tick(); } catch (e) { log.error('[seasons] tick', e); }
     handle.groups?.tick().catch((e) => log.error('[groups] tick', e));

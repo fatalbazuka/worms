@@ -5,7 +5,7 @@
  * Оружие COMPAT 5 (перчик, вихрь, пузырь, вантуз, рокировка, трясучка, истукан,
  * апперкот) на своей странице, и запись хода: огонь и пузырь доходят до зрителя.
  */
-import { advancedMenu, waitMenu } from '../browser.mjs';
+import { waitMenu } from '../browser.mjs';
 import { URL, check, browser, errors } from './env.mjs';
 
 // --- Оружие COMPAT 5: перчик, вихрь, пузырь, вантуз, рокировка, трясучка,
@@ -14,7 +14,6 @@ import { URL, check, browser, errors } from './env.mjs';
 // сцены. Плюс запись хода: огонь и пузырь доходят до зрителя
 // (net/trackRec.js → trackPlay.js), огонь переживает снимок.
 const np = await browser.newPage({ viewport: { width: 1280, height: 720 } });
-await advancedMenu(np);
 np.on('pageerror', (e) => errors.push(`pageerror(новое оружие): ${e.message}`));
 await np.goto(`${URL}/?biome=forest&seed=777`, { waitUntil: 'domcontentloaded' });
 await waitMenu(np);

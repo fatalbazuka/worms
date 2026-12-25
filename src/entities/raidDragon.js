@@ -81,7 +81,7 @@ function burns(m, x, y) {
 function perch(m) {
   const s = m.scene, t = s.terrain, c = t.width / 2;
   const at = (p) => Math.abs(p.x - c) + Math.abs(p.y - CFG.WATER_Y * DRAKE.sit);
-  const list = s._siegeSpots().filter((q) => [-56, 56].every((d) => t.solidInRow(q.x + d - 4, q.x + d + 4, q.y + 16))
+  const list = s._raidSpots().filter((q) => [-56, 56].every((d) => t.solidInRow(q.x + d - 4, q.x + d + 4, q.y + 16))
     && s.worms.every((w) => Math.hypot(w.x - q.x, w.y - q.y) > 170));
   const p = list.length ? list.reduce((a, b) => (at(b) < at(a) ? b : a)) : m;
   m.x = p.x; m.y = p.y;
@@ -128,7 +128,7 @@ function burn(m) {
     s._raidEnv(w, hit, 'пламя');
   }
   let last = m.x, n = 0;
-  for (const p of s._siegeSpots()) {
+  for (const p of s._raidSpots()) {
     if (n === 6 || Math.abs(p.x - last) < 150 || !burns(m, p.x, p.y - 8) || s.worms.some((w) => w.alive && Math.hypot(w.x - p.x, w.y - p.y) < 60)) continue;
     s.addFire(p.x, p.y, { r: 16, turns: s.match.teams.length, damage: DRAKE.ember });
     last = p.x; n++;

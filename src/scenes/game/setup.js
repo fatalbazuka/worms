@@ -189,9 +189,6 @@ export const Setup = {
   _initState() {
     this.overButtons = null;
     this.overHandlers = null;
-    // «Осада» прошлого боя: иначе её волны пошли бы в обычной партии
-    this.siege = null;
-    this.siegeCards = null;
     // «Пати на босса»: состояние боя до расстановки (game/raid.js)
     this._raidInit();
     // Phaser на рестарте уничтожает все объекты сцены — ссылка на прошлую
@@ -231,6 +228,7 @@ export const Setup = {
     // Показываем чужой ход: настоящая физика, но итог — снимком, гибели нет
     // (net/protocol.applyCommand → applyState); replayId — номер показа
     this.replaying = false;
+    this.showFate = null;   // повтор пересчётом: бойцы из снимка итога (net/duel.js _show)
     this.replayId = 0;
     // Запись своего хода и показ чужого по записи (game/track.js)
     this.trackRec = null;
@@ -327,7 +325,7 @@ export const Setup = {
     this.battleAffix.setup();
     // Карточка — после плашки места, вместе с «Арсеналом боя»: по очереди
     // они закрывали поле первые десять секунд. Дуэль — только в начале
-    if (this.match.mode === 'duel' && (this.registry.get('duel')?.turns?.length ?? 0) >= 2) return;
+    if (this.mailTurns >= 2) return;
     this.battleAffix.announce(this.variant?.intro || this.isleLayout ? 3300 : 700);
   },
 
@@ -340,7 +338,7 @@ export const Setup = {
     this.rig.bgCam.setBackgroundColor(biome.fallback.sky[1]);
     // Дуэль по переписке начнёт с перемотки истории: табличка первого хода
     // была бы о чужом, давно сыгранном ходе
-    this.fastForward = this.match.mode === 'duel';
+    this.fastForward = this.byMail;
     // Первым ходит человек: отдавать первый ход боту в миссии — почти то же,
     // что начать её с потери бойца.
     this.turn.begin(this._firstTeam());
@@ -362,8 +360,6 @@ export const Setup = {
     if (this.match.puzzle) { this._puzzleIntro(); return; }
     // «История»: строка миссии и плашка с её особенностью (game/story.js)
     if (this.match.mode === 'story') this._storyIntro();
-    // «Осада»: первая волна и её плашка (game/siege.js)
-    if (this.match.mode === 'siege') { this._siegeBegin(); return; }
     // «Пати на босса»: босс, его повадки и полоса здоровья (game/raid.js)
     if (this.raid) { this._raidBegin(); return; }
     const later = (ms, text) => {
@@ -376,7 +372,7 @@ export const Setup = {
     // Плашка места «Островков»: вид, раскладка и когда пойдёт вода. Дуэль
     // показывает её только на первых ходах — каждому из двоих по разу,
     // потом не новость. Плашка вида башни — как была, всегда
-    const fresh = !(this.match.mode === 'duel' && (this.registry.get('duel')?.turns?.length ?? 0) >= 2);
+    const fresh = this.mailTurns < 2;
     const intro = this.isleLayout ? (fresh ? islandsIntro(this.variant, this.isleLayout) : null) : this.variant?.intro;
     // «История»: вместо плашки места — особенность миссии (game/story.js)
     if (intro && this.match.mode !== 'story') later(this.match.fallback ? 3200 : 500, intro);

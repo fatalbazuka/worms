@@ -221,7 +221,10 @@ export const Tactics = {
       || Math.max(this.fx?.bannerUntil ?? 0, this.cardsUntil ?? 0) > this.time.now) return;
     const n = this.net;
     if (n?.isDuel) {
-      if (n.showing) t.show('duel_replay', '👀 Это повтор хода соперника — смотри, куда он стрелял. Надоело — «Пропустить повтор» внизу');
+      if (n.isRaid) {
+        if (n.showing) t.show('raid_replay', '👀 Это повтор: так сходили друзья. Надоело — «Пропустить повтор» внизу');
+        else if (n.phase === 'play' && this.canPlayerAct()) t.show('raid_play', '👹 Твой ход! Можно выйти и вернуться — только сходи до срока: иначе бой не засчитается никому');
+      } else if (n.showing) t.show('duel_replay', '👀 Это повтор хода соперника — смотри, куда он стрелял. Надоело — «Пропустить повтор» внизу');
       else if (n.phase === 'play' && this.canPlayerAct()) {
         t.show('duel_play', '⚔️ Твой ход! На него сутки — можно выйти и вернуться. Часы пойдут, когда начнёшь');
       }

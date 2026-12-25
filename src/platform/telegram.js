@@ -28,7 +28,7 @@
  *
  * Форматы ссылок — публичный контракт: старые сообщения бота живут вечно,
  * сервер бота разбирает ref_. В Telegram: startapp=<КОД 4–10 [A-Z0-9]>
- * (комната), startapp=duel_<КОД> (дуэль), startapp=party_<КОД> («Лобби»
+ * (комната), startapp=duel_<КОД> (дуэль), startapp=raid_<КОД> («Пати на босса»), startapp=party_<КОД> («Лобби»
  * на 3–4), startapp=ref_<tgId> (рефералка), startapp=dl_<id> (открыть свою
  * дуэль — карточка вызова в группе, server/bot/groups.mjs); на сайте: ?room=<КОД>,
  * ?duelcode=<КОД>, ?party=<КОД>, ?duel=<id>.
@@ -364,6 +364,23 @@ export function partyLink(code) {
 export function startPartyCode() {
   const fromUrl = new URLSearchParams(location.search).get('party');
   const p = fromUrl ?? (/^party_([A-Z0-9]{4,10})$/i.exec(tgApi()?.initDataUnsafe?.start_param ?? '')?.[1] ?? null);
+  return p && /^[A-Z0-9]{4,10}$/i.test(p) ? p.toUpperCase() : null;
+}
+
+/** Ссылка на место в «Пати на босса» (net/raids.js): startapp=raid_КОД, снаружи — ?raidcode=КОД. */
+export function raidLink(code) {
+  const cfg = telegramConfig();
+  if (cfg.bot && inTelegram()) return `${appBase(cfg)}?startapp=raid_${encodeURIComponent(code)}`;
+  const url = new URL(location.href);
+  url.search = '';
+  url.searchParams.set('raidcode', code);
+  return url.toString();
+}
+
+/** Код места в пати из ссылки (?raidcode= или startapp=raid_…) — или null. */
+export function startRaidCode() {
+  const fromUrl = new URLSearchParams(location.search).get('raidcode');
+  const p = fromUrl ?? (/^raid_([A-Z0-9]{4,10})$/i.exec(tgApi()?.initDataUnsafe?.start_param ?? '')?.[1] ?? null);
   return p && /^[A-Z0-9]{4,10}$/i.test(p) ? p.toUpperCase() : null;
 }
 

@@ -12,7 +12,7 @@
  * «⏱ 10 мин» у имени соперника.
  *
  * Экспорт: DuelsPart — методы для MenuScene.prototype (через src/core/mixin.js).
- * Зовут: карточка «Дуэль» и плашка «Твой ход» на главном, топ друзей
+ * Зовут: «ДУЭЛЬ» и плашка «Твой ход» (у новичка) на главном, топ друзей
  * и знакомых, «Путь новичка», глубокие ссылки в MenuScene.create, ?rival=,
  * возврат из боя (returnTo duels), тесты (showDuels, showDuelPick, challengeFriend,
  * duelNoteText, buttonHandlers['duel-turn'], section === showDuels).
@@ -20,7 +20,8 @@
  * Подводные камни:
  *   - Сводка дуэлей (duelsTurn, duelsLive — только 'active', duelsNext,
  *     duelsKey) живёт на экземпляре сцены всю сессию; первый ответ после
- *     запуска всегда «изменилась» и перерисовывает главный.
+ *     запуска всегда «изменилась» и перерисовывает главный. С ней вместе —
+ *     сводка боёв с боссами (menu/raid.js _noteRaids).
  *   - duelsFrom: 'tab' — снизу вкладки (открыто с главного), иначе
  *     «назад» на главный. Без входа список пуст, но кнопки новой дуэли
  *     есть: без входа они зовут друга ссылкой в игру (_inviteFriend).
@@ -30,10 +31,10 @@
 import { UI, font } from '../../ui/theme.js';
 import { markInvited } from '../../platform/path.js';
 import { copyText } from '../../net/transport.js';
-import { loggedIn, onAccountChange, trackStep, fetchDuels, fetchDuel, createDuel, joinDuel, resignDuel, fetchFriends, fetchRivals } from '../../net/server.js';
+import { loggedIn, onAccountChange, trackStep, fetchDuels, fetchDuel, createDuel, joinDuel, resignDuel, fetchFriends, fetchRivals, fetchRaids } from '../../net/server.js';
 import { duelMatch, flushPendingTurns } from '../../net/duel.js';
 import { shareChessInvite } from '../../net/invite.js';
-import { haptic, inTelegram, refLink, shareLink, askDuelWriteAccess, groupLink, openGroupAdd } from '../../platform/telegram.js';
+import { haptic, inTelegram, refLink, shareLink, askDuelWriteAccess, groupLink, openGroupAdd, startRaidCode } from '../../platform/telegram.js';
 import { leftText, ellipsize, seenText } from './format.js';
 import { leagueOf } from '../../platform/league.js';
 import { TURN_TIMES, savedTurnMs, saveTurnMs, turnTimeLabel } from '../../net/duelTime.js';
@@ -154,8 +155,9 @@ export class DuelsPart {
     this.duelsAt = Date.now();
     // Сначала дослать ход, который не дошёл (оборвалась сеть, закрыли игру):
     // раньше он уходил, только когда открывали саму дуэль
-    flushPendingTurns().then(() => fetchDuels()).then((r) => {
-      if (!r || !this._noteDuels(r)) return;
+    flushPendingTurns().then(() => Promise.all([fetchDuels(), fetchRaids()])).then(([r, x]) => {
+      const fresh = [Boolean(r) && this._noteDuels(r), Boolean(x) && this._noteRaids(x)];
+      if (!fresh.includes(true)) return;
       if (this.section === this.showRoot) this.showRoot();
     });
   }
@@ -493,7 +495,8 @@ export class DuelsPart {
   _showOpening() {
     this.section = this._showOpening;
     this._clear();
-    this._title('⚔️ Дуэль', 'сейчас откроется дуэль');
+    const raid = new URLSearchParams(globalThis.location?.search ?? '').has('raid') || startRaidCode();
+    this._title(raid ? '👹 Пати на босса' : '⚔️ Дуэль', raid ? 'сейчас откроется бой' : 'сейчас откроется дуэль');
     this.items.push(this.add.text(this.W / 2, this.H / 2, 'открываю…', font(this.fz(this.fs(20)), 800, UI.textDim)).setOrigin(0.5));
   }
 

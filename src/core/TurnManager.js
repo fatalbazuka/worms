@@ -203,8 +203,8 @@ export class TurnManager {
     if (this.scene.fastForward) return;
     const solo = this.scene.bots?.some(Boolean) || this.scene.net?.connected || this.scene.match?.teams?.length === 1;
     const mine = this.scene.isLocalTeam?.(team);
-    // Лобби 3–4: соперников несколько — называем, чей ход
-    const party = this.scene.net?.isParty ? this.scene.net : null;
+    // Лобби 3–4 и босс по переписке: игроков несколько — называем, чей ход
+    const party = this.scene.net?.nameOf ? this.scene.net : null;
     const title = solo ? (mine ? 'Твой ход!' : party ? `Ход: ${party.nameOf(team)}` : this.scene.raid ? 'Ход друга' : 'Ход соперника') : TEAM_NAMES[team];
     if (this.scene.fx.turnPlate) this.scene.fx.turnPlate(worm, title, `${worm.name} · ход ${this.turnNumber}`, hex(TEAM_COLORS[team]));
     else this.scene.fx.banner(`${TEAM_NAMES[team]} — ход ${this.turnNumber}`, hex(TEAM_COLORS[team]), 1200);

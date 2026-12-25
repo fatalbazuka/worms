@@ -39,7 +39,7 @@ const PRUNE_EVERY = 86400_000;
  * @param {(playerId: string, text: string) => Promise<any>} o.notify сообщение от бота (пригласившему — о подарке)
  * @param {(startParam: string) => number|null} o.roomHost Telegram ID того, кто звал в комнату башни или «Лобби» (bot/rooms.mjs hostOf)
  */
-export function createAuth({ db, players, shop, duels, botToken = '', notify = async () => null, now = () => Date.now(),
+export function createAuth({ db, players, shop, duels, raids, botToken = '', notify = async () => null, now = () => Date.now(),
   roomHost = () => null }) {
   const q = {
     sessionAdd: db.prepare('insert into session (token_hash, player_id, created_at, seen_at) values (?, ?, ?, ?)'),
@@ -116,7 +116,7 @@ export function createAuth({ db, players, shop, duels, botToken = '', notify = a
   /**
    * Пользователь Telegram с проверенной подписью: завести или освежить
    * игрока. Новичок (игру ещё не открывал; /start в чате не в счёт) по
-   * ссылке друга ref_<tg id>, по ссылке на дуэль duel_<КОД>, в комнату
+   * ссылке друга ref_<tg id>, по ссылке на дуэль duel_<КОД> или в пати на босса raid_<КОД>, в комнату
    * башни (ZW…) или в «Лобби» (party_ZP…) — обоим по коробке
    * (shop.referral), пригласившему — сообщение от бота.
    */
@@ -132,9 +132,12 @@ export function createAuth({ db, players, shop, duels, botToken = '', notify = a
       // Ссылка на шахматную партию (duel_КОД) — приглашение от её создателя
       const dc = /^duel_([A-Z0-9]{4,10})$/i.exec(String(v.startParam ?? ''))?.[1];
       const dh = dc ? duels.byCode(dc) : null;
+      // Место в «Пати на босса» (raid_КОД) — приглашение от собравшего
+      const xc = /^raid_([A-Z0-9]{4,10})$/i.exec(String(v.startParam ?? ''))?.[1];
+      const xh = xc ? raids.byCode(xc)?.host ?? null : null;
       // Комната башни или «Лобби» — тому, кто в неё звал (bot/rooms.mjs)
-      const rh = dc ? null : roomHost(v.startParam);
-      const linkHost = dh && !dh.p2 ? dh.p1 : rh ? `tg${Number(rh)}` : null;
+      const rh = dc || xc ? null : roomHost(v.startParam);
+      const linkHost = dh && !dh.p2 ? dh.p1 : xh ? xh : rh ? `tg${Number(rh)}` : null;
       const host = shop.referral(p, v.startParam, players, linkHost);
       // Откуда пришёл — для админки (новички по источникам): первый вход в игру
       players.setSource(p.id, sourceOf(v.startParam, { groupDuel: Boolean(dh?.chat_id), chatType: v.chatType }));

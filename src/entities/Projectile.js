@@ -1,4 +1,3 @@
-import { rangeProjectile } from '../core/rangeBalance.js';
 /**
  * Снаряд с самописной физикой: жизнь, кадр и порядок правил подшага.
  *
@@ -52,7 +51,7 @@ export class Projectile {
     this.scene = scene;
     this.terrain = scene.terrain;
     this.weapon = weapon;
-    this.flightCfg = rangeProjectile(scene, weapon);
+    this.flightCfg = weapon.projectile;
     this.owner = owner;
 
     this.x = x; this.y = y;

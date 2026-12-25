@@ -25,7 +25,6 @@ import { levelState } from './levels.js';
 import { ascentDone } from './ascent.js';
 import { challengeStars } from './challenges.js';
 import { storyDone } from './storyProgress.js';
-import { siegeRecord } from './siege.js';
 import { trackStep } from '../net/server.js';
 
 const STORE_KEY = 'worms.ach.v1';
@@ -87,7 +86,6 @@ function progressNow() {
     ascent: ascentDone(),
     stars: challengeStars(),
     story: storyDone(),
-    siege: siegeRecord().best,
   });
 }
 

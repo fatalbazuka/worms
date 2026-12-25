@@ -1,4 +1,3 @@
-import { rangeBlast, rangeBalance } from '../core/rangeBalance.js';
 /** Experimental, deterministic tools. Distribution is restricted to the local range. */
 import { Weapon } from './base.js';
 import { InstantWeapon } from './instant.js';
@@ -51,7 +50,7 @@ export class GroundStamp extends TargetedWeapon {
       scene.explosionHistory?.push({ x: tx, y: p.y, r: 19 });
       scene.fx?.explosion?.(tx, p.y, 19, 'stone');
     }
-    scene.explode(p.x, p.y - 3, rangeBlast(scene, this.explosion, this), owner);
+    scene.explode(p.x, p.y - 3, this.explosion, owner);
     return [];
   }
 }
@@ -64,10 +63,9 @@ class ImpulseTool extends Weapon {
       const dx = w.x - x, dy = w.centerY - y, d = Math.hypot(dx, dy);
       if (d > this.effectRange || scene.terrain.raycast(x, y, w.x, w.centerY).hit) continue;
       const gain = 1 - d / (this.effectRange * 1.45);
-      const tuned = rangeBalance(scene);
       scene.tagHit?.(w, p.owner);
-      if (this.axis === 'side') w.applyImpulse((Math.sign(dx) || 1) * (tuned ? 440 : 340) * gain, -75 * gain);
-      else w.applyImpulse(0, -(tuned ? 640 : 480) * gain);
+      if (this.axis === 'side') w.applyImpulse((Math.sign(dx) || 1) * 340 * gain, -75 * gain);
+      else w.applyImpulse(0, -480 * gain);
     }
     scene.fx?.flare?.(x, y, this.axis === 'side' ? 'quake' : 'bubble', 0.8);
     return null;
@@ -133,18 +131,13 @@ export class Popcorn extends Weapon {
       projectile: { radius: 4, fuse: 0.38, bounciness: 0.42, windScale: 0.1, trail: false },
       explosion: { radius: 11, damageRadius: 36, damage: 16, knockback: 120, shake: 0.003 },
     });
-    this.butterKernel = new Weapon({
-      id: 'popcorn', color: cfg.color, shotKey: cfg.shotKey, projectile: { ...this.kernel.projectile },
-      explosion: { ...this.kernel.explosion, damage: 26, damageRadius: 45 },
-    });
   }
   onDetonate(scene, p, x, y) {
     if (!air(scene.terrain, x, y)) return null;
     const origin = Math.round(y - 12);
     scene.fx?.dust?.(x, y, 7);
-    const tuned = rangeBalance(scene);
-    return (tuned ? [-215, -104, 0, 104, 215] : [-165, 0, 165]).map((vx, i) => {
-      const shot = new Projectile(scene, x, origin, vx, -125 - (i % 2) * 65, tuned ? this.butterKernel : this.kernel, p.owner);
+    return [-165, 0, 165].map((vx, i) => {
+      const shot = new Projectile(scene, x, origin, vx, -125 - (i % 2) * 65, this.kernel, p.owner);
       return shot;
     });
   }
@@ -156,7 +149,7 @@ export class FirstAid extends Weapon {
     for (const w of scene.worms) {
       if (!live(w) || !sameSide(scene, w.team, p.owner.team) || Math.hypot(w.x - x, w.centerY - y) > 96) continue;
       const before = w.health;
-      w.heal(rangeBalance(scene) ? 32 : 24);
+      w.heal(24);
       w.iced = false;
       w.frozen = false;
       if (w.health > before) scene.fx?.pickup?.(w.x, w.centerY, `+${w.health - before}`, '#a6ffd1');

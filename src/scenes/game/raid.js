@@ -18,8 +18,8 @@
  * босс делает особое действие, а _raidRoundEnd роняет удары на метки, снимает
  * круг лежащим, кусает пленника и сводит проклятие.
  *
- * Сеть («Лобби», net/party.js): чудищ, нокауты и урон считает только тот, кто
- * ведёт ход; остальные видят его запись (net/trackRec.js, тела 'o') и снимок
+ * С друзьями — по переписке (net/raids.js): чудищ, нокауты и урон считает только
+ * тот, кто ведёт ход; остальные видят его запись (net/trackRec.js, тела 'o') и снимок
  * (captureRaid / applyRaid — поле raid в net/protocol.js). Поэтому всё состояние
  * — в scene.raid и m.mem простыми числами, а виды собираются из него заново.
  *
@@ -58,6 +58,20 @@ const KNOWN = new Set([...Object.keys(RAID_KINDS), 'drone']);
 const int = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(Number(v) || 0)));
 
 export const Raid = {
+  /** Где сейчас можно встать: standSpots земли помнит карту до взрывов, здесь — по нынешней тверди. */
+  _raidSpots() {
+    const t = this.terrain, out = [];
+    for (let x = 40; x < t.width - 40; x += 10) {
+      for (let y = 61; y < CFG.DROWN_Y - 70; y++) {
+        if (!t.solidAt(x, y) || t.solidAt(x, y - 1)) continue;
+        if (t.solidInRect(x - 14, y - 46, x + 14, y - 5)) continue;
+        if (!t.solidAt(x - 12, y + 10) || !t.solidAt(x + 12, y + 10)) continue;
+        out.push({ x, y: y - 1 });
+      }
+    }
+    return out;
+  },
+
   // ------------------------------------------------------------ начало боя
 
   /** Состояние боя — до расстановки (setup._initState): боссу оно нужно с рождения. */
@@ -91,18 +105,21 @@ export const Raid = {
     this._raidSync();
     this.input.on('pointerdown', () => this._raidTap());
     this.input.keyboard?.on('keydown', (e) => { if (!e.repeat) this._raidTap(); });
-    this._introPending++;
-    this.time.delayedCall(500, () => {
-      this._introPending--;
-      this.fx.banner(`${b.title}: ${b.hint}`, '#ffd166', 3000, null);
-    });
+    // По переписке бой открывают десятки раз: кто босс — только в первом круге
+    if (this.mailTurns < this.match.teams.length) {
+      this._introPending++;
+      this.time.delayedCall(500, () => {
+        this._introPending--;
+        this.fx.banner(`${b.title}: ${b.hint}`, '#ffd166', 3000, null);
+      });
+    }
     this.tips?.show('raid_help', '🤝 Друг упал — подойди к нему в свой ход, и он встанет. Попали по боссу по очереди — урон растёт');
   },
 
   /** Плашка босса: идёт и в запись хода (trackRec TAPS.scene) — её увидят все. */
   raidSay(text, color = '#ffe27a', ms = 1500) { this.fx.banner(text, color, ms); },
 
-  /** Имя игрока команды t: из лобби, иначе «Ты» и цвет команды. */
+  /** Имя игрока команды t: друга по переписке, иначе «Ты» и цвет команды. */
   _raidName(t) {
     const seat = this.match.partySeats?.[t];
     if (seat) return seat.name;
@@ -275,7 +292,7 @@ export const Raid = {
   /** Где можно встать ближе всего к утонувшему (или боссу, свалившемуся в воду). */
   _raidShore(w) {
     const d = (p) => Math.abs(p.x - w.x) + Math.max(0, w.y - p.y) * 0.5;
-    return this._siegeSpots().reduce((a, b) => (!a || d(b) < d(a) ? b : a), null);
+    return this._raidSpots().reduce((a, b) => (!a || d(b) < d(a) ? b : a), null);
   },
 
   /** Поставить бойца на берег: место проверено по середине, на склоне край земли достаёт до боков. */
@@ -537,7 +554,7 @@ export const Raid = {
     const rng = subRng(this.seed >>> 0, 0x70e3 + this.turn.turnNumber);
     const n = Math.max(2, seats - 1);     // один игрок запасной: кто-то сбит — остальные справятся
     const busy = [...this.worms.filter((w) => w.alive), ...this.monsters.filter((x) => x.alive)];
-    const spots = this._siegeSpots().filter((p) => busy.every((o) => Math.hypot(o.x - p.x, o.y - p.y) > 90)
+    const spots = this._raidSpots().filter((p) => busy.every((o) => Math.hypot(o.x - p.x, o.y - p.y) > 90)
       && !this.terrain.solidInRect(p.x - 20, p.y - 78, p.x + 20, p.y - 6));
     // Каждому бойцу — свой, до которого он достанет: рядом со всеми сразу не встать
     const mates = this.worms.filter((w) => w.alive);
@@ -789,9 +806,11 @@ export const Raid = {
       ui(this.add.text(cx + 280, y, best > 0 && r.saves[t] === best ? `спасатель · ${r.saves[t]}` : `спас: ${r.saves[t]}`,
         font(21, 800, best > 0 && r.saves[t] === best ? '#8ef0a0' : UI.textDim)).setOrigin(1, 0.5));
     });
-    const mine = this.myTeamIndex;
-    const daily = this._recordDaily(won);
-    const extra = recordRaid(r.boss, { won, rounds: r.round, saves: r.saves[mine] ?? 0 }).coins;
+    // По переписке бой открывают и потом: награда — один раз (net/duel.js claimReward)
+    const mail = this.net?.isRaid ? this.net : null;
+    const paid = !mail || mail.claimReward();
+    const daily = paid ? this._recordDaily(won) : null;
+    const extra = paid ? recordRaid(r.boss, { won, rounds: r.round }).coins : 0;
     const coins = (daily?.coins ?? 0) + extra;
     ui(this.add.text(cx, H / 2 - 58, [`кругов: ${r.round}`, coins ? `+${coins} монет` : ''].filter(Boolean).join(' · '),
       font(22, 800, UI.accent)).setOrigin(0.5));
@@ -799,21 +818,18 @@ export const Raid = {
     music.sting(won ? 'victory' : 'defeat');
     if (won) this.fx.confetti();
     haptic(won ? 'win' : 'lose');
-    track('battle', { mode: 'raid', won, turns: this.turn.turnNumber });
-    const people = (this.match.partySeats ?? []).filter(Boolean).length;
-    this.xpGain = gainXp(battleXp({ won, online: people > 1, damage: this.battleStats.damage }).total);
-    this._xpResult(this.xpGain);
+    if (paid) {
+      track('battle', { mode: 'raid', won, turns: this.turn.turnNumber });
+      this.xpGain = gainXp(battleXp({ won, online: Boolean(mail), damage: this.battleStats.damage }).total);
+      this._xpResult(this.xpGain);
+    }
     this.achToasts.clear();
     checkAchievements({ kills: 0 });
     this._achResult();
     this.time.delayedCall(500, () => {
       if (!this.gameOverUi) return;
-      const party = this.net?.isParty ? this.net : null;
-      const again = party && !party.host ? 'В комнату' : 'Ещё раз';
-      this._mainButton(again, () => {
-        if (party) { if (!party.host || !party.wantRematch()) this.backToParty(); return; }
-        this._startNext(raidMatch({ boss: this.match.raid?.boss, seats: this.match.raid?.seats }));
-      }, 'again');
+      this._mainButton('Ещё раз', () => (mail ? this._raidAgain()
+        : this._startNext(raidMatch({ boss: this.match.raid?.boss, seats: this.match.raid?.seats }))), 'again');
       this._sideButton('В меню', () => this.toMenu(), 'menu');
     });
   },
