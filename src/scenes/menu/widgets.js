@@ -344,9 +344,9 @@ export class WidgetsPart {
         font(label, 800, on ? '#ffffff' : '#fff1d6')).setOrigin(0.5);
       if (t.width > cell - 8) t.setScale((cell - 8) / t.width);
       // Красная точка: на «Скинах» — неоткрытая коробка, на «Играть» — число
-      // дуэлей, где твой ход. Только после первой победы: до неё новичку
+      // дуэлей и боёв с боссом, где твой ход. Только после первой победы: до неё новичку
       // нужна одна «Играть»
-      const turns = this.duelsTurn ?? 0;
+      const turns = (this.duelsTurn ?? 0) + (this.raidsTurn ?? 0);
       if (!on && !isNewbie()) {
         if (key === 'skins' && skinState().boxes > 0) this._dot(x + size * 0.48, gy - size * 0.4);
         if (key === 'battle' && turns > 0) this._dot(x + size * 0.48, gy - size * 0.4, String(turns));

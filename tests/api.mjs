@@ -14,7 +14,7 @@
  */
 import { finish } from './api/env.mjs';
 
-const PARTS = ['core', 'stats-shop', 'daily', 'site-admin', 'extras', 'friends', 'duels', 'groups', 'ops',
+const PARTS = ['core', 'stats-shop', 'daily', 'site-admin', 'extras', 'friends', 'duels', 'raids', 'groups', 'ops',
   'simbots', 'seasons', 'web'];
 for (const part of PARTS) await import(`./api/${part}.mjs`);
 

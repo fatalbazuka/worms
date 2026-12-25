@@ -696,15 +696,16 @@ export const Result = {
     // Из «Лобби» ушли совсем: остальным — bye, их место ведёт бот
     if (this.net?.isParty) this.registry.set('party', null);
     this.registry.set('seed', null);
-    // Из дуэли по переписке — к списку дуэлей (или куда попросили)
-    if (this.match.mode === 'duel') {
+    // Из боя по переписке — к списку дуэлей или боссам (или куда попросили)
+    if (this.byMail) {
       this.registry.set('duel', null);
-      this.registry.set('returnTo', returnTo ?? 'duels');
+      this.registry.set('returnTo', returnTo ?? (this.match.mode === 'raid' ? 'raid' : 'duels'));
     }
     forgetStartRoom();
     // «Что дальше» ведёт в свой раздел меню — это важнее списка режима
-    const goal = ['tasks', 'skins', 'road', 'achievements'].includes(returnTo) && this.match.mode !== 'duel';
+    const goal = ['tasks', 'skins', 'road', 'achievements'].includes(returnTo) && !this.byMail;
     if (goal) this.registry.set('returnTo', returnTo);
+    else if (this.byMail) { /* уже решено выше */ }
     // Из испытания — обратно к списку испытаний
     else if (this.match.mode === 'challenge' && !this.match.tutorial) this.registry.set('returnTo', 'challenges');
     else if (this.match.mode === 'ascent') this.registry.set('returnTo', 'ascent');

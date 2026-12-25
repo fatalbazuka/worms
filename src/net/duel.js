@@ -161,14 +161,18 @@ const historyEntry = (payload, team) => ({
 
 // --------------------------------------------------------------- сессия
 
+/**
+ * Что своё у «Пати на босса» (net/raids.js RaidSession — та же сессия, но
+ * игроков 2–4 и все за одно), вынесено в методы: key, pollMs, _foe, _shownFrom,
+ * _showTitle, _ended, _send, _fetch, _goOn.
+ */
 export class DuelSession {
   constructor(duel) {
     this.duel = duel;
     this.isDuel = true;
     this.scene = null;         // attach()
     this.myTeam = duel.me;
-    const o = duel.opponent;
-    this.opponent = { id: o?.id ?? null, name: o?.name ?? 'Соперник', rating: 1000, skin: o?.skin ?? null, cos: null };
+    this.opponent = this._foe(duel);
     // Поля NetSession: «соперник на связи и состояние сверено» — всегда
     this.paired = true;
     this.synced = true;
@@ -195,6 +199,21 @@ export class DuelSession {
     this.uploaded = false;     // свой ход принят сервером (tests/duel.mjs ждёт его)
     this.dead = false;         // destroy(): сцена ушла, ожидания и колбэки — всё
   }
+
+  /** Под каким ключом дуэль лежит на устройстве (duelStore.js). */
+  get key() { return this.duel.id; }
+  /** Как часто спрашивать сервер, пока ждём, мс. */
+  get pollMs() { return POLL_MS; }
+
+  _foe({ opponent: o }) {
+    return { id: o?.id ?? null, name: o?.name ?? 'Соперник', rating: 1000, skin: o?.skin ?? null, cos: null };
+  }
+
+  /** Свой ход — серверу. @returns {Promise<object>} дуэль после хода */
+  _send(payload) { return sendDuelTurn(this.duel.id, payload).then((r) => r.duel); }
+
+  /** Дуэль с сервера (опрос _poll). */
+  _fetch() { return fetchDuel(this.duel.id); }
 
   /** Есть что пересмотреть, и это не сотрёт начатый ход. */
   get canRewatch() {
@@ -320,14 +339,13 @@ export class DuelSession {
   async replay() {
     const s = this.scene;
     const turns = this.duel.turns ?? [];
-    const last = turns.at(-1);
     // Последний ход соперника — показом; всё, что до него, — мгновенно
-    const show = Boolean(last && (last.team !== this.myTeam || this.forceShow));
+    const from = this._shownFrom(turns);
     s.fastForward = true;
     // Длинная история — порциями между кадрами: одним куском на телефоне
     // экран замирал на полсекунды и больше, прежде чем начинался повтор
     let budget = performance.now();
-    for (const t of show ? turns.slice(0, -1) : turns) {
+    for (const t of turns.slice(0, from)) {
       this._applyInstant(t);
       if (performance.now() - budget > 24) {
         await new Promise((r) => requestAnimationFrame(() => r()));
@@ -336,11 +354,30 @@ export class DuelSession {
       }
     }
     s.fastForward = false;
-    if (show && s.turn.state !== STATE.OVER) await this._show(last);
-    else if (show) this._applyInstant(last);
-    if (this.dead) return;
+    for (const t of turns.slice(from)) {
+      if (s.turn.state !== STATE.OVER && !this.skip) await this._show(t);
+      else {
+        s.fastForward = true;
+        this._applyInstant(t);
+        s.fastForward = false;
+      }
+      if (this.dead) return;
+    }
     this._settle();
     this._confirmEnd();
+  }
+
+  /** С какого хода истории — показом (номер в turns): последний, если он чужой. */
+  _shownFrom(turns) {
+    const last = turns.at(-1);
+    return last && (last.team !== this.myTeam || this.forceShow) ? turns.length - 1 : turns.length;
+  }
+
+  /** Плашка перед показом хода. */
+  _showTitle(t) {
+    const own = t.team === this.myTeam;
+    if (t.kind === 'skip') return `${own ? 'Ты не успел' : `${this.opponent.name} не успел`} — ход пропущен`;
+    return own ? 'Повтор твоего хода' : 'Повтор хода соперника';
   }
 
   /**
@@ -403,9 +440,7 @@ export class DuelSession {
   /** Повтор хода соперника: его шаги, трос, прицел и выстрел — в обычном темпе. */
   async _show(t) {
     const s = this.scene;
-    const own = t.team === this.myTeam;
-    s.fx.banner(t.kind === 'skip' ? `${own ? 'Ты не успел' : `${this.opponent.name} не успел`} — ход пропущен`
-      : own ? 'Повтор твоего хода' : 'Повтор хода соперника', '#ffd166', 1800);
+    s.fx.banner(this._showTitle(t), '#ffd166', 1800);
     s.followTarget = s.turn.activeWorm;
     this.showing = true;
     await this._pause(t.kind === 'skip' ? 1400 : 700);
@@ -499,16 +534,9 @@ export class DuelSession {
   _settle() {
     const s = this.scene;
     const d = this.duel;
-    if (d.status === 'finished' || d.status === 'cancelled' || s.turn.state === STATE.OVER) {
+    if (this._closed(d) || s.turn.state === STATE.OVER) {
       this._setPhase('over');
-      if (s.turn.state !== STATE.OVER) {
-        // Сдался или пропустил три хода — боем это не видно, итог от сервера
-        if (d.reason === 'resign') s.fx.banner(d.winner === this.myTeam ? 'Соперник сдался' : 'Ты сдался', '#ffd166', 2600);
-        if (d.reason === 'timeout') s.fx.banner('Три хода пропущено подряд', '#ffd166', 2600);
-        // Короткий срок, а первый ход не сделан вовремя — дуэль отменена (server/duels.mjs)
-        if (d.reason === 'noshow') s.fx.banner('Дуэль отменена: первый ход не сделан вовремя', '#ffd166', 2600);
-        s.turn._gameOver(d.winner ?? -1);
-      }
+      if (s.turn.state !== STATE.OVER) this._ended(d);
       return;
     }
     // Ход соперника-бота наступил: разыгрываем его здесь и показываем как
@@ -529,6 +557,19 @@ export class DuelSession {
     }
     this._setPhase('wait');
     this._poll();
+  }
+
+  /** Окончена ли дуэль по словам сервера. */
+  _closed(d) { return d.status === 'finished' || d.status === 'cancelled'; }
+
+  /** Кончилась не ходом: сдался или пропустил три хода — боем это не видно, итог от сервера. */
+  _ended(d) {
+    const s = this.scene;
+    if (d.reason === 'resign') s.fx.banner(d.winner === this.myTeam ? 'Соперник сдался' : 'Ты сдался', '#ffd166', 2600);
+    if (d.reason === 'timeout') s.fx.banner('Три хода пропущено подряд', '#ffd166', 2600);
+    // Короткий срок, а первый ход не сделан вовремя — дуэль отменена (server/duels.mjs)
+    if (d.reason === 'noshow') s.fx.banner('Дуэль отменена: первый ход не сделан вовремя', '#ffd166', 2600);
+    s.turn._gameOver(d.winner ?? -1);
   }
 
   // ------------------------------------------------------------- свой ход
@@ -625,7 +666,7 @@ export class DuelSession {
     this.ready = false;
     this.rec = null;
     this._saveStats();
-    setPending(this.duel.id, payload);
+    setPending(this.key, payload);
     this._setPhase(payload.over ? 'over' : 'sent');
     this._upload(payload);
   }
@@ -682,18 +723,22 @@ export class DuelSession {
       // ход пропал бы
       if (this._botUpload) { await this._botUpload; this._botUpload = null; }
       if (this._botPayload && !(await this._sendBot(this._botPayload))) throw new ApiError('сервер недоступен', 0);
-      const r = await sendDuelTurn(this.duel.id, payload);
-      setPending(this.duel.id, null);
-      this.duel = { ...this.duel, ...r.duel, turns: [...(this.duel.turns ?? []), historyEntry(payload, this.myTeam)] };
+      const fresh = await this._send(payload);
+      setPending(this.key, null);
+      this.duel = { ...this.duel, ...fresh, turns: [...(this.duel.turns ?? []), historyEntry(payload, this.myTeam)] };
+      // Ответ на повтор хода мог прийти, когда за ним уже сходили: считаем, что
+      // ждём следующего, — опрос увидит разницу и покажет, что было дальше
+      if (!payload.over) Object.assign(this.duel, { turn: payload.turn + 1, status: 'active' });
       this.uploaded = true;
       // Сессию закрыли, пока ход летел (ушли в меню, открыли другую дуэль):
       // сцена уже другая, ход на сервере — ей сообщать нечего
       if (this.dead) return undefined;
+      if (this._goOn(fresh, payload)) return undefined;
       this.scene?.onDuelSent?.(true);
       if (!payload.over) this._poll();
     } catch (e) {
       if (refused(e)) {
-        setPending(this.duel.id, null);
+        setPending(this.key, null);
         if (!this.dead) this.scene?.onDuelSent?.(false, e.message);
         return undefined;
       }
@@ -707,6 +752,9 @@ export class DuelSession {
     return undefined;
   }
 
+  /** Ход принят, и следующий — снова мой (net/raids.js: остальные выбыли): играем дальше без плашек. */
+  _goOn() { return false; }
+
   /**
    * Ждём соперника, глядя в дуэль: раз в десять секунд спрашиваем сервер.
    * Сходил — сцена собирается заново и показывает его ход. Пока мы
@@ -717,10 +765,10 @@ export class DuelSession {
     if (this.polling) return;
     this.polling = true;
     while (!this.dead) {
-      await this._wait(POLL_MS);
+      await this._wait(this.pollMs);
       if (this.dead) break;
       let fresh = null;
-      try { fresh = await fetchDuel(this.duel.id); } catch { continue; }
+      try { fresh = await this._fetch(); } catch { continue; }
       if (this.dead || !fresh) break;
       // Сменился ход, итог — или наступил ход соперника-бота (его разыграем здесь)
       if (fresh.turn !== this.duel.turn || fresh.status !== this.duel.status || (fresh.relay && !this.duel.relay)) {
@@ -735,17 +783,17 @@ export class DuelSession {
 
   /** Монеты, опыт и задания за дуэль — один раз на устройстве. @returns {boolean} можно ли дать */
   claimReward() {
-    return markRewarded(this.duel.id);
+    return markRewarded(this.key);
   }
 
   /** Попадания и урон для заданий копятся через все свои ходы этой дуэли. */
   _loadStats() {
-    const saved = loadStats(this.duel.id);
+    const saved = loadStats(this.key);
     if (saved && this.scene?.battleStats) Object.assign(this.scene.battleStats, saved);
   }
 
   _saveStats() {
-    saveStats(this.duel.id, this.scene.battleStats);
+    saveStats(this.key, this.scene.battleStats);
   }
 }
 

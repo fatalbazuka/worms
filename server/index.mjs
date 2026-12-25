@@ -89,6 +89,7 @@ import { createNews } from './news.mjs';
 import { createPromos } from './promo.mjs';
 import { createFriends } from './friends.mjs';
 import { createDuels } from './duels.mjs';
+import { createRaids } from './raids.mjs';
 import { createGroups } from './groups.mjs';
 import { createSimBots } from './simbots.mjs';
 import { createSeasons } from './seasons.mjs';
@@ -100,6 +101,7 @@ import { accountRoutes } from './routes/account.mjs';
 import { ratingRoutes } from './routes/rating.mjs';
 import { socialRoutes } from './routes/social.mjs';
 import { duelRoutes } from './routes/duels.mjs';
+import { raidRoutes } from './routes/raids.mjs';
 import { tournamentRoutes } from './routes/tournaments.mjs';
 import { shopRoutes } from './routes/shop.mjs';
 import { adminRoutes, createAdminBackup } from './routes/admin.mjs';
@@ -206,16 +208,18 @@ export function createApp({
   groups = createGroups({ db, players, duels: () => duels, api, out: () => bot.groupChat, limits, tz, now, log });
   // Игроки-боты: играют между собой и вызывают людей на дуэли (server/simbots.mjs)
   const simbots = createSimBots({ db, players, duels, analytics, social, now, log, random: simRandom });
-  const auth = createAuth({ db, players, shop, duels, botToken, notify, now, roomHost: (param) => bot?.roomHostOf(param) ?? null });
+  // «Пати на босса» по переписке (server/raids.mjs)
+  const raids = createRaids({ db, players, friends, analytics, notify, now, log });
+  const auth = createAuth({ db, players, shop, duels, raids, botToken, notify, now, roomHost: (param) => bot?.roomHostOf(param) ?? null });
   const matches = createMatches({ db, players, tournaments, duels, onRated, now });
   const hookSecret = botToken ? webhookSecret(botToken, secret) : '';
 
   const app = {
     db, api, bot, players, tournaments, analytics, bootlog, reports, shop, promos, saves, daily, puzzles, siege, admin, media, weekly,
-    friends, seasons, social, duels, simbots, auth, matches, limits, log, groups,
+    friends, seasons, social, duels, raids, simbots, auth, matches, limits, log, groups,
   };
   const dispatch = createRouter([
-    ...accountRoutes(app), ...ratingRoutes(app), ...socialRoutes(app), ...duelRoutes(app),
+    ...accountRoutes(app), ...ratingRoutes(app), ...socialRoutes(app), ...duelRoutes(app), ...raidRoutes(app),
     ...tournamentRoutes(app), ...shopRoutes(app), ...adminRoutes(app),
   ]);
   const adminBackup = createAdminBackup(app);
@@ -286,6 +290,7 @@ export function createApp({
   handle.friends = friends;
   handle.matches = matches;
   handle.duels = duels;
+  handle.raids = raids;
   handle.simbots = simbots;
   handle.seasons = seasons;
   handle.social = social;

@@ -548,6 +548,44 @@ export async function resignDuel(id) {
   return (await call('POST', `/duels/${Number(id)}/resign`, {})).duel;
 }
 
+// ------------------------------------------------------------ «Пати на босса» по переписке
+
+/** Мои бои с боссами: {items, myTurn, max}. null — без входа или сервер молчит. */
+export async function fetchRaids() {
+  if (!token) return null;
+  try { return await call('GET', '/raids'); } catch { return null; }
+}
+
+/** Кого можно позвать: друзья, которым бот может написать. */
+export async function fetchRaidFriends() {
+  const r = await call('GET', '/raids/friends');
+  return Array.isArray(r.friends) ? r.friends : [];
+}
+
+/** Бой целиком, с историей ходов; turn — ход, который уже видели: ничего нового — без неё. */
+export async function fetchRaid(id, turn = null) {
+  return (await call('GET', `/raids/${Number(id)}${turn ? `?turn=${turn}` : ''}`)).raid;
+}
+
+/** Собрать пати: {boss, friends: [id…], link: мест по ссылке, turnMs}. */
+export async function createRaid(body) {
+  return (await call('POST', '/raids', body)).raid;
+}
+
+/** Занять место по коду из ссылки. */
+export async function joinRaid(code) {
+  return (await call('POST', '/raids/join', { code })).raid;
+}
+
+export async function sendRaidTurn(id, payload) {
+  return call('POST', `/raids/${Number(id)}/turn`, payload);
+}
+
+/** Выйти: бой не засчитывается всем. */
+export async function quitRaid(id) {
+  return (await call('POST', `/raids/${Number(id)}/quit`, {})).raid;
+}
+
 /** История боёв для кабинета: дуэли на рейтинг и матчи турниров. */
 export async function fetchHistory() {
   const data = await call('GET', '/me/history');

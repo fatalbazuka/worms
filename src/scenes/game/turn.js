@@ -224,7 +224,7 @@ export const Turn = {
       for (const i of this.loadoutIdx) if (row[i] !== null) row[i] += loadoutAmmo(WEAPONS[i]);
     }
     // В дуэли плашку показываем только в начале партии: открывают её десятки раз
-    if (this.match.mode === 'duel' && (this.registry.get('duel')?.turns?.length ?? 0) >= 2) return;
+    if (this.mailTurns >= this.match.teams.length) return;
     this.time.delayedCall(this.raid ? 3700 : this.variant?.intro || this.isleLayout ? 3300 : 700, () => this._announceLoadout());
     this._cardsWait = true;   // подсказки «один раз» ждут, пока плашка покажется (_tipsTick)
   },

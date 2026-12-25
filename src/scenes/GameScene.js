@@ -285,7 +285,7 @@ export default class GameScene extends Phaser.Scene {
     if (!show) for (const c of this.crates) c.update(dt);
     // Живой бой, чужой ход: мину взрывает тот, кто ход ведёт, — снимок о её
     // фитиле не знает, и у ждущего она убила бы бойца всерьёз ещё до записи
-    const watch = this.net?.connected && !this.net.isDuel && this.awaitingPeer();
+    const watch = this.net?.connected && (!this.net.isDuel || this.net.isRaid) && this.awaitingPeer();
     if (!show && !watch) for (const m of this.mines) m.update(dt);
     if (this.mines.some((m) => !m.alive)) {
       this.mines = this.mines.filter((m) => m.alive);
@@ -302,7 +302,7 @@ export default class GameScene extends Phaser.Scene {
     }
     if (!this.coach) this._tipsTick();
     this.ambience?.update(dt);
-    // Чужой ход в «Пати на босса»: чудищ двигает запись, здесь — только вид
+    // Чужой ход и ожидание в «Пати на босса»: чудищ двигает запись, здесь — только вид
     for (const m of this.monsters) { if (show || watch) m._sync(); else m.update(dt); }
     if (this.monsters.some((m) => !m.alive)) this.monsters = this.monsters.filter((m) => m.alive);
     for (const g of this.gas) g.update(dt);

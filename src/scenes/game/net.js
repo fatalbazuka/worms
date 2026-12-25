@@ -50,7 +50,7 @@ export const Net = {
     // Сцена переживает рестарт: комната прошлой партии здесь не нужна
     this.room = null;
     this.netLocal = false;
-    const duel = this.match.mode === 'duel' ? this.registry.get('duel') : null;
+    const duel = this.byMail ? this.registry.get('duel') : null;
     if (duel) { this._setupDuel(duel); return; }
     if (this.match.partySeats) { this._setupParty(); return; }
     const room = startRoom();
@@ -106,6 +106,12 @@ export const Net = {
       this.registry.set('net', null);
     });
   },
+
+  /** Бой по переписке: дуэль или «Пати на босса» (net/raids.js) — данные в registry 'duel'. */
+  get byMail() { return this.match.mode === 'duel' || this.match.raidId != null; },
+
+  /** Сколько ходов уже сыграно в бою по переписке: вводные плашки — только в начале. */
+  get mailTurns() { return this.byMail ? this.registry.get('duel')?.turns?.length ?? 0 : 0; },
 
   /**
    * «Лобби»: сессия уже поднята в комнате ожидания (menu/party.js) и

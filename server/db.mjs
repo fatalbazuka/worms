@@ -38,9 +38,10 @@
  *   duel, duel_turn (duel_id*, n*) — дуэли по переписке (server/duels.mjs); duel.turn_ms — срок хода;
  *                duel.chat_id/chat_msg/chat_card/chat_posted — вызов из группы (server/groups.mjs);
  *                duel.check_* — подтверждение итога соперником (миграция 32)
+ *   raid, raid_seat (raid_id*, seat*), raid_turn (raid_id*, n*) — «Пати на босса» по переписке (server/raids.mjs)
  *   tg_group (chat_id*), tg_group_member (chat_id*, player_id*), group_chest (chat_id*, week*) — группы с ботом
  *   client_report мониторинг: ошибки игры, рассинхрон, жалобы, ошибки сервера (server/reports.mjs)
- *   friend_ping  журнал сообщений бота с лимитами: kind overtake|duel|duel_turn|rival
+ *   friend_ping  журнал сообщений бота с лимитами: kind overtake|duel|duel_turn|rival|raid|raid_turn
  *   room_owner   кто позвал в комнату башни (server/bot/rooms.mjs)
  *   boot_log     журнал запусков страницы; broadcast — рассылки админа
  *   release_note id* — новости об обновлениях (server/news.mjs)
@@ -704,6 +705,51 @@ export const MIGRATIONS = [
     day text not null, source text not null, step text not null, n integer not null default 0,
     primary key (day, source, step)
   ) without rowid;
+  `,
+  // 46: «Пати на босса» по переписке (server/raids.mjs) — 2–4 игрока по
+  // очереди, как в дуэли, против одного босса. raid.seat — чьё место ходит
+  // (берётся из снимка прошлого хода), raid_turn — история ходов. Срок
+  // вышел — бой не засчитан никому (void)
+  `
+  create table if not exists raid (
+    id            integer primary key,
+    host          text not null references player (id),   -- кто собрал, место 0
+    code          text unique,                             -- код ссылки, пока есть свободное место
+    boss          text not null,
+    seed          integer not null,
+    turn          integer not null default 1,              -- номер хода, который ждём
+    seat          integer not null default 0,              -- чьё место ходит
+    turn_ms       integer not null,
+    deadline      integer,                                 -- до когда ходить, мс; null — бой окончен
+    reminded_turn integer,                                 -- за какой ход напомнили
+    notified_turn integer,                                 -- за какой написали «твой ход»
+    status        text not null default 'active' check (status in ('active', 'won', 'lost', 'void')),
+    reason        text,                                    -- void: timeout | quit
+    fault         integer,                                 -- void: место того, кто не сходил или вышел
+    created_at    integer not null,
+    updated_at    integer not null,
+    finished_at   integer
+  );
+  create index if not exists raid_deadline on raid (status, deadline);
+  create table if not exists raid_seat (
+    raid_id   integer not null references raid (id) on delete cascade,
+    seat      integer not null,                            -- команда в бою, по порядку ходов
+    player_id text references player (id),                 -- null — место по ссылке, ещё свободно
+    moves     integer not null default 0,
+    seen_at   integer,
+    primary key (raid_id, seat)
+  );
+  create index if not exists raid_seat_player on raid_seat (player_id);
+  create table if not exists raid_turn (
+    raid_id    integer not null references raid (id) on delete cascade,
+    n          integer not null,
+    seat       integer not null,
+    cmds       text not null,                              -- JSON: приказы и запись хода кадрами
+    state      text not null,                              -- JSON: снимок итога — истина
+    hash       text,
+    created_at integer not null,
+    primary key (raid_id, n)
+  );
   `,
 ];
 

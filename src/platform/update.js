@@ -41,8 +41,8 @@ function inBattle() {
 }
 
 /**
- * Дуэль, из которой можно уйти на перезапуск без потерь, — её id (после
- * перезапуска игра откроет её сама, ?duel=ID), иначе null. Можно, пока свой
+ * Дуэль (или бой с боссом по переписке), из которой можно уйти на перезапуск без
+ * потерь, — {id, param} (после перезапуска игра откроет её сама, ?duel=ID), иначе null. Можно, пока свой
  * ход не начат: ждём соперника, смотрим повтор, партия окончена.
  */
 function calmDuel() {
@@ -50,7 +50,7 @@ function calmDuel() {
     const net = globalThis.__WORMS__?.scene?.getScene('Game')?.net;
     if (!net?.isDuel || !net.duel?.id) return null;
     const calm = ['wait', 'over', 'replay'].includes(net.phase) || (net.phase === 'play' && !net.started);
-    return calm ? net.duel.id : null;
+    return calm ? { id: net.duel.id, param: net.isRaid ? 'raid' : 'duel' } : null;
   } catch { return null; }
 }
 
@@ -58,7 +58,7 @@ function calmDuel() {
 function currentDuel() {
   try {
     const g = globalThis.__WORMS__?.scene?.getScene('Game');
-    return g?.sys?.isActive() && g.net?.isDuel ? g.net.duel?.id ?? null : null;
+    return g?.sys?.isActive() && g.net?.isDuel && g.net.duel?.id ? { id: g.net.duel.id, param: g.net.isRaid ? 'raid' : 'duel' } : null;
   } catch { return null; }
 }
 
@@ -83,8 +83,8 @@ function banner(text) {
   } catch { /* без плашки — просто перезапуск */ }
 }
 
-/** Перезапуск: в ту же дуэль (?duel=ID, MenuScene откроет её сама) или в меню. */
-function reload(text, duelId = null) {
+/** Перезапуск: в ту же дуэль или бой с боссом (?duel=ID, ?raid=ID — MenuScene откроет сама) или в меню. */
+function reload(text, back = null) {
   if (reloading) return;
   let last = 0;
   try { last = Number(localStorage.getItem(RELOAD_KEY)) || 0; } catch { /* — */ }
@@ -96,7 +96,8 @@ function reload(text, duelId = null) {
     try {
       // Хэш не трогаем: в нём Telegram держит данные входа
       const url = new URL(globalThis.location.href);
-      if (duelId) url.searchParams.set('duel', String(duelId)); else url.searchParams.delete('duel');
+      for (const p of ['duel', 'raid']) url.searchParams.delete(p);
+      if (back) url.searchParams.set(back.param, String(back.id));
       if (url.href !== globalThis.location.href) { globalThis.location.replace(url.href); return; }
     } catch { /* обычный перезапуск */ }
     globalThis.location.reload();

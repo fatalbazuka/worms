@@ -87,7 +87,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | campaign/ascent.js | «Подъём»: 20 боёв на башне, 4 главы, боссы |
 | campaign/story.js | «История»: 26 миссий в 6 главах — постановки под оружие, аффиксы, союзы, боссы (матч — core/match.js storyMatch, прогресс — platform/storyProgress.js) |
 | core/siege.js | «Осада» — бесконечные волны: состав волны, боссы, усиления, монеты (сцена — scenes/game/siege.js, рекорд — platform/siege.js, экран — scenes/menu/siege.js, таблица недели — server/siege.mjs) |
-| core/raid.js | «Пати на босса» — боссы, здоровье, нокаут, связка, память чудищ одним числом (сцена — scenes/game/raid.js, боты-друзья — ai/raid.js, снаряды — weapons/raidShots.js, рекорд — platform/raid.js, экран — scenes/menu/raid.js) |
+| core/raid.js | «Пати на босса» — боссы, здоровье, нокаут, связка, память чудищ одним числом (сцена — scenes/game/raid.js, боты-друзья — ai/raid.js, снаряды — weapons/raidShots.js, рекорд — platform/raid.js, сбор пати и свои бои — scenes/menu/raid.js, с друзьями — net/raids.js) |
 | campaign/challenges.js, objectives.js | испытания на три звезды; цели миссий |
 | ai/Bot.js + position.js, solvers.js, scoring.js, special.js, styles.js, pro.js | бот: фазы хода (вживую раздумье идёт по кусочкам, фаза `plan`), решатель выстрела, оценка; special.js — оружие со своим лицом (лучи молнии, вуду и лазера, оценки пчёл, магнита, газа, ледышки, маяка); styles.js — характер соперника (любимые стволы, укрытие, «Окопаться») в обычном бою и дуэлях, у кампаний его нет; pro.js — «Профи», сильнейший соперник дуэлей: лучшее место и ствол, толчок в воду, счёт потопа; замер — `node tools/sim/balance.mjs style` |
 | ai/ballistics.js, levels.js | симулятор траектории для бота; уровни бота `BOT_LEVELS` |
@@ -119,6 +119,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | net/liveReport.js | отчёт о рейтинговом живом бое, не дошедший до сервера; брошенный бой = поражение (`worms.live.v1`) |
 | net/sessionStore.js | запись живой партии на устройстве (`worms.session.v1`) — для возврата после перезапуска |
 | net/transport.js, supabase.js, connect.js | транспорт (Supabase Realtime или подставной из тестов) и выбор канала для партии и лобби |
+| net/raids.js | «Пати на босса» по переписке: та же сессия, что у дуэли (`RaidSession extends DuelSession`), но игроков 2–4 и показываются все ходы с моего последнего |
 | net/duel.js + duelRecord.js + duelStore.js | дуэль по переписке: запись хода ({k:'track'} или шаги с прореживанием), повтор хода соперника, очередь отправки |
 | net/duelTime.js | срок хода дуэли на выбор (10 мин, 1 час, 1 день, 3 дня), подписи и последний выбор (worms.duelTime.v1); список — как в server/lib/duelTime.js |
 | net/lobby.js, matchmaker.js, rooms.js, invite.js | лобби и столы, подбор по рейтингу, коды комнат и режим боя, приглашение в дуэль |
@@ -155,6 +156,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | db.mjs | схема SQLite и миграции (`MIGRATIONS`, только дописывать) |
 | players.mjs | игроки: из Telegram, по почте, по логину |
 | matches.mjs, lib/elo.js | итог сетевого боя и Эло |
+| raids.mjs, routes/raids.mjs, lib/raidBosses.js | «Пати на босса» по переписке: приглашения ботом и по ссылке, очередь по снимку хода, срок (не сходил — бой не засчитан никому) |
 | duels.mjs, lib/duelTime.js | дуэли по переписке: ходы, сроки (срок хода — у дуэли, turn_ms), напоминания, бот-соперник |
 | releases.mjs, news.mjs | текст последнего обновления и его рассылка ботом: сама, раз на каждый новый id |
 | tournaments.mjs, weekly.mjs | турниры (сетка на выбывание), «Турнир недели» |
@@ -173,7 +175,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 
 * **tests/** — `run.mjs` поднимает сервер и гоняет наборы. Без браузера: `match`, `terrain`,
   `server`, `api`, `weapons`. В Chromium: `smoke` (игровой цикл), `desktop` (мышь и клавиатура),
-  `single` (меню и бот), `net` и `lobby` (два браузера), `party` (три браузера, «Лобби»), `raidnet` (два браузера против босса), `tower`, `supabase`, `telegram` и `tgapp`
+  `single` (меню и бот), `net` и `lobby` (два браузера), `party` (три браузера, «Лобби»), `raidnet` (трое против босса по переписке), `tower`, `supabase`, `telegram` и `tgapp`
   (поддельный Telegram), `duel` (дуэли по переписке), `affixes` (стенд на каждый аффикс боя;
   `AFFIX=id` у `net`/`duel` гоняет их с нужным аффиксом). Общие хелперы — tests/browser.mjs.
   Большие наборы разложены по частям: `api.mjs` и `weapons.mjs` — входы, которые по очереди

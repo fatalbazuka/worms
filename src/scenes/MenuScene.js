@@ -46,7 +46,9 @@
  * Глубокие ссылки (один раз за запуск, флаги в registry *LinkUsed):
  * ?tour=ID|list — турниры; ?rival=ID — вызов «обидчика» на дуэль; ?top=1 —
  * рейтинг, ?top=friends — топ друзей; ?duel=ID — сразу в дуэль; ?duels=1 —
- * список дуэлей (бот: «дуэль отменена»); код дуэли
+ * список дуэлей (бот: «дуэль отменена»); ?raid=ID — сразу в бой с боссом,
+ * startapp=raid_КОД или ?raidcode=КОД — занять место в пати, ?raids=1 — экран
+ * боссов; код дуэли
  * из startapp Telegram — принять вызов; startapp=party_КОД или ?party=КОД —
  * в комнату «Лобби» (joinParty). Шлёт их бот (server/: сообщения
  * про сезон, обгон друга, «твой ход», карточка вызова).
@@ -73,7 +75,7 @@ import { flushLive, liveDue } from '../net/liveReport.js';
 import { forgetSession } from '../net/session.js';
 import { dressBackdrop } from '../ui/holiday.js';
 import { closeOverlay } from '../ui/Overlay.js';
-import { onHomeScreenChange, startDuelCode, startDuelId, startPartyCode } from '../platform/telegram.js';
+import { onHomeScreenChange, startDuelCode, startDuelId, startPartyCode, startRaidCode } from '../platform/telegram.js';
 import { music } from '../audio/Music.js';
 import { syncCampaignBoxes } from '../platform/skins.js';
 import { onAchievement } from '../platform/achievements.js';
@@ -164,7 +166,8 @@ export default class MenuScene extends Phaser.Scene {
     // пару секунд загрузки новичок жал «ИГРАТЬ» и уходил не туда
     const params = new URLSearchParams(globalThis.location?.search ?? '');
     const toDuel = !this.registry.get('duelLinkUsed')
-      && ((/^\d+$/.test(params.get('duel') ?? '')) || Boolean(startDuelCode()) || Boolean(startDuelId()));
+      && ((/^\d+$/.test(params.get('duel') ?? '')) || Boolean(startDuelCode()) || Boolean(startDuelId())
+        || /^\d+$/.test(params.get('raid') ?? '') || Boolean(startRaidCode()));
     if (toDuel) this._showOpening();
     else this.showRoot();
 
@@ -233,6 +236,18 @@ export default class MenuScene extends Phaser.Scene {
       // Ссылка на дуэль от друга: принимаем и сразу в неё
       this.registry.set('duelLinkUsed', true);
       this.time.delayedCall(100, () => this.joinDuelByCode(startDuelCode()));
+    } else if (/^\d+$/.test(params.get('raid') ?? '') && !this.registry.get('duelLinkUsed')) {
+      // «👹 Ходить» из сообщения бота — сразу в бой с боссом
+      this.registry.set('duelLinkUsed', true);
+      this.time.delayedCall(100, () => this.openRaid(Number(params.get('raid'))));
+    } else if (startRaidCode() && !this.registry.get('duelLinkUsed')) {
+      // Место в пати по ссылке друга
+      this.registry.set('duelLinkUsed', true);
+      this.time.delayedCall(100, () => this.joinRaidByCode(startRaidCode()));
+    } else if (params.get('raids') === '1' && !this.registry.get('duelLinkUsed')) {
+      // «👹 К боссам» из сообщения «бой не засчитан»
+      this.registry.set('duelLinkUsed', true);
+      this.time.delayedCall(300, () => this.showRaid());
     } else if (startPartyCode() && !this.registry.get('partyLinkUsed')) {
       // Ссылка в «Лобби» от друга — сразу в комнату ожидания
       this.registry.set('partyLinkUsed', true);

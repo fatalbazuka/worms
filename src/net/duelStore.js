@@ -1,4 +1,4 @@
-import { sendDuelTurn, sendDuelBotTurn, ApiError } from './server.js';
+import { sendDuelTurn, sendDuelBotTurn, sendRaidTurn, ApiError } from './server.js';
 
 /**
  * Память дуэлей на устройстве: localStorage 'worms.duels.v1'.
@@ -9,6 +9,8 @@ import { sendDuelTurn, sendDuelBotTurn, ApiError } from './server.js';
  *     pendingBot: { id: payload } } — ход соперника-бота, разыгранный здесь и
  *                                  не дошедший; уходит раньше своего хода
  *
+ * id — номер дуэли, у боёв с боссом (net/raids.js) — «r» и номер: raidKey.
+ *
  * Поля только добавляются: старый клиент читает запись через {...умолчания,
  * ...v} и пишет её обратно целиком, чужие поля не теряются.
  *
@@ -17,6 +19,9 @@ import { sendDuelTurn, sendDuelBotTurn, ApiError } from './server.js';
  */
 
 const KEY = 'worms.duels.v1';
+/** Ключ боя с боссом: номера дуэлей и боёв свои и пересекаются. */
+export const raidKey = (id) => `r${id}`;
+const sendTurn = (key, payload) => (/^r\d+$/.test(key) ? sendRaidTurn(key.slice(1), payload) : sendDuelTurn(key, payload));
 const emptyStore = () => ({ rewarded: [], stats: {}, pending: {}, pendingBot: {} });
 
 function readStore() {
@@ -55,7 +60,7 @@ export async function flushPendingTurns() {
   for (const id of new Set([...Object.keys(st.pendingBot), ...Object.keys(st.pending)])) {
     // Сначала ход соперника-бота: без него сервер отказал бы и своему ходу
     if (st.pendingBot[id] && !(await deliver(id, st.pendingBot[id], sendDuelBotTurn, 'pendingBot'))) continue;
-    if (st.pending[id]) await deliver(id, st.pending[id], sendDuelTurn, 'pending');
+    if (st.pending[id]) await deliver(id, st.pending[id], sendTurn, 'pending');
   }
 }
 

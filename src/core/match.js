@@ -269,11 +269,11 @@ export function siegeMatch(week = null) {
  * @param {object} o
  * @param {string} [o.boss] — id босса или 'random' (от зерна)
  * @param {string[]} [o.seats] — на одном телефоне: 'human' | 'bot' на место
- * @param {object} [o.game] — живая «Лобби»: {seed, seats, raid} из net/party.js,
- *   тогда же room и myTeam (как в partyOnlineMatch)
+ * @param {object} [o.game] — с друзьями по переписке: {seed, seats, raid} из
+ *   net/raids.js raidMailMatch, тогда же myTeam — своё место
  */
-export function raidMatch({ boss = 'random', seats = null, game = null, room = null, myTeam = null } = {}) {
-  const list = (game ? game.seats.map((s) => (s ? 'human' : 'bot')) : seats ?? ['human', 'bot']).slice(0, 4);
+export function raidMatch({ boss = 'random', seats = null, game = null, myTeam = null } = {}) {
+  const list = (game ? game.seats.map(() => 'human') : seats ?? ['human', 'bot']).slice(0, 4);
   const m = islandsMatch(null);
   return {
     ...m,
@@ -283,8 +283,8 @@ export function raidMatch({ boss = 'random', seats = null, game = null, room = n
     rules: { ...m.rules, turnTime: 40, hook: 3, walk: 440, flood: null, affix: false, crateChance: 0.35,
       allies: [list.map((_, i) => i)] },
     ...(game ? {
-      seed: game.seed, partyRoom: room, partyTeam: myTeam,
-      partySeats: game.seats.map((s) => (s ? { ...s } : null)),
+      seed: game.seed, partyTeam: myTeam,
+      partySeats: game.seats.map((s) => ({ ...s })),
     } : {}),
   };
 }

@@ -8,8 +8,7 @@
  * Экспорт: PartyPart — методы для MenuScene.prototype (src/core/mixin.js).
  * Зовут: карточка «Лобби 3–4» на главном и «Онлайн» (кнопка «👥 Лобби
  * (3–4)») → showCompany, «по коду»
- * (askCode: код ZP… → joinParty), «Пати на босса» (menu/raid.js: createParty с
- * боссом), ссылка-приглашение startapp=party_КОД
+ * (askCode: код ZP… → joinParty), ссылка-приглашение startapp=party_КОД
  * или ?party=КОД (MenuScene._routeLink → joinParty), возврат из боя
  * (RETURN_TO 'party' → showPartyRoom), тесты (createParty, joinParty,
  * startParty, party, showPartyRoom).
@@ -24,8 +23,7 @@
  */
 import { UI, font } from '../../ui/theme.js';
 import { TEAM_COLORS } from '../../config.js';
-import { partyOnlineMatch, raidMatch } from '../../core/match.js';
-import { RAID_BOSSES, RAID_BOSS_IDS } from '../../core/raid.js';
+import { partyOnlineMatch } from '../../core/match.js';
 import { isPartyRoom, randomPartyRoom } from '../../net/rooms.js';
 import { makeTransport } from '../../net/connect.js';
 import { PartySession, PARTY_MAX } from '../../net/party.js';
@@ -54,7 +52,7 @@ export class PartyPart {
       () => this.createParty(), { w, h: 104, variant: 'primary', titleSize: 32, hintSize: 26 });
     this._button('party-join', cx, 362, 'Войти по коду', 'код — у того, кто создал',
       () => this.askPartyCode(), { w, h: 104, titleSize: 32, hintSize: 26 });
-    this._button('party-raid', cx, 488, '👹 Пати на босса', 'вместе против босса · 2–4 игрока',
+    this._button('party-raid', cx, 488, '👹 Пати на босса', 'вместе против босса · ходите, когда удобно',
       () => this.showRaid(), { w, h: 104, titleSize: 32, hintSize: 26, variant: 'red' });
     this.items.push(this.add.text(cx, 566,
       ['Пустые места займут боты.', 'Вылетел — доиграет бот.'],
@@ -72,11 +70,9 @@ export class PartyPart {
     }).then((code) => { if (code) this.joinParty(code); });
   }
 
-  /** Своя комната: случайный код, я — создатель. raid — сразу «Пати на босса» (id или 'random'). */
-  async createParty(raid = null) {
-    const party = await this._openParty(randomPartyRoom(), true);
-    if (party && raid) { party.setRaid(raid); party.setSeats(2); }
-    return party;
+  /** Своя комната: случайный код, я — создатель. */
+  createParty() {
+    return this._openParty(randomPartyRoom(), true);
   }
 
   /** Войти в чужую комнату по коду (вручную или по ссылке). */
@@ -139,9 +135,7 @@ export class PartyPart {
     return () => {
       const party = game.registry.get('party');
       if (!party?.game || party.myTeam === null) return;
-      game.registry.set('match', party.game.raid
-        ? raidMatch({ game: party.game, room: party.room, myTeam: party.myTeam })
-        : partyOnlineMatch(party.game, party.room, party.myTeam));
+      game.registry.set('match', partyOnlineMatch(party.game, party.room, party.myTeam));
       game.registry.set('seed', party.game.seed);
       game.registry.set('forceBiome', null);
       party.sceneReady = false;
@@ -168,17 +162,16 @@ export class PartyPart {
     this._clear();
     const room = party?.room ?? this.partyPending;
     const host = Boolean(party?.host);
-    const raid = party?.raid ?? null;
-    this._title(raid ? '👹 Пати на босса' : '👥 Лобби', 'без рейтинга · пустые места — боты «Боец»');
+    this._title('👥 Лобби', 'без рейтинга · пустые места — боты «Боец»');
     const cx = this.W / 2;
     const w = Math.min(this.W - 64, 560);
 
     this.items.push(this.add.text(cx, 146, room, font(this.fz(56), 800, UI.accent)).setOrigin(0.5, 0));
     this.items.push(this.add.text(cx, 212, 'код для друзей', font(this.fz(this.fs(12)), 700, UI.textDim)).setOrigin(0.5, 0));
-    this._button('party-invite', cx, 278, 'Позвать', 'ссылка в чат — друзья зайдут прямо сюда', () => {
+    this._button('party-invite', cx, 268, 'Позвать', 'ссылка в чат — друзья зайдут прямо сюда', () => {
       shareParty(room).then((shared) => {
         if (shared || this.copiedLabel || this.section !== this.showPartyRoom) return;
-        this.copiedLabel = this.add.text(cx, 312, 'ссылка скопирована', font(this.fz(this.fs(12)), 700, '#8ef0a0')).setOrigin(0.5, 0);
+        this.copiedLabel = this.add.text(cx, 304, 'ссылка скопирована', font(this.fz(this.fs(12)), 700, '#8ef0a0')).setOrigin(0.5, 0);
         this.items.push(this.copiedLabel);
       });
     }, { w, h: 64, variant: 'primary' });
@@ -209,28 +202,21 @@ export class PartyPart {
     if (!party) {
       this.items.push(this.add.text(cx, yb, this.partyNote || 'подключаемся…', font(this.fz(this.fs(14)), 800, UI.accent)).setOrigin(0.5, 0));
     } else if (host) {
+      const bw = (w - 14) / 2;
       const humans = people.length;
-      const counts = raid ? [2, 3, 4] : [3, 4];
-      const bw = (w - 14 * (counts.length - 1)) / counts.length;
-      counts.forEach((k, i) => {
-        this._button(`party-n${k}`, cx - w / 2 + bw / 2 + i * (bw + 14), yb, k === 2 ? '2 места' : k === 3 ? '3 места' : '4 места', '',
-          () => party.setSeats(k), { w: bw, h: 48, titleSize: 20, variant: n === k ? 'active' : 'normal', enabled: humans <= k });
-      });
+      this._button('party-n3', cx - bw / 2 - 7, yb, '3 места', '', () => party.setSeats(3),
+        { w: bw, h: 48, titleSize: 20, variant: n === 3 ? 'active' : 'normal', enabled: humans <= 3 });
+      this._button('party-n4', cx + bw / 2 + 7, yb, '4 места', '', () => party.setSeats(4),
+        { w: bw, h: 48, titleSize: 20, variant: n === 4 ? 'active' : 'normal' });
       this._button('party-start', cx, yb + 74, 'Начать',
         party.canStart ? `людей: ${humans} · ботов: ${n - humans}` : 'нужно хотя бы двое — позови друзей',
         () => this.startParty(), { w, h: 76, variant: 'primary', enabled: party.canStart });
-      this._partyRaidPick(party, raid, yb + 146, w);
     } else {
       const text = party.full ? 'комната заполнена — мест больше нет'
         : party.game && !party.game.over && party.myTeam === null ? 'бой уже идёт — сыграешь в следующем'
           : !people.some((p) => p.me) ? 'ищем создателя комнаты…'
             : 'ждём, когда создатель начнёт…';
       this.items.push(this.add.text(cx, yb, text, font(this.fz(this.fs(15)), 800, UI.accent)).setOrigin(0.5, 0));
-      if (raid) {
-        const b = RAID_BOSSES[raid];
-        this.items.push(this.add.text(cx, yb + 44, b ? `Босс: ${b.title} — ${b.hint}` : 'Босс: случайный',
-          { ...font(this.fz(this.fs(13)), 700, UI.textDim), align: 'center', wordWrap: { width: w } }).setOrigin(0.5, 0));
-      }
     }
     // Кто-то стучится со старой версией игры (net/party.js) — его не берём
     if (party?.outdated) {
@@ -238,32 +224,5 @@ export class PartyPart {
         font(this.fz(this.fs(14)), 700, UI.accent)).setOrigin(0.5, 1));
     }
     this._back(() => this._leaveParty());
-  }
-
-  /**
-   * Создатель выбирает бой: друг с другом или на босса, и какого — стрелками.
-   * В портрете — под «Начать», в ландшафте места под ним нет — справа.
-   */
-  _partyRaidPick(party, raid, y, w) {
-    const right = this.W / 2 + w / 2 + 24;
-    const bw = this.portrait ? w : Math.min(340, this.W - right - 24);
-    const cx = this.portrait ? this.W / 2 : right + bw / 2;
-    const y0 = this.portrait ? y : 268;
-    const half = (bw - 14) / 2;
-    [[false, 'Кто кого'], [true, 'На босса']].forEach(([on, title], i) => {
-      this._button(`party-raid-${on ? 'on' : 'off'}`, cx + (i ? 1 : -1) * (half + 14) / 2, y0, title, '',
-        () => party.setRaid(on ? raid ?? 'random' : null), { w: half, h: 50, titleSize: this.portrait ? 20 : 15, variant: Boolean(raid) === on ? 'active' : 'normal' });
-    });
-    if (!raid) return;
-    const ids = ['random', ...RAID_BOSS_IDS];
-    const turn = (d) => () => party.setRaid(ids[(ids.indexOf(raid) + d + ids.length) % ids.length]);
-    const b = RAID_BOSSES[raid];
-    this._button('party-raid-prev', cx - bw / 2 + 28, y0 + 66, '‹', '', turn(-1), { w: 56, h: 56, titleSize: 30 });
-    this._button('party-raid-next', cx + bw / 2 - 28, y0 + 66, '›', '', turn(1), { w: 56, h: 56, titleSize: 30 });
-    this.items.push(this.add.text(cx, y0 + 66, b?.title ?? 'Любой босс', font(this.fz(this.fs(this.portrait ? 17 : 12)), 800, UI.accent)).setOrigin(0.5));
-    if (b) {
-      this.items.push(this.add.text(cx, y0 + 102, b.hint, font(this.fz(this.fs(13)), 700, UI.textDim))
-        .setOrigin(0.5, 0).setAlign('center').setWordWrapWidth(bw));
-    }
   }
 }

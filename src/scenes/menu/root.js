@@ -217,6 +217,11 @@ export class RootPart {
         () => { forgetSession(pending.room); this.showRoot(); }, { w: 64, h: 64 });
       areaBottom = y - h / 2 - 12;
     }
+    if (this.raidsTurn > 0) {
+      const h = portrait ? 92 : 86;
+      this._raidTurnCard(cx, areaBottom - h / 2, w, h);
+      areaBottom -= h + 12;
+    }
     const y = this._storyHome('simple-story', top, w);
     // Ежедневное — строкой плиток под шапкой, «Путь новичка» и «Все режимы ›»
     const dailyBottom = this._simpleDaily(y, w);
@@ -533,6 +538,11 @@ export class RootPart {
       });
       y += h + gap;
     }
+    if (this.raidsTurn > 0) {
+      const h = portrait ? 112 : 92;
+      this._raidTurnCard(cx, y + h / 2, w, h);
+      y += h + gap;
+    }
     // «Кампания» — широкой карточкой над режимами
     const sh = portrait ? 128 : 100;
     this._storyBanner('story-card', cx, y + sh / 2, portrait ? w : Math.min(w, 900), sh);
@@ -663,6 +673,10 @@ export class RootPart {
         onTap: () => (one ? this.openDuel(this.duelsNext.id) : (this.duelsFrom = 'tab', this.showDuels())),
       });
       areaBottom = y - h / 2 - 16;
+    }
+    if (this.raidsTurn > 0) {
+      this._raidTurnCard(cx, areaBottom - 50, Math.min(W - 48, 600), 100);
+      areaBottom -= 116;
     }
     return areaBottom;
   }

@@ -64,7 +64,7 @@ export const CACHE_MS = 60_000;
  * Категория источника прихода по start_param первого входа в игру:
  *   ref_… — ссылка друга · st_… — она же из сторис · duel_КОД — вызов на
  *   дуэль (group, если вызов из группы) · dl_…, gr_… — карточки в группе ·
- *   party_… — «Лобби» · код комнаты (4–10 букв и цифр) — комната башни ·
+ *   party_… — «Лобби» · raid_… — «Пати на босса» · код комнаты (4–10 букв и цифр) — комната башни ·
  *   src_<метка> — каталоги и посты (метка латиницей, цифрами, _ и -; игра её
  *   не разбирает — ссылка просто открывает игру) · без параметра — organic
  *   (или group, если Telegram сказал, что открыли из группы) · иначе other.
@@ -78,6 +78,7 @@ export function sourceOf(startParam, { groupDuel = false, chatType = null } = {}
   if (/^duel_/i.test(s)) return groupDuel ? 'group' : 'duel';
   if (/^(dl|gr)_/.test(s)) return 'group';
   if (/^party_/i.test(s)) return 'party';
+  if (/^raid_/i.test(s)) return 'raid';
   if (/^[A-Z0-9]{4,10}$/i.test(s)) return 'room';
   if (s) return 'other';
   return chatType === 'group' || chatType === 'supergroup' ? 'group' : 'organic';
@@ -86,7 +87,7 @@ export function sourceOf(startParam, { groupDuel = false, chatType = null } = {}
 /** Подпись источника для отчёта. */
 export function sourceLabel(source) {
   const names = {
-    ref: 'ссылка друга', story: 'сторис', duel: 'вызов на дуэль', group: 'группа', party: 'лобби',
+    ref: 'ссылка друга', story: 'сторис', duel: 'вызов на дуэль', group: 'группа', party: 'лобби', raid: 'пати на босса',
     room: 'комната башни', organic: 'без метки', site: 'сайт', other: 'другое',
   };
   if (!source) return 'не записан';
