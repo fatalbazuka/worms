@@ -172,8 +172,9 @@ export class TrackRecorder {
   }
 
   /** Раз в кадр сцены, до физики: вспышки и толчки вида, кадр по шагу, кусок живому зрителю. */
-  tick() {
+  tick(turboMs = 0) {
     if (!this.active) return;
+    this.t0 -= turboMs;
     const s = this.scene;
     s.worms.forEach((w, i) => {
       const seen = this.seen[i];

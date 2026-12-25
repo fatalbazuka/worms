@@ -464,6 +464,7 @@ export class DuelSession {
     for (let i = cmds.length - 1; i >= 0; i--) rest[i] = rest[i + 1] + gaps[i] * (firstShot < 0 || i <= firstShot ? speed : 1);
     const tail = (firstShot < 0 ? 0 : SHOW_FLIGHT_GUESS) + 400;
     this.showEnd = Date.now() + rest[0] + tail;
+    s.showFate = t.state?.worms ?? null;   // кто погиб на самом деле (Worm._fateDamage)
     let last = null;     // последний показанный шаг: от него ведём к следующему
     for (const [i, c] of cmds.entries()) {
       if (this.dead) return;
@@ -502,6 +503,7 @@ export class DuelSession {
     }
     if (!this.skip) await this._wait(400);
     s.followMove(null);
+    s.showFate = null;
     this.showing = false;
     this.showEnd = null;
     this._applyInstant(t);

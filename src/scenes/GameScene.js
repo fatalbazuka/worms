@@ -264,7 +264,7 @@ export default class GameScene extends Phaser.Scene {
     this._lastNow = now;
 
     // Свой ход в сети и дуэли — в запись (кадр — до физики этого кадра)
-    this._trackRecTick();
+    this._trackRecTick(turbo ? physDt * 1000 : 0);
     this._handleMovement(dt, realDt);
     // Чужой ход по записи ходившего: бойцов, снаряды и предметы ставит она,
     // их физика ниже в это время стоит (show)

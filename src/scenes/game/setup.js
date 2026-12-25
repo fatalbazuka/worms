@@ -228,6 +228,7 @@ export const Setup = {
     // Показываем чужой ход: настоящая физика, но итог — снимком, гибели нет
     // (net/protocol.applyCommand → applyState); replayId — номер показа
     this.replaying = false;
+    this.showFate = null;   // повтор пересчётом: бойцы из снимка итога (net/duel.js _show)
     this.replayId = 0;
     // Запись своего хода и показ чужого по записи (game/track.js)
     this.trackRec = null;

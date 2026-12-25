@@ -294,7 +294,8 @@ export const topBar = {
       // игры бойцов бывает и один, и четыре, а не всегда по два
       const all = scene.worms.filter((w) => w.team === t);
       if (!all.length && this._bossBar(scene, this.teamBars[t])) continue;
-      const living = all.filter((w) => w.alive);
+      // down — выбыл в показе чужого хода: в счёт уже не идёт
+      const living = all.filter((w) => w.alive && !w.down);
       const total = living.reduce((a, w) => a + w.health, 0);
       const size = Math.max(1, all.length);
       const b = this.teamBars[t];

@@ -45,8 +45,8 @@ const settings = await page.evaluate(() => {
   document.querySelector('.ov-close')?.click();
   return t;
 });
-check('звук на главном, переключатель управления — в настройках профиля',
-  menuButtons.includes('sound') && settings.some((t) => t.startsWith('Управление')), `${menuButtons.join(', ')} | ${settings.join(', ')}`);
+check('звук и переключатель управления — в профиле',
+  settings.some((t) => t.includes('Звук')) && settings.some((t) => t.startsWith('Управление')), `${menuButtons.join(', ')} | ${settings.join(', ')}`);
 
 await page.evaluate(async () => {
   const m = await import('/src/core/match.js');
