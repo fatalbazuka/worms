@@ -80,7 +80,7 @@
 | Перевод | src/i18n/en.js (русская строка → английская) |
 | Кампании | src/campaign/{missions,ascent,challenges,objectives}.js |
 | Босс «Пати на босса» | строка в RAID_BOSSES (src/core/raid.js), мозг и тело — свой файл src/entities/raid*.js по договору из шапки raidKit.js, снаряд — src/weapons/raidShots.js; после правок `node tools/raid.mjs --boss id --seats 2,3,4` и `node tests/run.mjs raidnet`; новый босс — ещё и строка в server/lib/raidBosses.js (бой с друзьями — по переписке: server/raids.mjs, src/net/raids.js) |
-| «Задачи дня» | правила и выбор по дню — src/core/puzzles.js (зеркало — server/lib/puzzles.js); набор — только `node tools/puzzles.mjs --gen`, после правок физики/карт — `--check`; сцена — src/scenes/game/puzzle.js, меню — src/scenes/menu/puzzles.js, сервер — server/puzzles.mjs |
+| «Задачи дня» (для игрока — «Головоломки») | правила и выбор по дню — src/core/puzzles.js (зеркало — server/lib/puzzles.js); набор — только `node tools/puzzles.mjs --gen`, после правок физики/карт — `--check`; сцена — src/scenes/game/puzzle.js, меню — src/scenes/menu/puzzles.js, сервер — server/puzzles.mjs |
 | Звук (эффекты, музыка) | «звук игры → файл» — таблицы в src/audio/samples.js; новый звук — строка там (поле `synth` — что звучит, пока записи нет) и вызов `sfx.play('имя')`; файлы — `python3 tools/build_audio.py` (сырые дубли assets/raw/audio → assets/audio); плеер — src/audio/Sfx.js, Music.js |
 | Картинки оружия | листы 4×4 на зелёном в assets/raw/items → `python3 tools/build_items.py`; имена — в src/core/assets.js (HANDS/SHOTS) |
 | Скины бойца | листы 4×4 в assets/raw/skins → `python3 tools/build_smiley.py <имя>`; рост тела — таблица SCALE там же (тело — как у смайлика), список — src/core/skins.js |

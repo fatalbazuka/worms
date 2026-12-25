@@ -85,7 +85,7 @@ export class ModesPart {
     const done = tasks.filter((t) => t.progress >= (TASK_BY_ID[t.id]?.goal ?? Infinity)).length;
     this._bigRows([
       ['tasks', 'Задания', `${done} из ${tasks.length}`, () => this.showTasks(), 'orange', 'ui_ic_tasks', rewardWaiting()],
-      ['puzzles', 'Задачи дня', puzzleHint(), () => this.showPuzzles(), 'blue', 'ui_ic_tasks', puzzlesWaiting()],
+      ['puzzles', 'Головоломки', puzzleHint(), () => this.showPuzzles(), 'blue', 'ui_ic_tasks', puzzlesWaiting()],
       ['daily', 'Башня дня', dailyTowerWon(dayKey()) ? 'взята · одна на всех' : 'одна башня на всех', () => this.showDailyTower(), 'green', 'ui_ic_tours'],
     ]);
     this._tabs('battle');

@@ -175,7 +175,7 @@ export const DuelUi = {
 
   /**
    * «Ход отправлен» — не тупик: где ещё ждут твоего хода — «Твой ход против
-   * {имя}» (сразу в ту дуэль или бой с боссом); иначе «Пока ждёшь — задачи дня», а если они
+   * {имя}» (сразу в ту дуэль или бой с боссом); иначе «Пока ждёшь — головоломки», а если они
    * на сегодня решены — бой с ботом. Список дуэлей — с сервера, кнопка
    * появляется, когда он пришёл.
    */
@@ -196,7 +196,7 @@ export const DuelUi = {
       go = () => this._openOtherDuel(boss.id, true);
     } else {
       const solved = PUZZLES.length === 0 || puzzleDay(dayKey()).filter((e) => e.s).length >= 3;
-      label = solved ? 'Пока ждёшь — бой с ботом' : 'Пока ждёшь — задачи дня';
+      label = solved ? 'Пока ждёшь — бой с ботом' : 'Пока ждёшь — головоломки';
       go = () => this.toMenu(solved ? 'bot' : 'puzzles');
     }
     panel.push(this._overButton(0, label, go, 'duel-next', -96, { w: 520, variant: 'primary' }));
