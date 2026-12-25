@@ -5,14 +5,19 @@
  *
  * Экспорт: ROBOT {kinds, brains} — собирает raidBosses.js. Память: off — сколько
  * концов круга щит ещё выключен (0 — включён), у кнопки by — кто нажал, команда + 1.
+ * Арсенал: каждый ход — новый ствол из ROBOT_GUNS (weapons/raidShots.js); какой
+ * следующий — в памяти (gun), в руке и в подписи: видно, от чего прятаться. В
+ * конце круга по очереди дроны, метки и залп — каждому игроку из своего ствола.
  * Щит и кнопка — ui/bossFx.js gadget: зелёная — нажата. Нажимает step — он идёт
  * только у того, кто ведёт ход. Остался один живой — нажатые кнопки не отжимаются.
  */
 import { subRng } from '../core/rng.js';
-import { CFG } from '../config.js';
+import { RAID_BOSSES, SPECIAL_NAMES } from '../core/raid.js';
+import { ROBOT_GUNS } from '../weapons/raidShots.js';
+import { CFG, DEPTH } from '../config.js';
 import { walkAndJump } from '../ai/raid.js';
-import { has } from '../core/assets.js';
-import { bossBrain, partImage, partLabel } from './raidKit.js';
+import { has, fitScale } from '../core/assets.js';
+import { bossBrain, partImage, partLabel, throwAt } from './raidKit.js';
 import { gadget } from '../ui/bossFx.js';
 
 /** Сколько концов круга босс без щита (вдвоём — дольше: выстрелов в круге меньше) и сколько урона проходит сквозь него. */
@@ -83,6 +88,35 @@ function myButton(s, worm) {
   return all.filter((b) => !b.mem.by).sort((a, b) => price(a) - price(b))[0] ?? null;
 }
 
+/** Ствол на показ номер n: колода от зерна, перемешанная заново, когда кончилась. */
+function gunAt(s, n) {
+  const size = ROBOT_GUNS.length, rng = subRng(s.seed >>> 0, 0x6a11 + Math.floor(n / size));
+  const deck = ROBOT_GUNS.map((_, i) => i);
+  for (let i = size - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [deck[i], deck[j]] = [deck[j], deck[i]]; }
+  return deck[n % size];
+}
+
+/** Следующий ствол — не тот, что только что стрелял (стык двух колод). */
+function nextGun(m) {
+  const s = m.scene, n = s.turn.turnNumber;
+  const g = gunAt(s, n);
+  m.mem.gun = g === m.mem.gun ? gunAt(s, n + 1) : g;
+}
+
+/** Выстрел из ствола по цели; не долетает навесом — валит сверху. */
+function fire(m, t, gun) {
+  const { shot, sky = 0, fan = 1, step = 0 } = gun;
+  const s = m.scene, half = (Math.max(sky, fan) - 1) / 2;
+  const at = (i) => Math.max(20, Math.min(s.terrain.width - 20, Math.round(t.x + (i - half) * step)));
+  if (sky) {
+    m.facing = t.x >= m.x ? 1 : -1;
+    m._pose('mon_robot_attack', 650);
+    for (let i = 0; i < sky; i++) s._raidStrike({ x: at(i), y: Math.round(t.y) }, shot);
+    return;
+  }
+  for (let i = 0; i < fan; i++) throwAt(m, { x: at(i), centerY: t.centerY }, shot, 'mon_robot_attack');
+}
+
 export const ROBOT = {
   kinds: {
     raid_robot: {
@@ -93,10 +127,25 @@ export const ROBOT = {
   },
 
   brains: {
-    raid_robot: bossBrain('robot', [['cyc', 4], ['aim', 5], ['rage', 2], ['off', OFF + 2]], {
+    raid_robot: bossBrain('robot', [['cyc', 4], ['aim', 5], ['rage', 2], ['off', OFF + 2], ['gun', ROBOT_GUNS.length]], {
       pose: 'mon_robot_attack',
-      mem: { off: 0 },
-      setup: placeButtons,
+      mem: { off: 0, gun: 0 },
+      setup(m) { m.mem.gun = gunAt(m.scene, 0); placeButtons(m); },
+      shoot(m, t) {
+        const gun = ROBOT_GUNS[m.mem.gun];
+        fire(m, t, gun);
+        m.scene.fx.callout(m.x, m.top - 60, gun.shot.name, '#ffd166', 28);
+        nextGun(m);
+      },
+      specials: {
+        /** Залп: каждому (не больше трёх) — из своего ствола. */
+        salvo(m, { free }) {
+          m.scene.raidSay('Залп из всех стволов!', '#ff9a6a', 1500);
+          free.slice(0, 3).forEach((w, i) => fire(m, w, ROBOT_GUNS[(m.mem.gun + i * 3) % ROBOT_GUNS.length]));
+          nextGun(m);
+          return true;
+        },
+      },
       roundEnd(m) {
         const s = m.scene;
         if (m.mem.off) m.mem.off -= 1;
@@ -115,8 +164,11 @@ export const ROBOT = {
       aimable: (m) => m.mem.off > 0,
       rank: (m) => (m.mem.off ? 2 : 4),
       look: (m) => (m.mem.rage ? 'mon_robot_rage' : null),
-      label: (m) => (m.mem.off ? ['Без щита — бейте все!', '#8ef0a0']
-        : [`Щит · кнопки: ${buttons(m.scene).filter((b) => b.mem.by).length}/2`, '#9fd8ff']),
+      label(m) {
+        const next = `В руках: ${ROBOT_GUNS[m.mem.gun].shot.name} · в конце круга: ${SPECIAL_NAMES[RAID_BOSSES.robot.special[m.mem.cyc]]}`;
+        return m.mem.off ? [`Без щита — бейте все!\n${next}`, '#8ef0a0']
+          : [`Щит · кнопки: ${buttons(m.scene).filter((b) => b.mem.by).length}/2\n${next}`, '#9fd8ff'];
+      },
       cost(m, worm, x, y) {
         const b = m.mem.off ? null : myButton(m.scene, worm);
         const d = b ? Math.hypot(b.x - x, b.y - y) : 0;
@@ -126,7 +178,15 @@ export const ROBOT = {
         const now = m.scene.time.now, off = m.mem.off > 0;
         const key = buttons(m.scene).some((b) => b.mem.by) ? 'fx_raid_shield_crack' : 'fx_raid_shield';
         const o = gadget(m.scene, key, m.x, m.centerY, { depth: 2, obj: m.extras?.[0] });
-        m.extras = [o];
+        // Ствол в руке: тот, из которого он выстрелит следующим
+        const { hand } = ROBOT_GUNS[m.mem.gun], side = m.facing > 0 ? 1 : -1;
+        const arm = m.extras?.[1] ?? m.scene.rig.world(m.scene.add.image(0, 0, hand).setDepth(DEPTH.WORM + 1));
+        if (has(m.scene, hand)) {
+          if (arm.texture.key !== hand || !m.armK) { arm.setTexture(hand); m.armK = fitScale(m.scene, hand, 88); }
+          arm.setScale(m.armK).setFlipX(side < 0).setPosition(m.x + side * 66, m.centerY + 14 + Math.sin(now / 380) * 2);
+        }
+        arm.setVisible(has(m.scene, hand));
+        m.extras = [o, arm];
         // Попали по щиту — вздрогнул и вспыхнул
         const hit = Math.max(0, 1 - (now - (m.shieldHit ?? -1e9)) / 260);
         o.setVisible(!off)

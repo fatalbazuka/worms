@@ -470,10 +470,10 @@ export const Raid = {
   },
 
   /** Удар с неба в метку: из-под ближнего потолка, чтобы остров сверху не спасал. */
-  _raidStrike({ x, y }) {
+  _raidStrike({ x, y }, weapon = RAID_SHOTS.strike) {
     let top = y - 60;
     while (top > y - 640 && !this.terrain.solidAt(x, top - 24)) top -= 12;
-    this.projectiles.push(new Projectile(this, x, top, 0, 520, RAID_SHOTS.strike, null));
+    this.projectiles.push(new Projectile(this, x, top, 0, 520, weapon, null));
     this.fx.sound('shot');
   },
 

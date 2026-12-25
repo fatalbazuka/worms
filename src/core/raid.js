@@ -34,8 +34,8 @@ export const RAID_BOSSES = {
     special: ['totems', 'curse', 'marks'],
   },
   robot: {
-    kind: 'raid_robot', hp: 165, crowd: [0.84, 0.95, 1.28], title: 'Железный Смайл', hint: 'щит снимают две кнопки — вставайте вдвоём',
-    special: ['drones', 'marks'],
+    kind: 'raid_robot', hp: 150, crowd: [0.76, 0.84, 1.18], title: 'Железный Смайл', hint: 'щит снимают две кнопки, а бьёт он всем арсеналом',
+    special: ['drones', 'marks', 'salvo'],
   },
 
   kraken: {
@@ -69,7 +69,7 @@ export const RAID_BOSS_IDS = Object.keys(RAID_BOSSES).filter((id) => !RAID_BOSSE
 /** Что босс готовит — словами для подписи над ним. */
 export const SPECIAL_NAMES = {
   cage: 'клетка', marks: 'удары с неба', shell: 'панцирь', totems: 'тотемы',
-  curse: 'проклятие', drones: 'дроны',
+  curse: 'проклятие', drones: 'дроны', salvo: 'залп',
 
   eggs: 'яйца-бомбы',
 
