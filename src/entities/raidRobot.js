@@ -5,13 +5,15 @@
  *
  * Экспорт: ROBOT {kinds, brains} — собирает raidBosses.js. Память: off — сколько
  * концов круга щит ещё выключен (0 — включён), у кнопки by — кто нажал, команда + 1.
- * Кнопка — фигурами, без картинок: зелёная — нажата. Нажимает step — он идёт
+ * Щит и кнопка — ui/bossFx.js gadget: зелёная — нажата. Нажимает step — он идёт
  * только у того, кто ведёт ход. Остался один живой — нажатые кнопки не отжимаются.
  */
 import { subRng } from '../core/rng.js';
-import { CFG, DEPTH } from '../config.js';
+import { CFG } from '../config.js';
 import { walkAndJump } from '../ai/raid.js';
-import { bossBrain, partLabel } from './raidKit.js';
+import { has } from '../core/assets.js';
+import { bossBrain, partImage, partLabel } from './raidKit.js';
+import { gadget } from '../ui/bossFx.js';
 
 /** Сколько концов круга босс без щита (вдвоём — дольше: выстрелов в круге меньше) и сколько урона проходит сквозь него. */
 const OFF = 2;
@@ -38,6 +40,22 @@ function placeButtons(m) {
     if (!side.length || buttons(s).some(here)) continue;
     const p = side.reduce((a, b) => (b.v < a.v ? b : a));
     s.addMonster('raid_button', p.x, p.y);
+  }
+}
+
+/** Щит лопнул: осколки разлетаются от босса. Только вид — Math.random можно. */
+function shatter(m) {
+  const s = m.scene;
+  if (s.fastForward) return;
+  if (has(s, 'fx_raid_shield_burst')) {
+    const b = partImage(s, 'fx_raid_shield_burst', m.x, m.centerY, { depth: 2 });
+    s.tweens.add({ targets: b, scale: b.scaleX * 1.35, alpha: 0, ease: 'Quad.out', duration: 420, onComplete: () => b.destroy() });
+  }
+  for (let i = 0; i < 14; i++) {
+    const a = i / 14 * Math.PI * 2, far = 150 + Math.random() * 90;
+    const o = gadget(s, i % 2 && has(s, 'fx_raid_shard2') ? 'fx_raid_shard2' : 'fx_raid_shard', m.x + Math.cos(a) * 90, m.centerY + Math.sin(a) * 90, { depth: 2 }).setAngle(Math.random() * 360);
+    s.tweens.add({ targets: o, x: m.x + Math.cos(a) * far, y: m.centerY + Math.sin(a) * far + 70, angle: o.angle + 260, alpha: 0,
+      ease: 'Quad.out', duration: 750, onComplete: () => o.destroy() });
   }
 }
 
@@ -90,6 +108,7 @@ export const ROBOT = {
       },
       guard(m) {
         if (m.mem.off) return 1;
+        m.shieldHit = m.scene.time.now;
         m.scene._raidOnce(m, 'щит! жмите кнопки');
         return THROUGH;
       },
@@ -104,10 +123,16 @@ export const ROBOT = {
         return d < 16 ? 0 : 40 + d * 0.4;
       },
       frame(m) {
-        m.extras ??= [m.scene.rig.world(m.scene.add.circle(m.x, m.centerY, 96, 0x7ad8ff, 0.12)
-          .setStrokeStyle(4, 0x9fe4ff, 0.8).setDepth(DEPTH.WORM + 2))];
-        const k = 1 + Math.sin(m.scene.time.now / 300) * 0.02;
-        m.extras[0].setPosition(m.x, m.centerY).setScale(k).setVisible(!m.mem.off);
+        const now = m.scene.time.now, off = m.mem.off > 0;
+        const key = buttons(m.scene).some((b) => b.mem.by) ? 'fx_raid_shield_crack' : 'fx_raid_shield';
+        const o = gadget(m.scene, key, m.x, m.centerY, { depth: 2, obj: m.extras?.[0] });
+        m.extras = [o];
+        // Попали по щиту — вздрогнул и вспыхнул
+        const hit = Math.max(0, 1 - (now - (m.shieldHit ?? -1e9)) / 260);
+        o.setVisible(!off)
+          .setScale(o.scaleX * (1 + Math.sin(now / 300) * 0.015 + hit * 0.07)).setAlpha(0.86 + Math.sin(now / 420) * 0.08 + hit * 0.14);
+        if (off && m.shieldOff === false) shatter(m);
+        m.shieldOff = off;
       },
     }),
 
@@ -129,9 +154,9 @@ export const ROBOT = {
       rank: () => -1,
       sync: (m) => partLabel(m, m.mem.by ? 'держи!' : 'встань сюда', m.mem.by ? '#8ef0a0' : '#ffe27a'),
       frame(m) {
-        m.extras ??= [m.scene.rig.world(m.scene.add.rectangle(0, 0, 54, 7, 0x2a3244).setStrokeStyle(2, 0x101420).setDepth(DEPTH.WORM - 1))];
-        m.extras[0].setPosition(m.x, m.y - 3);
-        m.view.setFillStyle(m.mem.by ? 0x4ad06a : 0xff5a4a).setPosition(m.x, m.y - (m.mem.by ? 6 : 10));
+        m.view.setVisible(false);
+        const key = m.mem.by ? 'mon_raid_button_down' : 'mon_raid_button';
+        m.extras = [gadget(m.scene, key, m.x, m.y + 4, { depth: -1, obj: m.extras?.[0] })];
       },
     },
   },

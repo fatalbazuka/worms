@@ -32,6 +32,7 @@ import { animSprite, has } from '../core/assets.js';
 import { RAID_ART, RAID_PX } from '../core/raidArt.js';
 import { DRAKE, RAID_BOSSES, SPECIAL_NAMES, bossMul } from '../core/raid.js';
 import { RAID_SHOTS } from '../weapons/raidShots.js';
+import { flameWall } from '../ui/bossFx.js';
 import { aimShot, bossBrain, partImage, partLabel, throwAt } from './raidKit.js';
 
 const BODY = {
@@ -329,7 +330,7 @@ function drawBody(m) {
       if (tint) o?.setTint(tint);
       return o;
     });
-    m.zone = s.rig.world(s.add.rectangle(0, 0, 10, CFG.WATER_Y, 0xff5a1f).setOrigin(0).setDepth(DEPTH.TERRAIN + 1));
+    m.zone = flameWall(s);
     m.warns = s.worms.map(() => animSprite(s, 'anim_warn', 0, 0, { size: 72 })).filter(Boolean)
       .map((o) => s.rig.world(o.setOrigin(0.5, 0.85).setDepth(DEPTH.FX)));
     m.extras = [...m.limbs, m.zone, ...m.warns].filter(Boolean);
@@ -352,8 +353,8 @@ function drawBody(m) {
     hang(o, right, joint(m, at), (right ? -1 : 1) * Math.sin(now / 620 + i) * (i ? 0.05 : 0.1));
   });
   // Что сгорит: половина карты и каждый, кого видно из пасти
-  m.zone.setVisible(Boolean(mem.breath)).setX(right ? m.x : 0).setSize(right ? s.terrain.width - m.x : m.x, CFG.WATER_Y)
-    .setAlpha(0.27 + 0.08 * Math.sin(now / 260));
+  m.zone.setVisible(Boolean(mem.breath)).setX(right ? m.x : 0).setFlipX(!right)
+    .setDisplaySize(Math.max(1, right ? s.terrain.width - m.x : m.x), CFG.WATER_Y).setAlpha(0.62 + 0.14 * Math.sin(now / 260));
   m.warns.forEach((o, i) => {
     const w = s.worms[i], on = Boolean(mem.breath) && s._raidUp(w) && burns(m, w.x, w.centerY);
     o.setVisible(on).setPosition(w.x, w.y + 6);

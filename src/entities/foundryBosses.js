@@ -3,7 +3,7 @@
  * исполнение. Координаты запоминаются до действий игрока; ГПСЧ не тратится.
  * makeFoundryBrains создаёт мозги для Monster через storyBosses.js.
  */
-import { DEPTH } from '../config.js';
+import { zone } from '../ui/bossFx.js';
 
 const shades = { heat: 0xff7045, bell: 0xffd068, magnet: 0xdb8fff, frost: 0x87e6ff, eclipse: 0xffc94b };
 const roundSpec = {
@@ -22,8 +22,7 @@ function removeMarks(m) {
 function addMark(m, x, y, spec, type) {
   const s = m.scene;
   const h = spec.height ?? spec.radius;
-  const view = s.fastForward ? null : s.rig.world(s.add.ellipse(x, y, spec.radius * 2, h * 2, shades[type], 0.13)
-    .setStrokeStyle(4, shades[type], 0.85).setDepth(DEPTH.FX));
+  const view = s.fastForward ? null : zone(s, x, y, spec.radius, h, shades[type]);
   m.foundryMarks.push({ x, y, view });
 }
 

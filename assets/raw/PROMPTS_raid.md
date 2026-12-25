@@ -95,3 +95,34 @@ Row 4 — separate things: 13 painted wooden egg with a burning fuse, flying to 
 15 a small pile of broken cogs and springs
 16 a big golden wind-up key
 ```
+
+## Дополнение: щит и кнопки Железного Смайла
+
+| № | Файл | Что |
+|---|---|---|
+| 13 | raid_gadgets.png | кнопка, нажатая кнопка, два осколка щита (2×2, зелёный фон) |
+| 14 | raid_glow.png | щит целый, треснувший, вспышка разрыва (2×2, ЧЁРНЫЙ фон) |
+
+Пока листов нет, эти детали рисует код (`src/ui/bossFx.js`). Листы положить в assets/raw/ и
+запустить `python3 tools/build_raid.py`: ключи пропишутся сами, игра возьмёт картинки.
+Чёрный фон у щита — чтобы свечение осталось полупрозрачным: на зелёном оно не вырезается.
+
+```
+I need 2 separate images for a cartoon mobile artillery game. Make them ONE BY ONE, each as its own image, in the exact order below. Never merge them into one picture. Never add text, letters, numbers, labels, watermarks, frames or grid lines.
+
+SHARED STYLE: original bright cartoon game art, simple chunky shapes that stay readable when small, consistent with a big round grey steel robot smiley with teal glowing eyes, rivets and yellow-black details. Do not imitate or copy sprites from any existing game. Every image is a square with a 2x2 grid of exactly equal square cells. Every object is centered in its cell with generous padding, nothing touches the cell borders.
+
+=== IMAGE 1 (raid_gadgets): FLOOR BUTTON AND SHIELD SHARDS ===
+Background: solid pure green (#00FF00) everywhere, no ground, no shadows, no glow, no semi-transparent edges. Never use pure green on the objects. Thick dark brown outline (#1a1410), soft cel shading, one small white highlight.
+1 a big floor push button seen straight from the side: a wide low riveted steel base plate with a yellow-black hazard stripe along its edge, and a large glossy RED dome button sticking up in the middle. The bottom is perfectly flat, the whole thing is about 2.5 times wider than tall
+2 exactly the same floor button, same size, same position, same base plate, but PRESSED: the dome is pushed down almost flush with the plate and is now glowing bright CYAN-BLUE (not green, not mint), with two small spark lines on the sides
+3 one large jagged shard of thick light-blue energy glass, white edge highlight
+4 one smaller shard of the same light-blue glass, a different sharp shape
+
+=== IMAGE 2 (raid_glow): ENERGY SHIELD ===
+Background: solid pure BLACK (#000000) everywhere, no green, no outline, no robot, no character inside. These are glowing light effects. All three spheres have exactly the same size and are centered exactly in their cells, each fills about 85 percent of the cell.
+1 a round energy shield bubble: a bright cyan-white glowing rim, a faint hexagon honeycomb pattern that is visible only near the edge, one curved white highlight in the upper left. The middle of the bubble must stay almost completely black and empty, because a character will stand behind it
+2 exactly the same bubble, but damaged: several bright white branching cracks running from the rim towards the middle, a few hexagons missing, the rim flickering; the middle is still almost black
+3 the moment the bubble bursts: a thin bright broken cyan-white ring of the same size, with sparks and small light splinters flying outwards; the middle is completely black
+4 leave this cell completely black and empty
+```
