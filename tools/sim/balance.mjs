@@ -9,7 +9,7 @@
  *   node tools/sim/balance.mjs report usage.jsonl ban.jsonl lab.jsonl   # таблицы в stdout (markdown)
  *
  * Общие ключи: --port 5615, --workers 3, --weapons id,id (только эти стволы
- * в ban/lab), --limit N. Запускать из корня репозитория, браузер — под
+ * в ban/lab), --limit N, --arsenal 4 (правила арсенала в usage). Запускать из корня репозитория, браузер — под
  * замком (Chromium не гонять параллельно с тестами).
  *
  * usage — пары уровней (боец/боец, снайпер/снайпер, новичок/боец, «все
@@ -36,6 +36,7 @@ const MODE = argv[0];
 const WORKERS = Number(opt('workers', 3));
 const SEEDS = Number(opt('seeds', MODE === 'style' ? 3 : MODE === 'ban' ? 6 : MODE === 'lab' ? 10 : 12));
 const LIMIT = Number(opt('limit', 0));
+const ARSENAL = Number(opt('arsenal', 0)) || undefined;
 const ONLY_W = opt('weapons', null)?.split(',');
 const HANG_MS = Number(opt('hang', 240)) * 1000;
 
@@ -70,7 +71,7 @@ function jobs() {
     for (let s = 1; s <= SEEDS; s++) {
       for (const m of maps(s)) {
         for (const [l0, l1] of pairs) {
-          out.push({ type: 'battle', id: `${m.map}-${l0}-${l1}-${s}`, ...m, level0: l0, level1: l1, rand: m.seed * 7 + 1, turnLog: true });
+          out.push({ type: 'battle', id: `${m.map}-${l0}-${l1}-${s}`, ...m, level0: l0, level1: l1, rand: m.seed * 7 + 1, turnLog: true, arsenal: ARSENAL });
         }
       }
     }
@@ -287,7 +288,7 @@ const t0 = Date.now();
 
 async function runJob(page, b) {
   const cfg = { id: b.id, kind: b.kind, level0: b.level0, level1: b.level1, variant: b.variant, shape: b.shape,
-    seed: b.seed, rand: b.rand, turnLog: !!b.turnLog, ban: b.ban ?? null, ...(b.style ? { [`style${b.side}`]: b.style } : {}) };
+    seed: b.seed, rand: b.rand, turnLog: !!b.turnLog, ban: b.ban ?? null, arsenal: b.arsenal, ...(b.style ? { [`style${b.side}`]: b.style } : {}) };
   const info = await page.evaluate((c) => window.__sim.start(c), cfg);
   if (!info.ok) throw new Error(info.error);
   if (b.type === 'lab') {

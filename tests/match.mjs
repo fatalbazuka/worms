@@ -508,7 +508,10 @@ check('срок из инлайн-запроса бота: 10м, 1ч, 3d — д�
     arsenalOf(d7).v === 2 && d7.crateChance === 0.45 && arsenalOf(d6).v === 1 && d6.crateChance === 0.3
       // правила 8 доигрываются с восемью гостями, с правил 9 — двенадцать
       && arsenalOf(duelMatch({ id: 1, seed: 5, rules: 8 }).rules).pvp === 8
-      && arsenalOf(duelMatch({ id: 1, seed: 5, rules: 9 }).rules).pvp === 12,
+      && arsenalOf(duelMatch({ id: 1, seed: 5, rules: 9 }).rules).pvp === 12
+      // Стволы мастерской — только с правил 10: начатые дуэли их не получат
+      && arsenalOf(duelMatch({ id: 1, seed: 5, rules: 9 }).rules).count === 41
+      && arsenalOf(duelMatch({ id: 1, seed: 5, rules: 10 }).rules).count === 51,
     JSON.stringify({ d6: [d6.arsenal, d6.crateChance], d7: [d7.arsenal, d7.crateChance] }));
   check('арсенал боя: только в боях без своих правил оружия',
     loadoutApplies(towerMatch('rookie')) && loadoutApplies(dailyMatch('2026-11-20'))

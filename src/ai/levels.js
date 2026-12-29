@@ -75,7 +75,8 @@ export const BOT_LEVELS = {
     weapons: ['bazooka', 'grenade', 'cluster', 'shotgun', 'bat', 'banana', 'sticky', 'mortar',
       'mine', 'dynamite', 'homing', 'boomerang', 'airstrike', 'weight', 'teleport',
       'pepper', 'statue', 'uppercut', 'vampire', 'snowroll',
-      'drill', 'bees', 'chain', 'ghost', 'icicle', 'beacon'],
+      'drill', 'bees', 'chain', 'ghost', 'icicle', 'beacon',
+      'work_seedpod', 'work_bounceseed', 'work_coldfoam', 'work_tuningfork', 'work_popcorn', 'work_prism'],
     selfRisk: 70, moves: true, sense: 0.75, pickNoise: 9,
   },
   sniper: {
@@ -85,7 +86,9 @@ export const BOT_LEVELS = {
       'mortar', 'mine', 'dynamite', 'homing', 'boomerang', 'airstrike', 'weight', 'teleport',
       'pepper', 'statue', 'uppercut', 'vampire', 'snowroll',
       'drill', 'bees', 'chain', 'ghost', 'icicle', 'beacon',
-      'voodoo', 'laser', 'magnet', 'sheep', 'gas'],
+      'voodoo', 'laser', 'magnet', 'sheep', 'gas',
+      'work_seedpod', 'work_bounceseed', 'work_coldfoam', 'work_tuningfork', 'work_popcorn', 'work_prism',
+      'work_airbell', 'work_fizzlift'],
     selfRisk: 55, moves: true, sense: 1, pickNoise: 0,
   },
 };

@@ -10,7 +10,8 @@ import { subRng } from './rng.js';
  * чего на старте нет (startAmmo === 0), — по зерну партии, у обеих сторон
  * одинаково (бой честный, и «Башня дня» у всех одна).
  *
- * Версия правил арсенала — rules.arsenal (arsenalOf): 3 — сейчас (8/12
+ * Версия правил арсенала — rules.arsenal (arsenalOf): 4 — со стволами мастерской
+ * (готова, см. ARSENAL_V); 3 — сейчас (8/12
  * гостей: стволов в реестре стало 41, пять гостей показывали восьмую часть);
  * 2 — 5/8 гостей, всё оружие реестра, двойные ящики (game/crates.js): так
  * доигрываются дуэли правил 7–8 (COMPAT 5–8); 1 —
@@ -38,7 +39,14 @@ export const LOADOUT_SIZE = 8;
  */
 export const PVP_LOADOUT_SIZE = 12;
 
-/** Текущая версия правил арсенала (rules.arsenal не задан — эта). */
+/**
+ * Текущая версия правил арсенала (rules.arsenal не задан — эта).
+ *
+ * Правила 4 — готовы, но НЕ включены: как 3, но в пул гостей и ящиков входят
+ * стволы мастерской (WORKSHOP_WEAPON_COUNT). Включить — четыре числа разом:
+ * здесь 3 → 4, RULES 9 → 10 в server/duels.mjs и COMPAT +1 в src/net/compat.js
+ * и server/lib/compat.js. Начатые дуэли доиграются по правилам 3 (net/duel.js).
+ */
 export const ARSENAL_V = 3;
 /** Сколько стволов было в реестре до COMPAT 5: пул арсенала и ящиков правил 1. */
 export const LEGACY_WEAPON_COUNT = 25;
@@ -67,7 +75,7 @@ export function arsenalOf(rules) {
   const v = rules?.arsenal ?? ARSENAL_V;
   // Ящики у правил 2 и 3 одни; разница — только число гостей на старте
   if (v < 3) return { v: 2, size: 5, pvp: 8, count: STANDARD_WEAPON_COUNT, double: 0.25, odds: CRATE_ODDS };
-  return { v: 3, size: LOADOUT_SIZE, pvp: PVP_LOADOUT_SIZE, count: STANDARD_WEAPON_COUNT, double: 0.25, odds: CRATE_ODDS };
+  return { v, size: LOADOUT_SIZE, pvp: PVP_LOADOUT_SIZE, count: v < 4 ? STANDARD_WEAPON_COUNT : WORKSHOP_WEAPON_COUNT, double: 0.25, odds: CRATE_ODDS };
 }
 
 /** Соль генератора: арсенал не должен зависеть от того, сколько случайностей взяла карта. */

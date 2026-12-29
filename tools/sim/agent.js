@@ -444,6 +444,8 @@ function buildMatch(cfg) {
   if (cfg.variant) m.variant = cfg.variant;
   if (cfg.seed != null && m.seed == null) m.seed = cfg.seed;
   // Аффикс боя (core/battleAffix.js): 'id' — этот, 'none' — без (tools/sim/affixes.mjs)
+  // Правила арсенала (core/loadout.js arsenalOf): 4 — со стволами мастерской
+  if (cfg.arsenal) m.rules = { ...m.rules, arsenal: cfg.arsenal };
   if (cfg.affix) m.rules = { ...m.rules, affix: cfg.affix };
   return m;
 }
