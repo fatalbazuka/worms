@@ -64,6 +64,7 @@ export const Combat = {
     if (this.match.puzzle && !this.replaying) this._puzzleFired();
     // Выстрел с уроном — потом посмотрим, попал ли (дразнилка на промах)
     if (!this.replaying && (this.turn.weapon?.explosion?.damage ?? 0) > 0) this._turnShot = { team: this.turn.currentTeam, hits: 0 };
+    if (!this.replaying) this._blogShot(w);
     // Как стрелял — для трюков: с троса, с батута, откуда
     if (!this.replaying) this._trickShot(w);
     // Свой выстрел — пишем: вдруг выйдет красиво
@@ -586,6 +587,7 @@ export const Combat = {
    * Worm.kill) повторяет её у соперника.
    */
   onWormDied(worm, cause = '') {
+    this._blogWorm(worm, 0, cause === 'утонул' ? 'drown' : 'ko');
     if (this.raid) { this._raidDied(worm, cause); return; }
     // Своя запись хода: у зрителя гибель покажется в этот миг (net/trackRec.js)
     this.trackRec?.died(worm, cause);

@@ -219,6 +219,7 @@ export const Raid = {
     dmg = Math.max(1, Math.round(dmg));
     m.lastBy = by.team;
     r.dmg[by.team] += Math.min(dmg, m.hp);
+    this._blogHit((this._weaponOf(this._blastCfg) ?? {}).id ?? 'env', by.team, -1, Math.min(dmg, m.hp), 'hit');
     if (by.team === this.myTeamIndex && this._myStrike()) {
       this.battleStats.hits++;
       this.battleStats.damage += Math.min(dmg, m.hp);

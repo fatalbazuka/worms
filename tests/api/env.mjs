@@ -20,11 +20,14 @@ export const tgMembers = new Map();      // «чат:пользователь» 
 /** Методы Bot API, на которые Telegram отвечает ошибкой. */
 export const tgFail = new Set();
 export const fakeTg = createServer((req, res) => {
-  let body = '';
-  req.on('data', (c) => { body += c; });
+  const chunks = [];
+  req.on('data', (c) => { chunks.push(c); });
   req.on('end', () => {
     const method = req.url.split('/').pop();
-    const params = body ? JSON.parse(body) : {};
+    // Файл (sendDocument) приходит формой, а не JSON — оставляем как есть
+    const body = Buffer.concat(chunks);
+    const form = /^multipart/.test(req.headers['content-type'] ?? '');
+    const params = form ? { form: body } : body.length ? JSON.parse(body) : {};
     tgCalls.push({ method, params, at: Date.now() });
     if (tgBlocked.has(params.chat_id)) {
       res.writeHead(403, { 'content-type': 'application/json' })

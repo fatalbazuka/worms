@@ -196,6 +196,7 @@ export const Setup = {
     this.walkGfx = null;
     this._highlight = null;
     this._turnShot = null;
+    this._blog = null;
     // Бочка рванула, а из боя вышли: таймер Props погиб со сценой, счёт бы остался
     this.barrelsPending = 0;
     this._moveTrack = null;

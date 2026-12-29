@@ -26,6 +26,7 @@
  *   — событие игры 'worms-resize' слушают MenuScene и GameScene;
  *   — сигналы 'worms-safearea' и 'worms-viewport' шлёт platform/telegram.js.
  */
+import { flushBattles } from './platform/battleLog.js';
 import { CFG, fitViewToScreen, canvasSize } from './config.js';
 import { tunePhaser } from './core/phaserTune.js';
 import BootScene from './scenes/BootScene.js';
@@ -132,6 +133,7 @@ const openEvent = () => {
   const st = dailyState();
   const live = st.streakDay === dayKey() || st.streakDay === prevDay(dayKey());
   track('open', { streak: live ? st.streak : 0 });
+  flushBattles();   // бои, которые не ушли в прошлый раз
 };
 if (loggedIn()) { syncMe(); openEvent(); } else telegramLogin().then(openEvent);
 // Серверная копия не прочиталась (сервер не ответил за 2 с или ответил

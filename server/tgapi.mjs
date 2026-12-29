@@ -30,6 +30,7 @@ export function createTelegramApi({ token = '', base = 'https://api.telegram.org
     return {
       enabled: false,
       async call(method) { log.warn?.(`[bot] нет токена, ${method} пропущен`); return null; },
+      async sendFile() { return false; },
       async request(method) { log.warn?.(`[bot] нет токена, ${method} пропущен`); return { ok: false, error_code: 0, description: 'no token' }; },
     };
   }
@@ -67,9 +68,26 @@ export function createTelegramApi({ token = '', base = 'https://api.telegram.org
     }
     return { ok: true, result: data.result };
   }
+  /** Файл в чат (sendDocument): Telegram берёт до 50 МБ. @returns {Promise<boolean>} */
+  async function sendFile(chatId, name, data, caption = '') {
+    const form = new FormData();
+    form.set('chat_id', String(chatId));
+    form.set('caption', caption.slice(0, 1024));
+    form.set('document', new Blob([data]), name);
+    try {
+      const res = await fetch(`${root}/sendDocument`, { method: 'POST', body: form, signal: AbortSignal.timeout(120_000) });
+      const r = await res.json();
+      if (!r?.ok) log.warn?.(`[bot] sendDocument: ${r?.description ?? res.status}`);
+      return Boolean(r?.ok);
+    } catch (e) {
+      log.warn?.(`[bot] sendDocument: сеть — ${e.message}`);
+      return false;
+    }
+  }
   return {
     enabled: true,
     request,
+    sendFile,
     async call(method, params = {}) {
       const r = await request(method, params);
       return r.ok ? r.result : null;

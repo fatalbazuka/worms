@@ -38,7 +38,8 @@ export const TOO_MANY_TRIES = 'слишком много попыток, под�
  *   guest — 40 шагов гостя за 10 минут с адреса (/api/guest без входа: устройство
  *           шлёт каждый шаг раз в день);
  *   report — 30 отчётов об ошибках за 10 минут с адреса (/api/report без входа:
- *           игра сама шлёт не больше 20 за запуск), bug — 5 жалоб за 10 минут.
+ *           игра сама шлёт не больше 20 за запуск), bug — 5 жалоб за 10 минут;
+ *   battle — 60 записей боя за 10 минут с адреса (/api/battle, можно без входа).
  * check(bucket, key, message) — засчитать событие или бросить 429.
  */
 export function createLimits({ loginLimit = 10 } = {}) {
@@ -53,6 +54,7 @@ export function createLimits({ loginLimit = 10 } = {}) {
     guest: limiter(40, 600_000),
     report: limiter(30, 600_000),
     bug: limiter(5, 600_000),
+    battle: limiter(60, 600_000),
   };
   return {
     ...buckets,

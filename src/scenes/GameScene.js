@@ -113,6 +113,7 @@ import { Track } from './game/track.js';
 import { DuelUi } from './game/duelUi.js';
 import { Emotes } from './game/emotes.js';
 import { Share } from './game/share.js';
+import { BattleLog } from './game/battleLog.js';
 import { BattleStats } from './game/battleStats.js';
 import { Result } from './game/result.js';
 import { Rewards } from './game/rewards.js';
@@ -380,6 +381,8 @@ export default class GameScene extends Phaser.Scene {
 
   /** Сцена выключается (рестарт, выход в меню): отпустить то, что живёт вне её объектов. */
   _shutdown() {
+    // Вышли, не доиграв, — тоже в журнал: пока бойцы ещё на месте
+    this._blogEnd('quit');
     // Сессия дуэли живёт одну сцену: перезапуск собирает её заново
     if (this.net?.isDuel) { this.net.destroy(); this.net = null; }
     this.trackRec?.stop();
@@ -437,4 +440,4 @@ export default class GameScene extends Phaser.Scene {
 }
 
 mixin(GameScene, Setup, World, Spawn, Teams, Turn, Crates, Input, Camera, Combat, Tactics,
-  Net, Track, DuelUi, Emotes, Share, BattleStats, Result, Rewards, Puzzle, Novel, Story, Raid);
+  Net, Track, DuelUi, Emotes, Share, BattleStats, BattleLog, Result, Rewards, Puzzle, Novel, Story, Raid);

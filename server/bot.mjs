@@ -82,7 +82,7 @@ const enOf = (from) => enCode(from?.language_code);
  * @param {{gapMs?: number, perMin?: number}} o.groupLimits лимит сообщений в группу (тесты ставят gapMs меньше)
  */
 export function createBot({ db, api, players, tournaments, analytics = null, admin: adminPanel = null, adminIds = new Set(), publicUrl = '',
-  tz = 'Europe/Moscow', now = () => Date.now(), log = console, appName = '', promos = null, duels = () => null, bootlog = null, reports = null,
+  tz = 'Europe/Moscow', now = () => Date.now(), log = console, appName = '', promos = null, duels = () => null, bootlog = null, reports = null, battles = null,
   simbots = () => null, seasons = () => null, groups = () => null, groupLimits = {} }) {
   let username = '';
   const appUrl = (params = '') => (publicUrl ? `${publicUrl.replace(/\/+$/, '')}/${params}` : '');
@@ -139,7 +139,7 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
     return at;
   }
 
-  const adminCommand = createAdminCommands({ db, players, tournaments, analytics, adminPanel, promos, bootlog, reports, payments,
+  const adminCommand = createAdminCommands({ db, players, tournaments, analytics, adminPanel, promos, bootlog, reports, battles, api, payments,
     simbots, seasons, publicUrl, send, playButton, fmtTime, parseStart });
 
   /**

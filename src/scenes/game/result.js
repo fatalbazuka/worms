@@ -58,6 +58,7 @@ const RES_W = 664, MAIN_W = 420, RES_UP = 48;
 export const Result = {
   onGameOver(winner) {
     if (this.gameOverUi) return;
+    this._blogEnd('over', winner);
     this.tips?.destroy();
     // «☺» и «⋯» не висят поверх итога (рестарт собирает HUD с ними заново)
     this.hud.hideServiceButtons();
@@ -271,9 +272,7 @@ export const Result = {
     // значения из server/analytics.mjs MODES (иначе сервер запишет 'quick'):
     // Лобби 3–4 — 'party', Подъём и Башня дня — свои
     if (reward) track('battle', {
-      mode: this.match.fallback ? 'fallback' : duel ? 'duel' : this.net?.isParty || this.match.partySeats ? 'party'
-        : this.net?.connected ? 'online'
-          : ['campaign', 'challenge', 'ascent', 'daily', 'story'].includes(this.match.mode) ? this.match.mode : solo ? 'quick' : 'hotseat',
+      mode: this._battleMode(),
       won: winner >= 0 && winner === mine, turns: this.turn.turnNumber,
     });
 

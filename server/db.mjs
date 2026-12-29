@@ -41,6 +41,7 @@
  *   raid, raid_seat (raid_id*, seat*), raid_turn (raid_id*, n*) — «Пати на босса» по переписке (server/raids.mjs)
  *   tg_group (chat_id*), tg_group_member (chat_id*, player_id*), group_chest (chat_id*, week*) — группы с ботом
  *   client_report мониторинг: ошибки игры, рассинхрон, жалобы, ошибки сервера (server/reports.mjs)
+ *   battle_log   id* — журнал боёв для разбора баланса, сжатый JSON (server/battles.mjs), 60 дней
  *   friend_ping  журнал сообщений бота с лимитами: kind overtake|duel|duel_turn|rival|raid|raid_turn
  *   room_owner   кто позвал в комнату башни (server/bot/rooms.mjs)
  *   boot_log     журнал запусков страницы; broadcast — рассылки админа
@@ -750,6 +751,18 @@ export const MIGRATIONS = [
     created_at integer not null,
     primary key (raid_id, n)
   );
+  `,
+  // 47: журнал боёв для разбора баланса (server/battles.mjs): запись боя,
+  // сжатый JSON. Дуэли и боссы по переписке — в duel_turn и raid_turn
+  `
+  create table if not exists battle_log (
+    id         text primary key,                           -- id боя с устройства: повтор не двоит
+    player_id  text,                                       -- null — гость сайта
+    mode       text not null,
+    data       blob not null,                              -- deflate(JSON)
+    created_at integer not null
+  );
+  create index if not exists battle_log_at on battle_log (created_at);
   `,
 ];
 

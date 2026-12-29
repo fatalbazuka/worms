@@ -123,6 +123,7 @@ export const BattleStats = {
     // («добит: Базука (соперник)»), а не безликое «выбыл». Трюки и «Ни
     // царапины» — только свои
     this._noteHit(w, cause);
+    this._blogWorm(w, amount, cause === 'падение' ? 'fall' : 'hit');
     // Удар без взрыва (бита, вантуз, огонь, газ, падение) тоже отдаёт в руку;
     // внутри взрыва _blastBy задан, и там отдача своя (combat.explode)
     if (this._blastBy === undefined) {

@@ -154,6 +154,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | db.mjs | схема SQLite и миграции (`MIGRATIONS`, только дописывать) |
 | players.mjs | игроки: из Telegram, по почте, по логину |
 | matches.mjs, lib/elo.js | итог сетевого боя и Эло |
+| battles.mjs | Журнал боёв для разбора баланса: приём записей (POST /api/battle), файл для `/battles`; разбор — tools/battles.mjs |
 | raids.mjs, routes/raids.mjs, lib/raidBosses.js | «Пати на босса» по переписке: приглашения ботом и по ссылке, очередь по снимку хода, срок (не сходил — бой не засчитан никому) |
 | duels.mjs, lib/duelTime.js | дуэли по переписке: ходы, сроки (срок хода — у дуэли, turn_ms), напоминания, бот-соперник |
 | releases.mjs, news.mjs | текст последнего обновления и его рассылка ботом: сама, раз на каждый новый id |
