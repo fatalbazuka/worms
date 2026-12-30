@@ -67,8 +67,7 @@ export const Combat = {
     if (!this.replaying) this._blogShot(w);
     // Как стрелял — для трюков: с троса, с батута, откуда
     if (!this.replaying) this._trickShot(w);
-    // Свой выстрел — пишем: вдруг выйдет красиво
-    if (!this.replaying && !this.isBotTurn() && this.isLocalTeam(this.turn.currentTeam)) this.clip?.start();
+    this._clipShot();
     const len = Math.hypot(vx, vy) || 1;
     const nx = vx / len, ny = vy / len;
 
@@ -355,7 +354,6 @@ export const Combat = {
     else if (foesHit && (this.blastBounces ?? 0) >= 2) this._combo('Рикошет!', '#ff6b8a', x, y - 50, 36);
     else if (dmg >= 45) this.fx.callout(x, y - 50, 'Бабах!', '#ffd166', 36);
     if (dmg >= 45 || foesHit >= 2) this.time.delayedCall(120, () => this._grabHighlight(false));
-    if (dmg >= 45 || foesHit >= 2) this.clip?.mark(foesHit >= 2 ? 3 : 2);
   },
 
   /**
@@ -619,11 +617,9 @@ export const Combat = {
       this.fx.callout(worm.x, worm.centerY - 70, 'Решающий!', '#ffd166', 44);
       // Лучший кадр боя — для сторис: чуть позже, чтобы выкрик успел вырасти
       this.time.delayedCall(140, () => this._grabHighlight(true));
-      this.clip?.mark(5);
     }
     if (this._myStrike() && worm.team !== this.myTeamIndex) {
       this.battleStats.kills++;
-      this.clip?.mark(3);
     }
     if (!this.replaying && worm.team !== this.myTeamIndex) this._taskKill(worm);
     // Выбыл в показе чужого хода — взрыв уже был показан (onWormDown)

@@ -21,7 +21,7 @@
  */
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readdirSync, statSync, unlinkSync, createReadStream, existsSync } from 'node:fs';
+import { mkdirSync, readdirSync, statSync, unlinkSync, createReadStream, existsSync, readFileSync } from 'node:fs';
 import { writeFile, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream';
@@ -73,15 +73,16 @@ function hasFfmpeg() {
   });
 }
 
-function toMp4(src, dst) {
+/** WebM → MP4; remux — MP4 с iPhone пишется кусками: переложить без перекодирования, чтобы Telegram увидел в нём видео. */
+function toMp4(src, dst, remux = false) {
   return new Promise((resolve) => {
     // Вход — чужой файл: формат задан явно (только WebM, как в upload), а
     // протоколы — только файл. Иначе ffmpeg узнаёт формат по содержимому, и
     // плейлист/concat вместо клипа мог бы читать другие файлы или сеть
-    const p = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-protocol_whitelist', 'file', '-f', 'matroska,webm', '-i', src,
-      '-threads', '1', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '24', '-pix_fmt', 'yuv420p',
+    const p = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-protocol_whitelist', 'file', '-f', remux ? 'mov' : 'matroska,webm', '-i', src,
+      ...(remux ? ['-c', 'copy'] : ['-threads', '1', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '24', '-pix_fmt', 'yuv420p',
       // Сторис требует чётные стороны
-      '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2', '-movflags', '+faststart', '-an', dst],
+      '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2']), '-movflags', '+faststart', '-an', dst],
     { stdio: 'ignore' });
     const kill = setTimeout(() => p.kill('SIGKILL'), 30_000);
     p.on('error', () => { clearTimeout(kill); resolve(false); });
@@ -126,14 +127,14 @@ export function createMedia({ dir, now = () => Date.now(), maxMb = MEDIA_MAX_MB 
     await writeFile(file, body);
     // Перекодируем по одному: ffmpeg занимает процессор, а сервер один на
     // всех. Очередь длиннее двух — отдаём WebM как есть, не держим игрока
-    if (ext === 'webm' && converting < 2 && await hasFfmpeg()) {
+    if ((ext === 'webm' || ext === 'mp4') && converting < 2 && await hasFfmpeg()) {
       const tmp = join(dir, `${id}.tmp.mp4`);
       converting++;
-      const job = chain.then(() => toMp4(file, tmp));
+      const job = chain.then(() => toMp4(file, tmp, ext === 'mp4'));
       chain = job.catch(noop).finally(() => { converting--; });
       if (await job) {
         await rename(tmp, join(dir, `${id}.mp4`));
-        try { unlinkSync(file); } catch { /* ладно */ }
+        if (ext !== 'mp4') try { unlinkSync(file); } catch { /* ладно */ }
         return { id, ext: 'mp4', path: `/api/media/${id}.mp4` };
       }
       try { unlinkSync(tmp); } catch { /* не создался */ }
@@ -176,5 +177,11 @@ export function createMedia({ dir, now = () => Date.now(), maxMb = MEDIA_MAX_MB 
     return true;
   }
 
-  return { upload, serve, hasFfmpeg };
+  /** Клип по имени файла — отправить ботом. @returns {Buffer|null} */
+  function clip(name) {
+    if (!dir || !/^[0-9a-f]{24}\.(webm|mp4)$/.test(name)) return null;
+    try { return readFileSync(join(dir, name)); } catch { return null; }
+  }
+
+  return { upload, serve, clip, hasFfmpeg };
 }

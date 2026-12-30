@@ -942,8 +942,8 @@ check('прицел «кнопки»: на башне ▲▼ и «Огонь», 
   check('новичок: первая «Играть» — обучение «Первый выстрел»',
     tut.mode === 'challenge' && tut.id === 'first' && tut.tutorial, JSON.stringify(tut));
   await p2.waitForFunction(() => window.__WORMS__.scene.getScene('Game').canPlayerAct(), null, { timeout: 40000 });
-  // Три коротких урока: 1) выстрел базукой с жестом и карточка «Дальше»,
-  // 2) ходьба к флажку и прыжок (рычаг заперт), 3) смена оружия и «добей»
+  // Четыре коротких урока: 1) ходьба и прыжок (рычаг заперт), 2) выстрел базукой
+  // с жестом, 3) ход и время, 4) смена оружия и «добей»
   const nextLesson = async (n) => {
     await p2.waitForFunction(() => window.__WORMS__.scene.getScene('Game').coach?.card, null, { timeout: 60000 });
     const at = await p2.evaluate(() => {
@@ -963,6 +963,27 @@ check('прицел «кнопки»: на башне ▲▼ и «Огонь», 
     const c = s.coach;
     if (!c) return { coach: false };
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    await wait(400);
+    const seen = [c.current.id];
+    const locked = c.lockShot;
+    c.okZone.emit('pointerdown', { downTime: 1 }); c.okZone.emit('pointerup', { downTime: 1, getDistance: () => 0 });
+    seen.push(c.current?.id);
+    await wait(600);
+    const dir = Math.sign(c.flag?.x - s.turn.activeWorm.x) || 1;
+    for (let i = 0; i < 80 && c.current?.id === 'walk'; i++) { s.moveInput[dir > 0 ? 'right' : 'left'] = true; await wait(50); }
+    s.moveInput.left = s.moveInput.right = false;
+    seen.push(c.current?.id);
+    await wait(500);
+    for (let i = 0; i < 40 && c.current?.id === 'jump'; i++) { s.moveInput.jumpQueued = true; await wait(50); }
+    return { coach: true, seen, locked, done: !c.current, time: s.turn.timeLeft, saved: JSON.parse(localStorage.getItem('worms.onboard.v1') ?? '{}').lesson };
+  });
+  check('урок 1: «Понятно» → ходьба к флажку → прыжок, рычаг заперт, ход не сгорает, урок 2 запомнен',
+    l1.coach && l1.seen.join() === 'hello,walk,jump' && l1.locked === true && l1.done && l1.time > 5 && l1.saved === 2, JSON.stringify(l1));
+  await nextLesson(2);
+  const l2 = await p2.evaluate(async () => {
+    const s = window.__WORMS__.scene.getScene('Game');
+    const c = s.coach;
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     const seen = [c.current.id];
     const lockedFirst = c.lockShot;
     await wait(400);
@@ -972,30 +993,29 @@ check('прицел «кнопки»: на башне ▲▼ и «Огонь», 
     const foe = s.worms.find((w) => w.team !== me.team);
     s.fireActiveWorm(Math.sign(foe.x - me.x) * 160, -260);
     seen.push(c.current?.id);
-    return { coach: true, lesson: c.lesson, seen, weapon, gesture, lockedFirst, lockedBoom: c.lockShot };
+    return { seen, weapon, gesture, lockedFirst, lockedBoom: c.lockShot };
   });
-  check('урок 1: выстрел базукой с жестом, потом смотрим взрыв (рычаг заперт)',
-    l1.coach && l1.lesson === 1 && l1.seen.join() === 'shoot,boom' && l1.weapon === 'bazooka' && l1.gesture
-      && l1.lockedFirst === false && l1.lockedBoom === true, JSON.stringify(l1));
-  await nextLesson(2);
-  const l2 = await p2.evaluate(async () => {
+  check('урок 2: выстрел базукой с жестом, потом смотрим взрыв (рычаг заперт)',
+    l2.seen.join() === 'shoot,boom' && l2.weapon === 'bazooka' && l2.gesture
+      && l2.lockedFirst === false && l2.lockedBoom === true, JSON.stringify(l2));
+  await nextLesson(3);
+  const lt = await p2.evaluate(async () => {
     const s = window.__WORMS__.scene.getScene('Game');
     const c = s.coach;
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-    await wait(600);
-    const seen = [c.current?.id];
-    const locked = c.lockShot;
-    const dir = Math.sign(c.flag?.x - s.turn.activeWorm.x) || 1;
-    for (let i = 0; i < 80 && c.current?.id === 'walk'; i++) { s.moveInput[dir > 0 ? 'right' : 'left'] = true; await wait(50); }
-    s.moveInput.left = s.moveInput.right = false;
+    await wait(400);
+    const seen = [c.current.id];
+    c.okZone.emit('pointerdown', { downTime: 1 }); c.okZone.emit('pointerup', { downTime: 1, getDistance: () => 0 });
     seen.push(c.current?.id);
-    await wait(500);
-    for (let i = 0; i < 40 && c.current?.id === 'jump'; i++) { s.moveInput.jumpQueued = true; await wait(50); }
-    return { seen, locked, done: !c.current, time: s.turn.timeLeft, saved: JSON.parse(localStorage.getItem('worms.onboard.v1') ?? '{}').lesson };
+    await wait(1600);
+    const left = s.turn.timeLeft;          // часы идут по-настоящему
+    s.fireActiveWorm(60, -420);
+    seen.push(c.current?.id);
+    return { seen, left };
   });
-  check('урок 2: ходьба к флажку → прыжок, рычаг заперт, ход не сгорает, урок 3 запомнен',
-    l2.seen.join() === 'walk,jump' && l2.locked === true && l2.done && l2.time > 5 && l2.saved === 3, JSON.stringify(l2));
-  await nextLesson(3);
+  check('урок 3: рассказ про часы → часы идут, выстрел → отход',
+    lt.seen.join() === 'clock,timed,hide' && lt.left < 29.5 && lt.left > 20, JSON.stringify(lt));
+  await nextLesson(4);
   const l3 = await p2.evaluate(async () => {
     const s = window.__WORMS__.scene.getScene('Game');
     const c = s.coach;
@@ -1008,7 +1028,7 @@ check('прицел «кнопки»: на башне ▲▼ и «Огонь», 
     seen.push(c.current?.id);
     return { seen, locked, lockedAfter: c.lockShot, weapon: s.turn.weapon.id };
   });
-  check('урок 3: сменить оружие → добей, рычаг открыт на добивании, оружие не возвращается к базуке',
+  check('урок 4: сменить оружие → добей, рычаг открыт на добивании, оружие не возвращается к базуке',
     l3.seen.join() === 'pick,finish' && l3.locked === true && l3.lockedAfter === false && l3.weapon !== 'bazooka', JSON.stringify(l3));
   await p2.evaluate(() => {
     const s = window.__WORMS__.scene.getScene('Game');

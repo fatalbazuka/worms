@@ -78,6 +78,8 @@
 | Новость об обновлении | server/releases.mjs: **перед каждой заметной выкладкой** — новый id и тексты ru/en (что добавили, что исправили); бот сам разошлёт игрокам (server/news.mjs). Мелкая правка — id не трогать |
 | Тексты и команды бота | server/bot.mjs, server/bot/*.mjs (texts.mjs — постоянные тексты) |
 | Журнал боёв, разбор баланса | запись — src/scenes/game/battleLog.js (отправка — src/platform/battleLog.js), сервер и файл `/battles` — server/battles.mjs, разбор файла — `node tools/battles.mjs файл` |
+| Обучение: уроки и подсказки первого боя по вызову | src/ui/Coach.js (LESSONS, LIVE), прогресс — src/platform/onboard.js |
+| Клип финала (запись, кнопка, отправка ботом) | src/platform/clip.js, src/scenes/game/share.js, сервер — `sendClip` в server/bot.mjs |
 | Перевод | src/i18n/en.js (русская строка → английская) |
 | Кампании | src/campaign/{missions,ascent,challenges,objectives}.js |
 | Босс «Пати на босса» | строка в RAID_BOSSES (src/core/raid.js), мозг и тело — свой файл src/entities/raid*.js по договору из шапки raidKit.js, снаряд — src/weapons/raidShots.js; после правок `node tools/raid.mjs --boss id --seats 2,3,4` и `node tests/run.mjs raidnet`; новый босс — ещё и строка в server/lib/raidBosses.js (бой с друзьями — по переписке: server/raids.mjs, src/net/raids.js) |

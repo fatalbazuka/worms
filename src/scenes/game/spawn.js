@@ -14,6 +14,7 @@
  * хотя партии с тактикой на башне стартуют с _findTeamSpots), и
  * _findIslandSpots («Островки»: обе команды на нижней земле, по краям).
  */
+import { LESSON_COUNT } from '../../platform/onboard.js';
 import { CFG } from '../../config.js';
 import { subRng } from '../../core/rng.js';
 import { Worm } from '../../entities/Worm.js';
@@ -63,7 +64,7 @@ export const Spawn = {
         const worm = new Worm(this, p.x, p.y, team, idx);
         worm.snapToGround();
         worm.fallStartY = worm.y;
-        if (this.coachLessons && this.match.lesson === 3 && team !== this.myTeamIndex) {
+        if (this.coachLessons && this.match.lesson === LESSON_COUNT && team !== this.myTeamIndex) {
           worm.health = worm.shownHealth = 25;
         }
         this.worms.push(worm);

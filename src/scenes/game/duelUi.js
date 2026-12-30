@@ -69,9 +69,11 @@ export const DuelUi = {
     this._tapButton(this.skipBtn, () => { this.haptic('tap'); this.net?.skipShow?.(); });
     this._placeDuelButtons();
     // Часы своего хода идут с первого действия игрока. Тап по самим кнопкам
-    // повтора — не действие: иначе «Пересмотреть» гасла бы под пальцем
+    // повтора — не действие: иначе «Пересмотреть» гасла бы под пальцем.
+    // «Понятно» в подсказках первого боя — тоже: пока читают, часы стоят
     const begin = (pointer, over) => {
-      if (Array.isArray(over) && (over.includes(this.rewatchBtn) || over.includes(this.skipBtn))) return;
+      if (Array.isArray(over) && (over.includes(this.rewatchBtn) || over.includes(this.skipBtn)
+        || (this.coach && (over.includes(this.coach.okZone) || over.includes(this.coach.skip))))) return;
       this.net?.begin?.();
     };
     this.input.on('pointerdown', begin);

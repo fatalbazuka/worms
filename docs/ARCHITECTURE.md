@@ -135,7 +135,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | platform/cloud.js, sync.js | облако Telegram и копия на сервере; свод всех хранилищ |
 | platform/{achievements,ascent,challenges,cosmetics,daily,dailytower,levels,puzzles,skins,storyProgress}.js | хранилища прогресса `worms.*.vN` |
 | platform/device.js | интерфейс для мыши или для пальцев |
-| platform/story.js, clip.js | сторис и клипы |
+| platform/story.js, clip.js | сторис; клип последнего хода боя (в личку его шлёт бот — POST /api/clip) |
 | platform/{league,onboard,path,nextgoal}.js | лиги, первые шаги, «Путь новичка», ближайшая цель |
 | audio/Sfx.js, Voice.js | эффекты (запись, а пока её нет — синтез WebAudio; владелец AudioContext, громкость, «звук выкл»), голоса смайликов |
 | audio/samples.js | записанный звук: таблицы «звук игры → файл» (`SFX_SAMPLES`, `MUSIC_FILES`, `STING_FILES`) и фоновая загрузка `assets/audio` — после меню и боевой графики, эффекты раньше музыки; файлы собирает tools/build_audio.py |

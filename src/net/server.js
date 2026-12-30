@@ -366,6 +366,26 @@ export async function uploadMedia(blob) {
 }
 
 /**
+ * Прислать клип боя в личку от бота (файл уже на сервере — uploadMedia).
+ * Мимо call(): бот отдаёт видео Telegram дольше обычного запроса.
+ * @returns {Promise<'ok'|'closed'|'fail'>} closed — боту нельзя писать этому игроку
+ */
+export async function sendClip(body) {
+  if (!token) return 'fail';
+  try {
+    const res = await fetch(apiUrl('/clip'), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json();
+    return res.ok && data?.ok ? 'ok' : data?.closed ? 'closed' : 'fail';
+  } catch {
+    return 'fail';
+  }
+}
+
+/**
  * Активировать промокод. @returns {Promise<{boxes, coins, skin, owned}>}
  * Ошибку сервера («нет такого», «уже активирован») — исключением с текстом.
  */

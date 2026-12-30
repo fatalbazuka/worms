@@ -164,6 +164,28 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
   }
 
   /**
+   * Клип финального хода — в личку игроку (POST /api/clip). MP4 — видео, WebM
+   * (нет ffmpeg) — файлом. @returns {Promise<{ok: boolean, closed?: boolean}>}
+   * closed — писать этому игроку нельзя: не нажал «Старт» или заблокировал.
+   */
+  async function sendClip(playerId, data, { ext, won, w, h, sec }) {
+    const p = players.byId(playerId);
+    if (!p?.tg_id) return { ok: false };
+    const en = enOfPlayer(p);
+    const at = username ? `\n@${username}` : '';
+    const caption = won
+      ? (en ? `🏆 Victory! Your final turn in Smiles.${at}` : `🏆 Победа! Твой финальный ход в Smiles.${at}`)
+      : (en ? `💥 That's how the battle ended. Time for revenge?${at}` : `💥 Вот чем кончился бой. Отыграемся?${at}`);
+    const video = ext === 'mp4';
+    const r = await api.upload(p.tg_id, `smiles.${ext}`, data, {
+      kind: video ? 'video' : 'document', type: `video/${ext}`, caption, timeout: 45_000,
+      extra: { reply_markup: play(en), ...(video ? { width: w, height: h, duration: sec, supports_streaming: true } : {}) },
+    });
+    // 400 «chat not found» — с ботом ещё не говорили
+    return { ok: r.ok, closed: r.error_code === 403 || r.error_code === 400 };
+  }
+
+  /**
    * Вызов на бой от друга: кнопка открывает игру сразу в его комнате башни
    * (?room=, как ссылка-приглашение вне Telegram). Кто, кому и как часто —
    * решает server/friends.mjs. silent — ночью без звука.
@@ -416,7 +438,7 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
   }
 
   return {
-    handleUpdate, setup, notify, notifyAdmins, remind, inviteDuel, payTick: payments.tick,
+    handleUpdate, setup, notify, sendClip, notifyAdmins, remind, inviteDuel, payTick: payments.tick,
     refund: payments.refund, prepareChallenge: inline.prepareChallenge, knockRoom: rooms.knockRoom,
     claimParty: rooms.claimParty, roomHostOf: rooms.hostOf,
     groupChat: groupBot,

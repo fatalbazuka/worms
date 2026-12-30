@@ -33,7 +33,7 @@ import { Props } from '../../entities/Props.js';
 import { Affixes, DEFAULT_AFFIXES } from '../../entities/Affixes.js';
 import { BattleAffix } from '../../entities/BattleAffix.js';
 import { battleAffixOf } from '../../core/battleAffix.js';
-import { onboardStage } from '../../platform/onboard.js';
+import { needsLiveGuide, onboardStage } from '../../platform/onboard.js';
 import { Ambience } from '../../ui/Ambience.js';
 import { Hud } from '../../ui/Hud.js';
 import { Fx } from '../../ui/Fx.js';
@@ -282,9 +282,12 @@ export const Setup = {
     // Подсказки «один раз»: первая дуэль и новые правила боя
     this.tips = new Tips(this);
     // Новичок: пошаговая тренировка поверх «Первого выстрела»
-    this.coach = this.match.tutorial && this.slingAim && !isDesktop() ? new Coach(this) : null;
+    // Пришёл сразу по вызову (или открыл первый бой мимо обучения) — подсказки
+    // по шагам прямо в первом бою: сам бой они не меняют (Coach live)
+    const live = !this.match.tutorial && !this.match.puzzle && needsLiveGuide();
+    this.coach = this.slingAim && (this.match.tutorial || live) ? new Coach(this, { live }) : null;
     // Обучение идёт уроками (итог боя ведёт к следующему) — только с тренером
-    this.coachLessons = Boolean(this.coach);
+    this.coachLessons = Boolean(this.coach && !live);
   },
 
   /**

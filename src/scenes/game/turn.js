@@ -18,6 +18,7 @@
  * _applyAmmoRules и _applyLoadout (патроны — по индексу в WEAPONS, оружие
  * ищется по id) — порядок и число вызовов не менять.
  */
+import { LESSON_COUNT } from '../../platform/onboard.js';
 import { CFG, DEPTH } from '../../config.js';
 import { subRng } from '../../core/rng.js';
 import { STATE } from '../../core/TurnManager.js';
@@ -175,9 +176,9 @@ export const Turn = {
         WEAPONS.forEach((w, i) => { if (i < WORKSHOP_WEAPON_COUNT && (i !== gi || this.tactics)) this.turn.ammo[team][i] = null; });
       }
       set(team, t.control === 'bot' ? this.rules.enemyAmmo : this.rules.ammo);
-      // На уроке 3 оставляем только дальнобойные варианты, которыми можно
+      // На последнем уроке оставляем только дальнобойные варианты, которыми можно
       // добить мишень. Обычное испытание и обучение с клавиатуры те же.
-      if (this.coachLessons && this.match.lesson === 3 && t.control === 'human') {
+      if (this.coachLessons && this.match.lesson === LESSON_COUNT && t.control === 'human') {
         const lessonAmmo = { bazooka: null, grenade: null, shotgun: null };
         WEAPONS.forEach((w, i) => { this.turn.ammo[team][i] = w.id in lessonAmmo ? lessonAmmo[w.id] : 0; });
       }
