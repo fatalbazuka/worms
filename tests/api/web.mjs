@@ -9,7 +9,7 @@ import { openDb } from '../../server/db.mjs';
 import { createApp } from '../../server/index.mjs';
 import { signLoginWidget } from '../../server/lib/telegram.js';
 import {
-  check, tgCalls, tgBlocked, fakeTg, BOT, ADMIN, clock, mediaDir, app, call, hook, callAt, calls,
+  check, tgCalls, tgBlocked, tgFail, fakeTg, BOT, ADMIN, clock, mediaDir, app, call, hook, callAt, calls,
   signed, login,
 } from './env.mjs';
 import { a } from './core.mjs';
@@ -69,6 +69,20 @@ import { a } from './core.mjs';
   const oldAfter = await call('GET', '/api/me', undefined, login1.data.token);
   check('смена пароля гасит прежние входы, кроме своего', mineAfter.status === 200 && oldAfter.status === 401,
     `${mineAfter.status} ${oldAfter.status}`);
+  // Клип финала — в личку от бота: видео с кнопкой «Играть»
+  const { writeFileSync } = await import('node:fs');
+  const file = `${'ab'.repeat(12)}.mp4`;
+  writeFileSync(`${mediaDir}/${file}`, 'видео');
+  const n = calls('sendVideo').length;
+  const sent = await call('POST', '/api/clip', { file, won: true, w: 720, h: 1558, sec: 9 }, T);
+  const form = calls('sendVideo').at(-1)?.params.form?.toString('utf8') ?? '';
+  const alien = await call('POST', '/api/clip', { file: '../../worms.db' }, T);
+  tgFail.add('sendVideo');
+  const closed = await call('POST', '/api/clip', { file, won: false }, T);
+  tgFail.delete('sendVideo');
+  check('клип финала: бот шлёт видео в личку; чужой путь — 404, писать нельзя — closed',
+    sent.data?.ok === true && calls('sendVideo').length === n + 2 && /8801/.test(form) && /Победа/.test(form) && /reply_markup/.test(form)
+      && alien.status === 404 && closed.data?.ok === false && closed.data.closed === true, JSON.stringify([sent, alien, closed]));
   xsrv.close();
   xdb.close();
 }

@@ -2,8 +2,9 @@
  * Монеты, ежедневные задания и серия дней — правила без хранилища.
  *
  * Как устроен день:
- *   • три задания на сутки, одни и те же у всех (выбираются по дате);
- *   • прогресс копится из боёв: попадания, урон, выбитые бойцы, тросы…;
+ *   • три задания на сутки, одни и те же у всех (выбираются по дате): добить
+ *     оружием дня, трюк и просто бой;
+ *   • прогресс копится из боёв: добитые и трюки — сразу, остальное — итогом боя;
  *   • выполненное задание забирают кнопкой — монеты падают в кошелёк;
  *   • за каждый бой — монеты, за победу больше; но только за первые
  *     BATTLE_COIN_LIMIT боёв в сутки, иначе монеты фармились бы о ботов;
@@ -42,7 +43,6 @@ export const BATTLE_COIN_LIMIT = 10;
 /** Комбо своего выстрела (GameScene._combo): монет за каждое и потолок за бой — сверх BATTLE_COINS, в том же лимите. */
 export const COMBO_COINS = 3;
 export const COMBO_CAP = 15;
-export const TASKS_PER_DAY = 3;
 
 /** Награда за серию: день 1…7, дальше — седьмая. Каждый 7-й день — коробка. */
 export const STREAK_COINS = [20, 30, 40, 50, 60, 80, 120];
@@ -53,8 +53,8 @@ export const FREEZE_MAX = 3;
 /**
  * Задания. stat — счётчик из боя (GameScene.battleStats; battles и wins
  * дописывает итог боя), goal — сколько набрать, coins — награда. Счётчики
- * с одним stat в один день не попадают: «сыграй 3 боя» и «сыграй 5 боёв»
- * вместе — это одно задание дважды. Порядок — часть tasksFor: только
+ * с одним stat в один день не попадают (виды slot не пересекаются).
+ * Порядок — часть tasksFor: только
  * дописывать в конец.
  */
 export const TASKS = [
@@ -67,9 +67,40 @@ export const TASKS = [
   { id: 'hooks6', stat: 'hooks', goal: 6, coins: 50, text: 'Пусти трос 6 раз' },
   { id: 'crates2', stat: 'crates', goal: 2, coins: 60, text: 'Подбери 2 ящика' },
   { id: 'grenade', stat: 'grenadeHits', goal: 2, coins: 70, text: 'Попади гранатой 2 раза' },
+  // --- «подвиги»: с этого места задания выбирает tasksFor, всё выше — старые,
+  // остаются только доигрывать начатый день. weapon — оружие задания: его
+  // дают игроку в бою с ботом (Turn._applyLoadout), иначе Святую и не найти.
+  // icon — картинка: hand_<оружие> или emoji_<имя>. slot — по одному в день
+  // каждого вида: оружие, трюк, просто бой.
+  { id: 'k_holy', slot: 'gun', weapon: 'holy', goal: 5, coins: 400, text: 'Добей 5 бойцов Святой' },
+  { id: 'k_airstrike', slot: 'gun', weapon: 'airstrike', goal: 3, coins: 300, text: 'Добей 3 бойцов авиаударом' },
+  { id: 'k_grenade', slot: 'gun', weapon: 'grenade', goal: 3, coins: 250, text: 'Добей 3 бойцов гранатой' },
+  { id: 'k_bat', slot: 'gun', weapon: 'bat', goal: 2, coins: 300, text: 'Добей 2 бойцов битой' },
+  { id: 'k_dynamite', slot: 'gun', weapon: 'dynamite', goal: 3, coins: 300, text: 'Добей 3 бойцов динамитом' },
+  { id: 'k_homing', slot: 'gun', weapon: 'homing', goal: 3, coins: 250, text: 'Добей 3 бойцов самонаводкой' },
+  { id: 'k_shotgun', slot: 'gun', weapon: 'shotgun', goal: 3, coins: 250, text: 'Добей 3 бойцов дробовиком' },
+  { id: 'k_weight', slot: 'gun', weapon: 'weight', goal: 2, coins: 300, text: 'Урони гирю насмерть 2 раза' },
+  { id: 'k_sheep', slot: 'gun', weapon: 'sheep', goal: 3, coins: 300, text: 'Добей 3 бойцов овцой' },
+  { id: 'k_pepper', slot: 'gun', weapon: 'pepper', goal: 2, coins: 300, text: 'Поджарь 2 бойцов перчиком' },
+  { id: 't_drown', slot: 'trick', stat: 'drown', icon: 'emoji_cyclone', goal: 3, coins: 300, text: 'Утопи 3 бойцов' },
+  { id: 't_double', slot: 'trick', stat: 'double_kill', icon: 'emoji_fire', goal: 1, coins: 300, text: 'Добей двоих одним выстрелом' },
+  { id: 't_rope', slot: 'trick', stat: 'rope_kill', icon: 'emoji_dash', goal: 1, coins: 300, text: 'Добей бойца, вися на тросе' },
+  { id: 't_long', slot: 'trick', stat: 'long_shot', icon: 'emoji_satellite', goal: 2, coins: 200, text: 'Попади через полкарты 2 раза' },
+  { id: 'b_win2', slot: 'battle', stat: 'wins', icon: 'emoji_crown', goal: 2, coins: 150, text: 'Победи 2 раза' },
+  { id: 'b_kills5', slot: 'battle', stat: 'kills', icon: 'emoji_headstone', goal: 5, coins: 150, text: 'Выбей 5 бойцов' },
+  { id: 'b_dmg500', slot: 'battle', stat: 'damage', icon: 'emoji_boom', goal: 500, coins: 150, text: 'Нанеси 500 урона' },
+  { id: 'b_crates3', slot: 'battle', stat: 'crates', icon: 'emoji_box', goal: 3, coins: 120, text: 'Подбери 3 ящика' },
   // «Сыграй бой с человеком» (stat 'online') вернётся, когда людей в
   // онлайне станет достаточно: пока такое задание часто невыполнимо
-];
+].map((t) => (t.weapon ? { ...t, stat: `kill_${t.weapon}`, icon: `hand_${t.weapon}` } : t));
+
+/** Виды заданий: каждый день — по одному из каждого, в этом порядке. */
+const SLOTS = ['gun', 'trick', 'battle'];
+/** Счётчики, которые бой отдаёт сразу, а не в конце (BattleStats._bumpTasks). */
+export const isLiveStat = (stat) => stat.startsWith('kill_')
+  || ['drown', 'double_kill', 'rope_kill', 'long_shot'].includes(stat);
+/** Сколько зарядов оружия дня дают в бою с ботом. */
+export const TASK_AMMO = 2;
 
 export const TASK_BY_ID = Object.fromEntries(TASKS.map((t) => [t.id, t]));
 
@@ -107,17 +138,13 @@ function seeded(str) {
   };
 }
 
-/** Задания дня: TASKS_PER_DAY штук, с разными счётчиками, одни у всех. */
+/** Задания дня: оружие, трюк и бой — по одному, одни у всех. */
 export function tasksFor(day) {
   const rnd = seeded(`tasks:${day}`);
-  const pool = TASKS.slice();
-  const out = [];
-  while (out.length < TASKS_PER_DAY && pool.length) {
-    const t = pool.splice(Math.floor(rnd() * pool.length), 1)[0];
-    if (out.some((o) => o.stat === t.stat)) continue;
-    out.push(t);
-  }
-  return out.map((t) => t.id);
+  return SLOTS.map((slot) => {
+    const pool = TASKS.filter((t) => t.slot === slot);
+    return pool[Math.floor(rnd() * pool.length)].id;
+  });
 }
 
 /** Новый кошелёк: ни монет, ни заданий, ни серии. */
@@ -167,25 +194,41 @@ export function rollDay(state, day) {
 }
 
 /**
+ * Подвинуть задания счётчиками, без монет за бой: по ходу боя (добил, утопил)
+ * и в итоге боя. @returns {{state, done: string[], moved: boolean}}
+ */
+export function addProgress(state, day, stats) {
+  const st = rollDay(state, day);
+  const done = [];
+  let moved = false;
+  const tasks = st.tasks.map((t) => {
+    const def = TASK_BY_ID[t.id];
+    const add = Math.max(0, Math.floor(Number(stats[def.stat]) || 0));
+    const progress = Math.min(def.goal, t.progress + add);
+    if (progress === t.progress) return t;
+    moved = true;
+    if (progress >= def.goal) done.push(t.id);
+    return { ...t, progress };
+  });
+  return { state: { ...st, tasks }, done, moved };
+}
+
+/** Оружие задания дня, пока оно не выполнено (id из WEAPONS) или null. */
+export function taskWeapon(state, day) {
+  const t = rollDay(state, day).tasks.find((x) => TASK_BY_ID[x.id].weapon && x.progress < TASK_BY_ID[x.id].goal);
+  return t ? TASK_BY_ID[t.id].weapon : null;
+}
+
+/**
  * Итог боя: счётчики двигают задания, сам бой приносит монеты.
  * stats — { battles, wins, hits, damage, kills, hooks, crates, grenadeHits, online }.
  * @returns {{state, coins: number, done: string[]}} монеты за бой и задания,
  *   которые этим боем стали выполненными
  */
 export function addBattle(state, day, stats, won) {
-  let st = rollDay(state, day);
-  const done = [];
-  st = {
-    ...st,
-    tasks: st.tasks.map((t) => {
-      const def = TASK_BY_ID[t.id];
-      const add = Math.max(0, Math.floor(Number(stats[def.stat]) || 0));
-      const was = t.progress >= def.goal;
-      const progress = Math.min(def.goal, t.progress + add);
-      if (!was && progress >= def.goal) done.push(t.id);
-      return { ...t, progress };
-    }),
-  };
+  const moved = addProgress(state, day, stats);
+  let st = moved.state;
+  const { done } = moved;
   let coins = 0;
   if (st.battlesToday < BATTLE_COIN_LIMIT) {
     coins = won ? BATTLE_COINS.win : BATTLE_COINS.loss;

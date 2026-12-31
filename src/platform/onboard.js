@@ -19,6 +19,9 @@
  */
 import { challengeStars } from './challenges.js';
 
+/** Сколько уроков в обучении (src/ui/Coach.js LESSONS). */
+export const LESSON_COUNT = 4;
+
 const KEY = 'worms.onboard.v1';
 const PLAY_KEY = 'worms.play.v1';
 
@@ -39,7 +42,7 @@ export function onboardStage() {
   if (hasPlayChoice() || read().won) return 'free';
   const st = read();
   if (st.skip) return 'rookie';
-  // Уроки начаты, но не закончены (lesson 2–3 без done) — обучение
+  // Уроки начаты, но не закончены (lesson 2 и дальше без done) — обучение
   // продолжается, даже если звезда «Первого выстрела» уже есть: мишень
   // можно добить и на первом уроке
   // (до поля done третий урок считался пройденным по звезде — так и читаем старые записи)
@@ -49,17 +52,17 @@ export function onboardStage() {
   return shot ? 'rookie' : 'tutorial';
 }
 
-/** Какой урок обучения следующий: 1…3 (src/ui/Coach.js). */
+/** Какой урок обучения следующий: 1…LESSON_COUNT (src/ui/Coach.js). */
 export function tutorialLesson() {
   const n = Number(read().lesson) || 1;
-  return Math.min(3, Math.max(1, n));
+  return Math.min(LESSON_COUNT, Math.max(1, n));
 }
 
 /** Урок пройден — следующий раз начинать с n (назад не откатывается). */
 export function markLesson(n) {
   const st = read();
   if ((st.lesson ?? 1) >= n) return;
-  try { localStorage.setItem(KEY, JSON.stringify({ ...st, lesson: Math.min(3, n), guided: 1 })); } catch { /* инкогнито */ }
+  try { localStorage.setItem(KEY, JSON.stringify({ ...st, lesson: Math.min(LESSON_COUNT, n), guided: 1 })); } catch { /* инкогнито */ }
 }
 
 /** Последний урок пройден (или обучение без уроков — на компьютере). */
@@ -76,6 +79,19 @@ export function markTutorialDone() {
 export function tutorialSkipped() {
   const st = read();
   return Boolean(st.skip) && !st.done && !(challengeStars().first > 0);
+}
+
+/**
+ * Первый бой по вызову: ни разу не играл и обучения не видел — показать
+ * подсказки по шагам прямо в этом бою (Coach, режим live). Один раз.
+ */
+export function needsLiveGuide() {
+  return onboardStage() === 'tutorial' && !read().live && (read().lesson ?? 1) < 2;
+}
+
+/** Подсказки первого боя показаны (или закрыты) — больше не нужны. */
+export function markLiveGuide() {
+  try { localStorage.setItem(KEY, JSON.stringify({ ...read(), live: 1 })); } catch { /* инкогнито */ }
 }
 
 /** «Пропустить» в обучении: больше его не предлагать. */

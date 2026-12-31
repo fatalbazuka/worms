@@ -63,8 +63,8 @@ export const Puzzle = {
     if (!p) return;
     const goal = goalText(p);
     const n = pz.slot + 1;
-    const head = pz.demo ? `Решение задачи ${n}` : this._pzPractice ? `Задача ${n} · вне зачёта`
-      : `Задача ${n} · попытка ${Math.min(PUZZLE_TRIES, this._pzFails + 1)} из ${PUZZLE_TRIES}`;
+    const head = pz.demo ? `Решение головоломки ${n}` : this._pzPractice ? `Головоломка ${n} · вне зачёта`
+      : `Головоломка ${n} · попытка ${Math.min(PUZZLE_TRIES, this._pzFails + 1)} из ${PUZZLE_TRIES}`;
     const W = CFG.VIEW_W;
     const ui = (o) => this.rig.ui(o.setScrollFactor(0).setDepth(DEPTH.HUD + 4));
     // Ниже служебных кнопок под верхней панелью («☺», «⋯», арсенал)
@@ -204,7 +204,7 @@ export const Puzzle = {
     if (reward) {
       const parts = [];
       if (reward.coins) parts.push(`+${reward.coins} монет`);
-      if (reward.all) parts.push(`все три задачи — ещё +${reward.all}`);
+      if (reward.all) parts.push(`все три головоломки — ещё +${reward.all}`);
       if (reward.bonus) parts.push(`серия ${reward.streak} ${plural(reward.streak, ['день', 'дня', 'дней'])} — +${reward.bonus}`);
       if (parts.length) {
         const c = ui(this.add.text(cx, H / 2 - 104, parts.join(' · '), font(22, 800, '#ffe27a')).setOrigin(0.5).setScale(0.4));
@@ -244,7 +244,7 @@ export const Puzzle = {
       } else {
         play('Ещё раз', 'again', () => again({ practice: true }));
       }
-      this._overButton(140, 'К задачам', () => this.toMenu(), 'menu');
+      this._overButton(140, 'К головоломкам', () => this.toMenu(), 'menu');
     });
   },
 

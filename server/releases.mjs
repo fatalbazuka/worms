@@ -11,45 +11,39 @@
  * дописывает news.mjs.
  */
 export const RELEASE = {
-  id: '2026-12-26',
-  ru: `👹 «Пати на босса» теперь по переписке!
+  id: '2026-12-31',
+  ru: `🎆 Большое обновление: десять новых стволов!
 
-Зови друзей на босса, когда удобно: никому не нужно быть в игре одновременно.
+Попадаются в арсенале боя и в ящиках:
+Три семечка, Штамп, Ветродуй, Прыгучее семя, Холодная пена, Газировка, Камертон, Попкорн, Грелка и Калейдоскоп. Все можно попробовать на Полигоне.
 
-• выбери босса и до троих друзей — и сразу делай первый ход
-• друзьям я пришлю кнопку прямо в бой и напишу, когда их очередь
-• кто-то не сходил вовремя — бой просто не засчитывается
-• нет друга в списке — позови по ссылке
+🎬 Клип финала
+После боя нажми «Клип финала» — пришлю видео последнего выстрела сюда, в личку.
 
-Награды прежние: первая победа дня над каждым боссом — 60 монет.
+🎓 Новое обучение
+Четыре коротких урока: ходьба, выстрел, ход и время, оружие. Зовёшь на дуэль друга, который ещё не играл? Игра всё подскажет ему прямо в первом ходу.
 
-Где искать: «С друзьями» → «Пати на босса».
+🎯 Задания дня — теперь подвиги
+Добей троих гранатой, урони гирю насмерть, утопи соперника. Награды больше.
 
-🧹 И навели порядок в меню:
-• на главной четыре кнопки: «Кампания», «Дуэль», «С ботом» и «С друзьями»
-• задания, задачи и башня дня собраны в «Сегодня»
-• главы и «Подъём» теперь в одной «Кампании» — весь прогресс на месте
-• «Осаду», «Рулетку» и пробный «Ребаланс» убрали
+🤖 Железный Смайл бьёт целым арсеналом: десять разных стволов вместо одной ракеты.
 
-🔧 Исправили: в повторе хода погибший боец больше не стоит с 1 здоровья, а гибнет сразу`,
-  en: `👹 Boss party now works by turns!
+И ещё: «Задачи дня» теперь называются «Головоломки».`,
+  en: `🎆 Big update: ten new weapons!
 
-Call your friends to fight a boss whenever it suits you: nobody has to be online at the same time.
+Find them in the battle arsenal and in crates:
+Triple Seed, Stamp, Air Bell, Bounce Seed, Cold Foam, Fizz Lift, Tuning Fork, Popcorn, Warm Pack and Kaleidoscope. Try them all at the Range.
 
-• pick a boss and up to three friends, then make the first move right away
-• I'll send your friends a button straight into the battle and tell them when it's their turn
-• if someone misses their turn, the battle simply doesn't count
-• friend not on the list? Invite them by link
+🎬 Final clip
+After a battle tap “Send me the final clip” and I'll send a video of the last shot right here.
 
-Rewards are the same: the first win of the day over each boss pays 60 coins.
+🎓 New training
+Four short lessons: walking, shooting, turns and time, weapons. Challenging a friend who has never played? The game will guide them through their very first turn.
 
-Where to find it: With friends → Boss party.
+🎯 Daily tasks are now feats
+Finish three fighters with a grenade, land a deadly weight, drown an opponent. Bigger rewards.
 
-🧹 We also tidied up the menu:
-• the home screen has four buttons: Campaign, Duel, vs Bot and With friends
-• daily tasks, puzzles and the daily tower now live in Today
-• chapters and the Ascent share one Campaign, all your progress is safe
-• Siege, Roulette and the trial Rebalance are gone
+🤖 The Iron Smiley boss now fights with a whole arsenal: ten different weapons instead of a single rocket.
 
-🔧 Fixed: in turn replays a defeated fighter no longer stands there with 1 health, they go down right away`,
+Also: daily brain-teasers are now called Puzzles.`,
 };

@@ -26,7 +26,7 @@ export const TOO_MANY_TRIES = 'слишком много попыток, под�
  *   write — 120 POST/PUT в минуту с адреса (кроме вебхука);
  *   login — loginLimit попыток входа в минуту с адреса (подбор пароля);
  *   promo — 10 попыток промокода в минуту на игрока;
- *   media — 30 файлов в час на игрока;
+ *   media — 30 файлов в час на игрока; clip — 20 отправок клипа в личку в час на игрока;
  *   duel  — 20 в час на игрока: новые дуэли и бои с боссом, вход по ссылке и «стук» в комнату — один счётчик;
  *   tg    — 30 за 10 минут на игрока: запросы, которые сервер превращает в вызов
  *           Bot API (счёт в звёздах, карточка вызова): иначе один игрок мог бы
@@ -38,7 +38,8 @@ export const TOO_MANY_TRIES = 'слишком много попыток, под�
  *   guest — 40 шагов гостя за 10 минут с адреса (/api/guest без входа: устройство
  *           шлёт каждый шаг раз в день);
  *   report — 30 отчётов об ошибках за 10 минут с адреса (/api/report без входа:
- *           игра сама шлёт не больше 20 за запуск), bug — 5 жалоб за 10 минут.
+ *           игра сама шлёт не больше 20 за запуск), bug — 5 жалоб за 10 минут;
+ *   battle — 60 записей боя за 10 минут с адреса (/api/battle, можно без входа).
  * check(bucket, key, message) — засчитать событие или бросить 429.
  */
 export function createLimits({ loginLimit = 10 } = {}) {
@@ -46,6 +47,7 @@ export function createLimits({ loginLimit = 10 } = {}) {
     write: limiter(120, 60_000),
     login: limiter(loginLimit, 60_000),
     media: limiter(30, 3600_000),
+    clip: limiter(20, 3600_000),
     promo: limiter(10, 60_000),
     duel: limiter(20, 3600_000),
     tg: limiter(30, 600_000),
@@ -53,6 +55,7 @@ export function createLimits({ loginLimit = 10 } = {}) {
     guest: limiter(40, 600_000),
     report: limiter(30, 600_000),
     bug: limiter(5, 600_000),
+    battle: limiter(60, 600_000),
   };
   return {
     ...buckets,

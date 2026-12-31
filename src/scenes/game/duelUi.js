@@ -69,9 +69,11 @@ export const DuelUi = {
     this._tapButton(this.skipBtn, () => { this.haptic('tap'); this.net?.skipShow?.(); });
     this._placeDuelButtons();
     // Часы своего хода идут с первого действия игрока. Тап по самим кнопкам
-    // повтора — не действие: иначе «Пересмотреть» гасла бы под пальцем
+    // повтора — не действие: иначе «Пересмотреть» гасла бы под пальцем.
+    // «Понятно» в подсказках первого боя — тоже: пока читают, часы стоят
     const begin = (pointer, over) => {
-      if (Array.isArray(over) && (over.includes(this.rewatchBtn) || over.includes(this.skipBtn))) return;
+      if (Array.isArray(over) && (over.includes(this.rewatchBtn) || over.includes(this.skipBtn)
+        || (this.coach && (over.includes(this.coach.okZone) || over.includes(this.coach.skip))))) return;
       this.net?.begin?.();
     };
     this.input.on('pointerdown', begin);
@@ -175,7 +177,7 @@ export const DuelUi = {
 
   /**
    * «Ход отправлен» — не тупик: где ещё ждут твоего хода — «Твой ход против
-   * {имя}» (сразу в ту дуэль или бой с боссом); иначе «Пока ждёшь — задачи дня», а если они
+   * {имя}» (сразу в ту дуэль или бой с боссом); иначе «Пока ждёшь — головоломки», а если они
    * на сегодня решены — бой с ботом. Список дуэлей — с сервера, кнопка
    * появляется, когда он пришёл.
    */
@@ -196,7 +198,7 @@ export const DuelUi = {
       go = () => this._openOtherDuel(boss.id, true);
     } else {
       const solved = PUZZLES.length === 0 || puzzleDay(dayKey()).filter((e) => e.s).length >= 3;
-      label = solved ? 'Пока ждёшь — бой с ботом' : 'Пока ждёшь — задачи дня';
+      label = solved ? 'Пока ждёшь — бой с ботом' : 'Пока ждёшь — головоломки';
       go = () => this.toMenu(solved ? 'bot' : 'puzzles');
     }
     panel.push(this._overButton(0, label, go, 'duel-next', -96, { w: 520, variant: 'primary' }));

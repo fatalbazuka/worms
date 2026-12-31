@@ -34,7 +34,7 @@
  */
 import { UI, font, hasArt, ensureArt, ensureButton } from '../../ui/theme.js';
 import { towerMatch, rookieMatch, tutorialMatch } from '../../core/match.js';
-import { onboardStage, tutorialLesson, tutorialSkipped } from '../../platform/onboard.js';
+import { LESSON_COUNT, onboardStage, tutorialLesson, tutorialSkipped } from '../../platform/onboard.js';
 import { pathState, claimPath } from '../../platform/path.js';
 import { pendingSession, forgetSession } from '../../net/session.js';
 import { loggedIn } from '../../net/server.js';
@@ -280,7 +280,7 @@ export class RootPart {
     const playY = this.bottomY(0) - tabH - (portrait ? 168 : 124);
     const lesson = tutorialLesson();
     this._button('play', cx, playY, lesson > 1 ? 'ПРОДОЛЖИТЬ' : 'ОБУЧЕНИЕ',
-      lesson > 1 ? `урок ${lesson} из 3` : 'три коротких урока · 1 минута', () => this.start(tutorialMatch(lesson)),
+      lesson > 1 ? `урок ${lesson} из ${LESSON_COUNT}` : 'четыре коротких урока · 2 минуты', () => this.start(tutorialMatch(lesson)),
       { w: Math.min(W - 72, 560), h: playH, variant: 'orange', big: true, icon: 'ui_tab_battle', hintSize: 28 });
     return { playY, playH };
   }

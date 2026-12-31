@@ -20,7 +20,7 @@ import { formatDuelLog } from './duellog.mjs';
  * @param {() => object|null} o.simbots геттер (как и o.seasons): эти модули заводятся позже бота
  * @returns {(cmd: string, args: string[], ctx: {chat, me}) => Promise<any>}
  */
-export function createAdminCommands({ db, players, tournaments, analytics, adminPanel, promos, bootlog, reports = null, payments,
+export function createAdminCommands({ db, players, tournaments, analytics, adminPanel, promos, bootlog, reports = null, battles = null, api = null, payments,
   simbots, seasons, publicUrl, send, playButton, fmtTime, parseStart }) {
   const q = {
     duel: db.prepare('select * from duel where id = ?'),
@@ -122,6 +122,14 @@ export function createAdminCommands({ db, players, tournaments, analytics, admin
     },
     async '/metrics'({ chat }) {
       return send(chat, analytics ? analytics.report() : 'Статистика не подключена.');
+    },
+    async '/battles'({ chat, args }) {
+      if (!battles || !api) return send(chat, 'Журнал боёв не подключён.');
+      const days = Math.max(1, Math.min(60, Math.round(Number(args[0])) || 7));
+      const f = battles.file(days);
+      if (!f.count) return send(chat, `За ${days} дн. боёв в журнале нет.`);
+      const ok = await api.sendFile(chat, f.name, f.data, f.caption);
+      return ok ? null : send(chat, 'Файл не отправился — попробуй меньше дней: /battles 3');
     },
     async '/growth'({ chat }) {
       return send(chat, analytics ? analytics.growthReport() : 'Статистика не подключена.');

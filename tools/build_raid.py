@@ -10,7 +10,10 @@
   first — та же точка клетки для всех, взята по срезу первой позы;
   (x, y) — та же точка для всех, в долях клетки;
   mid   — середина картинки (кулаки, снаряды).
-k — сколько игровых px в одном px листа. Картинки крупнее экранных в PX раз.
+k — сколько игровых px в одном px листа; строкой 'w192' — подобрать, чтобы первая
+поза семьи была шириной 192 игровых px. Лист raid_glow — свечение на ЧЁРНОМ фоне:
+прозрачность берётся из яркости. Листа нет — пропускаем, в игре останется деталь,
+нарисованная кодом (src/ui/bossFx.js). Картинки крупнее экранных в PX раз.
 """
 import json
 import sys
@@ -81,6 +84,13 @@ SHEETS = [
         ((.8, .42), .36, {'mon_raid_paw': 9, 'mon_raid_paw_claw': 10}), ('base', .38, {'mon_raid_leg': 11, 'mon_raid_leg_up': 12}),
         ('mid', .4, {'shot_raid_flame': 13}), ('mid', .28, {'shot_raid_fireball': 14}), ('mid', .24, {'mon_raid_gem': 15}), ('mid', .4, {'fx_raid_gem': 16}),
     ]),
+    ('raid_gadgets.png', 2, [
+        ('base', 'w64', {'mon_raid_button': 1, 'mon_raid_button_down': 2}),
+        ('mid', 'w26', {'fx_raid_shard': 3}), ('mid', 'w20', {'fx_raid_shard2': 4}),
+    ]),
+    ('raid_glow.png', 2, [
+        ((.5, .5), 'w200', {'fx_raid_shield': 1, 'fx_raid_shield_crack': 2, 'fx_raid_shield_burst': 3}),
+    ]),
 ]
 
 
@@ -95,6 +105,17 @@ def key_out(im):
     return Image.fromarray(out, 'RGBA')
 
 
+def key_black(im):
+    """Чёрный фон → прозрачный: свечение остаётся полупрозрачным и своего цвета."""
+    a = np.asarray(im.convert('RGB')).astype(np.float32)
+    top = a.max(axis=2, keepdims=True)
+    alpha = np.clip((top - 10) / 245 * 255, 0, 255)
+    rgb = np.where(top > 0, a / np.maximum(top, 1) * 255, 0)
+    out = np.dstack([rgb, alpha]).astype(np.uint8)
+    out[alpha[..., 0] < 4] = 0
+    return Image.fromarray(out, 'RGBA')
+
+
 def base_of(cell, box):
     """Середина нижнего среза: по шести нижним строкам."""
     a = np.asarray(cell)[box[3] - 6:box[3], :, 3].max(axis=0)
@@ -105,7 +126,10 @@ def base_of(cell, box):
 def main():
     art, made = {}, []
     for file, n, families in SHEETS:
-        sheet = key_out(Image.open(RAW / file))
+        if not (RAW / file).exists():
+            print('нет листа', file)
+            continue
+        sheet = (key_black if file == 'raid_glow.png' else key_out)(Image.open(RAW / file))
         c = sheet.width // n
         for mode, k, names in families:
             cells = {}
@@ -114,6 +138,9 @@ def main():
                 cell = sheet.crop((i % n * c, i // n * c, (i % n + 1) * c, (i // n + 1) * c))
                 box = cell.getchannel('A').point(lambda v: 255 if v > 40 else 0).getbbox()
                 cells[name] = (cell, box)
+            if isinstance(k, str):
+                box = next(iter(cells.values()))[1]
+                k = float(k[1:]) / (box[2] - box[0])
             first = base_of(*next(iter(cells.values()))) if mode == 'first' else None
             at = {name: first or (base_of(cell, box) if mode == 'base'
                                   else ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2) if mode == 'mid'

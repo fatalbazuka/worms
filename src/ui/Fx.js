@@ -49,6 +49,14 @@ const BLAST_STYLE = {
   stone: { flash: 0xe0d8c8, ring: 0xa89c8a, debris: [0x8a8070, 0x6a6258, 0xb0a490] },
   goo: { flash: 0xd8ffb0, ring: 0x7ed650, sparks: [0x7ed650, 0x4fae2a] },
   toxic: { flash: 0xd8ffb0, ring: 0x8fdc4a, sparks: [0x8fdc4a, 0xc8ff7a] },
+  // Мастерская (weapons/workshop.js)
+  thorn: { flash: 0xe8ffc0, ring: 0x88c06a, sparks: [0x88c06a, 0xd78b46, 0xffe27a] },
+  gust: { flash: 0xe0fff8, ring: 0x52d9c7, sparks: [0xffffff, 0xaef0e6] },
+  frost: { flash: 0xe8f8ff, ring: 0x9fd8ff, sparks: [0xffffff, 0xcff3ff, 0x9fd8ff] },
+  fizz: { flash: 0xd8ecff, ring: 0x75b6ff, sparks: [0xffffff, 0x75b6ff, 0xff8ad4] },
+  sonic: { flash: 0xf0e0ff, ring: 0xb886f1, sparks: [0xe4c8ff, 0xb886f1] },
+  candy: { flash: 0xfff0c0, ring: 0xf78268, sparks: [0xfff6d8, 0xffd166, 0xf78268] },
+  prism: { flash: 0xffffff, ring: 0xe4adf5, sparks: [0xff8ad4, 0xffe27a, 0x8ad4ff, 0x8ef0a0] },
   honey: { flash: 0xffe8a0, ring: 0xffc23a, sparks: [0xffd23f, 0xffa020] },
 };
 
@@ -486,6 +494,48 @@ export class Fx {
         sfx.play('dirt');
         this.burst(x, y, { count: 10, colors: [0xa0784a, 0x7a5a35, 0xc8b89a], speed: [60, 200], angle: [200, 340],
           gravity: 500, life: [300, 600], scale: [0.9, 0.3] });
+        break;
+      // Мастерская (weapons/workshop.js)
+      case 'gust':     // Ветродуй: струи в обе стороны
+        sfx.play('swing');
+        ring(12, 150, 0xaef0e6, 460, 5);
+        ring(6, 100, 0xffffff, 340, 2);
+        for (const a of [[-14, 14], [166, 194]]) {
+          this.burst(x, y, { count: 14, colors: [0xffffff, 0xaef0e6, 0x52d9c7], speed: [320, 620], angle: a,
+            gravity: -40, life: [260, 520], scale: [0.9, 0.1] });
+        }
+        break;
+      case 'fizz':     // Газировка: фонтан пузырей вверх
+        sfx.play('blub');
+        ring(8, 70, 0x75b6ff, 380, 4);
+        this.burst(x, y, { count: 26, colors: [0xffffff, 0xcfe6ff, 0x75b6ff, 0xff8ad4], speed: [320, 720], angle: [258, 282],
+          gravity: 700, life: [500, 1000], scale: [0.9, 0.2] });
+        break;
+      case 'sprout':   // Прыгучее семя: батут вырос
+        sfx.play('plop');
+        ring(6, 46, 0x88c06a, 340, 4);
+        this.burst(x, y, { count: 16, colors: [0x88c06a, 0xc8ff7a, 0xffe27a], speed: [140, 340], angle: [220, 320],
+          gravity: 600, life: [350, 700], scale: [0.8, 0.2] });
+        break;
+      case 'sonic':    // Камертон: звуковые волны
+        sfx.play('chainZap');
+        [0, 1, 2].forEach((i) => ring(6 + i * 8, (46 + i * 26) * k, i ? 0xb886f1 : 0xffffff, 300 + i * 120, 5 - i));
+        break;
+      case 'popcorn':  // Попкорн: хлопья во все стороны
+        sfx.play('pop');
+        ring(8, 60, 0xffd166, 300, 4);
+        this.burst(x, y, { count: 22, colors: [0xffffff, 0xfff0c0, 0xffd166], speed: [160, 420], angle: [200, 340],
+          gravity: 700, life: [450, 900], scale: [1, 0.4] });
+        break;
+      case 'warm':     // Грелка: тёплая волна
+        ring(10, 120, 0xff90af, 520, 5);
+        this.burst(x, y, { count: 14, colors: [0xff90af, 0xffd166, 0xa6ffd1], speed: [60, 200], angle: [230, 310],
+          gravity: -120, life: [500, 900], scale: [0.8, 0.1] });
+        break;
+      case 'prism':    // Калейдоскоп: радужные осколки
+        [0xff8ad4, 0xffe27a, 0x8ad4ff].forEach((c, i) => ring(4, (22 + i * 12) * k, c, 240 + i * 80, 3));
+        this.burst(x, y, { count: Math.round(12 * k), colors: [0xff8ad4, 0xffe27a, 0x8ad4ff, 0x8ef0a0], speed: [120, 300],
+          angle: [0, 360], gravity: 100, life: [250, 520], scale: [0.7, 0.1] });
         break;
       case 'ghost':    // Призрак: вышел из земли / растаял
         ring(6, 30, 0xe8e8ff, 300, 2);

@@ -40,7 +40,7 @@ export class PuzzlesPart {
   async showPuzzles() {
     this.section = this.showPuzzles;
     this._clear();
-    this._title('Задачи дня', 'одна позиция · один выстрел · три попытки');
+    this._title('Головоломки', 'одна позиция · один выстрел · три попытки');
     const cx = this.W / 2;
     const wait = this.add.text(cx, 190, 'загружаю…', font(this.fz(this.fs(14)), 700, UI.textDim)).setOrigin(0.5, 0);
     this.items.push(wait);
@@ -58,7 +58,7 @@ export class PuzzlesPart {
     const h = this.portrait ? 132 : 100, step = h + 14;
     let y = 172 + h / 2;
     if (!list.some(Boolean)) {
-      this.items.push(this.add.text(cx, y, 'задач пока нет', font(this.fz(this.fs(16)), 800, UI.textDim)).setOrigin(0.5));
+      this.items.push(this.add.text(cx, y, 'головоломок пока нет', font(this.fz(this.fs(16)), 800, UI.textDim)).setOrigin(0.5));
       return;
     }
     list.forEach((p, slot) => {
@@ -92,7 +92,7 @@ export class PuzzlesPart {
     const solved = rec.filter((e) => e.s).length;
     const lines = [
       streak ? `серия: ${streak} ${plural(streak, 'день', 'дня', 'дней')} · на ${next}-й день +${puzzleStreakBonus(next)} монет`
-        : `реши задачу 3 дня подряд — +${puzzleStreakBonus(3)} монет`,
+        : `реши головоломку 3 дня подряд — +${puzzleStreakBonus(3)} монет`,
       solved === 3 ? 'все три решены — до завтра!' : `все три за день — ещё +${ALL_SOLVED_COINS} монет`,
     ];
     const sl = this.add.text(cx, y, lines.join('\n'), font(this.fz(this.fs(15)), 800, streak ? '#8fe3ff' : UI.textDim))
@@ -131,7 +131,7 @@ export class PuzzlesPart {
     if (!p) { this.showPuzzles(); return; }
     const e = puzzleDay(day)[slot];
     const done = e.s, out = !e.s && e.t >= PUZZLE_TRIES;
-    this._title(`Задача ${slot + 1} · ${DIFF_NAME[slot]}`,
+    this._title(`Головоломка ${slot + 1} · ${DIFF_NAME[slot]}`,
       done ? `решена с ${e.t}-й попытки` : out ? 'попытки кончились' : `попытка ${e.t + 1} из ${PUZZLE_TRIES} · +${PUZZLE_COINS[p.diff]} монет`);
     const cx = this.W / 2;
     const w = Math.min(640, this.W - 56);

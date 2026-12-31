@@ -64,6 +64,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | entities/storyBosses.js | боссы «Истории» (мозги для Monster): Капитан Краб с панцирем, Шаман с тотемами, Железный Смайл с фазами и дронами |
 | entities/fairBosses.js, winterBosses.js | боссы глав 5 («Ночная ярмарка») и 6 («Кража праздника»: Ком, Щелкунчик, Ёлка с подарками, Отморозок со стужей и кострами); aim.js — бросок в обход островов |
 | entities/raidKit.js, raidBosses.js, raid<Имя>.js | боссы «Пати на босса»: договор мозгов и общие куски (raidKit), Краб и Шаман и сборка всех (raidBosses), по файлу на остальных; части тела — отдельные чудища; картинки и точки крепления — core/raidArt.js (генерирует tools/build_raid.py) |
+| ui/bossFx.js | детали вокруг боссов, нарисованные кодом: щит, кнопка на полу, круг зоны, стена пламени, полоса здоровья; рисунок из build_raid.py ставится вместо запасного |
 | entities/wormHalo.js | ореол бойца: общая картинка вместо обводки каждого кадра |
 | core/phaserTune.js | правки готового Phaser под слабые телефоны (зовёт main.js до создания игры) |
 | core/storyTargets.js | монстры как цели самонаводки и бота («Кампания», боссы) |
@@ -134,7 +135,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | platform/cloud.js, sync.js | облако Telegram и копия на сервере; свод всех хранилищ |
 | platform/{achievements,ascent,challenges,cosmetics,daily,dailytower,levels,puzzles,skins,storyProgress}.js | хранилища прогресса `worms.*.vN` |
 | platform/device.js | интерфейс для мыши или для пальцев |
-| platform/story.js, clip.js | сторис и клипы |
+| platform/story.js, clip.js | сторис; клип последнего хода боя (в личку его шлёт бот — POST /api/clip) |
 | platform/{league,onboard,path,nextgoal}.js | лиги, первые шаги, «Путь новичка», ближайшая цель |
 | audio/Sfx.js, Voice.js | эффекты (запись, а пока её нет — синтез WebAudio; владелец AudioContext, громкость, «звук выкл»), голоса смайликов |
 | audio/samples.js | записанный звук: таблицы «звук игры → файл» (`SFX_SAMPLES`, `MUSIC_FILES`, `STING_FILES`) и фоновая загрузка `assets/audio` — после меню и боевой графики, эффекты раньше музыки; файлы собирает tools/build_audio.py |
@@ -153,6 +154,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | db.mjs | схема SQLite и миграции (`MIGRATIONS`, только дописывать) |
 | players.mjs | игроки: из Telegram, по почте, по логину |
 | matches.mjs, lib/elo.js | итог сетевого боя и Эло |
+| battles.mjs | Журнал боёв для разбора баланса: приём записей (POST /api/battle), файл для `/battles`; разбор — tools/battles.mjs |
 | raids.mjs, routes/raids.mjs, lib/raidBosses.js | «Пати на босса» по переписке: приглашения ботом и по ссылке, очередь по снимку хода, срок (не сходил — бой не засчитан никому) |
 | duels.mjs, lib/duelTime.js | дуэли по переписке: ходы, сроки (срок хода — у дуэли, turn_ms), напоминания, бот-соперник |
 | releases.mjs, news.mjs | текст последнего обновления и его рассылка ботом: сама, раз на каждый новый id |

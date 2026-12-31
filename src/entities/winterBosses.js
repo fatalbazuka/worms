@@ -23,6 +23,7 @@
  */
 import { CFG, DEPTH } from '../config.js';
 import { has, fitScale } from '../core/assets.js';
+import { zone } from '../ui/bossFx.js';
 import { font } from '../ui/theme.js';
 import { aimedLob as lob } from './aim.js';
 import { Weapon } from '../weapons/Weapon.js';
@@ -237,7 +238,7 @@ export function makeWinterBrains({ nearest, label, roundEnds }) {
       light(m, f) {
         const s = m.scene;
         if (s.fastForward || !f.lit) return;
-        const ring = s.rig.world(s.add.circle(f.x, f.y, FIRE_R, 0xffa040, 0.07).setStrokeStyle(2, 0xffc060, 0.45).setDepth(DEPTH.WORM - 2));
+        const ring = zone(s, f.x, f.y, FIRE_R, FIRE_R, 0xffb050, DEPTH.WORM - 2).setAlpha(0.75);
         const art = has(s, 'fx_winter_fire') ? 'fx_winter_fire' : has(s, 'emoji_fire') ? 'emoji_fire' : null;
         const fire = art
           ? s.add.image(f.x, f.y, art).setOrigin(0.5, 0.95).setScale(fitScale(s, art, 54))

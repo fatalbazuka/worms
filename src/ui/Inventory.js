@@ -263,7 +263,8 @@ export class Inventory {
     const byName = new Map();
     const empty = [];
     WEAPONS.forEach((w, index) => {
-      if (index >= STANDARD_WEAPON_COUNT && this.scene.match?.mode !== 'range') return;
+      // Стволы мастерской видны, только когда они есть (Полигон, боссы, гости)
+      if (index >= STANDARD_WEAPON_COUNT && this.scene.match?.mode !== 'range' && !(this._ammoOf(index) > 0)) return;
       if (index >= WORKSHOP_WEAPON_COUNT) return;
       // Пустое — не в своей категории, а в общей строке «нет патронов» внизу
       if (!all && this._ammoOf(index) <= 0) { empty.push({ weapon: w, index }); return; }

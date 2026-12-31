@@ -1,32 +1,28 @@
 /**
- * Клип красивого выстрела — для TikTok, Reels, Shorts и сторис.
+ * Клип последнего хода боя: «посмотри, как я победил (или проиграл)».
  *
- * Пишем не всё подряд, а свой выстрел: от отпускания рычага до конца хода.
- * Был в нём «Бабах!», дуплет или решающий удар — клип остаётся, иначе
- * выбрасывается. Холст снимается через captureStream + MediaRecorder: на
- * iOS это MP4, на Android обычно WebM — сервер перекодирует его в MP4
- * (иначе Telegram не возьмёт его в сторис).
+ * Пишем каждый свой выстрел, а у соперника — когда у нас остался последний
+ * боец (решает game/share.js _clipShot): им бой и может кончиться. Хранится
+ * только последний записанный выстрел (last) — к концу боя это и есть
+ * финальный. Холст снимается через captureStream + MediaRecorder: на iOS это
+ * MP4, на Android обычно WebM — сервер перекодирует его в MP4.
  *
- * Сохранить в Telegram можно только по ссылке (downloadFile, Bot API 8.0),
- * поэтому клип уходит на сервер (/api/media), как и картинка для сторис.
- *
- * Экспорты: canClip, ClipRecorder (пишет GameScene: start на отпускании,
- * mark на красивом моменте, finish в конце хода), saveClip, clipToStory.
+ * Экспорты: canClip, ClipRecorder (start на выстреле, finish в конце хода),
+ * sendClipToChat (бот присылает клип в личку), saveClip (сайт без Telegram —
+ * файлом; в Telegram — по ссылке), clipToStory.
  * Только побочный вывод: на симуляцию не влияет.
  *
  * Подводные камни:
- *   — finish() доигрывает хвост TAIL_MS асинхронно и потом чистит chunks:
- *     start() раньше, чем отработал прошлый done(), перемешал бы куски
- *     (сейчас между ходами времени заведомо больше);
- *   — в Telegram без входа saveClip идёт в ветку браузера (<a download>),
- *     а во встроенном WebView она обычно ничего не скачивает.
+ *   — у каждой записи свои куски: хвост прошлой дописывается, когда новая
+ *     уже могла начаться;
+ *   — файл уходит на сервер только по нажатию кнопки, не сам.
  */
-import { tgApi, tgCan, haptic } from './telegram.js';
-import { uploadMedia, loggedIn, trackStep } from '../net/server.js';
+import { tgApi, tgCan, haptic, inTelegram, requestWriteAccess } from './telegram.js';
+import { uploadMedia, sendClip, loggedIn, trackStep } from '../net/server.js';
 import { postStory, canStory } from './story.js';
 
-const MAX_MS = 9000;      // дольше полёт не длится; дальше — обрезаем
-const TAIL_MS = 700;      // хвост после хода: взрыв успевает осесть
+const MAX_MS = 14_000;    // полёт, взрыв, падения; дальше — обрезаем (файл до 8 МБ)
+const TAIL_MS = 1200;     // хвост после хода: видно, чем кончилось
 
 function pickType() {
   const MR = globalThis.MediaRecorder;
@@ -46,64 +42,75 @@ export function canClip() {
 export class ClipRecorder {
   constructor(canvas) {
     this.canvas = canvas;
-    this.rec = null;
-    this.chunks = [];
-    this.worthy = false;
-    this.best = null;       // {blob, type} — лучший клип боя
-    this.bestScore = 0;
+    this.job = null;        // идущая запись
+    this.closing = Promise.resolve();
+    this.last = null;       // {blob, type, w, h, sec} — последний записанный выстрел
+    this.dead = false;
   }
 
-  /** Начать запись своего выстрела. */
-  start() {
-    if (this.rec || !canClip()) return;
+  /** Начать запись выстрела; key — номер хода: второй выстрел того же хода пишется дальше. */
+  start(key) {
+    if (this.job?.key === key || !canClip()) return;
+    this.finish();
     const type = pickType();
+    let rec;
     try {
-      const stream = this.canvas.captureStream(30);
-      this.rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 2_500_000 });
-    } catch {
-      this.rec = null;
-      return;
-    }
-    this.type = type.split(';')[0];
-    this.chunks = [];
-    this.score = 0;
-    this.rec.ondataavailable = (e) => { if (e.data?.size) this.chunks.push(e.data); };
-    this.rec.start(250);
-    this.cap = setTimeout(() => this.finish(), MAX_MS);
+      rec = new MediaRecorder(this.canvas.captureStream(30), { mimeType: type, videoBitsPerSecond: 2_500_000 });
+    } catch { return; }
+    const job = { key, rec, chunks: [], type: type.split(';')[0], at: performance.now() };
+    rec.ondataavailable = (e) => { if (e.data?.size) job.chunks.push(e.data); };
+    rec.start(250);
+    job.cap = setTimeout(() => { if (this.job === job) this.finish(0); }, MAX_MS);
+    this.job = job;
   }
 
-  /** Отметить красивый момент: чем больше score, тем клип ценнее. */
-  mark(score) {
-    if (this.rec) this.score = Math.max(this.score, score);
-  }
-
-  /** Ход кончился: дописываем хвост и решаем, оставить ли клип. */
-  finish() {
-    const rec = this.rec;
-    if (!rec) return;
-    this.rec = null;
-    clearTimeout(this.cap);
-    const score = this.score;
-    const done = () => {
-      try { rec.stream?.getTracks().forEach((t) => t.stop()); } catch { /* уже */ }
-      if (score > 0 && score >= this.bestScore && this.chunks.length) {
-        this.best = { blob: new Blob(this.chunks, { type: this.type }), type: this.type };
-        this.bestScore = score;
-      }
-      this.chunks = [];
-    };
-    setTimeout(() => {
-      rec.onstop = done;
-      try { rec.stop(); } catch { done(); }
-    }, score > 0 ? TAIL_MS : 0);
+  /** Ход кончился: дописать хвост. @returns {Promise} клип готов (last) */
+  finish(tail = TAIL_MS) {
+    const job = this.job;
+    if (!job) return this.closing;
+    this.job = null;
+    clearTimeout(job.cap);
+    this.closing = new Promise((resolve) => {
+      const done = () => {
+        job.rec.stream?.getTracks().forEach((t) => t.stop());
+        if (!this.dead && job.chunks.length) {
+          this.last = { blob: new Blob(job.chunks, { type: job.type }), type: job.type,
+            w: this.canvas.width, h: this.canvas.height, sec: Math.max(1, Math.round((performance.now() - job.at) / 1000)) };
+        }
+        resolve();
+      };
+      setTimeout(() => {
+        job.rec.onstop = done;
+        try { job.rec.stop(); } catch { done(); }
+      }, this.dead ? 0 : tail);
+    });
+    return this.closing;
   }
 
   destroy() {
-    clearTimeout(this.cap);
-    try { this.rec?.stop(); } catch { /* уже */ }
-    this.rec = null;
-    this.best = null;
+    this.dead = true;
+    this.finish(0);
+    this.last = null;
   }
+}
+
+/** Клип уйдёт в личку от бота (в Telegram) или файлом (на сайте). */
+export const clipByBot = () => inTelegram() && loggedIn();
+
+/**
+ * Попросить бота прислать клип в личку. Боту нельзя писать первым — Telegram
+ * спросит разрешение, и пробуем ещё раз.
+ * @returns {Promise<'ok'|'upload'|'closed'|'fail'>} closed — игрок не разрешил писать
+ */
+export async function sendClipToChat(clip, won) {
+  clip.up ??= await uploadMedia(clip.blob);
+  if (!clip.up) return 'upload';
+  const file = new URL(clip.up.url).pathname.split('/').pop();
+  const ask = (granted) => sendClip({ file, won, w: clip.w, h: clip.h, sec: clip.sec, granted });
+  let r = await ask(false);
+  if (r === 'closed' && await requestWriteAccess()) r = await ask(true);
+  if (r === 'ok') { haptic('win'); trackStep('clip'); }
+  return r;
 }
 
 /**
@@ -114,7 +121,7 @@ export async function saveClip(clip) {
   if (!clip?.blob) return { ok: false };
   const tg = tgApi();
   if (tg && loggedIn()) {
-    const up = await uploadMedia(clip.blob);
+    const up = (clip.up ??= await uploadMedia(clip.blob));
     if (!up) return { ok: false };
     const name = `smiles-${Date.now().toString(36)}.${up.ext}`;
     if (tgCan('downloadFile', '8.0')) {
@@ -142,7 +149,7 @@ export async function saveClip(clip) {
 /** Клип — в сторис (только MP4: WebM Telegram в сторис не берёт). */
 export async function clipToStory(clip) {
   if (!clip?.blob || !canStory()) return 'unsupported';
-  const up = await uploadMedia(clip.blob);
+  const up = (clip.up ??= await uploadMedia(clip.blob));
   if (!up) return 'upload';
   if (up.ext !== 'mp4') return 'format';
   return postStory(up.url, { text: 'Мой выстрел в Smiles 💥 Сыграй со мной!' });

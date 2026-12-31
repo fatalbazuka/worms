@@ -21,7 +21,7 @@
  *   общий pointerdown сцены не шлёт.
  */
 import { CFG, DEPTH } from '../config.js';
-import { inkFont, font, drawHintCard } from './theme.js';
+import { inkFont, font, drawHintCard, ensureButton } from './theme.js';
 import { haptic } from '../platform/telegram.js';
 
 const KEY = 'worms.tips.v1';
@@ -101,13 +101,13 @@ export class Tips {
     const g = fix(s.add.graphics(), DEPTH.HUD + 12);
     drawHintCard(g, x, top, w, h, 16);
     // «Понятно» — кнопкой: зелёным словом на жёлтом его не принимали за неё
-    g.fillStyle(0x3a7a1e, 1).fillRoundedRect(x + w - 150, top + h / 2 - 25, 136, 50, 14);
+    const plate = fix(s.add.image(x + w - 82, top + h / 2, ensureButton(s, 'ui-tip-ok', 140, 56, 'green')), DEPTH.HUD + 12);
     const ok = fix(s.add.text(x + w - 82, top + h / 2, 'Понятно', font(22, 900, '#ffffff')).setOrigin(0.5), DEPTH.HUD + 13);
     const zone = fix(s.add.zone(x, top, w, h).setOrigin(0, 0).setInteractive({ useHandCursor: true }), DEPTH.HUD + 14);
     zone.on('pointerdown', () => { haptic('tap'); this._next(); });
     const rect = { x, y: top, w, h };
     hud?.uiRects?.push(rect);
-    const parts = [g, body, ok, zone];
+    const parts = [g, plate, body, ok, zone];
     for (const o of parts) o.setAlpha(0);
     s.tweens.add({ targets: parts, alpha: 1, duration: 180 });
     s.fx?.sound?.('select');

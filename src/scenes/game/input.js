@@ -246,6 +246,7 @@ export const Input = {
   /** Начать набор силы (игрок держит «Огонь» или бот «нажал» кнопку). */
   beginCharge() {
     if (!this.canAct()) return;      // заряд набирает и бот, той же кнопкой
+    if (this.coach?.lockShot && !this.isBotTurn()) return;   // обучение: до выстрела ещё не дошли
     this.charging = true;
     this.charge = 0;
   },

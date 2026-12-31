@@ -33,7 +33,7 @@ import { grantCoins } from '../../platform/daily.js';
 import { isDesktop } from '../../platform/device.js';
 import { leagueOf, nextLeague, toNextLeague } from '../../platform/league.js';
 import { gainXp } from '../../platform/levels.js';
-import { markWon, onboardStage } from '../../platform/onboard.js';
+import { LESSON_COUNT, markWon, onboardStage } from '../../platform/onboard.js';
 import { eloDelta, player, recordResult, START_RATING } from '../../platform/player.js';
 import { grantBoxes, syncCampaignBoxes, grantChapterSkins, grantStorySkins } from '../../platform/skins.js';
 import { SKIN_BY_ID } from '../../core/skins.js';
@@ -58,6 +58,7 @@ const RES_W = 664, MAIN_W = 420, RES_UP = 48;
 export const Result = {
   onGameOver(winner) {
     if (this.gameOverUi) return;
+    this._blogEnd('over', winner);
     this.tips?.destroy();
     // «☺» и «⋯» не висят поверх итога (рестарт собирает HUD с ними заново)
     this.hud.hideServiceButtons();
@@ -271,9 +272,7 @@ export const Result = {
     // значения из server/analytics.mjs MODES (иначе сервер запишет 'quick'):
     // Лобби 3–4 — 'party', Подъём и Башня дня — свои
     if (reward) track('battle', {
-      mode: this.match.fallback ? 'fallback' : duel ? 'duel' : this.net?.isParty || this.match.partySeats ? 'party'
-        : this.net?.connected ? 'online'
-          : ['campaign', 'challenge', 'ascent', 'daily', 'story'].includes(this.match.mode) ? this.match.mode : solo ? 'quick' : 'hotseat',
+      mode: this._battleMode(),
       won: winner >= 0 && winner === mine, turns: this.turn.turnNumber,
     });
 
@@ -317,6 +316,7 @@ export const Result = {
     this.achToasts.clear();
     this._achBattleEnd(winner);
     this._achResult();
+    this._offerClip(good);
 
     // Дуэль: реванш — новая дуэль с тем же соперником и тем же сроком хода
     // (на кнопке: «Реванш · 10 мин»), или к списку дуэлей
@@ -424,12 +424,6 @@ export const Result = {
       if (easier) {
         more(easier.label, () => this._startNext(easier.match), 'easier');
       }
-      // Клип лучшего выстрела: дописывается чуть позже экрана итога
-      this.clip?.finish();
-      this.time.delayedCall(1300, () => {
-        if (!this.gameOverUi || !this.clip?.best) return;
-        more('🎬 Клип', () => this._clipMenu(sub), 'clip');
-      });
       if (link && this.match.mode === 'daily') {
         // Башня дня одна на всех: делимся местом — друг идёт её побить
         more('Поделиться', () => {
@@ -467,9 +461,9 @@ export const Result = {
    */
   _nextAction(won) {
     if (!won) return null;
-    // Мишень добита раньше третьего урока (тренер на телефоне) — к следующему уроку
-    if (this.match.tutorial && this.coachLessons && (this.match.lesson ?? 1) < 3) {
-      return { label: `Урок ${(this.match.lesson ?? 1) + 1} из 3`, match: tutorialMatch((this.match.lesson ?? 1) + 1) };
+    // Мишень добита раньше последнего урока (тренер на телефоне) — к следующему уроку
+    if (this.match.tutorial && this.coachLessons && (this.match.lesson ?? 1) < LESSON_COUNT) {
+      return { label: `Урок ${(this.match.lesson ?? 1) + 1} из ${LESSON_COUNT}`, match: tutorialMatch((this.match.lesson ?? 1) + 1) };
     }
     // Куда ведёт кнопка — на ней же: первый бой, башня, бот «Новичок»
     if (this.match.tutorial) return { label: 'В бой с «Новичком»', match: rookieMatch() };
@@ -667,6 +661,7 @@ export const Result = {
       const o = b.img ?? b.text;
       if (o?.active) { b.x = o.x; b.y = o.y; }
     }
+    this._placeClip();
   },
 
   /**

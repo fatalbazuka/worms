@@ -74,3 +74,31 @@ import { check, ADMIN, mediaDir, app, base, call, hook, calls, signed } from './
   const alerts = calls('sendMessage').slice(b2).filter((m) => /Ошибки сервера/.test(m.params.text));
   check('ошибки сервера: админу одно оповещение на пачку', alerts.length === 1, String(alerts.length));
 }
+
+// --- журнал боёв: запись с устройства, повтор не двоит, чужую не переписать, файл — только админу ---
+{
+  const { gunzipSync } = await import('node:zlib');
+  const rec = (extra = {}) => ({ v: 1, id: 'abcdef123456', mode: 'quick', me: 0, teams: [{ c: 'me' }, { c: 'bot' }], end: 'closed',
+    turns: [{ n: 1, t: 0, s: ['bazooka'], h: [['bazooka', 0, 1, 40, 'hit']] }], ...extra });
+  // Прямо в модуль, не по HTTP: лимит записи (120 в минуту с адреса) у набора общий, и он уже на пределе
+  const put = (r, who) => app.battles.record(r, who);
+  put(rec(), 'tg4301');
+  put(rec({ end: 'over', win: 0 }), 'tg4301');
+  put(rec({ end: 'over', win: 1 }), 'tg4302');
+  const junk = put(rec({ id: 'junk12345678', mode: 'hack' }), 'tg4301');
+  const guest = put(rec({ id: 'guest1234567' }), null);
+  const rows = app.battles.file(1);
+  const list = gunzipSync(rows.data).toString().split('\n').map((l) => JSON.parse(l));
+  const mine = list.filter((r) => r.id === 'abcdef123456');
+  const duels = list.filter((r) => r.mode === 'duel');
+  check('журнал боёв: повтор обновляет запись, чужой её не меняет, гость пишет, мусор отброшен',
+    mine.length === 1 && mine[0].end === 'over' && mine[0].win === 0 && list.some((r) => r.id === 'guest1234567' && r.p === null)
+      && guest && junk === false, JSON.stringify({ mine, junk }));
+  check('журнал боёв: без имён и id игроков, дуэли — из истории ходов',
+    !/Тестер|tg4301/.test(JSON.stringify(list)) && duels.length > 0 && duels.every((d) => d.teams.length === 2 && Array.isArray(d.turns)), `дуэлей ${duels.length}`);
+  await hook({ message: { from: { id: ADMIN }, chat: { id: ADMIN, type: 'private' }, text: '/battles 1' } });
+  const sent = calls('sendDocument').length;
+  await hook({ message: { from: { id: 4302 }, chat: { id: 4302, type: 'private' }, text: '/battles 1' } });
+  check('/battles: файл — админу, не админу — нет', sent === 1 && calls('sendDocument').length === 1
+    && calls('sendDocument')[0].params.form.includes('battles-'));
+}

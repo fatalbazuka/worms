@@ -19,7 +19,7 @@ import { saveChallenge } from '../../platform/challenges.js';
 import { grantCoins } from '../../platform/daily.js';
 import { recordDailyTower } from '../../platform/dailytower.js';
 import { currentGoal } from '../../platform/nextgoal.js';
-import { claimTutorialBox, markLesson, markTutorialDone } from '../../platform/onboard.js';
+import { LESSON_COUNT, claimTutorialBox, markLesson, markTutorialDone } from '../../platform/onboard.js';
 import { grantBoxes } from '../../platform/skins.js';
 import { haptic } from '../../platform/telegram.js';
 import { TOP_H } from '../../ui/Hud.js';
@@ -177,7 +177,7 @@ export const Rewards = {
     const hpLost = mine.reduce((a, w) => a + (CFG.MAX_HEALTH - (w.alive ? w.health : 0)), 0);
     const stars = starsFor(c, { won, myTurns: this.myTurns, hpLost });
     const res = saveChallenge(c.id, stars);
-    if (c.id === 'first' && stars > 0 && (!this.match.tutorial || !this.coachLessons || this.match.lesson >= 3)) {
+    if (c.id === 'first' && stars > 0 && (!this.match.tutorial || !this.coachLessons || this.match.lesson >= LESSON_COUNT)) {
       trackStep('tutorial_done', { once: true });
     }
     if (res.coins) grantCoins(res.coins);
@@ -201,7 +201,7 @@ export const Rewards = {
     this.gameOverUi?.push(t);
     // Уроки: добил раньше третьего — продолжить со следующего; третий (или
     // обучение одним боем, без тренера) — обучение пройдено
-    const moreLessons = this.coachLessons && (this.match.lesson ?? 1) < 3;
+    const moreLessons = this.coachLessons && (this.match.lesson ?? 1) < LESSON_COUNT;
     if (won && this.match.tutorial) {
       if (moreLessons) markLesson((this.match.lesson ?? 1) + 1);
       else markTutorialDone();

@@ -165,7 +165,8 @@ export const Tactics = {
 
   /** Тактика: выстрел долетел — три секунды на отход, шагов хватит на укрытие. */
   onRetreat() {
-    if (!this.replaying && !this.isBotTurn() && this.isLocalTeam(this.turn.currentTeam)) {
+    // Обучение (Coach) говорит об отходе само
+    if (!this.coach && !this.replaying && !this.isBotTurn() && this.isLocalTeam(this.turn.currentTeam)) {
       this.tips?.show('tac_retreat', '🏃 После выстрела — 3 секунды отойти в укрытие: стик или трос, если остался');
     }
     this.retreatAt = performance.now();
@@ -176,7 +177,7 @@ export const Tactics = {
   /** Можно ли закончить отход раньше: свой отход после выстрела, и палец уже не с самого выстрела. */
   canEndRetreat() {
     const t = this.turn;
-    return Boolean(t.retreating && t.retreated && this.canPlayerAct() && !this.coach && !t.activeWorm?.zip
+    return Boolean(t.retreating && t.retreated && this.canPlayerAct() && !this.coachLessons && !t.activeWorm?.zip
       && performance.now() - (this.retreatAt ?? 0) >= 300);
   },
 

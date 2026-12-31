@@ -50,6 +50,7 @@ import { WEAPONS } from '../../weapons/index.js';
 import { RAID_SHOTS } from '../../weapons/raidShots.js';
 import { TOP_H } from '../../ui/Hud.js';
 import { UI, font, cssColor } from '../../ui/theme.js';
+import { bossBarTexture, zone } from '../../ui/bossFx.js';
 
 /** Что спасает — сверх «Арсенала боя»: вантуз, рокировка, грелка, ком земли. */
 const KIT = { plunger: 2, swap: 1, work_firstaid: 2, dirtball: 1 };
@@ -218,6 +219,7 @@ export const Raid = {
     dmg = Math.max(1, Math.round(dmg));
     m.lastBy = by.team;
     r.dmg[by.team] += Math.min(dmg, m.hp);
+    this._blogHit((this._weaponOf(this._blastCfg) ?? {}).id ?? 'env', by.team, -1, Math.min(dmg, m.hp), 'hit');
     if (by.team === this.myTeamIndex && this._myStrike()) {
       this.battleStats.hits++;
       this.battleStats.damage += Math.min(dmg, m.hp);
@@ -469,10 +471,10 @@ export const Raid = {
   },
 
   /** Удар с неба в метку: из-под ближнего потолка, чтобы остров сверху не спасал. */
-  _raidStrike({ x, y }) {
+  _raidStrike({ x, y }, weapon = RAID_SHOTS.strike) {
     let top = y - 60;
     while (top > y - 640 && !this.terrain.solidAt(x, top - 24)) top -= 12;
-    this.projectiles.push(new Projectile(this, x, top, 0, 520, RAID_SHOTS.strike, null));
+    this.projectiles.push(new Projectile(this, x, top, 0, 520, weapon, null));
     this.fx.sound('shot');
   },
 
@@ -735,14 +737,13 @@ export const Raid = {
       const w = q && this.worms.find((x) => x.team === q.team && x.alive);
       if (!w) continue;
       const v = views[n++] ??= {
-        ring: this.rig.world(this.add.circle(0, 0, 10).setDepth(DEPTH.WORM - 1)),
         text: this.rig.world(this.add.text(0, 0, '', font(17, 900)).setOrigin(0.5, 1).setStroke('#10131a', 5).setDepth(DEPTH.WORM + 3)),
       };
       const key = `${q.text}|${q.color}`;
       if (v.key !== key) {
         v.key = key;
-        const c = parseInt(q.color.slice(1), 16);
-        v.ring.setRadius(q.r).setFillStyle(c, 0.07).setStrokeStyle(2, c, 0.55);
+        v.ring?.destroy();
+        v.ring = zone(this, w.x, w.y, q.r, q.r, parseInt(q.color.slice(1), 16), DEPTH.WORM - 1).setAlpha(0.8);
         v.text.setText(q.text).setColor(q.color);
       }
       v.ring.setPosition(Math.round(w.x), Math.round(w.y));
@@ -756,15 +757,24 @@ export const Raid = {
   _raidLayout() {
     if (!this.raid) return;
     for (const o of Object.values(this.raidUi ?? {})) o.destroy?.();
-    // В портрете справа — смайлики и меню боя
-    const W = CFG.VIEW_W, tall = CFG.VIEW_H > W, w = tall ? W - 190 : Math.min(W * 0.5, 640), y = TOP_H + 6, h = 34;
-    const x = tall ? 14 : (W - w) / 2;
+    // В альбомной слева лента оружия, справа — «☺» и «⋯»: полоса между ними;
+    // в портрете лента во всю ширину — полоса под ней, подсказки ещё ниже
+    const W = CFG.VIEW_W, tall = CFG.VIEW_H > W, hud = this.hud, h = 44;
+    let y = TOP_H + 6;
+    if (tall && hud?.strip) {
+      hud.stripEnd ??= hud.stripBottom;
+      y = hud.stripEnd + 14;
+      hud.stripBottom = y + h;
+    }
+    const from = !tall && hud?.strip ? hud.stripRight + 14 : 14, to = !tall && hud?.serviceLeft ? hud.serviceLeft - 14 : W - 14;
+    const w = Math.round(tall ? W - 28 : Math.min(to - from, W * 0.5, 640));
+    const x = Math.round(tall ? 14 : Math.min(Math.max((W - w) / 2, from), to - w));
     const ui = (o, d) => this.rig.ui(o.setScrollFactor(0).setDepth(DEPTH.HUD + d));
     this.raidUi = {
-      bg: ui(this.add.rectangle(x, y, w, h, 0x10131a, 0.92).setOrigin(0).setStrokeStyle(2, 0xffb84a, 0.8), 2),
-      bar: ui(this.add.rectangle(x + 2, y + 2, w - 4, h - 4, 0xd9483b).setOrigin(0), 3),
+      bg: ui(this.add.image(x, y, bossBarTexture(this, w, h, false)).setOrigin(0), 2),
+      bar: ui(this.add.image(x, y, bossBarTexture(this, w, h, true)).setOrigin(0), 3),
       text: ui(this.add.text(x + w / 2, y + h / 2, '', font(22, 900)).setOrigin(0.5).setStroke('#10131a', 5), 4),
-      w: { v: w - 4 }, key: { v: '' },
+      w: { v: w }, k: { v: 1 }, key: { v: '' },
     };
   },
 
@@ -777,7 +787,7 @@ export const Raid = {
     const key = `${hp}|${this.raid.round}`;
     if (key === u.key.v) return;
     u.key.v = key;
-    this.tweens.add({ targets: u.bar, width: u.w.v * (hp / max), duration: 260 });
+    this.tweens.add({ targets: u.k, v: hp / max, duration: 260, onUpdate: () => u.bar.active && u.bar.setCrop(0, 0, u.w.v * u.k.v, 99) });
     u.text.setText(`${RAID_BOSSES[this.raid.boss].title} ${hp} · круг ${this.raid.round}`);
   },
 

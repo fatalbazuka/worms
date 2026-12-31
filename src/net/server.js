@@ -253,6 +253,14 @@ export function track(name, props = {}) {
   call('POST', '/event', { name, props }).catch(() => {});
 }
 
+/**
+ * Запись боя в журнал (server/battles.mjs), с входом или без.
+ * @returns {Promise<boolean>} false — не дошло, повторить позже; отказ сервера — true, повторять незачем
+ */
+export async function sendBattle(rec) {
+  try { await call('POST', '/battle', rec); return true; } catch (e) { return e.status >= 400 && e.status < 500 && e.status !== 429 && e.status !== 401; }
+}
+
 const GUEST_STEPS = new Set(['gate', 'open', 'first_shot', 'battle', 'login']);
 
 /** Откуда гость: метка ссылки (?src= или utm_source), иначе — сайт, с которого пришли. */
@@ -354,6 +362,26 @@ export async function uploadMedia(blob) {
     return { url: new URL(data.path, apiUrl('/')).href, ext: data.ext };
   } catch {
     return null;
+  }
+}
+
+/**
+ * Прислать клип боя в личку от бота (файл уже на сервере — uploadMedia).
+ * Мимо call(): бот отдаёт видео Telegram дольше обычного запроса.
+ * @returns {Promise<'ok'|'closed'|'fail'>} closed — боту нельзя писать этому игроку
+ */
+export async function sendClip(body) {
+  if (!token) return 'fail';
+  try {
+    const res = await fetch(apiUrl('/clip'), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json();
+    return res.ok && data?.ok ? 'ok' : data?.closed ? 'closed' : 'fail';
+  } catch {
+    return 'fail';
   }
 }
 

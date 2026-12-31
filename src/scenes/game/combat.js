@@ -64,10 +64,10 @@ export const Combat = {
     if (this.match.puzzle && !this.replaying) this._puzzleFired();
     // Выстрел с уроном — потом посмотрим, попал ли (дразнилка на промах)
     if (!this.replaying && (this.turn.weapon?.explosion?.damage ?? 0) > 0) this._turnShot = { team: this.turn.currentTeam, hits: 0 };
+    if (!this.replaying) this._blogShot(w);
     // Как стрелял — для трюков: с троса, с батута, откуда
     if (!this.replaying) this._trickShot(w);
-    // Свой выстрел — пишем: вдруг выйдет красиво
-    if (!this.replaying && !this.isBotTurn() && this.isLocalTeam(this.turn.currentTeam)) this.clip?.start();
+    this._clipShot();
     const len = Math.hypot(vx, vy) || 1;
     const nx = vx / len, ny = vy / len;
 
@@ -354,7 +354,6 @@ export const Combat = {
     else if (foesHit && (this.blastBounces ?? 0) >= 2) this._combo('Рикошет!', '#ff6b8a', x, y - 50, 36);
     else if (dmg >= 45) this.fx.callout(x, y - 50, 'Бабах!', '#ffd166', 36);
     if (dmg >= 45 || foesHit >= 2) this.time.delayedCall(120, () => this._grabHighlight(false));
-    if (dmg >= 45 || foesHit >= 2) this.clip?.mark(foesHit >= 2 ? 3 : 2);
   },
 
   /**
@@ -586,6 +585,7 @@ export const Combat = {
    * Worm.kill) повторяет её у соперника.
    */
   onWormDied(worm, cause = '') {
+    this._blogWorm(worm, 0, cause === 'утонул' ? 'drown' : 'ko');
     if (this.raid) { this._raidDied(worm, cause); return; }
     // Своя запись хода: у зрителя гибель покажется в этот миг (net/trackRec.js)
     this.trackRec?.died(worm, cause);
@@ -617,12 +617,11 @@ export const Combat = {
       this.fx.callout(worm.x, worm.centerY - 70, 'Решающий!', '#ffd166', 44);
       // Лучший кадр боя — для сторис: чуть позже, чтобы выкрик успел вырасти
       this.time.delayedCall(140, () => this._grabHighlight(true));
-      this.clip?.mark(5);
     }
     if (this._myStrike() && worm.team !== this.myTeamIndex) {
       this.battleStats.kills++;
-      this.clip?.mark(3);
     }
+    if (!this.replaying && worm.team !== this.myTeamIndex) this._taskKill(worm);
     // Выбыл в показе чужого хода — взрыв уже был показан (onWormDown)
     if (!worm.down) this.fx.explosion(worm.x, worm.centerY, 26);
     // Воронка гибели — по целым и в журнал хода (d — номер бойца), по порядку

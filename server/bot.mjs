@@ -82,7 +82,7 @@ const enOf = (from) => enCode(from?.language_code);
  * @param {{gapMs?: number, perMin?: number}} o.groupLimits лимит сообщений в группу (тесты ставят gapMs меньше)
  */
 export function createBot({ db, api, players, tournaments, analytics = null, admin: adminPanel = null, adminIds = new Set(), publicUrl = '',
-  tz = 'Europe/Moscow', now = () => Date.now(), log = console, appName = '', promos = null, duels = () => null, bootlog = null, reports = null,
+  tz = 'Europe/Moscow', now = () => Date.now(), log = console, appName = '', promos = null, duels = () => null, bootlog = null, reports = null, battles = null,
   simbots = () => null, seasons = () => null, groups = () => null, groupLimits = {} }) {
   let username = '';
   const appUrl = (params = '') => (publicUrl ? `${publicUrl.replace(/\/+$/, '')}/${params}` : '');
@@ -139,7 +139,7 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
     return at;
   }
 
-  const adminCommand = createAdminCommands({ db, players, tournaments, analytics, adminPanel, promos, bootlog, reports, payments,
+  const adminCommand = createAdminCommands({ db, players, tournaments, analytics, adminPanel, promos, bootlog, reports, battles, api, payments,
     simbots, seasons, publicUrl, send, playButton, fmtTime, parseStart });
 
   /**
@@ -161,6 +161,28 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
     if (tour) return send(p.tg_id, body, playButton(en ? '🏆 Open tournament' : '🏆 Открыть турнир', `?tour=${tour}`), { silent });
     const label = typeof button === 'function' ? button(en) : button;
     return send(p.tg_id, body, playButton(label ?? (en ? '🎮 Play' : '🎮 Играть'), params), { silent, full });
+  }
+
+  /**
+   * Клип финального хода — в личку игроку (POST /api/clip). MP4 — видео, WebM
+   * (нет ffmpeg) — файлом. @returns {Promise<{ok: boolean, closed?: boolean}>}
+   * closed — писать этому игроку нельзя: не нажал «Старт» или заблокировал.
+   */
+  async function sendClip(playerId, data, { ext, won, w, h, sec }) {
+    const p = players.byId(playerId);
+    if (!p?.tg_id) return { ok: false };
+    const en = enOfPlayer(p);
+    const at = username ? `\n@${username}` : '';
+    const caption = won
+      ? (en ? `🏆 Victory! Your final turn in Smiles.${at}` : `🏆 Победа! Твой финальный ход в Smiles.${at}`)
+      : (en ? `💥 That's how the battle ended. Time for revenge?${at}` : `💥 Вот чем кончился бой. Отыграемся?${at}`);
+    const video = ext === 'mp4';
+    const r = await api.upload(p.tg_id, `smiles.${ext}`, data, {
+      kind: video ? 'video' : 'document', type: `video/${ext}`, caption, timeout: 45_000,
+      extra: { reply_markup: play(en), ...(video ? { width: w, height: h, duration: sec, supports_streaming: true } : {}) },
+    });
+    // 400 «chat not found» — с ботом ещё не говорили
+    return { ok: r.ok, closed: r.error_code === 403 || r.error_code === 400 };
   }
 
   /**
@@ -416,7 +438,7 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
   }
 
   return {
-    handleUpdate, setup, notify, notifyAdmins, remind, inviteDuel, payTick: payments.tick,
+    handleUpdate, setup, notify, sendClip, notifyAdmins, remind, inviteDuel, payTick: payments.tick,
     refund: payments.refund, prepareChallenge: inline.prepareChallenge, knockRoom: rooms.knockRoom,
     claimParty: rooms.claimParty, roomHostOf: rooms.hostOf,
     groupChat: groupBot,
