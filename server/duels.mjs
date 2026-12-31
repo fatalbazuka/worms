@@ -108,7 +108,7 @@ import { suspicions } from './lib/duelCheck.js';
  * (src/core/battleAffix.js). Только увеличивать: у идущей дуэли правила те, с которыми
  * она создана (duel.rules).
  */
-export const RULES = 9; // 9 — арсенал боя 12 гостей (core/loadout.js arsenalOf; COMPAT 9, src/net/duel.js); 8 — аффикс боя от зерна
+export const RULES = 10; // 10 — в арсенале и ящиках стволы мастерской (arsenal 4, COMPAT 15); 9 — арсенал боя 12 гостей (core/loadout.js arsenalOf; COMPAT 9, src/net/duel.js); 8 — аффикс боя от зерна
 export const MAX_ACTIVE = 5;
 /**
  * Дуэлей с ботами у человека одновременно — сверх MAX_ACTIVE, отдельно от людей.
