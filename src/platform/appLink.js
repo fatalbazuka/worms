@@ -1,11 +1,12 @@
 /**
  * Игра отдельной иконкой, без Telegram (и без VPN там, где Telegram закрыт).
  *
- * В Telegram игрок просит ссылку (ui/AppDialog.js → POST /api/me/app-link) и
- * открывает её в браузере телефона: <сайт>/?app=КОД. По коду браузер входит
+ * Кнопка в настройках профиля (ui/AccountDialog.js) берёт код (POST
+ * /api/me/app-link) и открывает браузер телефона: <сайт>/?app=КОД. По коду браузер входит
  * в тот же аккаунт (POST /api/app-login), дальше игра живёт на своём токене.
  *
- * Экспорт: enterByAppLink() — из main.js до экрана входа.
+ * Экспорт: enterByAppLink() — из main.js до экрана входа; canAddToPhone(),
+ * openInBrowser() — для кнопки.
  *
  * Подводные камни:
  * - iPhone: у иконки с экрана «Домой» СВОЁ хранилище, вход из Safari туда не
@@ -16,17 +17,31 @@
  * - Код живёт час (server/auth.mjs). Иконка на iPhone хранит его всегда, но
  *   после первого входа он больше не нужен.
  */
-import { appLogin, loggedIn } from '../net/server.js';
-import { inTelegram } from './telegram.js';
+import { appLogin, appLinkCode, loggedIn } from '../net/server.js';
+import { inTelegram, tgApi } from './telegram.js';
 import { el } from '../ui/Overlay.js';
 
 const code = () => new URLSearchParams(location.search).get('app');
-export const isIphone = () => /iPhone|iPad|iPod/.test(navigator.userAgent)
+const isIphone = () => /iPhone|iPad|iPod/.test(navigator.userAgent)
   || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const isAndroid = () => /Android/.test(navigator.userAgent);
 /** Игра запущена с иконки, а не во вкладке. */
 const standalone = () => navigator.standalone === true
   || ['standalone', 'fullscreen'].some((m) => globalThis.matchMedia?.(`(display-mode: ${m})`).matches);
+
+/** Показывать ли кнопку «На экран „Домой“»: игра в Telegram на телефоне. */
+export const canAddToPhone = () => inTelegram() && (isIphone() || isAndroid());
+
+/** Открыть игру в браузере телефона со входом в этот же аккаунт. Бросает ApiError. */
+export async function openInBrowser() {
+  const c = await appLinkCode();
+  const url = new URL('./', location.href);
+  url.hash = '';
+  url.search = `?app=${c}`;
+  const tg = tgApi();
+  if (tg?.openLink) tg.openLink(url.href, { try_browser: isIphone() ? 'safari' : 'chrome' });
+  else globalThis.open(url.href, '_blank');
+}
 
 // Android: родное предложение «Установить» приходит само и раньше, чем спросим
 let installPrompt = null;
@@ -94,6 +109,7 @@ function installPage(enter, error = '') {
       el('h1', {}, 'SMILES'),
       el('p', { class: 'app-lead' }, error ? 'Войти не получилось' : 'Поставь иконку — игра будет открываться сразу, без Telegram'),
       steps, err,
+      error ? null : el('p', {}, 'Адрес этой страницы — ключ к твоему аккаунту. Никому его не отправляй.'),
       el('button', { type: 'button', class: 'app-btn alt', onclick: async () => {
         try { await enter?.(); } catch (e) { err.textContent = e.message; return; }
         onPrompt = null;

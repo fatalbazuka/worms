@@ -14,12 +14,12 @@ export const RELEASE = {
   id: '2027-01-01',
   ru: `📲 Smiles — теперь и без Telegram!
 
-Поставь иконку на экран телефона: игра откроется сразу, в твоём аккаунте. Telegram и VPN для этого не нужны. Как сделать: профиль → «Игра без Telegram».
+Поставь иконку на экран телефона: игра откроется сразу, в твоём аккаунте. Telegram и VPN для этого не нужны. Как сделать: профиль → «Добавить на экран „Домой“».
 
 🔧 Исправили дуэли: если в конце боя пропадала связь, рейтинг за победу мог зависнуть, а новый вызов открывал старый бой. Теперь итог досылается сам.`,
   en: `📲 Smiles now works without Telegram!
 
-Add the icon to your phone's home screen: the game opens right away, in your account. No Telegram or VPN needed. How to: profile → “Play without Telegram”.
+Add the icon to your phone's home screen: the game opens right away, in your account. No Telegram or VPN needed. How to: profile → “Add to Home Screen”.
 
 🔧 Duels fixed: if the connection dropped at the end of a battle, the rating for your win could get stuck, and a new challenge opened the old battle. Now the result is sent automatically.`,
 };

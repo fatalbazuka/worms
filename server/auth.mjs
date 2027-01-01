@@ -90,7 +90,7 @@ export function createAuth({ db, players, shop, duels, raids, botToken = '', not
   function appLogin({ code }) {
     const row = q.linkUse.get(tokenHash(String(code ?? '')), now());
     const p = row && players.byId(row.player_id);
-    if (!p) throw new HttpError(401, 'ссылка устарела — возьми новую в Telegram: профиль → «Игра без Telegram»');
+    if (!p) throw new HttpError(401, 'ссылка устарела — в Telegram: профиль → «Добавить на экран „Домой“»');
     if (p.banned_at) throw new HttpError(403, 'аккаунт заблокирован');
     return signIn(p);
   }

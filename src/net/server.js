@@ -184,7 +184,7 @@ export async function registerEmail(email, password, name) {
   return signedIn(await call('POST', '/register', { email, password, name }));
 }
 
-/** Код для входа в браузере в этот же аккаунт (ссылка ?app=КОД, ui/AppDialog.js). */
+/** Код для входа в браузере в этот же аккаунт (ссылка ?app=КОД, platform/appLink.js). */
 export async function appLinkCode() {
   return (await call('POST', '/me/app-link', {})).code;
 }
