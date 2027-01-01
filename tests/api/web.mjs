@@ -40,6 +40,22 @@ import { a } from './core.mjs';
   check('вход по почте и паролю; неверный пароль — 401',
     byMail.status === 200 && byMail.data.player.id === reg.data.player.id && wrong.status === 401, `${byMail.status} ${wrong.status}`);
 
+  // «Игра без Telegram»: код из Telegram входит в тот же аккаунт, новый гасит прежний, через час не действует
+  {
+    const tg = (await call('POST', '/api/telegram', { initData: await signed({ id: 8811, first_name: 'Иконка' }) })).data;
+    const old = (await call('POST', '/api/me/app-link', {}, tg.token)).data.code;
+    const code = (await call('POST', '/api/me/app-link', {}, tg.token)).data.code;
+    const enter = (c) => call('POST', '/api/app-login', { code: c });
+    const ok = await enter(code);
+    const again = [await enter(code), await enter(code), await enter(code)].map((r) => r.status);
+    const late = (await call('POST', '/api/me/app-link', {}, tg.token)).data.code;
+    xdb.prepare('update app_link set expires_at = ?').run(clock - 1);
+    check('вход по ссылке «Игра без Telegram»: свой аккаунт, не больше трёх раз; прежний, просроченный и пустой код — отказ',
+      ok.status === 200 && ok.data.player.id === tg.player.id && (await call('GET', '/api/me', null, ok.data.token)).status === 200
+        && again.join() === '200,200,401' && (await enter(old)).status === 401 && (await enter(late)).status === 401
+        && (await enter('')).status === 401 && (await call('POST', '/api/me/app-link', {})).status === 401, `${ok.status} ${again}`);
+  }
+
   // Виджет на сайте — тот же аккаунт, что и мини-приложение
   const viaApp = await call('POST', '/api/telegram', { initData: await signed({ id: 8801, first_name: 'Сайтовый' }) });
   const widget = await signLoginWidget({ id: 8801, first_name: 'Сайтовый', username: 'site_tg', auth_date: String(Math.floor(clock / 1000)) }, BOT);

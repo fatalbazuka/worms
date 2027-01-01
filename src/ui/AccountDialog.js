@@ -32,6 +32,7 @@ import {
 } from '../platform/telegram.js';
 import { el, openOverlay, closeOverlay, closeButton } from './Overlay.js';
 import { openBugDialog } from './BugDialog.js';
+import { openAppDialog } from './AppDialog.js';
 import { music } from '../audio/Music.js';
 import { sfx } from '../audio/Sfx.js';
 import { achState } from '../platform/achievements.js';
@@ -298,7 +299,8 @@ function profileView(box, { onTop, onTours, onAch, onRoad, history }) {
   if (onRoad) row.append(roadButton(onRoad));
   if (onAch) row.append(achButton(onAch));
   const row2 = el('div', { class: 'acc-row' }, musicButton(), soundButton());
-  if (canOfferHomeScreen()) row2.append(homeScreenButton());
+  // Иконка: отдельная игра без Telegram; прежняя, через Telegram, — внутри окна
+  if (inTelegram()) row2.append(el('button', { class: 'acc-btn', type: 'button', onclick: () => openAppDialog() }, '📲 Игра без Telegram'));
   // С сайта по логину — кнопка «Выйти»; в Telegram выходить некуда
   if (!inTelegram()) {
     row2.append(el('button', { class: 'acc-btn', type: 'button',

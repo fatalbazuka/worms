@@ -184,6 +184,16 @@ export async function registerEmail(email, password, name) {
   return signedIn(await call('POST', '/register', { email, password, name }));
 }
 
+/** Код для входа в браузере в этот же аккаунт (ссылка ?app=КОД, ui/AppDialog.js). */
+export async function appLinkCode() {
+  return (await call('POST', '/me/app-link', {})).code;
+}
+
+/** Вход по такому коду (platform/appLink.js). */
+export async function appLogin(code) {
+  return signedIn(await call('POST', '/app-login', { code }));
+}
+
 /** «Войти через Telegram» на сайте: данные от виджета telegram.org. */
 export async function telegramWidgetLogin(data) {
   return signedIn(await call('POST', '/telegram/widget', data));

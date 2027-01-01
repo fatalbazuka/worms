@@ -72,6 +72,7 @@
 import { CFG } from '../config.js';
 import { onAccountChange } from '../net/server.js';
 import { flushLive, liveDue } from '../net/liveReport.js';
+import { onDuelSettled } from '../net/duelStore.js';
 import { forgetSession } from '../net/session.js';
 import { dressBackdrop } from '../ui/holiday.js';
 import { closeOverlay } from '../ui/Overlay.js';
@@ -288,7 +289,9 @@ export default class MenuScene extends Phaser.Scene {
       this._topExpire();
       if ([this.showRoot, this.showOnline, this.showTop].includes(this.section)) this.section.call(this);
     });
+    const offSettled = onDuelSettled((d) => this._duelSettled(d));
     this.events.once('shutdown', () => {
+      offSettled();
       this.game.events.off('worms-resize', this._relayout, this);
       this.game.events.off('worms-skins', onSkins);
       offHome();

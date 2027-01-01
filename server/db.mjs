@@ -25,6 +25,7 @@
  *                source (откуда пришёл: категория первого start_param, шаг 40),
  *                news_id (последняя полученная новость об обновлении, шаг 43)
  *   session      token_hash* (SHA-256 токена), player_id, created_at, seen_at
+ *   app_link     player_id*, code_hash, expires_at, uses — вход в браузере по ссылке из Telegram (шаг 48)
  *   match        бой по сети на рейтинг: room+seed+пара (уникально, шаг 35), p1/p2, p1_claim/p2_claim,
  *                status pending|confirmed|disputed, delta
  *   tournament, tournament_player (tid*, player_id*, charge_id взноса),
@@ -763,6 +764,15 @@ export const MIGRATIONS = [
     created_at integer not null
   );
   create index if not exists battle_log_at on battle_log (created_at);
+  `,
+  // 48: код «Игра без Telegram» (server/auth.mjs appLink): вход в браузере в свой аккаунт
+  `
+  create table if not exists app_link (
+    player_id  text primary key,                           -- у игрока один код: новый гасит прежний
+    code_hash  text not null unique,                       -- sha256 кода
+    expires_at integer not null,
+    uses       integer not null default 0
+  );
   `,
 ];
 

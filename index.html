@@ -137,7 +137,16 @@
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <meta name="apple-mobile-web-app-title" content="Smiles" />
+<link rel="apple-touch-icon" href="./assets/promo/icon-180.png" />
+<link rel="icon" type="image/png" href="./assets/promo/icon-192.png" />
 <link rel="manifest" href="./manifest.webmanifest" />
+<script>
+  // iPhone, ссылка «Игра без Telegram» (?app=КОД): без манифеста иконка
+  // запоминает адрес вместе с кодом и войдёт сама (src/platform/appLink.js)
+  if (/[?&]app=/.test(location.search) && (/iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1))) {
+    document.querySelector('link[rel="manifest"]').remove();
+  }
+</script>
 <title>Smiles — пошаговая артиллерия</title>
 <meta name="description" content="Пошаговая артиллерия со смайликами: трос, рогатка, 41 вид оружия, кампания с боссами и дуэли с друзьями. Играй в браузере или в Telegram." />
 <!-- Карточка ссылки в чатах и соцсетях: адрес картинки обязан быть полным -->

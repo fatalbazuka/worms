@@ -1,4 +1,4 @@
-import { sendDuelTurn, sendDuelBotTurn, sendRaidTurn, ApiError } from './server.js';
+import { sendDuelTurn, sendDuelBotTurn, sendRaidTurn, loggedIn, ApiError } from './server.js';
 
 /**
  * Память дуэлей на устройстве: localStorage 'worms.duels.v1'.
@@ -15,7 +15,9 @@ import { sendDuelTurn, sendDuelBotTurn, sendRaidTurn, ApiError } from './server.
  * ...v} и пишет её обратно целиком, чужие поля не теряются.
  *
  * Зовут: DuelSession (net/duel.js) и MenuScene — flushPendingTurns при
- * открытии меню (реэкспорт из duel.js).
+ * открытии меню и ПЕРЕД новым вызовом (реэкспорт из duel.js): пока итог
+ * прошлого боя не на сервере, дуэль там идёт, и вызов тому же сопернику
+ * вернул бы её же вместо новой.
  */
 
 const KEY = 'worms.duels.v1';
@@ -54,8 +56,43 @@ export function refused(e) {
   return e instanceof ApiError && e.status >= 400 && e.status < 500 && ![401, 408, 426, 429].includes(e.status);
 }
 
-/** Дослать ходы, которые не дошли (оборвалась сеть, закрыли игру). */
+/** Через сколько пробуем снова, если сети не было, мс. */
+const RETRY_MS = 15_000;
+let retryTimer = null;
+let onSettled = null;
+let settled = [];
+
+/**
+ * Кому сообщить, что итог дуэли дошёл, когда её экрана уже нет (меню).
+ * Дошедшее раньше, чем он появился, отдаётся сразу. @returns {() => void} отписаться
+ */
+export function onDuelSettled(fn) {
+  onSettled = fn;
+  const was = settled;
+  settled = [];
+  was.forEach((d) => fn(d));
+  return () => { if (onSettled === fn) onSettled = null; };
+}
+
+/** Итог дуэли d принят сервером без её экрана (ответ сервера со сдвигом рейтинга delta). */
+export function duelSettled(d) {
+  if (d?.status !== 'finished' || d.delta == null) return;
+  if (onSettled) onSettled(d); else settled.push(d);
+}
+
+/**
+ * Дослать ходы, которые не дошли (оборвалась сеть, закрыли игру). Сети всё
+ * ещё нет — попробует сама ещё раз: раньше ход ждал, пока игрок не откроет
+ * нужный экран.
+ */
 export async function flushPendingTurns() {
+  await flushOnce();
+  const st = readStore();
+  if (retryTimer || !loggedIn() || !(Object.keys(st.pendingBot).length + Object.keys(st.pending).length)) return;
+  retryTimer = setTimeout(() => { retryTimer = null; flushPendingTurns(); }, RETRY_MS);
+}
+
+async function flushOnce() {
   const st = readStore();
   for (const id of new Set([...Object.keys(st.pendingBot), ...Object.keys(st.pending)])) {
     // Сначала ход соперника-бота: без него сервер отказал бы и своему ходу
@@ -66,13 +103,20 @@ export async function flushPendingTurns() {
 
 /** Дослать один отложенный ход. @returns {Promise<boolean>} false — нет сети, ход ждёт на устройстве */
 async function deliver(id, payload, send, slot) {
+  let r = null;
   try {
-    await send(id, payload);
+    r = await send(id, payload);
   } catch (e) {
     // Сервер ход знает и не примет (не тот ход, дуэль окончена) — забываем
     if (!refused(e)) return false;
   }
-  setPending(id, null, slot);
+  // Пока ход летел, его мог отправить и экран дуэли, а игрок — сыграть
+  // следующий: забываем только тот, что отправили
+  const now = readStore()[slot][id];
+  if (now?.turn === payload.turn) {
+    setPending(id, null, slot);
+    if (payload.over) duelSettled(r?.duel);
+  }
   return true;
 }
 

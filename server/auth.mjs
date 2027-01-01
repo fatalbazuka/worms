@@ -31,6 +31,9 @@ import { sourceOf } from './analytics.mjs';
 const SEEN_EVERY = 2 * 60_000;
 /** Вход, которым не пользовались столько, больше не действует. */
 const SESSION_IDLE = 180 * 86400_000;
+/** Ссылка «Игра без Telegram»: сколько живёт и сколько раз по ней войти (иконка, браузер и запас на обрыв сети). */
+const APP_LINK_TTL = 3600_000;
+const APP_LINK_USES = 3;
 const PRUNE_EVERY = 86400_000;
 
 /**
@@ -46,6 +49,10 @@ export function createAuth({ db, players, shop, duels, raids, botToken = '', not
     session: db.prepare('select player_id, seen_at from session where token_hash = ?'),
     sessionSeen: db.prepare('update session set seen_at = ? where token_hash = ?'),
     seen: db.prepare('update player set seen_at = ? where id = ?'),
+    linkSet: db.prepare(`insert into app_link (player_id, code_hash, expires_at) values (?, ?, ?)
+                         on conflict(player_id) do update set code_hash = excluded.code_hash, expires_at = excluded.expires_at, uses = 0`),
+    linkUse: db.prepare(`update app_link set uses = uses + 1 where code_hash = ? and expires_at > ? and uses < ${APP_LINK_USES} returning player_id`),
+    linkPrune: db.prepare('delete from app_link where expires_at < ?'),
     prune: db.prepare('delete from session where seen_at < ?'),
   };
 
@@ -64,11 +71,28 @@ export function createAuth({ db, players, shop, duels, raids, botToken = '', not
     if (t - prunedAt < PRUNE_EVERY) return;
     prunedAt = t;
     q.prune.run(t - SESSION_IDLE);
+    q.linkPrune.run(t);
   }
 
   /** Ответ на вход: токен и игрок «для себя» (с кодом, почтой, логином). */
   function signIn(p) {
     return { token: issueToken(p.id), player: players.view(p, { self: true }) };
+  }
+
+  /** Код для ссылки «Игра без Telegram»: в базе — только хеш. */
+  function appLink(p) {
+    const code = newToken();
+    q.linkSet.run(p.id, tokenHash(code), now() + APP_LINK_TTL);
+    return { code };
+  }
+
+  /** Вход по такому коду — в тот же аккаунт. */
+  function appLogin({ code }) {
+    const row = q.linkUse.get(tokenHash(String(code ?? '')), now());
+    const p = row && players.byId(row.player_id);
+    if (!p) throw new HttpError(401, 'ссылка устарела — возьми новую в Telegram: профиль → «Игра без Telegram»');
+    if (p.banned_at) throw new HttpError(403, 'аккаунт заблокирован');
+    return signIn(p);
   }
 
   /** Хеш токена из заголовка Authorization; null — токена нет. */
@@ -193,5 +217,5 @@ export function createAuth({ db, players, shop, duels, raids, botToken = '', not
     return { player: players.view(players.byId(me.id), { self: true }) };
   }
 
-  return { me, prune, issueToken, signIn, telegramLogin, telegramWidgetLogin, register, passwordLogin, setEmailLogin };
+  return { me, prune, issueToken, signIn, appLink, appLogin, telegramLogin, telegramWidgetLogin, register, passwordLogin, setEmailLogin };
 }

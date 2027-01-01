@@ -25,6 +25,7 @@ import { inviteToChess } from '../../net/invite.js';
 import { fireworks } from '../../ui/holiday.js';
 import { dropLive, finishLive } from '../../net/liveReport.js';
 import { turnTimeLabel } from '../../net/duelTime.js';
+import { flushPendingTurns } from '../../net/duelStore.js';
 import { isCasualRoom, isTournamentRoom } from '../../net/rooms.js';
 import { createDuel, loggedIn, track, trackStep } from '../../net/server.js';
 import { claimChapterBoxes, markAscentDone } from '../../platform/ascent.js';
@@ -330,7 +331,8 @@ export const Result = {
       const turnMs = this.net.duel?.turnMs;
       this.gameOverUi.push(this._mainButton(`Реванш · ${turnTimeLabel(turnMs)}`, () => {
         sub.setText('создаю дуэль…');
-        createDuel({ opponent: foe.id, turnMs }).then((d) => {
+        // Сначала итог этой дуэли: без него сервер вернул бы её же вместо новой
+        flushPendingTurns().then(() => createDuel({ opponent: foe.id, turnMs })).then((d) => {
           // С ним уже идёт другая дуэль — она в списке
           if (d.existing) { this.toMenu('duels'); return; }
           this.registry.set('duel', { ...d, turns: [] });

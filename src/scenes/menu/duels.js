@@ -90,6 +90,7 @@ export class DuelsPart {
     this._duelNote('подбираю соперника по силе…');
     this._askDuelWrite();
     try {
+      await flushPendingTurns();
       const d = await createDuel({ random: true, turnMs: savedTurnMs() });
       trackStep('invite');
       if (!here()) return;
@@ -114,6 +115,7 @@ export class DuelsPart {
     this._duelNote(friend ? `вызываю: ${friend.name}…` : 'готовлю вызов…');
     try {
       const turnMs = savedTurnMs();
+      await flushPendingTurns();
       const d = await createDuel(friend ? { opponent: friend.id, theyFirst: true, turnMs } : { link: true, theyFirst: true, turnMs });
       trackStep('invite');
       if (friend && !here()) return;
@@ -443,14 +445,34 @@ export class DuelsPart {
     this._duelNote(`вызываю: ${r.name}…`);
     this._askDuelWrite();
     try {
+      // Итог прошлой дуэли с ним мог не дойти — тогда сервер вернул бы её же
+      await flushPendingTurns();
       const d = await createDuel({ opponent: r.id, turnMs: savedTurnMs() });
       trackStep('invite');
       if (!here()) return;
+      if (d.existing) {
+        this.showDuels();
+        this._duelNote(`С ${r.name} дуэль уже идёт — она в списке`, 5000);
+        return;
+      }
       haptic('win');
       this.openDuel(d.id);
     } catch (e) {
       if (here()) this._duelNote(e.message || 'не вышло — попробуй ещё раз', 5000);
     }
+  }
+
+  /** Итог дуэли дошёл до сервера уже без её экрана — сказать, чем кончилась (net/duelStore.js). */
+  _duelSettled(d) {
+    this.duelsAt = 0;
+    if (!this.section) return;
+    const name = d.opponent?.name ?? 'Соперник';
+    const t = this._toast(d.delta >= 0 ? `Дуэль засчитана: ${name} · рейтинг +${d.delta}` : `Дуэль засчитана: ${name} · рейтинг ${d.delta}`,
+      { y: this.topY(70), color: d.delta >= 0 ? '#8ef0a0' : '#ffd166', stroke: true, hold: 4500 });
+    // Раздел сейчас перерисуется свежим списком — подсказка это переживает
+    this.items.splice(this.items.indexOf(t), 1);
+    this.time.delayedCall(5000, () => t.destroy());
+    if (this.section === this.showDuels) this.showDuels();
   }
 
   /** Строка-подсказка под заголовком раздела (ошибка, «создаю…»). */
