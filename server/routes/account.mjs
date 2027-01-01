@@ -5,6 +5,8 @@
  *   POST /api/telegram/widget {id, …, hash}    → {token, player}   «Войти через Telegram» на сайте   · лимит login по IP
  *   POST /api/register {email, password, name} → {token, player}   регистрация с сайта по почте      · лимит login по IP
  *   POST /api/login {login, password}          → {token, player}   логин (/web) или почта            · лимит login по IP
+ *   POST /api/me/app-link                      → {code}            код входа в браузере («Игра без Telegram»)
+ *   POST /api/app-login {code}                 → {token, player}   вход по нему                      · лимит login по IP
  *   POST /api/me/email {email, password, current?|initData?} → {player}  auth, потом лимит login по IP
  *   GET  /api/me                               → {player}
  *   GET  /api/me/history                       → {items}           бои: по сети, турниры, дуэли
@@ -41,6 +43,11 @@ export function accountRoutes({ auth, limits, players, saves, matches, analytics
     { method: 'POST', path: '/api/login', run: async ({ req, ip }) => {
       tooManyTries(ip);
       return auth.passwordLogin(await readJson(req));
+    } },
+    { method: 'POST', path: '/api/me/app-link', run: ({ req }) => auth.appLink(auth.me(req)) },
+    { method: 'POST', path: '/api/app-login', run: async ({ req, ip }) => {
+      tooManyTries(ip);
+      return auth.appLogin(await readJson(req));
     } },
     { method: 'POST', path: '/api/me/email', run: async ({ req, ip }) => {
       const me = auth.me(req);

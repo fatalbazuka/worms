@@ -27,6 +27,7 @@
  *   — сигналы 'worms-safearea' и 'worms-viewport' шлёт platform/telegram.js.
  */
 import { flushBattles } from './platform/battleLog.js';
+import { enterByAppLink } from './platform/appLink.js';
 import { CFG, fitViewToScreen, canvasSize } from './config.js';
 import { tunePhaser } from './core/phaserTune.js';
 import BootScene from './scenes/BootScene.js';
@@ -64,6 +65,8 @@ installI18n(globalThis.Phaser);
 // экрана входа (войти можно из кабинета). Локально и в тестах флага нет.
 const GUEST_KEY = 'worms.guest.v1';
 const guestChosen = () => { try { return localStorage.getItem(GUEST_KEY) === '1'; } catch { return false; } };
+// Открыли ссылку «Игра без Telegram» или иконку с ней — войти по коду
+await enterByAppLink();
 if (globalThis.WORMS_TELEGRAM_ONLY && !inTelegram() && !loggedIn() && !guestChosen()) {
   await showTelegramGate();
 }

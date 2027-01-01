@@ -103,6 +103,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | ui/Fx, Ambience, ShotTrace, OffscreenMarkers, KoLog, AchToast, Tips, Coach, coachAim | эффекты, атмосфера, подсказки, обучение |
 | ui/holiday | новогодний наряд 20.12–14.01: снег и гирлянда меню, колпаки, салют (`?holiday=on/off`) |
 | ui/Overlay.js | основа HTML-окон поверх игры (стили, рисованная рамка) |
+| platform/appLink.js | «Игра без Telegram»: ссылка ?app=КОД, вход в браузере, иконка на экран |
 | ui/AccountDialog.js, Tournaments.js, SiteAuth.js | кабинет, турниры, вход с сайта (Telegram-виджет, почта, гость) |
 
 ### Сеть

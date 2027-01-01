@@ -1,7 +1,7 @@
 import { captureState, applyState, applyCommand, smoothable } from './protocol.js';
 import { turnHashOf } from './hash.js';
 import { movesBudget, thin, TURN_BYTES } from './duelRecord.js';
-import { setPending, refused, markRewarded, loadStats, saveStats } from './duelStore.js';
+import { setPending, refused, markRewarded, loadStats, saveStats, duelSettled } from './duelStore.js';
 import { towerMatch, islandsMatch } from '../core/match.js';
 import { STATE } from '../core/TurnManager.js';
 import { CFG } from '../config.js';
@@ -140,6 +140,7 @@ const SHOW_FLIGHT_GUESS = 3000;
 const POLL_MS = 10_000;
 /** Ход не ушёл и после всех попыток — лежит на устройстве (flushPendingTurns). */
 const OFFLINE = 'нет связи — ход отправится, когда откроешь игру снова';
+const NO_END = 'сервер не принял итог — открой дуэль ещё раз';
 
 /**
  * Свёртка итога хода по живой сцене (формат заморожен — net/hash.js).
@@ -149,7 +150,7 @@ export function turnHash(scene, state = captureState(scene)) {
   return turnHashOf(state, scene.terrain);
 }
 
-export { flushPendingTurns } from './duelStore.js';
+export { flushPendingTurns, onDuelSettled } from './duelStore.js';
 export { movesBudget, thin } from './duelRecord.js';
 
 /** Пустая запись хода n: шаги со временем от t0 (begin() его сдвигает). */
@@ -331,7 +332,7 @@ export class DuelSession {
     this._botUpload = this._sendBot(payload);
     this.rec = null;
     if (payload.over) {
-      this._botUpload.then((ok) => { if (!this.dead) this.scene?.onDuelSent?.(ok, ok ? '' : OFFLINE); });
+      this._uploadBotEnd(payload);
       this._setPhase('over');
       return;
     }
@@ -720,6 +721,25 @@ export class DuelSession {
       });
   }
 
+  /**
+   * Дуэль кончилась ходом соперника, разыгранным здесь: следующего своего
+   * хода, с которым он ушёл бы, нет — повторяем сами, как свой ход. Раньше
+   * попытка была одна: в плохой сети итог оставался на телефоне, рейтинг не
+   * считался, а новый вызов тому же сопернику открывал эту же дуэль.
+   */
+  async _uploadBotEnd(payload) {
+    let ok = await this._botUpload;
+    for (let i = 0; !ok && i < 5 && !this.dead; i++) {
+      await new Promise((r) => setTimeout(r, 2000 * (i + 1)));
+      if (!this.dead) ok = await this._sendBot(payload);
+    }
+    if (ok && this.dead) { duelSettled(this.duel); return; }
+    if (this.dead) return;
+    // Отказ насовсем: сервер дуэль не закрыл — «рейтинг посчитаю» было бы неправдой
+    if (ok && this.duel.status !== 'finished') this.scene?.onDuelSent?.(false, NO_END);
+    else this.scene?.onDuelSent?.(ok, ok ? '' : OFFLINE);
+  }
+
   /** Свой ход — на сервер; сеть — ещё пять попыток, потом он ждёт на устройстве. */
   async _upload(payload, tries = 0) {
     try {
@@ -737,7 +757,7 @@ export class DuelSession {
       this.uploaded = true;
       // Сессию закрыли, пока ход летел (ушли в меню, открыли другую дуэль):
       // сцена уже другая, ход на сервере — ей сообщать нечего
-      if (this.dead) return undefined;
+      if (this.dead) { if (payload.over) duelSettled(this.duel); return undefined; }
       if (this._goOn(fresh, payload)) return undefined;
       this.scene?.onDuelSent?.(true);
       if (!payload.over) this._poll();

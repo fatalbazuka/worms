@@ -32,6 +32,7 @@ import {
 } from '../platform/telegram.js';
 import { el, openOverlay, closeOverlay, closeButton } from './Overlay.js';
 import { openBugDialog } from './BugDialog.js';
+import { canAddToPhone, openInBrowser } from '../platform/appLink.js';
 import { music } from '../audio/Music.js';
 import { sfx } from '../audio/Sfx.js';
 import { achState } from '../platform/achievements.js';
@@ -167,10 +168,25 @@ function swapNodes(old, fresh) {
   return fresh;
 }
 
-/** Настройки — прицел, язык, управление. */
+/** «На экран „Домой“»: одно нажатие — браузер телефона с установкой иконки (platform/appLink.js). */
+function phoneIconButton() {
+  const label = '📲 Добавить на экран «Домой»';
+  const b = el('button', { class: 'acc-btn primary', type: 'button', onclick: async () => {
+    b.disabled = true;
+    b.textContent = 'Открываю браузер…';
+    let text = label;
+    try { await openInBrowser(); } catch (e) { text = `${e.message} — ещё раз`; }
+    b.textContent = text;
+    b.disabled = false;
+  } }, label);
+  return b;
+}
+
+/** Настройки — иконка на телефон, прицел, язык, управление. */
 function settingsRow(settings) {
   const row = el('div', { class: 'acc-row' });
   if (!settings) return row;
+  if (loggedIn() && canAddToPhone()) row.append(phoneIconButton());
   const wrap = el('div', {}, el('div', { class: 'ov-sec' }, 'Настройки'), row);
   for (const key of ['aim', 'lang', 'ui']) {
     const s = settings[key];
@@ -298,7 +314,6 @@ function profileView(box, { onTop, onTours, onAch, onRoad, history }) {
   if (onRoad) row.append(roadButton(onRoad));
   if (onAch) row.append(achButton(onAch));
   const row2 = el('div', { class: 'acc-row' }, musicButton(), soundButton());
-  if (canOfferHomeScreen()) row2.append(homeScreenButton());
   // С сайта по логину — кнопка «Выйти»; в Telegram выходить некуда
   if (!inTelegram()) {
     row2.append(el('button', { class: 'acc-btn', type: 'button',

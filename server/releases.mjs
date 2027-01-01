@@ -11,39 +11,15 @@
  * дописывает news.mjs.
  */
 export const RELEASE = {
-  id: '2026-12-31',
-  ru: `🎆 Большое обновление: десять новых стволов!
+  id: '2027-01-01',
+  ru: `📲 Smiles — теперь и без Telegram!
 
-Попадаются в арсенале боя и в ящиках:
-Три семечка, Штамп, Ветродуй, Прыгучее семя, Холодная пена, Газировка, Камертон, Попкорн, Грелка и Калейдоскоп. Все можно попробовать на Полигоне.
+Поставь иконку на экран телефона: игра откроется сразу, в твоём аккаунте. Telegram и VPN для этого не нужны. Как сделать: профиль → «Добавить на экран „Домой“».
 
-🎬 Клип финала
-После боя нажми «Клип финала» — пришлю видео последнего выстрела сюда, в личку.
+🔧 Исправили дуэли: если в конце боя пропадала связь, рейтинг за победу мог зависнуть, а новый вызов открывал старый бой. Теперь итог досылается сам.`,
+  en: `📲 Smiles now works without Telegram!
 
-🎓 Новое обучение
-Четыре коротких урока: ходьба, выстрел, ход и время, оружие. Зовёшь на дуэль друга, который ещё не играл? Игра всё подскажет ему прямо в первом ходу.
+Add the icon to your phone's home screen: the game opens right away, in your account. No Telegram or VPN needed. How to: profile → “Add to Home Screen”.
 
-🎯 Задания дня — теперь подвиги
-Добей троих гранатой, урони гирю насмерть, утопи соперника. Награды больше.
-
-🤖 Железный Смайл бьёт целым арсеналом: десять разных стволов вместо одной ракеты.
-
-И ещё: «Задачи дня» теперь называются «Головоломки».`,
-  en: `🎆 Big update: ten new weapons!
-
-Find them in the battle arsenal and in crates:
-Triple Seed, Stamp, Air Bell, Bounce Seed, Cold Foam, Fizz Lift, Tuning Fork, Popcorn, Warm Pack and Kaleidoscope. Try them all at the Range.
-
-🎬 Final clip
-After a battle tap “Send me the final clip” and I'll send a video of the last shot right here.
-
-🎓 New training
-Four short lessons: walking, shooting, turns and time, weapons. Challenging a friend who has never played? The game will guide them through their very first turn.
-
-🎯 Daily tasks are now feats
-Finish three fighters with a grenade, land a deadly weight, drown an opponent. Bigger rewards.
-
-🤖 The Iron Smiley boss now fights with a whole arsenal: ten different weapons instead of a single rocket.
-
-Also: daily brain-teasers are now called Puzzles.`,
+🔧 Duels fixed: if the connection dropped at the end of a battle, the rating for your win could get stuck, and a new challenge opened the old battle. Now the result is sent automatically.`,
 };
