@@ -48,7 +48,7 @@ import { onAchievement } from '../../platform/achievements.js';
 import { ClipRecorder, canClip } from '../../platform/clip.js';
 import { setBattle } from '../../platform/telegram.js';
 import { isDesktop, aimScheme } from '../../platform/device.js';
-import { battleAssets, watchBattleAssets, NEEDS_ALL } from '../../core/assets.js';
+import { battleAssets, watchBattleAssets, askAllAssets, NEEDS_ALL } from '../../core/assets.js';
 
 // Тяжесть и длина троса без правил партии: космос их меняет на один бой
 const BASE_GRAVITY = CFG.GRAVITY;
@@ -93,6 +93,7 @@ export const Setup = {
    */
   _awaitBattleAssets() {
     const all = NEEDS_ALL.has(this.registry.get('match')?.mode);
+    if (all) askAllAssets();
     if (all ? battleAssets.all : battleAssets.ready) return;
     const W = this.scale.width, H = this.scale.height;
     const label = this.add.text(W / 2, H / 2, 'Загрузка…', {
@@ -391,6 +392,11 @@ export const Setup = {
     // интерфейс надо разложить заново.
     this.game.events.on('worms-resize', this.relayout, this);
     this.game.events.on('worms-skins', this._dressUp, this);
+    // Первый вход: скины сами не качаются — попросить те, что в этом бою
+    for (const w of this.worms) {
+      const sheet = this.skinFor(w.team);
+      if (!this.textures.exists(sheet)) this.scene.get('Boot')?.hurry?.(sheet);
+    }
     this._viewSize = [CFG.VIEW_W, CFG.VIEW_H];   // под этот экран разложен итог (_moveResult)
     this.events.once('shutdown', this._shutdown, this);
     // Открытое достижение — плашкой сверху, сбоку от главного; после боя —

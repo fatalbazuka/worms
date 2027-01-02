@@ -3,12 +3,17 @@
  * потом старт Menu — или сразу Game, если открыли по ссылке на комнату
  * (?room= или startapp=КОД, platform/telegram.js startRoom).
  *
- * ЗАХОДЫ. До меню грузится только то, что рисует меню (assets.js forMenu:
- * UI-кит, эмодзи, задник, обычный смайлик) и надетый скин. Остальное —
- * фоном, уже при показанном меню, по очереди (_loadNext):
+ * ЗАХОДЫ. До меню грузится только то, что видно на главном экране (assets.js
+ * forMenu без forMenuRest: UI-кит, задник, обычный смайлик), и надетый скин.
+ * Остальное — фоном, уже при показанном меню, по очереди (_loadNext):
+ *   0) картинки других разделов меню (forMenuRest: эмодзи, лиги, «Подъём»);
  *   1) боевое: земля, оружие, снаряды, эффекты (2 МБ) — готов обычный бой;
  *   2) остальные скины и портреты боссов (forMenuLate) — событие 'worms-skins';
  *   3) позы боссов, чудища, «Кампания» (forBosses) — готовы все бои.
+ * ПЕРВЫЙ ВХОД с устройства: сами идут только заходы до 1-го, а скины и боссы
+ * (5 МБ) ждут, пока понадобятся (_waitAsked): открыли раздел меню, начали бой
+ * (скины) или вернулись из него (боссы), бой сам ждёт всех (askAllAssets). Нужный скин качается сразу (hurry).
+ * В сборке картинки меню приходят одной пачкой (core/menuPack.js).
  * Boot на это время остаётся запущенной, но невидимой, а в конце сама
  * выключается. Бой (GameScene.preload) ждёт свой заход — экран «Загрузка…»,
  * если игрок нажал «в бой» раньше. Вход прямо в комнату: боевое грузится
@@ -29,7 +34,8 @@
  * (_makeAnims зовётся после каждого захода); этап журнала запуска
  * 'boot_scene' — из server/bootlog.mjs STAGES.
  */
-import { IMAGES, SHEETS, EMOJI, assetUrl, meta, missing, forMenu, forMenuLate, forBosses, onDemand, battleAssets, reportBattleAssets } from '../core/assets.js';
+import { IMAGES, SHEETS, EMOJI, assetUrl, meta, missing, forMenu, forMenuRest, forMenuLate, forBosses, onDemand, battleAssets, reportBattleAssets, allAssetsAsked } from '../core/assets.js';
+import { packUrl, dropPacked, loadMenuMore } from '../core/menuPack.js';
 import { onlineMatch } from '../core/match.js';
 import { startRoom } from '../platform/telegram.js';
 import { equippedSkin } from '../platform/skins.js';
@@ -49,6 +55,11 @@ const RETRY_DELAYS = [700, 1500];
 const PARALLEL = 16;
 const PARALLEL_SAFE = 6;
 
+// Устройство уже скачало всё однажды: картинки в кэше, качать фоном дёшево.
+// Нет отметки — первый вход, и лишнего не качаем (_waitAsked)
+const WARM_KEY = 'worms.warm.v1';
+const warm = () => { try { return localStorage.getItem(WARM_KEY) === '1'; } catch { return false; } };
+
 /** Все ключи манифеста по порядку: картинки, эмодзи, листы (с размерами кадра). */
 function manifestKeys() {
   const keys = [...Object.keys(IMAGES), ...EMOJI.map((name) => `emoji_${name}`)];
@@ -65,12 +76,12 @@ export default class BootScene extends Phaser.Scene {
   /** Поставить файл в очередь загрузчика по его ключу: картинка, эмодзи или лист. */
   _queue(key) {
     if (IMAGES[key]) {
-      this.load.image(key, assetUrl(IMAGES[key]));
+      this.load.image(key, packUrl(key) ?? assetUrl(IMAGES[key]));
     } else if (key.startsWith('emoji_')) {
-      this.load.svg(key, assetUrl(`assets/emoji/${key.slice(6)}.svg`), { width: 128, height: 128 });
+      this.load.svg(key, packUrl(key) ?? assetUrl(`assets/emoji/${key.slice(6)}.svg`), { width: 128, height: 128 });
     } else if (SHEETS[key] && meta(key)) {
       const m = meta(key);
-      this.load.spritesheet(key, assetUrl(`assets/${SHEETS[key].file ?? key}.png`), { frameWidth: m.frameWidth, frameHeight: m.frameHeight });
+      this.load.spritesheet(key, packUrl(key) ?? assetUrl(`assets/${SHEETS[key].file ?? key}.png`), { frameWidth: m.frameWidth, frameHeight: m.frameHeight });
     }
   }
 
@@ -85,6 +96,7 @@ export default class BootScene extends Phaser.Scene {
 
     this.load.on('loaderror', (file) => {
       missing.add(file.key);
+      dropPacked(file.key);   // повтор — обычным файлом
       // Что именно и почему: статус ответа виден в диагностике на экране
       const st = file.xhrLoader?.status;
       this.failInfo = this.failInfo ?? {};
@@ -97,17 +109,22 @@ export default class BootScene extends Phaser.Scene {
     const all = manifestKeys().filter((key) => !onDemand(key));
     this.direct = Boolean(startRoom());
     const mine = equippedSkin().sheet;
-    const first = (key) => key === mine || forMenu(key) || (this.direct && !forMenuLate(key) && !forBosses(key));
+    const first = (key) => key === mine || (forMenu(key) && (this.direct || !forMenuRest(key))) || (this.direct && !forMenuLate(key) && !forBosses(key));
     const rest = all.filter((key) => !first(key));
+    const menu = rest.filter(forMenuRest);
     const skins = rest.filter(forMenuLate);
     const bosses = rest.filter((key) => !forMenuLate(key) && forBosses(key));
-    const battle = rest.filter((key) => !forMenuLate(key) && !forBosses(key));
+    const battle = rest.filter((key) => !forMenuRest(key) && !forMenuLate(key) && !forBosses(key));
     this.total = rest.length;
     this.loaded = 0;
     this.queues = [
+      { keys: menu, pack: loadMenuMore, done: () => this._menuArt() },
       { keys: battle, done: () => reportBattleAssets({ ready: true, progress: 1 }) },
-      { keys: skins, done: () => this.game.events.emit('worms-skins') },
-      { keys: bosses, done: () => reportBattleAssets({ all: true, allProgress: 1 }) },
+      { keys: skins, wait: 'battle', done: () => this.game.events.emit('worms-skins') },
+      { keys: bosses, wait: 'menu', done: () => {
+        reportBattleAssets({ all: true, allProgress: 1 });
+        this.game.events.emit('worms-skins');   // карта «Кампании» ждёт обложки и портреты
+      } },
     ];
     for (const key of all.filter(first)) this._queue(key);
   }
@@ -171,7 +188,33 @@ export default class BootScene extends Phaser.Scene {
     this.scene.launch(online ? 'Game' : 'Menu');
     this.scene.setVisible(false);
     this.input.enabled = false;   // кнопки экрана сбоя бойцов — уже под меню
+    this.cold = !warm();
     this.time.delayedCall(0, () => this._loadNext());
+  }
+
+  /**
+   * Первый вход: скины и боссы ждут, пока понадобятся — открыт раздел меню,
+   * идёт бой (скины) или сыгран (боссы), бой ждёт всех картинок (askAllAssets).
+   */
+  _waitAsked(what) {
+    const timer = this.time.addEvent({ delay: 300, loop: true, callback: () => {
+      const menu = this.scene.get('Menu');
+      const inMenu = menu?.scene.isActive();
+      if (this.scene.isActive('Game')) this.battled = true;
+      const roaming = inMenu && menu.section && menu.section !== menu.showRoot;
+      if (!allAssetsAsked() && !roaming && !(this.battled && (what === 'battle' || inMenu))) return;
+      timer.remove();
+      this.queues[0].wait = null;
+      this._loadNext();
+    } });
+  }
+
+  /** Картинки остальных разделов доехали: открытый раздел (не главный) — перерисовать с ними. */
+  _menuArt() {
+    const menu = this.scene.get('Menu');
+    if (!menu?.section || menu.section === menu.showRoot) return;
+    menu.lateArt = true;
+    this.game.events.emit('worms-skins');
   }
 
   /** Заход окончен: его сигнал — и в очередь следующий. */
@@ -187,13 +230,28 @@ export default class BootScene extends Phaser.Scene {
    * сигнал; после последнего Boot выключается.
    */
   _loadNext() {
-    if (!this.queues.length) { this._reportMissing(); this.scene.stop(); return; }
-    const { keys } = this.queues[0];
+    if (!this.queues.length) {
+      try { localStorage.setItem(WARM_KEY, '1'); } catch { /* инкогнито */ }
+      this._reportMissing();
+      this.scene.stop();
+      return;
+    }
+    const q = this.queues[0];
+    if (this.cold && q.wait) { this._waitAsked(q.wait); return; }
+    const { keys } = q;
+    // Приходит пачкой — сперва она; не доехала — те же картинки по одной
+    if (q.pack && keys.length) {
+      const load = q.pack;
+      q.pack = null;
+      load().catch(() => {}).then(() => { if (this.scene.isActive()) this._loadNext(); });
+      return;
+    }
+    const battle = keys.length && !forMenu(keys[0]);   // доля боевого — без картинок меню перед ним
     let tries = 0;
     const onProgress = (p) => {
       const part = tries ? 0.99 : Math.min(p, 0.99);
       reportBattleAssets({ allProgress: (this.loaded + part * keys.length) / this.total,
-        ...(battleAssets.ready ? {} : { progress: part }) });
+        ...(battleAssets.ready || !battle ? {} : { progress: part }) });
     };
     const done = () => {
       const failed = keys.filter((key) => missing.has(key));
@@ -235,12 +293,18 @@ export default class BootScene extends Phaser.Scene {
     if (i < 0) return;   // уже качается своим заходом
     list.unshift(...list.splice(i, 1));
     this.urgent.add(key);
-    this.load.once(`filecomplete-spritesheet-${key}`, () => {
+    if (!this.load.isLoading()) this.load.start();   // первый вход: загрузчик простаивал
+    const done = () => {
+      this.load.off('loaderror', lost);
       this.urgent.delete(key);
       if (this.urgent.size) return;
       this._makeAnims();
       this.game.events.emit('worms-skins');
-    });
+    };
+    // Не доехал — остальных не держим; повторит свой заход скинов
+    const lost = (file) => { if (file.key === key) done(); };
+    this.load.on('loaderror', lost);
+    this.load.once(`filecomplete-spritesheet-${key}`, done);
   }
 
   /** Анимации загруженных листов (ещё не созданные): после каждого захода. */

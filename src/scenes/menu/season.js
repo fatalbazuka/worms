@@ -200,9 +200,17 @@ export class SeasonPart {
       if (!last || last.n <= seen) {
         if (!fresh.length) return;
         // Взял сразу несколько — празднуем самую высокую, остальные отмечаем
-        this._leagueParty(fresh.at(-1), () => {
-          try { localStorage.setItem('worms.leagueParty', JSON.stringify([...partied, ...fresh.map((p) => `${p.season}:${p.league}`)].slice(-40))); } catch { /* инкогнито */ }
-        });
+        const top = fresh.at(-1);
+        // Щит лиги едет второй пачкой картинок: на новом устройстве подождать
+        // его (до 5 с), иначе праздник выйдет с запасной медалью
+        const show = (n = 0) => {
+          if (this.section !== this.showRoot) return;
+          if (n < 20 && !this.textures.exists(`ui_league_${top.league}`)) { this.time.delayedCall(250, () => show(n + 1)); return; }
+          this._leagueParty(top, () => {
+            try { localStorage.setItem('worms.leagueParty', JSON.stringify([...partied, ...fresh.map((p) => `${p.season}:${p.league}`)].slice(-40))); } catch { /* инкогнито */ }
+          });
+        };
+        show();
         return;
       }
       const W = this.W, H = this.H, cx = W / 2;

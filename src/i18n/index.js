@@ -26,7 +26,6 @@
  *     platform/telegram.js: тот импортирует tr отсюда, был бы цикл;
  *   — кеш tr очищается целиком на 5000 записях.
  */
-import { EN } from './en.js';
 
 const KEY = 'worms.lang.v1';
 const CYR = /[А-Яа-яЁё]/;
@@ -50,6 +49,26 @@ function detect() {
 }
 
 export const LANG = detect();
+
+/** Словарь: 200 КБ, нужен только английской версии — грузится отдельно (loadDictionary). */
+let EN = {};
+/**
+ * Скачать словарь — из main.js до installI18n. Адрес — не строкой в import:
+ * иначе сборка вклеила бы словарь в game.js всем. Не доехал — игра по-русски.
+ */
+export async function loadDictionary() {
+  if (LANG === 'ru') return;
+  const url = new URL('./src/i18n/en.js', document.baseURI);
+  if (globalThis.WORMS_VERSION) url.searchParams.set('v', globalThis.WORMS_VERSION);
+  for (let i = 0; i < 2; i++) {
+    if (i) url.searchParams.set('r', '1');   // провалившийся модуль браузер помнит по адресу
+    try {
+      ({ EN } = await Promise.race([import(url.href),
+        new Promise((_, no) => setTimeout(() => no(new Error('долго')), 10_000))]));
+      return;
+    } catch (e) { console.warn('[i18n] словарь не загрузился', e); }
+  }
+}
 
 /** Сменить язык: запоминаем и перезапускаем страницу — тексты уже нарисованы. */
 export function setLang(lang) {

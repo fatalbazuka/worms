@@ -189,11 +189,13 @@ export class RaidPart {
    * В списке — те, кому бот может написать (server/friends.mjs callable).
    */
   showRaidCall() {
+    // Перерисовка (поворот, доехали скины) отметок не снимает; зашёл заново — с чистого листа
+    const keep = this.section === this.showRaidCall ? this.raidCall : null;
     this.section = this.showRaidCall;
     this._clear();
     this._title('👹 Кого зовём?', `${RAID_BOSSES[this.raidPick]?.title ?? 'Любой босс'} · до троих друзей`);
     const cx = this.W / 2;
-    this.raidCall = { picked: new Set(), link: false };
+    this.raidCall = keep ?? { picked: new Set(), link: false };
     if (!loggedIn()) {
       this._back(() => this.showRaid());
       const note = this.add.text(cx, 214, 'Бой с друзьями — после входа через Telegram', font(this.fz(this.fs(14)), 700, UI.textDim)).setOrigin(0.5, 0);

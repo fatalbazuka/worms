@@ -378,6 +378,7 @@ export class WidgetsPart {
     const add = (o, d = depth) => { o.setDepth(d); layer.push(o); this.items.push(o); return o; };
     const shade = add(this.add.rectangle(0, this.topY(0), this.W, this.H, 0x05070c, shadeAlpha).setOrigin(0, 0));
     shade.setInteractive();
+    this.modalShade = shade;   // пока окно открыто, раздел под ним не перерисовывают (MenuScene onSkins)
     return { add, layer, shade, close: () => { for (const o of layer) { this.tweens.killTweensOf(o); o.destroy(); } } };
   }
 
@@ -547,6 +548,9 @@ export class WidgetsPart {
     em.explode(18);
     this.time.delayedCall(1300, () => em.destroy());
   }
+
+  /** Картинка ещё едет фоном — раздел перерисуется, когда доедет ('worms-skins'). */
+  _lateIf(key) { if (!this.textures.exists(key)) this.lateArt = true; }
 
   /** Лист модельки по id скина; нет такого (или ещё не загружен) — обычный смайлик. */
   _skinSheet(skin) {

@@ -18,7 +18,7 @@
  * BootScene.js (__BOOT.mark); теста сверки нет: незнакомый этап молча
  * отбрасывается.
  * В stage — последний пройденный, значит, застряли на следующем:
- * после html — не грузится telegram.org; после tg_sdk — Phaser; после
+ * после html — не грузится SDK Telegram (vendor/telegram-web-app.js); после tg_sdk — Phaser; после
  * phaser — не доехал один из файлов src/ (Telegram держит заглушку, ready()
  * ещё не вызван); после tg_ready и дальше — заглушки уже нет, висит сама игра.
  *

@@ -5,7 +5,8 @@
 node_modules
 dist
 assets/raw
-tools
+tools/*
+!tools/build_web.mjs
 tests
 docs
 supabase

@@ -271,6 +271,13 @@ export default class MenuScene extends Phaser.Scene {
     // Скины доехали фоном (BootScene) — показать настоящие вместо смайликов
     const onSkins = () => {
       if (!this.lateArt || !this.section) return;
+      // Поверх раздела окно (открывают коробку, карточка боя) — перерисовка
+      // убрала бы его: подождём, пока закроют
+      if (this.modalShade?.active) {
+        this.lateTimer?.remove();
+        this.lateTimer = this.time.delayedCall(500, onSkins);
+        return;
+      }
       const y = this.scrollY;
       this.section.call(this);
       if (this.scrollMax > 0) this._setScroll(y);

@@ -82,7 +82,8 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | core/ledger.js | журнал прихода и расхода монет и коробок по устройствам: сведение копий без возврата потраченного |
 | core/{achievements,daily,levels,skins,cosmetics,dailytower,nextgoal,knockouts,emotes,loadout,biomes}.js | правила меты без хранилищ (хранят platform/*); loadout — арсенал боя |
 | core/puzzles.js, campaign/puzzleSet.js | «Задачи дня»: выбор по дню, цель, попытки, монеты, серия; набор позиций (генерирует tools/puzzles.mjs) |
-| core/assets.js | манифест картинок и размеры кадров лент |
+| core/assets.js | манифест картинок и размеры кадров лент; что когда качать (`forMenu`, `forMenuRest`, `forMenuLate`, `forBosses`) |
+| core/menuPack.js | картинки меню двумя пачками (собирает tools/build_web.mjs, только в сборке); первый вход качает только главный экран, скины и боссов — когда понадобятся (scenes/BootScene.js) |
 | campaign/missions.js | «Компостная куча» (широкие карты) |
 | campaign/ascent.js | «Подъём»: 20 боёв на башне, 4 главы, боссы |
 | campaign/story.js | «История»: 26 миссий в 6 главах — постановки под оружие, аффиксы, союзы, боссы (матч — core/match.js storyMatch, прогресс — platform/storyProgress.js) |
@@ -103,8 +104,8 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | ui/Fx, Ambience, ShotTrace, OffscreenMarkers, KoLog, AchToast, Tips, Coach, coachAim | эффекты, атмосфера, подсказки, обучение |
 | ui/holiday | новогодний наряд 20.12–14.01: снег и гирлянда меню, колпаки, салют (`?holiday=on/off`) |
 | ui/Overlay.js | основа HTML-окон поверх игры (стили, рисованная рамка) |
-| platform/appLink.js | «Игра без Telegram»: ссылка ?app=КОД, вход в браузере, иконка на экран |
-| ui/AccountDialog.js, Tournaments.js, SiteAuth.js | кабинет, турниры, вход с сайта (Telegram-виджет, почта, гость) |
+| platform/appLink.js | «Игра без Telegram»: ссылка ?app=КОД, вход в браузере, иконка на экран (на iPhone код доезжает до иконки в куке) |
+| ui/AccountDialog.js, Tournaments.js, SiteAuth.js | кабинет, турниры, вход с сайта и иконки (подтверждение в боте, код, почта, гость) |
 
 ### Сеть
 | Файл | Роль |
@@ -151,7 +152,8 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
 | index.mjs | сборка `createApp(...)` и запуск: база, модули, маршруты, бот, часы |
 | router.mjs + routes/*.mjs | таблица маршрутов `/api/*` и лимиты частоты; маршруты по группам |
 | http.mjs | JSON, ошибки, адрес клиента, лимиты тела |
-| auth.mjs, lib/accounts.js, lib/telegram.js | сессии и токены, scrypt-пароли, подпись initData и Login Widget |
+| auth.mjs, lib/accounts.js, lib/telegram.js | сессии и токены, scrypt-пароли, подпись initData |
+| loginask.mjs | «Войти через Telegram» с иконки и сайта: заявка, число на выбор в боте, вход |
 | db.mjs | схема SQLite и миграции (`MIGRATIONS`, только дописывать) |
 | players.mjs | игроки: из Telegram, по почте, по логину |
 | matches.mjs, lib/elo.js | итог сетевого боя и Эло |
@@ -185,7 +187,7 @@ server/index.mjs (Node + SQLite): /api/* аккаунты, рейтинг, ду�
   (набор «Задач дня»: сборка и проверка решаемости настоящей сценой), `story.mjs` + `storyAgent.js`
   («История»: `--check` — старт и проходимость миссий ботом за игрока, `--shots` — первые кадры),
   `raid.mjs` (боты против боссов «Пати»: баланс и зависания), `sim/` (бои ботов, `sim/affixes.mjs` — баланс аффиксов боя, кривая «Подъёма»,
-  замеры, общий harness), `build.mjs` (dist/ без Docker), `build_*.py` (сборка ассетов),
+  замеры, общий harness), `build.mjs` (dist/ без Docker), `build_web.mjs` (пачки картинок меню, страница без пояснений — и для Docker), `build_*.py` (сборка ассетов),
   `build_audio.py` (звук: выбор дубля по замерам ffmpeg, `assets/raw/audio` → `assets/audio`, отчёт — `assets/audio/manifest.json`),
   `ads/`, `record_promo.mjs`, `store_shots.mjs` (материалы для каталогов).
 * **deploy/** — nginx, Caddy, systemd-юнит, `40-worms-env.sh`, `agent-prompt.md` (бриф агенту

@@ -1,20 +1,19 @@
 /**
  * Набор api, часть «web» (tests/api.mjs грузит части по очереди в одном процессе,
  * на одном сервере и одной базе — порядок важен: части опираются на состояние от прежних).
- * Сайт (регистрация и вход по почте, виджет Telegram), заблокировавшие бота,
+ * Сайт (регистрация и вход по почте, через бота и по коду иконки), заблокировавшие бота,
  * Telegram ID чужих не уходит наружу.
  */
 import { createServer } from 'node:http';
 import { openDb } from '../../server/db.mjs';
 import { createApp } from '../../server/index.mjs';
-import { signLoginWidget } from '../../server/lib/telegram.js';
 import {
-  check, tgCalls, tgBlocked, tgFail, fakeTg, BOT, ADMIN, clock, mediaDir, app, call, hook, callAt, calls,
+  check, tgCalls, tgBlocked, tgFail, fakeTg, BOT, ADMIN, clock, setClock, mediaDir, app, call, hook, callAt, calls,
   signed, login,
 } from './env.mjs';
 import { a } from './core.mjs';
 
-// --- сайт: регистрация по почте, вход по почте и через виджет Telegram ---
+// --- сайт: регистрация по почте, вход по почте ---
 {
   const xdb = openDb(':memory:');
   const xapp = createApp({
@@ -40,7 +39,7 @@ import { a } from './core.mjs';
   check('вход по почте и паролю; неверный пароль — 401',
     byMail.status === 200 && byMail.data.player.id === reg.data.player.id && wrong.status === 401, `${byMail.status} ${wrong.status}`);
 
-  // «Игра без Telegram»: код из Telegram входит в тот же аккаунт, новый гасит прежний, через час не действует
+  // «Игра без Telegram»: код из Telegram входит в тот же аккаунт, новый гасит прежний, через сутки не действует
   {
     const tg = (await call('POST', '/api/telegram', { initData: await signed({ id: 8811, first_name: 'Иконка' }) })).data;
     const old = (await call('POST', '/api/me/app-link', {}, tg.token)).data.code;
@@ -48,27 +47,85 @@ import { a } from './core.mjs';
     const enter = (c) => call('POST', '/api/app-login', { code: c });
     // Руками вводят как попало: строчными и без чёрточки
     const ok = await enter(` ${code.toLowerCase().replace('-', '')} `);
-    const man = (await call('GET', `/api/app.webmanifest?app=${code}`)).data;
-    check('манифест иконки iPhone: код в адресе запуска', man.start_url === `../?app=${code}` && /^[A-Z2-9]{4}-[A-Z2-9]{4}$/.test(code), JSON.stringify(man));
-    const again = [await enter(code), await enter(code), await enter(code)].map((r) => r.status);
+    const again = [];
+    for (let i = 0; i < 10; i++) again.push((await enter(code)).status);
     const late = (await call('POST', '/api/me/app-link', {}, tg.token)).data.code;
     xdb.prepare('update app_link set expires_at = ?').run(clock - 1);
-    check('вход по ссылке «Игра без Telegram»: свой аккаунт, не больше трёх раз; прежний, просроченный и пустой код — отказ',
+    check('вход по ссылке «Игра без Telegram»: свой аккаунт, не больше десяти раз; прежний, просроченный и пустой код — отказ',
       ok.status === 200 && ok.data.player.id === tg.player.id && (await call('GET', '/api/me', null, ok.data.token)).status === 200
-        && again.join() === '200,200,401' && (await enter(old)).status === 401 && (await enter(late)).status === 401
+        && again.join() === `${'200,'.repeat(9)}401` && (await enter(old)).status === 401 && (await enter(late)).status === 401
         && (await enter('')).status === 401 && (await call('POST', '/api/me/app-link', {})).status === 401, `${ok.status} ${again}`);
   }
 
-  // Виджет на сайте — тот же аккаунт, что и мини-приложение
+  // «Войти через Telegram» с иконки и сайта: заявка, число в боте, вход в тот же аккаунт
   const viaApp = await call('POST', '/api/telegram', { initData: await signed({ id: 8801, first_name: 'Сайтовый' }) });
-  const widget = await signLoginWidget({ id: 8801, first_name: 'Сайтовый', username: 'site_tg', auth_date: String(Math.floor(clock / 1000)) }, BOT);
-  const viaWidget = await call('POST', '/api/telegram/widget', widget);
-  const forged = await call('POST', '/api/telegram/widget', { ...widget, id: 8802 });
-  const stale = await call('POST', '/api/telegram/widget',
-    await signLoginWidget({ id: 8801, first_name: 'Сайтовый', auth_date: String(Math.floor(clock / 1000) - 3 * 86400) }, BOT));
-  check('«Войти через Telegram» на сайте: тот же аккаунт; подделка и старая подпись — отказ',
-    viaWidget.status === 200 && viaWidget.data.player.id === viaApp.data.player.id && forged.status === 401 && stale.status === 401,
-    `${viaWidget.status} ${viaWidget.data?.player?.id} ${forged.status} ${stale.status}`);
+  {
+    await xapp.setupBot();   // имя бота для ссылки
+    const from = { id: 8801, first_name: 'Сайтовый' };
+    const hook = (update) => callAt('POST', '/api/bot/webhook', update, null, { 'x-telegram-bot-api-secret-token': xapp.webhookSecret }, at);
+    const ask = async () => (await call('POST', '/api/login-ask', {})).data;
+    const poll = (a) => call('POST', '/api/login-ask/poll', { id: a.id });
+    const buttons = async (a) => {
+      await hook({ message: { from, chat: { id: 8801, type: 'private' }, text: `/start login_${a.key}` } });
+      return calls('sendMessage').at(-1).params.reply_markup?.inline_keyboard?.flat().map((b) => b.callback_data) ?? [];
+    };
+    const press = (data, who = from) => hook({ callback_query: { id: 'l1', from: who, data, message: { message_id: 5, chat: { id: who.id, type: 'private' } } } });
+    const a = await ask();
+    const before = await poll(a);
+    const keys = await buttons(a);
+    await press(`login:${a.n}:${a.key}`);
+    const got = [await poll(a), await poll(a)];   // ответ мог потеряться — второй раз тоже отдаёт
+    await press(`login:${a.n}:${a.key}`);          // двойное нажатие — всё то же «Готово»
+    const twice = calls('editMessageText').at(-1).params.text;
+    const late = await buttons(a);                // решённую заявку второй раз не подтвердить
+    setClock(clock + 61_000);
+    const gone = await poll(a);
+    check('вход через бота: число среди трёх кнопок, тот же аккаунт, повтор в течение минуты',
+      before.data.wait === true && keys.length === 4 && keys.includes(`login:${a.n}:${a.key}`)
+        && got.every((r) => r.data?.player?.id === viaApp.data.player.id && r.data.token) && !late.length && gone.status === 410 && /Готово/.test(twice),
+      JSON.stringify([before.data, keys, got.map((r) => r.status), late, gone.status]));
+    // Впустил чужого: тот не заведёт себе запасного входа, «Это был не я» закрывает
+    // все входы и код иконки — и когда заявка давно истекла
+    const me2 = { id: 8811, first_name: 'Доверчивый' };
+    const own = (await call('POST', '/api/telegram', { initData: await signed(me2) })).data.token;
+    const spare = (await call('POST', '/api/me/app-link', {}, own)).data.code;
+    const back = await ask();
+    await press(`login:${back.n}:${back.key}`, me2);
+    const tok = (await poll(back)).data.token;
+    const dig = [(await call('POST', '/api/me/app-link', {}, tok)).status,
+      (await call('POST', '/api/me/email', { email: 'evil@example.com', password: 'secret77' }, tok)).status];
+    await press(`login:undo:${back.key}`, { id: 8899, first_name: 'Чужой' });
+    const still = (await call('GET', '/api/me', null, tok)).status;
+    setClock(clock + 11 * 60_000);
+    await press(`login:undo:${back.key}`, me2);
+    const dead = [(await call('GET', '/api/me', null, tok)).status, (await call('POST', '/api/app-login', { code: spare })).status];
+    // То же кнопкой «Это не я» со второго сообщения, пока заявка жива
+    const two = await ask();
+    await press(`login:${two.n}:${two.key}`, me2);
+    const tok2 = (await poll(two)).data.token;
+    await press(`login:no:${two.key}`, me2);
+    dead.push((await call('GET', '/api/me', null, tok2)).status, (await poll(two)).status);
+    // Вход с иконки у админа открывает игру, но не админку и не задаёт пароль
+    const boss = await ask();
+    await press(`login:${boss.n}:${boss.key}`, { id: ADMIN, first_name: 'Админ' });
+    const bt = (await poll(boss)).data.token;
+    const adm = [(await call('GET', '/api/me', null, bt)).status, (await call('GET', '/api/admin/overview', null, bt)).status,
+      (await call('POST', '/api/me/email', { email: 'boss@example.com', password: 'secret77' }, bt)).status];
+    check('вход через бота: «Это был не я» закрывает все входы; админку, код иконки и первую почту такой вход не даёт',
+      dig.join() === '403,403' && still === 200 && dead.join() === '401,401,401,403' && adm.join() === '200,403,403', JSON.stringify([dig, still, dead, adm]));
+    const wrong = await ask();
+    const bad = (await buttons(wrong)).find((k) => !k.includes(`:${wrong.n}:`) && !k.includes(':no:'));
+    await press(bad);
+    await press(`login:${wrong.n}:${wrong.key}`);   // после промаха верное число уже не впустит
+    const no = await ask();
+    await press(`login:no:${no.key}`);
+    const old = await ask();
+    const denied = [await poll(wrong), await poll(no)];
+    setClock(clock + 11 * 60_000);
+    await press(`login:${old.n}:${old.key}`);
+    const r = [...denied, await poll(old), await call('POST', '/api/login-ask/poll', { id: old.key }), await call('POST', '/api/login-ask/poll', {})].map((x) => x.status);
+    check('вход через бота: не то число, «Это не я», вышел срок, ключ из ссылки вместо секрета — отказ', r.join() === '403,403,410,410,410', r.join());
+  }
 
   // Почта для входа с сайта — у аккаунта из Telegram; сменить пароль — со старым или подписью Telegram
   const T = viaApp.data.token;

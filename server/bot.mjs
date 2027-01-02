@@ -83,7 +83,7 @@ const enOf = (from) => enCode(from?.language_code);
  */
 export function createBot({ db, api, players, tournaments, analytics = null, admin: adminPanel = null, adminIds = new Set(), publicUrl = '',
   tz = 'Europe/Moscow', now = () => Date.now(), log = console, appName = '', promos = null, duels = () => null, bootlog = null, reports = null, battles = null,
-  simbots = () => null, seasons = () => null, groups = () => null, groupLimits = {} }) {
+  auth = () => null, simbots = () => null, seasons = () => null, groups = () => null, groupLimits = {} }) {
   let username = '';
   const appUrl = (params = '') => (publicUrl ? `${publicUrl.replace(/\/+$/, '')}/${params}` : '');
   /** Кнопка в игру (params — хвост адреса: «?tour=5»); без PUBLIC_URL — без кнопки. */
@@ -231,12 +231,54 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
     return send(chat, text, playAndInvite(en));
   }
 
+  // Вход с иконки или сайта (server/loginask.mjs). Верное число не подсказываем:
+  // иначе по чужой ссылке можно не глядя впустить кого-то в свой аккаунт
+  const LATE = (en) => (en ? '⌛ This sign-in request has expired. Tap “Sign in with Telegram” in the game again.'
+    : '⌛ Заявка на вход устарела. Нажми «Войти через Telegram» в игре ещё раз.');
+  function askLogin(chat, key, en) {
+    const picks = auth()?.asks.picks(key);
+    if (!picks) return send(chat, LATE(en));
+    return send(chat, en
+      ? '🔑 Signing in to Smiles from the icon or website.\n\nPick the number the game shows you. Someone sent you this link? Tap “Not me”, or they will get into your account.'
+      : '🔑 Вход в Smiles с иконки или сайта.\n\nВыбери число, которое показывает игра. Ссылку тебе кто-то прислал? Жми «Это не я», иначе он попадёт в твой аккаунт.',
+    { inline_keyboard: [picks.map((n) => ({ text: n, callback_data: `login:${n}:${key}` })),
+      [{ text: en ? '✖️ Not me' : '✖️ Это не я', callback_data: `login:no:${key}` }]] });
+  }
+  async function onLoginButton(cq) {
+    const en = enOf(cq.from);
+    const [, pick, key] = cq.data.split(':');
+    let text, undo;
+    const CLOSED = en ? '✖️ Cancelled. All sign-ins to your account on the website and icons are closed — sign in there again. The game in Telegram signs in by itself.'
+      : '✖️ Отменено. Все входы в твой аккаунт на сайте и с иконок закрыты — там войди заново. Игра в Telegram войдёт сама.';
+    if (pick === 'undo') {
+      auth()?.askUndo(key, cq.from);
+      text = CLOSED;
+    } else if (pick === 'no') {
+      text = { undone: CLOSED, denied: en ? '✖️ Declined. Nobody got into your account.' : '✖️ Отклонено. В твой аккаунт никто не вошёл.' }[auth()?.askDeny(key, cq.from)] ?? LATE(en);
+    } else {
+      try {
+        const r = auth()?.askConfirm(key, pick, cq.from);
+        text = {
+          ok: en ? '✅ Done! Go back to the game: you are signed in.' : '✅ Готово! Вернись в игру, вход уже сработал.',
+          wrong: en ? '✖️ Wrong number. Tap “Sign in with Telegram” in the game again.' : '✖️ Не то число. Нажми «Войти через Telegram» в игре ещё раз.',
+        }[r] ?? LATE(en);
+        // Передумать можно и после, когда угодно: все входы закрываются
+        if (r === 'ok') undo = { inline_keyboard: [[{ text: en ? '✖️ It wasn’t me' : '✖️ Это был не я', callback_data: `login:undo:${key}` }]] };
+      } catch (e) { text = `❌ ${e.message}`; }
+    }
+    await api.call('answerCallbackQuery', { callback_query_id: cq.id });
+    if (cq.message) {
+      await api.call('editMessageText', { chat_id: cq.message.chat.id, message_id: cq.message.message_id, text, ...(undo ? { reply_markup: undo } : {}) });
+    }
+    return text;
+  }
+
   /**
    * Команды игрока. Возвращают промис ответа; undefined — команда не
    * обработана (дальше: админу — его команды, остальным — «не знаю»).
    */
   const USER_COMMANDS = {
-    '/start': ({ chat, me, en }) => welcome(chat, me, en),
+    '/start': ({ chat, me, en, args }) => (/^login_/.test(args[0] ?? '') ? askLogin(chat, args[0].slice(6), en) : welcome(chat, me, en)),
     '/stats': ({ chat, me, en }) => send(chat, statsText(players.view(me), en), play(en)),
     '/top': ({ chat, en }) => send(chat, topText(players.top(10), en), play(en)),
     '/tours': ({ chat, en }) => send(chat, toursText(tournaments.list(null).filter((t) => t.status !== 'finished'), en, fmtTime),
@@ -313,6 +355,7 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
       if (update.inline_query) return await inline.onInline(update.inline_query);
       // Группы: бота добавили/выгнали, кнопки карточек, команды в чате
       if (update.my_chat_member) return await groupBot.onMyChatMember(update.my_chat_member);
+      if (/^login:(\d\d|no|undo):/.test(update.callback_query?.data ?? '')) return await onLoginButton(update.callback_query);
       if (update.callback_query) return await groupBot.onCallback(update.callback_query);
       const msg = update.message;
       if (msg?.chat?.type === 'group' || msg?.chat?.type === 'supergroup') return await groupBot.onMessage(msg);

@@ -38,7 +38,8 @@
       var c = navigator.connection;
       return {
         tg_id: (u && u.id) || launch.tg_id || null,
-        platform: (tg && tg.platform !== 'unknown' && tg.platform) || launch.platform || 'web',
+        platform: (tg && tg.platform !== 'unknown' && tg.platform) || launch.platform
+          || (navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches) ? 'icon' : 'web'),
         tg_version: launch.tg_version || (tg && tg.version) || null,
         net: c ? (c.effectiveType || '?') + (c.rtt ? '/' + c.rtt + 'ms' : '') : null,
         ua: navigator.userAgent,
@@ -84,10 +85,11 @@
       if (B.off || B.stages[name] != null) return;
       B.stages[name] = now();
       B.stage = name;
-      if (name === 'menu') { B.done = true; send('ok'); } else persist(false);
+      if (name === 'menu') { B.done = true; hideSplash(); send('ok'); } else persist(false);
     };
     // Экран входа вне Telegram — это не зависание, отчёты не нужны
-    B.cancel = function () { B.off = true; persist(true); };
+    B.cancel = function () { B.off = true; hideSplash(); persist(true); };
+    function hideSplash() { var s = document.getElementById('splash'); if (s) s.remove(); }
 
     function fail(text) {
       if (B.done || B.off || B.errors.length >= 5) return;
@@ -139,21 +141,17 @@
 <meta name="apple-mobile-web-app-title" content="Smiles" />
 <link rel="apple-touch-icon" href="./assets/promo/icon-180.png" />
 <link rel="icon" type="image/png" href="./assets/promo/icon-192.png" />
+<link rel="manifest" href="./manifest.webmanifest" />
 <script>
-  // Манифест — скриптом: iPhone со ссылкой на иконку (?app=КОД) получает свой,
-  // где код уже в start_url (src/platform/appLink.js). canonical и og:url там
-  // убираем: «На экран „Домой“» в Safari берёт их вместо адреса страницы, и
-  // иконка открывалась без кода — с экраном входа
+  // Страница установки иконки (?app=КОД, src/platform/appLink.js). У иконки на
+  // iPhone своё хранилище, но куки Safari при «На экран „Домой“» в неё копирует
+  // (iOS 17.2+). Поэтому код — в куку, и сразу: нажать «Поделиться» могут раньше,
+  // чем доедет игра
   (function () {
-    var m = /[?&]app=([A-Za-z0-9_-]+)/.exec(location.search);
-    var ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-    var link = document.createElement('link');
-    link.rel = 'manifest';
-    link.href = m && ios ? './api/app.webmanifest?app=' + m[1] : './manifest.webmanifest';
-    document.head.appendChild(link);
-    if (m && ios) document.addEventListener('DOMContentLoaded', function () {
-      document.querySelectorAll('link[rel="canonical"], meta[property="og:url"]').forEach(function (x) { x.remove(); });
-    });
+    var m = /[?&]app=([A-Za-z0-9-]{4,20})(?:&|$)/.exec(location.search);
+    if (!m) return;
+    document.cookie = 'smiles_app=' + m[1] + '; path=' + location.pathname.replace(/[^/]*$/, '')
+      + '; max-age=86400; samesite=lax' + (location.protocol === 'https:' ? '; secure' : '');
   })();
 </script>
 <title>Smiles — пошаговая артиллерия</title>
@@ -247,6 +245,14 @@
     border: 26px solid transparent; border-image: url(assets/ui/ui_panel.png) 48 50 48 50 fill / 26px stretch;
     padding: 4px 4px 0; filter: drop-shadow(0 12px 24px rgba(0,0,0,0.5)); }
   #gate .gate-card > p { margin: 0 0 12px; }
+  #splash { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 12px; color: #c9d2f0; font: 700 17px/1.4 system-ui, sans-serif; text-align: center; }
+  #splash img { width: 112px; height: 112px; border-radius: 24px; }
+  #splash span { max-width: 300px; }
+  #splash b { font-size: 34px; letter-spacing: 2px; color: #ffc247; }
+  #splash span { animation: splash 1.2s ease-in-out infinite alternate; }
+  #splash button { display: none; padding: 12px 26px; border: 0; border-radius: 12px; background: #ffc247; color: #2a1a06; font: inherit; }
+  @keyframes splash { from { opacity: 0.45; } to { opacity: 1; } }
   #fatal {
     position: fixed; inset: 0; display: none;
     align-items: center; justify-content: center;
@@ -286,6 +292,28 @@
 </style>
 </head>
 <body>
+<!-- Заставка под канвасом: первый запуск с иконки качает игру с нуля, и на
+     слабой сети до первого кадра были 15 секунд чёрного экрана. Картинка —
+     прямо в странице (assets/promo/icon-192.png, 144 px): ждать её нельзя.
+     Прячет __BOOT (меню открылось или показан экран входа) -->
+<div id="splash">
+  <img src="data:image/jpeg;base64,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" alt="">
+  <b>SMILES</b>
+  <span>Загрузка…</span>
+  <button type="button" onclick="location.reload()">Обновить</button>
+</div>
+<script>
+  // Telegram держит свою серую заглушку, пока страница не скажет «готова».
+  // Говорим сразу, мимо SDK: на слабой сети человек видит нашу «Загрузку…»,
+  // а не пустое окно. initTelegram потом скажет ещё раз — это не мешает
+  try { window.TelegramWebviewProxy.postEvent('web_app_ready', '{}'); } catch (e) { /* не Telegram */ }
+  setTimeout(function () {
+    var s = document.getElementById('splash');
+    if (!s) return;
+    s.querySelector('span').textContent = 'Связь с сервером слабая. Попробуй Wi-Fi, включи или выключи VPN';
+    s.querySelector('button').style.display = 'block';
+  }, 12000);
+</script>
 <div id="game"></div>
 <div id="safe-probe"></div>
 <div id="rotate">
@@ -483,6 +511,11 @@
       var v = window.WORMS_GAME || '';
       return './game.js' + (v ? '?v=' + encodeURIComponent(v) : '');
     }
+    // Картинки первого экрана одной пачкой (src/core/menuPack.js) — тоже сразу
+    if (window.WORMS_MENU) {
+      window.__MENU = fetch('./menu-pack.json?v=' + window.WORMS_MENU)
+        .then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });
+    }
     // Качать код сразу, рядом с Phaser и SDK, а выполнить — после них
     if (window.WORMS_BUNDLE) {
       var pre = document.createElement('link');
@@ -503,7 +536,12 @@
         maybeStart();
       };
       setTimeout(sdkLoaded, SDK_WAIT);
-      load('https://telegram.org/js/telegram-web-app.js', sdkLoaded, sdkLoaded);
+      // Своя копия (обновить: скачать https://telegram.org/js/telegram-web-app.js
+      // в vendor/): без VPN telegram.org у многих не открывается, хотя сам
+      // Telegram работает, и запуск ждал его все 7 секунд
+      load('./vendor/telegram-web-app.js?v=' + encodeURIComponent(window.WORMS_VERSION || ''), sdkLoaded, function () {
+        load('https://telegram.org/js/telegram-web-app.js', sdkLoaded, sdkLoaded);
+      });
     }
     loadPhaser(0);
   })();
