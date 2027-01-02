@@ -550,20 +550,56 @@ export function cloudGet(key) {
   if (!cs?.getItem) {
     try { return Promise.resolve(localStorage.getItem(key)); } catch { return Promise.resolve(null); }
   }
-  const ck = cloudKey(key);
-  return cloudRead(cs, ck).then((v) => (v !== null || ck === key ? v : cloudRead(cs, key)));
+  // Запуск читает больше десятка ключей разом: всё, что спросили в этом же
+  // тике, уходит одним запросом — каждый отдельный клиент везёт на серверы
+  // Telegram сам, и на слабой сети это секунды
+  batch ??= { keys: new Set(), got: Promise.resolve().then(() => readBatch(cs)) };
+  batch.keys.add(key);
+  return batch.got.then((all) => all[key] ?? null);
 }
 
-/** Одно чтение CloudStorage: значение или null (ошибка, пусто, нет ответа за 1.5 с). */
-function cloudRead(cs, key) {
+let batch = null;   // {keys, got} — ключи, спрошенные в текущем тике
+
+/**
+ * Прочитать накопленные ключи. Прежние имена (с точками) — только когда облако
+ * ответило и под новыми не лежит ничего: свод при запуске пересохраняет все
+ * хранилища под новыми именами (store.js). Промолчало — второй раз не ждём.
+ */
+async function readBatch(cs) {
+  const keys = [...batch.keys];
+  batch = null;
+  const now = await readKeys(cs, keys.map(cloudKey));
+  const out = {};
+  for (const key of keys) out[key] = now?.[cloudKey(key)] || null;
+  if (now && !keys.some((key) => out[key])) {
+    const old = await readKeys(cs, keys);
+    for (const key of keys) out[key] = old?.[key] || null;
+  }
+  return out;
+}
+
+/** {имя: значение} одним getItems, а нет его у клиента или вернул ошибку — по одному; null — никто не ответил. */
+async function readKeys(cs, names) {
+  if (typeof cs.getItems === 'function' && names.length > 1) {
+    const got = await cloudCall((cb) => cs.getItems(names, cb));
+    if (got === undefined) return null;
+    if (got && typeof got === 'object') return got;
+  }
+  const list = await Promise.all(names.map((name) => cloudCall((cb) => cs.getItem(name, cb))));
+  if (list.every((v) => v === undefined)) return null;
+  return Object.fromEntries(names.map((name, i) => [name, list[i] || null]));
+}
+
+/** Один вопрос CloudStorage: ответ, null — ошибка, undefined — нет ответа за 1.5 с. */
+function cloudCall(ask) {
   return new Promise((resolve) => {
     // Хранилище может не ответить (нет сети, старый клиент): игра не
     // должна ждать его вечно
-    const timer = setTimeout(() => resolve(null), 1500);
+    const timer = setTimeout(() => resolve(undefined), 1500);
     try {
-      cs.getItem(key, (err, value) => {
+      ask((err, value) => {
         clearTimeout(timer);
-        resolve(err ? null : (value || null));
+        resolve(err ? null : (value ?? null));
       });
     } catch {
       clearTimeout(timer);

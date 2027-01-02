@@ -73,6 +73,7 @@ import { CFG } from '../config.js';
 import { onAccountChange } from '../net/server.js';
 import { flushLive, liveDue } from '../net/liveReport.js';
 import { onDuelSettled } from '../net/duelStore.js';
+import { onSavesChanged } from '../platform/sync.js';
 import { forgetSession } from '../net/session.js';
 import { dressBackdrop } from '../ui/holiday.js';
 import { closeOverlay } from '../ui/Overlay.js';
@@ -269,20 +270,23 @@ export default class MenuScene extends Phaser.Scene {
     // от ширины экрана, поэтому раздел перерисовывается целиком.
     this.game.events.on('worms-resize', this._relayout, this);
     // Скины доехали фоном (BootScene) — показать настоящие вместо смайликов
-    const onSkins = () => {
-      if (!this.lateArt || !this.section) return;
+    const redraw = () => {
+      if (!this.section) return;
       // Поверх раздела окно (открывают коробку, карточка боя) — перерисовка
       // убрала бы его: подождём, пока закроют
       if (this.modalShade?.active) {
         this.lateTimer?.remove();
-        this.lateTimer = this.time.delayedCall(500, onSkins);
+        this.lateTimer = this.time.delayedCall(500, redraw);
         return;
       }
       const y = this.scrollY;
       this.section.call(this);
       if (this.scrollMax > 0) this._setScroll(y);
     };
+    const onSkins = () => { if (this.lateArt) redraw(); };
     this.game.events.on('worms-skins', onSkins);
+    // Меню открылось с тем, что лежит на устройстве, а с сервера пришло свежее (platform/sync.js)
+    const offSaves = onSavesChanged(redraw);
     this._flushLive();
     // Telegram узнал, стоит ли иконка на экране Домой: кнопка появляется
     // или пропадает
@@ -299,6 +303,7 @@ export default class MenuScene extends Phaser.Scene {
     const offSettled = onDuelSettled((d) => this._duelSettled(d));
     this.events.once('shutdown', () => {
       offSettled();
+      offSaves();
       this.game.events.off('worms-resize', this._relayout, this);
       this.game.events.off('worms-skins', onSkins);
       offHome();

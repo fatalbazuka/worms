@@ -11,15 +11,16 @@
  * шаг засчитывается, как бы игрок до него ни дошёл. Опытному игроку
  * (три победы в рейтинге и больше до появления пути) путь не показываем.
  *
- * worms.path.v1 (claimed, invited, seen, skip) — только на устройстве: на
- * новом устройстве награды шагов можно забрать ещё раз, если побед меньше
- * трёх. pathState() при первом вызове сам пишет seen (и skip). Тексты
+ * worms.path.v1 (claimed, invited, seen, skip) — на устройстве и копией в
+ * облаке (store.js): забранное на одном устройстве на другом второй раз не
+ * выдаётся. pathState() при первом вызове сам пишет seen (и skip). Тексты
  * шагов — ключи перевода в en.js.
  */
 import { challengeStars } from './challenges.js';
 import { equippedSkin, grantBoxes } from './skins.js';
 import { grantCoins } from './daily.js';
 import { player } from './player.js';
+import { readJson, writeJson, syncCloud } from './store.js';
 import { DEFAULT_SKIN } from '../core/skins.js';
 
 const KEY = 'worms.path.v1';
@@ -31,12 +32,24 @@ export const PATH_STEPS = [
   { id: 'rated', icon: '🏆', text: 'Победи в дуэли — получи рейтинг', reward: { boxes: 1 }, action: 'rated' },
 ];
 
-function read() {
-  try { return { claimed: [], ...(JSON.parse(localStorage.getItem(KEY) ?? '{}') || {}) }; } catch { return { claimed: [] }; }
+function clean(raw) {
+  const r = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  return { ...r, claimed: Array.isArray(r.claimed) ? r.claimed : [] };
 }
+const read = () => readJson(KEY, clean);
+const write = (st) => writeJson(KEY, st);
 
-function write(st) {
-  try { localStorage.setItem(KEY, JSON.stringify(st)); } catch { /* инкогнито */ }
+/**
+ * Свести путь с облаком (sync.js): забранное и отметки объединяются. «Не нужен»
+ * (skip) с другого устройства начатый здесь путь не прячет: в нём награды.
+ */
+export function syncPathCloud() {
+  return syncCloud(KEY, { load: read, save: write,
+    merge: (a, raw) => {
+      const b = clean(raw), { skip, ...out } = { ...b, ...a, claimed: [...new Set([...a.claimed, ...b.claimed])] };
+      const begun = [a, b].some((x) => x.seen && !x.skip);
+      return skip && !begun ? { ...out, skip } : out;
+    } });
 }
 
 /** Позвал друга (ссылкой или вызовом) — шаг «дуэль» сделан. */

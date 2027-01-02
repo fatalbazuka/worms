@@ -102,7 +102,12 @@ export default class BootScene extends Phaser.Scene {
       this.failInfo = this.failInfo ?? {};
       this.failInfo[file.key] = st ? `HTTP ${st}` : 'сеть';
     });
-    this.load.on('progress', (p) => label.setText(`Загрузка… ${Math.round(p * 100)}%`));
+    // Обычно поверх — заставка страницы (index.html #splash), эту строку видно
+    // только после экрана входа и при сбое
+    this.load.on('progress', (p) => {
+      label.setText(`Загрузка… ${Math.round(p * 100)}%`);
+      if (!this.started) globalThis.__BOOT?.progress?.(0.68 + p * 0.25);
+    });
     this.label = label;
 
     // Прямо в комнату — к картинкам меню сразу и боевые
@@ -159,6 +164,7 @@ export default class BootScene extends Phaser.Scene {
     const fighters = [...missing].filter((k) => k === 'smiley' || k.startsWith('skin_'));
     if (fighters.length && !this.shownFail) {
       this.shownFail = true;
+      globalThis.__BOOT?.hide?.();   // иначе заставка закрыла бы кнопки
       const why = fighters.slice(0, 4).map((k) => `${k} (${this.failInfo?.[k] ?? '?'})`).join(', ');
       const W = this.scale.width, H = this.scale.height;
       this.label?.setText(`Не загрузились картинки бойцов: ${fighters.length}\n${why}`).setFontSize(20).setAlign('center')
@@ -176,7 +182,21 @@ export default class BootScene extends Phaser.Scene {
     }
     if (this.started) return;
     this.started = true;
+    // Прогресс с сервера (на новом устройстве) и шрифт — main.js. Игру без них
+    // уже создали, чтобы не ждать по очереди
+    Promise.resolve(this.registry.get('ready')).catch(() => {}).then(() => this._wornSkin(() => this._open()));
+  }
 
+  /** Свод принёс другой надетый скин — догрузить его до меню: первым делом видно именно его. */
+  _wornSkin(next) {
+    const key = equippedSkin().sheet;
+    if (!SHEETS[key] || this.textures.exists(key) || missing.has(key)) { next(); return; }
+    this._queue(key);
+    this.load.once('complete', () => { this._makeAnims(); next(); });
+    this.load.start();
+  }
+
+  _open() {
     // Ссылка-приглашение ведёт прямо в партию, минуя меню: открыл — играешь
     const room = startRoom();
     const online = Boolean(room);
@@ -186,10 +206,17 @@ export default class BootScene extends Phaser.Scene {
     // её прямоугольник только зря рисовался бы). Первый кадр меню — без
     // соперников за сеть и разбор картинок, догрузка — со следующего
     this.scene.launch(online ? 'Game' : 'Menu');
+    this._revealFirst(online ? 'Game' : 'Menu');
     this.scene.setVisible(false);
     this.input.enabled = false;   // кнопки экрана сбоя бойцов — уже под меню
     this.cold = !warm();
     this.time.delayedCall(0, () => this._loadNext());
+  }
+
+  /** Первый кадр меню (или боя) нарисован — убрать заставку страницы: раньше она пряталась до него, и экран чернел. */
+  _revealFirst(key) {
+    const scene = this.scene.get(key);
+    scene.events.once('create', () => this.game.events.once('postrender', () => globalThis.__BOOT?.reveal?.()));
   }
 
   /**

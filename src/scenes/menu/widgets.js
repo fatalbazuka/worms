@@ -30,6 +30,7 @@ import { skinState } from '../../platform/skins.js';
 import { dailyState } from '../../platform/daily.js';
 import { fitScale } from '../../core/assets.js';
 import { checkAchievements } from '../../platform/achievements.js';
+import { savesSettled, whenSettled } from '../../platform/sync.js';
 
 /** Заголовок раздела и подзаголовок под ним — y в координатах раздела. */
 const TITLE_Y = 54;
@@ -392,6 +393,17 @@ export class WidgetsPart {
     this.items.push(t);
     this.tweens.add({ targets: t, alpha: 0, delay: hold, duration: 400 });
     return t;
+  }
+
+  /**
+   * Выдать награду, когда закончен свод с сервером (platform/sync.js): меню
+   * открывается раньше него, а награду могли забрать на другом устройстве.
+   */
+  _afterSaves(fn) {
+    if (savesSettled()) { fn(); return; }
+    this._toast('Секунду — сверяю прогресс…', { color: '#ffe27a', stroke: true, hold: 2500 });
+    const { section } = this;
+    whenSettled(() => { if (this.scene.isActive() && this.section === section) fn(); });
   }
 
   /**

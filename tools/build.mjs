@@ -58,10 +58,6 @@ for (const d of DIRS) {
 
 const env = process.env;
 
-// Пачка картинок первого экрана и страница без пояснений (tools/build_web.mjs)
-await buildWeb(root, out);
-const menuHash = createHash('md5').update(readFileSync(join(out, 'menu-pack.json'))).update(readFileSync(join(out, 'menu-more.json'))).digest('hex').slice(0, 8);
-
 // Склейка (см. шапку). Сбой — не ошибка сборки: остаётся src/main.js
 const ESBUILD = 'esbuild@0.24.0';   // та же версия, что в Dockerfile
 let bundled = false;
@@ -77,6 +73,10 @@ if (env.BUNDLE !== '0') {
     console.warn('склейка не вышла — игра будет грузить src/main.js');
   }
 }
+// Пачка картинок первого экрана, страница без пояснений, куски файлов запуска (tools/build_web.mjs) — после склейки
+await buildWeb(root, out);
+const menuHash = createHash('md5').update(readFileSync(join(out, 'menu-pack.json'))).update(readFileSync(join(out, 'menu-more.json'))).digest('hex').slice(0, 8);
+const parts = join(out, 'parts', 'list.json');
 const str = (v) => JSON.stringify(String(v));
 const pick = (pairs) => pairs
   .filter(([, v]) => v)
@@ -126,13 +126,24 @@ const assets = `window.WORMS_ASSETS = ${str(short(assetHash))};\n`
   // У скинов (root) и в items/ — у каждой картинки свой: новая не сбрасывает кэш остальных
   + `window.WORMS_ASSET_FILES = ${JSON.stringify({ root: eachHash(join(out, 'assets')), items: eachHash(join(out, 'assets', 'items')) })};\n`;
 
-writeFileSync(join(out, 'env.js'), [
+const envJs = [
   `// Сгенерировано npm run build (${new Date().toISOString()}).`,
   'window.WORMS_NET = Object.assign({', net, '}, window.WORMS_NET || {});',
   'window.WORMS_TG = Object.assign({', tg, '}, window.WORMS_TG || {});',
   '',
 ].filter((l) => l !== '').join('\n') + '\n' + ui + version + assets + `window.WORMS_MENU = '${menuHash}';\n`
-  + (bundled ? `window.WORMS_BUNDLE = true;\nwindow.WORMS_GAME = '${createHash('md5').update(readFileSync(join(out, 'game.js'))).digest('hex').slice(0, 8)}';\n` : ''));
+  + (bundled ? `window.WORMS_BUNDLE = true;\nwindow.WORMS_GAME = '${createHash('md5').update(readFileSync(join(out, 'game.js'))).digest('hex').slice(0, 8)}';\n` : '')
+  + (existsSync(parts) ? `window.WORMS_PARTS = ${readFileSync(parts, 'utf8')};\n` : '');
+// Отпечаток и время всей сборки: по ним телефон с прежней страницей в кэше узнаёт о новой (platform/update.js)
+const build = createHash('md5').update(envJs.replace(/^\/\/.*$/gm, '')).update(readFileSync(join(out, 'index.html'))).digest('hex').slice(0, 8);
+writeFileSync(join(out, 'env.js'), `${envJs}window.WORMS_BUILD = '${build}';\nwindow.WORMS_BUILT = ${Math.round(Date.now() / 1000)};\n`);
+
+// Настройки — ещё и в самой странице, как у контейнера (deploy/40-worms-env.sh): минус запрос на запуске
+{
+  const page = join(out, 'index.html');
+  const env = readFileSync(join(out, 'env.js'), 'utf8');
+  writeFileSync(page, readFileSync(page, 'utf8').replace('<script src="./env.js"></script>', () => `<script>\n${env}</script>`));
+}
 
 if (!existsSync(join(out, 'vendor', 'phaser.min.js'))) {
   console.error('нет vendor/phaser.min.js — игра не запустится без CDN');

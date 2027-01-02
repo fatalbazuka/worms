@@ -7,16 +7,16 @@
  *   2. installI18n — до первого текста, экрана входа тоже;
  *   3. экран входа (#gate) — только с WORMS_TELEGRAM_ONLY из env.js, вне
  *      Telegram, без входа и без выбора «играть гостем»;
- *   4. prefetchServerSave — серверная копия прогресса (до 2 с); шрифт и
- *      профиль из облака Telegram грузятся параллельно с ней;
- *   5. свод всех хранилищ (sync.js) — после копии сервера; шрифт, профиль
- *      и свод — всё до первой сцены: читаются синхронно;
+ *   4. startSaves (sync.js) — свод прогресса с сервером и облаком Telegram:
+ *      на знакомом устройстве фоном, на новом его ждёт меню. Шрифт — параллельно;
+ *   5. размер вида по окну и безопасной области → new Phaser.Game: движок и
+ *      картинки не ждут ни свода, ни шрифта. Меню ждёт их в BootScene
+ *      (registry 'ready');
  *   6. аккаунт (syncMe или вход по подписи Telegram) и событие open — фоном;
  *      серверная копия не прочиталась или вход случился сейчас —
  *      resyncServerSave (sync.js) сводит прогресс с сервером заново;
  *      подарки и покупки с сервера (fetchShop) — только после этого свода;
- *   7. размер вида по окну и безопасной области → new Phaser.Game;
- *   8. пересчёт размеров при resize, повороте и сигналах Telegram.
+ *   7. пересчёт размеров при resize, повороте и сигналах Telegram.
  *
  * Инварианты:
  *   — имена этапов __BOOT.mark ('modules', 'save', 'clouds', 'game') —
@@ -38,17 +38,18 @@ import { apiBase, loggedIn, telegramLogin, syncMe, track, guestStep, fetchShop, 
 import { applyUiClass } from './platform/device.js';
 import { installErrorReports, reportProblem } from './platform/report.js';
 import { installUpdateCheck } from './platform/update.js';
+import { installDetour } from './platform/detour.js';
 import { installTouchGuard } from './platform/touchGuard.js';
 import { mountSiteAuth, siteAuthStyles, collectLoginAsk } from './ui/SiteAuth.js';
-import { prefetchServerSave, serverSaveRead } from './platform/cloud.js';
-import { syncAllClouds, resyncServerSave } from './platform/sync.js';
+import { serverSaveRead } from './platform/cloud.js';
+import { startSaves, resyncServerSave } from './platform/sync.js';
 import { applyServerOwned } from './platform/skins.js';
 import { noteInvited } from './platform/achievements.js';
 import { dailyState } from './platform/daily.js';
 import { dayKey, prevDay } from './core/daily.js';
-import { loadCloudProfile, player, dropAccount } from './platform/player.js';
+import { player, dropAccount } from './platform/player.js';
 import { installI18n, loadDictionary } from './i18n/index.js';
-import { loadMenuPack } from './core/menuPack.js';
+import { loadMenuPack, packFonts } from './core/menuPack.js';
 
 globalThis.__BOOT?.mark('modules');   // все файлы src/ загрузились
 initTelegram();
@@ -57,6 +58,7 @@ applyUiClass();
 installErrorReports();
 // Вышла новая версия — перезапуск в меню, чтобы бой не разошёлся с соперником
 installUpdateCheck();
+installDetour();
 // Английский — до того, как появится первый текст (экран входа тоже)
 await loadDictionary();
 installI18n(globalThis.Phaser);
@@ -106,24 +108,33 @@ async function showTelegramGate() {
   });
 }
 
-// Шрифт должен приехать ДО первого текста: Phaser меряет и кеширует
+// Шрифт должен приехать ДО первого текста меню: Phaser меряет и кеширует
 // метрики при создании, и текст, созданный на запасном шрифте, так и
-// останется криво расположенным. Профиль из облака Telegram — тоже до
-// старта: имя и рейтинг читаются синхронно, второго шанса подменить их нет.
-// Копия прогресса с сервера — до сведения облаков: с сайта по логину она
-// единственная, в Telegram — вторая к облаку Telegram
-// Шрифт и профиль от сервера не зависят — ждём их параллельно с ним
-const fontAndProfile = Promise.all([loadUiFont(), loadCloudProfile(), loadMenuPack()]);
-await prefetchServerSave();
-globalThis.__BOOT?.mark('save');
-await Promise.all([fontAndProfile, syncAllClouds()]);
-globalThis.__BOOT?.mark('clouds');
+// останется криво расположенным. Прогресс на новом устройстве — тоже до меню:
+// имя, скин и монеты читаются синхронно. Движок их не ждёт: меню ждёт в BootScene
+const saves = startSaves();
+const pack = loadMenuPack();
+const ready = Promise.all([pack.then(loadUiFont), saves.known ? null : saves.done]);
+await pack;
 
 // Аккаунт. Профиль помнит, что вход был, а токена уже нет (вышли в другой
 // вкладке, почистили хранилище) — значит, мы аноним. Иначе — освежаем
 // рейтинг с сервера, а в Telegram входим сами по подписи клиента. Ничего
 // из этого запуск не ждёт: сервер может и не ответить.
-if (player().account && !loggedIn()) dropAccount();
+function enterAccount() {
+  if (player().account && !loggedIn()) dropAccount();
+  if (loggedIn()) {
+    // Вход закрыт на сервере («Это был не я», долго не играл): в Telegram войти заново по подписи
+    syncMe().then(() => { if (!loggedIn()) telegramLogin().then(openEvent); });
+    openEvent();
+  } else telegramLogin().then(openEvent);
+  // Серверная копия не прочиталась (сервер не ответил или ответил
+  // ошибкой) — ещё раз фоном и подольше; вошли посреди сессии (по подписи
+  // Telegram, из кабинета) — прочитать её впервые. До этого прогресс на
+  // сервер не пишется (cloud.js), иначе затёр бы сыгранное на другом устройстве
+  if (loggedIn() && !serverSaveRead()) resyncServerSave(15000);
+  onAccountChange(() => { if (loggedIn() && !serverSaveRead()) resyncServerSave(15000); });
+}
 // Открыл игру — событие для статистики, с текущей серией дней (по ней бот
 // вечером напомнит, что серия сгорает). Без аккаунта ничего не уходит
 const openEvent = () => {
@@ -132,23 +143,22 @@ const openEvent = () => {
   // подписи Telegram и пересвод идут фоном, и подарки, положенные в пустую
   // копию раньше свода, возвращали открытые коробки (skins.js applyServerOwned).
   // Сколько друзей пришло по твоей ссылке — оттуда же: достижение «Своя компания»
-  resyncServerSave(15000).then((merged) => (merged ? fetchShop() : null)).then((shop) => {
+  // Первое чтение сорвалось — дождаться повторного (sync.js background)
+  const merged = resyncServerSave(15000).then((ok) => ok || saves.done.then(() => resyncServerSave(15000)));
+  merged.then((ok) => (ok ? fetchShop() : null)).then((shop) => {
     if (!shop?.owned) return;
     applyServerOwned(shop.owned);
     if (shop.owned.invited) noteInvited(shop.owned.invited);
   });
-  const st = dailyState();
-  const live = st.streakDay === dayKey() || st.streakDay === prevDay(dayKey());
-  track('open', { streak: live ? st.streak : 0 });
+  saves.done.then(() => {
+    const st = dailyState();
+    const live = st.streakDay === dayKey() || st.streakDay === prevDay(dayKey());
+    track('open', { streak: live ? st.streak : 0 });
+  });
   flushBattles();   // бои, которые не ушли в прошлый раз
 };
-if (loggedIn()) { syncMe(); openEvent(); } else telegramLogin().then(openEvent);
-// Серверная копия не прочиталась (сервер не ответил за 2 с или ответил
-// ошибкой) — ещё раз фоном и подольше; вошли посреди сессии (по подписи
-// Telegram, из кабинета) — прочитать её впервые. До этого прогресс на
-// сервер не пишется (cloud.js), иначе затёр бы сыгранное на другом устройстве
-if (loggedIn() && !serverSaveRead()) resyncServerSave(15000);
-onAccountChange(() => { if (loggedIn() && !serverSaveRead()) resyncServerSave(15000); });
+// На новом устройстве — после свода: он меняет профиль под player() (player.js)
+if (saves.known) enterAccount(); else saves.done.then(enterAccount);
 // Игра открыта на телефоне и на компьютере: вернулись к ней — сперва узнать,
 // что забрано там, иначе бонус серии и задания выдались бы второй раз
 let awayAt = 0;
@@ -161,6 +171,7 @@ document.addEventListener('visibilitychange', () => {
 async function loadUiFont() {
   if (!document.fonts) return;
   try {
+    packFonts();
     await Promise.all([
       document.fonts.load('800 32px "Worms UI"', 'Ход1'),
       document.fonts.load('700 32px "Worms UI"', 'Ход1'),
@@ -181,7 +192,7 @@ const online = Boolean(startRoom());
 // безопасной области (config.js fitViewToScreen): в ландшафте растёт
 // ширина вида, в портрете — высота; мир от этого не меняется, камера
 // просто показывает больше. Считаем здесь, а не сразу после
-// initTelegram: пока ждали облака, Telegram успевает уйти в полный экран
+// initTelegram: пока ехали картинки, Telegram мог уйти в полный экран
 // и прислать отступы, а слушатели resize и worms-safearea ещё не висят —
 // игра создавалась бы по устаревшему окну и без рамки под кнопками.
 fitViewToScreen(window.innerWidth, window.innerHeight, screenInsets());
@@ -222,6 +233,7 @@ const game = new Phaser.Game({
   scene: [BootScene, MenuScene, GameScene],
 });
 
+game.registry.set('ready', ready);   // BootScene откроет меню, когда готово
 window.__WORMS__ = game;
 installTouchGuard(game);
 

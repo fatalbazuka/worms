@@ -18,6 +18,7 @@
  * и COS_LABEL — ключи перевода. Новый вид (kind) — допиши его в COSMETICS,
  * KIND_NAMES и COS_LABEL.
  */
+import { laterWorn } from './skins.js';
 
 export const COSMETICS = {
   rope: [
@@ -74,6 +75,7 @@ export function normalizeCos(raw) {
     const eq = raw.equipped?.[k];
     st.equipped[k] = st.owned[k].includes(eq) ? eq : DEFAULTS[k];
   }
+  if (raw.eqAt > 0) st.eqAt = Number(raw.eqAt);   // когда надел сам (platform/cosmetics.js)
   return st;
 }
 
@@ -84,12 +86,13 @@ export function cleanEquipped(raw) {
   return out;
 }
 
-/** Две копии (устройство и облако): купленное — объединение, надетое — с устройства. */
+/** Две копии (устройство и облако): купленное — объединение, надетое — выбранное позже (skins.js laterWorn). */
 export function mergeCos(local, cloud) {
   const a = normalizeCos(local), b = normalizeCos(cloud);
   return normalizeCos({
     owned: Object.fromEntries(KINDS.map((k) => [k, [...a.owned[k], ...b.owned[k]]])),
-    equipped: a.equipped,
+    equipped: Object.fromEntries(KINDS.map((k) => [k, laterWorn(a.equipped[k], b.equipped[k], a.eqAt, b.eqAt, DEFAULTS[k])])),
+    eqAt: Math.max(a.eqAt ?? 0, b.eqAt ?? 0),
   });
 }
 

@@ -136,13 +136,24 @@ export function normalize(raw) {
   st.claimed = Array.isArray(raw.claimed) ? [...new Set(raw.claimed.map(String))] : [];
   st.paidSeen = Math.max(0, Math.floor(Number(raw.paidSeen) || 0));
   st.coinsSeen = Math.max(0, Math.floor(Number(raw.coinsSeen) || 0));
+  if (raw.eqAt > 0) st.eqAt = Number(raw.eqAt);   // когда надел сам (platform/skins.js equipSkin)
   return st;
+}
+
+/**
+ * Что надето после свода двух копий: выбранное позже. У старых записей времени
+ * нет — тогда не стандартное (на новом устройстве «надет» смайлик, которого никто
+ * не выбирал, и он снимал скин и на сервере), а из двух своих — с этого устройства.
+ */
+export function laterWorn(mine, theirs, mineAt = 0, theirsAt = 0, def = DEFAULT_SKIN) {
+  if (mineAt !== theirsAt) return mineAt > theirsAt ? mine : theirs;
+  return mine === def ? theirs : mine;
 }
 
 /**
  * Свести две копии (устройство и облако Telegram): собранное — объединяем,
  * коробки — по журналу (ledger.js), остальные счётчики — берём больший. Так ни одна копия не теряет того, что есть в
- * другой; надетый — с этого устройства, если он есть в собранных.
+ * другой; надетый — laterWorn.
  */
 export function mergeSkins(a, b) {
   const x = normalize(a), y = normalize(b);
@@ -151,7 +162,8 @@ export function mergeSkins(a, b) {
   return normalize({
     led,
     owned,
-    equipped: owned.includes(x.equipped) ? x.equipped : y.equipped,
+    equipped: laterWorn(x.equipped, y.equipped, x.eqAt, y.eqAt),
+    eqAt: Math.max(x.eqAt ?? 0, y.eqAt ?? 0),
     boxes: value,
     claimed: [...new Set([...x.claimed, ...y.claimed])],
     paidSeen: Math.max(x.paidSeen, y.paidSeen),

@@ -770,6 +770,7 @@ export const EN = {
  "{0} монет": "{0} coins",
  "«{0}» куплено и надето": "«{0}» bought and equipped",
  "не хватает монет": "not enough coins",
+  "Секунду — сверяю прогресс…": "One sec — syncing your progress…",
  "Заморозка серии · {0}": "Streak freeze · {0}",
  "в запасе {0} из {1} · спасает серию, если пропустил день · одна бесплатно в неделю": "{0} of {1} in stock · saves your streak if you miss a day · one free per week",
  "заморозка в запасе": "freeze in stock",
