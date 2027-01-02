@@ -84,10 +84,11 @@
       if (B.off || B.stages[name] != null) return;
       B.stages[name] = now();
       B.stage = name;
-      if (name === 'menu') { B.done = true; send('ok'); } else persist(false);
+      if (name === 'menu') { B.done = true; hideSplash(); send('ok'); } else persist(false);
     };
     // Экран входа вне Telegram — это не зависание, отчёты не нужны
-    B.cancel = function () { B.off = true; persist(true); };
+    B.cancel = function () { B.off = true; hideSplash(); persist(true); };
+    function hideSplash() { var s = document.getElementById('splash'); if (s) s.remove(); }
 
     function fail(text) {
       if (B.done || B.off || B.errors.length >= 5) return;
@@ -247,6 +248,13 @@
     border: 26px solid transparent; border-image: url(assets/ui/ui_panel.png) 48 50 48 50 fill / 26px stretch;
     padding: 4px 4px 0; filter: drop-shadow(0 12px 24px rgba(0,0,0,0.5)); }
   #gate .gate-card > p { margin: 0 0 12px; }
+  #splash { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 12px; color: #c9d2f0; font: 700 17px/1.4 system-ui, sans-serif; text-align: center; }
+  #splash img { width: 112px; height: 112px; border-radius: 24px; }
+  #splash b { font-size: 34px; letter-spacing: 2px; color: #ffc247; }
+  #splash span { animation: splash 1.2s ease-in-out infinite alternate; }
+  #splash button { display: none; padding: 12px 26px; border: 0; border-radius: 12px; background: #ffc247; color: #2a1a06; font: inherit; }
+  @keyframes splash { from { opacity: 0.45; } to { opacity: 1; } }
   #fatal {
     position: fixed; inset: 0; display: none;
     align-items: center; justify-content: center;
@@ -286,6 +294,23 @@
 </style>
 </head>
 <body>
+<!-- Заставка под канвасом: первый запуск с иконки качает игру с нуля, и на
+     слабой сети до первого кадра были 15 секунд чёрного экрана. Прячет
+     __BOOT (меню открылось или показан экран входа) -->
+<div id="splash">
+  <img src="./assets/promo/icon-192.png" alt="">
+  <b>SMILES</b>
+  <span>Загрузка…</span>
+  <button type="button" onclick="location.reload()">Обновить</button>
+</div>
+<script>
+  setTimeout(function () {
+    var s = document.getElementById('splash');
+    if (!s) return;
+    s.querySelector('span').textContent = 'Долго грузится — проверь интернет';
+    s.querySelector('button').style.display = 'block';
+  }, 25000);
+</script>
 <div id="game"></div>
 <div id="safe-probe"></div>
 <div id="rotate">

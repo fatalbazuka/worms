@@ -222,6 +222,27 @@ window.__WORMS__ = game;
 installTouchGuard(game);
 
 /*
+ * iPhone забирает у свёрнутой игры видеопамять и не всегда возвращает: канвас
+ * навсегда чёрный, хотя игра идёт. Phaser восстанавливается сам, если вернули
+ * (webglcontextrestored); не вернули за 3 секунды на виду — перезапуск, не
+ * чаще раза в полминуты, чтобы не крутиться по кругу.
+ */
+const LOST_KEY = 'worms.gl.reload';
+let lostFor = 0;
+setInterval(() => {
+  const lost = !document.hidden && game.renderer?.gl?.isContextLost?.();
+  lostFor = lost ? lostFor + 1 : 0;
+  if (lostFor < 3) return;
+  try {
+    if (Date.now() - Number(sessionStorage.getItem(LOST_KEY) ?? 0) < 30_000) return;
+    sessionStorage.setItem(LOST_KEY, String(Date.now()));
+  } catch { return; }   // без отметки перезапуск мог бы пойти по кругу
+  lostFor = 0;
+  reportProblem('error', 'видеопамять не вернулась — перезапуск');
+  location.reload();
+}, 1000);
+
+/*
  * Страховка от «замёрзшего экрана». Цикл Phaser заказывает следующий кадр
  * только после того, как отработал текущий: одно исключение в кадре (твин
  * по уничтоженному объекту, сбой в update) — и рисование останавливается
