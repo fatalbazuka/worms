@@ -304,6 +304,10 @@
   <button type="button" onclick="location.reload()">Обновить</button>
 </div>
 <script>
+  // Telegram держит свою серую заглушку, пока страница не скажет «готова».
+  // Говорим сразу, мимо SDK: на слабой сети человек видит нашу «Загрузку…»,
+  // а не пустое окно. initTelegram потом скажет ещё раз — это не мешает
+  try { window.TelegramWebviewProxy.postEvent('web_app_ready', '{}'); } catch (e) { /* не Telegram */ }
   setTimeout(function () {
     var s = document.getElementById('splash');
     if (!s) return;
@@ -528,7 +532,12 @@
         maybeStart();
       };
       setTimeout(sdkLoaded, SDK_WAIT);
-      load('https://telegram.org/js/telegram-web-app.js', sdkLoaded, sdkLoaded);
+      // Своя копия (обновить: скачать https://telegram.org/js/telegram-web-app.js
+      // в vendor/): без VPN telegram.org у многих не открывается, хотя сам
+      // Telegram работает, и запуск ждал его все 7 секунд
+      load('./vendor/telegram-web-app.js?v=' + encodeURIComponent(window.WORMS_VERSION || ''), sdkLoaded, function () {
+        load('https://telegram.org/js/telegram-web-app.js', sdkLoaded, sdkLoaded);
+      });
     }
     loadPhaser(0);
   })();
