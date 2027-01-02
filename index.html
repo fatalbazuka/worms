@@ -622,15 +622,18 @@
     // он в кэше; QUIET без единого байта — оставшиеся просим заново по другому
     // соединению (credentials: omit — у Safari и Chrome для таких своё, куки нам
     // не нужны). Ждать и спрашивать не устаём: сеть вернётся — доедет
-    var QUIET = 2500, LIVE = 6;
-    var queue = [], live = [], lane = 0, quiet = QUIET, got = 0, all = 0;
+    var QUIET = 2500, LIVE = 6, CONNECT = 5000;
+    // Страница пришла из кэша — соединения ещё нет, через VPN оно ставится секундами: CONNECT
+    var nav = performance.getEntriesByType ? performance.getEntriesByType('navigation')[0] : null;
+    var queue = [], live = [], lane = 0, quiet = nav && nav.transferSize ? QUIET : CONNECT, got = 0, all = 0;
+    var room = LIVE;   // сколько кусков просим разом: после обрыва — два (чаще доезжают целиком), дальше растёт
     var noted = false;
     var canPull = Boolean(window.fetch && window.AbortController && window.ReadableStream && window.Blob && Blob.prototype.arrayBuffer);
     B.stalls = 0;
     B.beat = Date.now();
     function bytes(d) { got += d; if (!B.done) B.loading(all ? Math.min(1, got / all) : 1); }
     function next() {
-      while (live.length < (B.stalls ? 2 : LIVE) && queue.length) ask(queue.shift());   // рвётся — по два: чаще доезжают целиком
+      while (live.length < room && queue.length) ask(queue.shift());
       B.pulling = live.length > 0;
     }
     function ask(job) {
@@ -653,6 +656,7 @@
         })();
       }).then(function () {
         if (it.cut) return;
+        room = Math.min(LIVE, room + 1);
         leave(it);
         job.ok(new Blob(it.body));
       }, function (e) {
@@ -687,7 +691,8 @@
     setInterval(function () {
       if (!live.length || Date.now() - B.beat < quiet) return;
       B.stalls++;
-      quiet = Math.min(quiet * 1.5, 12000);
+      room = 2;
+      quiet = Math.min(Math.max(CONNECT, quiet * 1.5), 12000);
       noted = true;
       if (!B.done) B.note(B.say('Связь зависла — подключаюсь заново…', 'Connection stalled — reconnecting…'));
       B.kick();
