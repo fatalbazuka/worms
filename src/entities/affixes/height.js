@@ -14,12 +14,12 @@ const LIFT = 70;
 const BONUS = 1.25;
 
 export const height = {
-  blastDamage(ba, dmg, w, owner) {
+  blastDamage(ba, dmg, w, owner, quiet = false) {
     if (!owner || dmg <= 0 || w === owner) return dmg;
     const y = ba.shot?.worm === owner ? ba.shot.y : owner.y;
     if (w.y - y < LIFT) return dmg;
     const s = ba.scene;
-    if (!s.fastForward) s.fx.callout(w.x, w.y - 64, 'Сверху! +25%', '#ffe27a', 26);
+    if (!s.fastForward && !quiet) s.fx.callout(w.x, w.y - 64, 'Сверху! +25%', '#ffe27a', 26);
     return Math.round(dmg * BONUS);
   },
 

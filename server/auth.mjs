@@ -22,6 +22,7 @@
  * Тексты HttpError — ключи перевода в src/i18n/en.js: не менять ни на символ.
  * Лимиты частоты на вход — в маршрутах (server/routes/account.mjs).
  */
+import { randomInt } from 'node:crypto';
 import { newToken, tokenHash, verifyPassword, hashPassword, checkEmail, checkPassword, cleanName } from './lib/accounts.js';
 import { verifyInitData, verifyLoginWidget } from './lib/telegram.js';
 import { HttpError } from './http.mjs';
@@ -34,6 +35,8 @@ const SESSION_IDLE = 180 * 86400_000;
 /** Ссылка «Игра без Telegram»: сколько живёт и сколько раз по ней войти (иконка, браузер и запас на обрыв сети). */
 const APP_LINK_TTL = 3600_000;
 const APP_LINK_USES = 3;
+/** Буквы кода — без похожих друг на друга. */
+const LINK_ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const PRUNE_EVERY = 86400_000;
 
 /**
@@ -81,16 +84,18 @@ export function createAuth({ db, players, shop, duels, raids, botToken = '', not
 
   /** Код для ссылки «Игра без Telegram»: в базе — только хеш. */
   function appLink(p) {
-    const code = newToken();
-    q.linkSet.run(p.id, tokenHash(code), now() + APP_LINK_TTL);
+    // Короткий: его вводят и руками. Перебор держат лимит входа по адресу и час жизни
+    const raw = Array.from({ length: 8 }, () => LINK_ABC[randomInt(LINK_ABC.length)]).join('');
+    const code = `${raw.slice(0, 4)}-${raw.slice(4)}`;
+    q.linkSet.run(p.id, tokenHash(raw), now() + APP_LINK_TTL);
     return { code };
   }
 
   /** Вход по такому коду — в тот же аккаунт. */
   function appLogin({ code }) {
-    const row = q.linkUse.get(tokenHash(String(code ?? '')), now());
+    const row = q.linkUse.get(tokenHash(String(code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '')), now());
     const p = row && players.byId(row.player_id);
-    if (!p) throw new HttpError(401, 'ссылка устарела — в Telegram: профиль → «Добавить на экран „Домой“»');
+    if (!p) throw new HttpError(401, 'код не подошёл или устарел — в Telegram: профиль → «Добавить на экран „Домой“»');
     if (p.banned_at) throw new HttpError(403, 'аккаунт заблокирован');
     return signIn(p);
   }

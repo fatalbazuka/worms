@@ -20,8 +20,9 @@
  *   installI18n (main.js ставит его раньше, чем блок входа).
  * - CSS дощечек повторяет «девятку» ART из theme.js вручную (border-image).
  */
-import { passwordLogin, registerEmail, telegramWidgetLogin, apiBase } from '../net/server.js';
+import { appLogin, passwordLogin, registerEmail, telegramWidgetLogin, apiBase } from '../net/server.js';
 import { botLink } from '../platform/telegram.js';
+import { standalone } from '../platform/appLink.js';
 import { el } from './Overlay.js';
 
 /** Имя бота для виджета: из ссылки на бота или с сервера (/api/config). */
@@ -48,7 +49,11 @@ export function mountSiteAuth(root, { guest = null, done = () => location.reload
 
   // --- Telegram ---
   const tg = el('div', { class: 'sa-tg' });
-  botName().then((name) => {
+  // С иконки: вход по коду из Telegram, а виджет не нужен (ему самому нужен Telegram)
+  const icon = standalone();
+  const byCode = icon ? codeForm(done, fail, busy, err) : null;
+  if (icon) tg.remove();
+  else botName().then((name) => {
     if (!name) { tg.remove(); return; }
     globalThis.__wormsTgAuth = async (user) => {
       err.textContent = '';
@@ -108,13 +113,30 @@ export function mountSiteAuth(root, { guest = null, done = () => location.reload
     root.append(el('button', { type: 'button', class: 'sa-guest', onclick: guest }, 'Играть без входа'),
       el('div', { class: 'sa-note' }, 'Без входа — бои с ботом и кампания. Дуэли, рейтинг и покупки — после входа; сыгранное перенесётся.'));
   }
+  if (byCode) root.prepend(byCode);
   root.append(
-    tg,
+    ...(icon ? [] : [tg]),
     el('div', { class: 'sa-or' }, guest ? 'Войти, чтобы играть по сети' : 'или по почте'),
     el('div', { class: 'sa-tabs' }, tabLogin, tabReg),
     login, reg, err,
   );
   return root;
+}
+
+/** Вход с иконки по коду, который показала страница установки (platform/appLink.js). */
+function codeForm(done, fail, busy, err) {
+  const form = el('form', { class: 'sa-form sa-code', autocomplete: 'off' },
+    el('div', { class: 'sa-note' }, 'Уже играешь в Telegram? Профиль → «Добавить на экран „Домой“» — там будет код.'),
+    el('input', { name: 'code', placeholder: 'код из Telegram', autocomplete: 'one-time-code', autocapitalize: 'characters',
+      spellcheck: 'false', maxlength: '12', required: '' }),
+    el('button', { type: 'submit', class: 'sa-main' }, 'Войти по коду'));
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    err.textContent = '';
+    busy(form, true);
+    try { await appLogin(form.code.value.trim()); done(); } catch (ex) { form.append(err); fail(ex); busy(form, false); }
+  });
+  return form;
 }
 
 /** Стили блока — один раз на страницу (экран входа и кабинет). */

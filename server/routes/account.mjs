@@ -6,6 +6,7 @@
  *   POST /api/register {email, password, name} → {token, player}   регистрация с сайта по почте      · лимит login по IP
  *   POST /api/login {login, password}          → {token, player}   логин (/web) или почта            · лимит login по IP
  *   POST /api/me/app-link                      → {code}            код входа в браузере («Игра без Telegram»)
+ *   GET  /api/app.webmanifest?app=КОД          → манифест иконки iPhone с кодом в start_url
  *   POST /api/app-login {code}                 → {token, player}   вход по нему                      · лимит login по IP
  *   POST /api/me/email {email, password, current?|initData?} → {player}  auth, потом лимит login по IP
  *   GET  /api/me                               → {player}
@@ -45,6 +46,13 @@ export function accountRoutes({ auth, limits, players, saves, matches, analytics
       return auth.passwordLogin(await readJson(req));
     } },
     { method: 'POST', path: '/api/me/app-link', run: ({ req }) => auth.appLink(auth.me(req)) },
+    // Манифест для иконки на iPhone: код — в адресе запуска
+    { method: 'GET', path: '/api/app.webmanifest', run: ({ url }) => {
+      const code = String(url.searchParams.get('app') ?? '').replace(/[^A-Za-z0-9-]/g, '').slice(0, 20);
+      return { name: 'Smiles', short_name: 'Smiles', start_url: `../?app=${code}`, scope: '../', display: 'standalone',
+        background_color: '#0b1021', theme_color: '#0b1021',
+        icons: [192, 512].map((n) => ({ src: `../assets/promo/icon-${n}.png`, sizes: `${n}x${n}`, type: 'image/png' })) };
+    } },
     { method: 'POST', path: '/api/app-login', run: async ({ req, ip }) => {
       tooManyTries(ip);
       return auth.appLogin(await readJson(req));

@@ -291,7 +291,7 @@ export const proMethods = {
     const f = 1 - Math.hypot(r.x - w.x, r.y - w.centerY) / ex.damageRadius;
     if (f <= 0) return 0;
     let dmg = Math.round(ex.damage * f * this.proMul(r, me));
-    if (this.scene.battleAffix) dmg = this.scene.battleAffix.blastDamage(dmg, w, me);
+    if (this.scene.battleAffix) dmg = this.scene.battleAffix.blastDamage(dmg, w, me, true);
     return w.guard ? dmg * 0.5 : dmg;
   },
 

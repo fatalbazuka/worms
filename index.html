@@ -139,13 +139,22 @@
 <meta name="apple-mobile-web-app-title" content="Smiles" />
 <link rel="apple-touch-icon" href="./assets/promo/icon-180.png" />
 <link rel="icon" type="image/png" href="./assets/promo/icon-192.png" />
-<link rel="manifest" href="./manifest.webmanifest" />
 <script>
-  // iPhone, ссылка «Игра без Telegram» (?app=КОД): без манифеста иконка
-  // запоминает адрес вместе с кодом и войдёт сама (src/platform/appLink.js)
-  if (/[?&]app=/.test(location.search) && (/iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1))) {
-    document.querySelector('link[rel="manifest"]').remove();
-  }
+  // Манифест — скриптом: iPhone со ссылкой на иконку (?app=КОД) получает свой,
+  // где код уже в start_url (src/platform/appLink.js). canonical и og:url там
+  // убираем: «На экран „Домой“» в Safari берёт их вместо адреса страницы, и
+  // иконка открывалась без кода — с экраном входа
+  (function () {
+    var m = /[?&]app=([A-Za-z0-9_-]+)/.exec(location.search);
+    var ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+    var link = document.createElement('link');
+    link.rel = 'manifest';
+    link.href = m && ios ? './api/app.webmanifest?app=' + m[1] : './manifest.webmanifest';
+    document.head.appendChild(link);
+    if (m && ios) document.addEventListener('DOMContentLoaded', function () {
+      document.querySelectorAll('link[rel="canonical"], meta[property="og:url"]').forEach(function (x) { x.remove(); });
+    });
+  })();
 </script>
 <title>Smiles — пошаговая артиллерия</title>
 <meta name="description" content="Пошаговая артиллерия со смайликами: трос, рогатка, 41 вид оружия, кампания с боссами и дуэли с друзьями. Играй в браузере или в Telegram." />

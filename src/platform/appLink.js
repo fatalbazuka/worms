@@ -10,9 +10,11 @@
  *
  * Подводные камни:
  * - iPhone: у иконки с экрана «Домой» СВОЁ хранилище, вход из Safari туда не
- *   попадает. Поэтому в Safari код не тратим и адрес не чистим, а манифест
- *   убираем (index.html, начало страницы): без него иконка запоминает адрес
- *   страницы вместе с кодом, и первый запуск с иконки входит сам.
+ *   попадает. Код должен попасть в адрес иконки: он в start_url манифеста
+ *   (/api/app.webmanifest), а canonical и og:url убраны (index.html). Поэтому
+ *   адрес в Safari не чистим никогда. Запас на случай, если iPhone всё же
+ *   запомнит адрес без кода: код короткий, показан на странице, и его можно
+ *   ввести на экране входа иконки (ui/SiteAuth.js).
  * - Android: хранилище у иконки и Chrome общее — входим сразу в браузере.
  * - Код живёт час (server/auth.mjs). Иконка на iPhone хранит его всегда, но
  *   после первого входа он больше не нужен.
@@ -26,7 +28,7 @@ const isIphone = () => /iPhone|iPad|iPod/.test(navigator.userAgent)
   || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const isAndroid = () => /Android/.test(navigator.userAgent);
 /** Игра запущена с иконки, а не во вкладке. */
-const standalone = () => navigator.standalone === true
+export const standalone = () => navigator.standalone === true
   || ['standalone', 'fullscreen'].some((m) => globalThis.matchMedia?.(`(display-mode: ${m})`).matches);
 
 /** Показывать ли кнопку «На экран „Домой“»: игра в Telegram на телефоне. */
@@ -66,8 +68,6 @@ export async function enterByAppLink() {
   const phonePage = !standalone() && (isIphone() || isAndroid());
   const enter = async () => {
     if (!loggedIn()) await appLogin(c);
-    // Android ставит иконку по манифесту, код в адресе больше не нужен
-    dropCode();
   };
   // Открыто в Safari: код бережём для иконки
   if (phonePage && isIphone()) { globalThis.__BOOT?.cancel(); await installPage(enter); return; }
@@ -93,6 +93,8 @@ function installPage(enter, error = '') {
         step(2, 'Выбери «На экран „Домой“»'),
         step(3, 'Открой игру с новой иконки: вход сработает сам'),
         el('p', {}, 'Нет такого пункта? Открой эту страницу в Safari. Иконку нужно открыть в течение часа.'),
+        el('p', { class: 'app-lead' }, 'Если иконка попросит войти, введи код:'),
+        el('div', { class: 'app-code' }, code()),
       ] : installPrompt ? [
         el('button', { type: 'button', class: 'app-btn', onclick: () => { installPrompt?.prompt(); installPrompt = null; draw(); } }, 'Установить'),
       ] : [
@@ -109,7 +111,7 @@ function installPage(enter, error = '') {
       el('h1', {}, 'SMILES'),
       el('p', { class: 'app-lead' }, error ? 'Войти не получилось' : 'Поставь иконку — игра будет открываться сразу, без Telegram'),
       steps, err,
-      error ? null : el('p', {}, 'Адрес этой страницы — ключ к твоему аккаунту. Никому его не отправляй.'),
+      error ? null : el('p', {}, 'Код и адрес этой страницы — ключ к твоему аккаунту. Никому их не отправляй.'),
       el('button', { type: 'button', class: 'app-btn alt', onclick: async () => {
         try { await enter?.(); } catch (e) { err.textContent = e.message; return; }
         onPrompt = null;
@@ -135,6 +137,8 @@ const CSS = `
   #app-page .app-btn { min-height: 54px; min-width: 240px; padding: 0 22px; border: 0; border-radius: 14px;
     background: #ffc247; color: #3b2410; font: inherit; font-weight: 800; }
   #app-page .app-btn.alt { background: #26304d; color: #fff; }
+  #app-page .app-code { padding: 8px 18px; border-radius: 12px; border: 2px dashed #ffc247; color: #ffc247;
+    font-size: 28px; font-weight: 800; letter-spacing: 3px; user-select: text; -webkit-user-select: text; max-width: 300px; margin: 0 auto; }
   #app-page .app-err { color: #ff9a9a; }
   #app-page .app-err:empty { display: none; }
 `;

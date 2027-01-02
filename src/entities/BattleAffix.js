@@ -115,9 +115,9 @@ export class BattleAffix {
     if (!this.shot || this.shot.worm !== worm) this.shot = { worm, y: Math.round(worm.y) };
   }
 
-  /** Урон взрыва по бойцу w (game/combat.js _blastWorms). */
-  blastDamage(dmg, w, owner) {
-    return this.impl.blastDamage ? this.impl.blastDamage(this, dmg, w, owner) : dmg;
+  /** Урон взрыва по бойцу w (game/combat.js _blastWorms). quiet — примерка выстрела (ai/pro.js): без плашек. */
+  blastDamage(dmg, w, owner, quiet = false) {
+    return this.impl.blastDamage ? this.impl.blastDamage(this, dmg, w, owner, quiet) : dmg;
   }
 
   /** Радиус воронки (game/combat.js explode). */

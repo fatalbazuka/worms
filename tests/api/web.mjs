@@ -46,7 +46,10 @@ import { a } from './core.mjs';
     const old = (await call('POST', '/api/me/app-link', {}, tg.token)).data.code;
     const code = (await call('POST', '/api/me/app-link', {}, tg.token)).data.code;
     const enter = (c) => call('POST', '/api/app-login', { code: c });
-    const ok = await enter(code);
+    // Руками вводят как попало: строчными и без чёрточки
+    const ok = await enter(` ${code.toLowerCase().replace('-', '')} `);
+    const man = (await call('GET', `/api/app.webmanifest?app=${code}`)).data;
+    check('манифест иконки iPhone: код в адресе запуска', man.start_url === `../?app=${code}` && /^[A-Z2-9]{4}-[A-Z2-9]{4}$/.test(code), JSON.stringify(man));
     const again = [await enter(code), await enter(code), await enter(code)].map((r) => r.status);
     const late = (await call('POST', '/api/me/app-link', {}, tg.token)).data.code;
     xdb.prepare('update app_link set expires_at = ?').run(clock - 1);
