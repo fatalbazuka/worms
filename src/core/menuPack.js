@@ -4,7 +4,7 @@
  * открывается в разы быстрее.
  *
  * Пачек две: menu-pack.json — главный экран, menu-more.json — остальные разделы
- * (core/assets.js forMenuRest).
+ * (core/assets.js forMenuRest). В первой и шрифт: packFonts() ставит его в стили страницы.
  *
  * Экспорт: loadMenuPack() — первая, из main.js до создания игры; loadMenuMore() —
  * вторая, из BootScene; packUrl(key) — адрес картинки из пачки или null
@@ -37,6 +37,16 @@ async function unpack(req) {
 }
 
 export const packUrl = (key) => pack.get(key) ?? null;
+
+/** Шрифт из пачки — в правила @font-face страницы (index.html #font-css) вместо отдельных файлов. */
+export function packFonts() {
+  const css = document.getElementById('font-css');
+  if (!css || !packUrl('font:nunito-800-latin.woff2')) return;
+  css.textContent = css.textContent.replace(/url\('[^']*\/([\w-]+\.woff2)'\)/g, (rule, file) => {
+    const url = packUrl(`font:${file}`);
+    return url ? `url('${url}')` : rule;
+  });
+}
 
 export function dropPacked(key) {
   const url = pack.get(key);

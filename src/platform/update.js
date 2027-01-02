@@ -124,11 +124,12 @@ async function askVersion() {
     const text = await res.text();
     const get = (name) => new RegExp(`WORMS_${name}\\s*=\\s*'([^']+)'`).exec(text)?.[1] ?? null;
     const build = get('BUILD') ?? get('VERSION');
-    return build ? { build, version: get('VERSION'), game: get('GAME'), menu: get('MENU') } : null;
+    const parts = /WORMS_PARTS = (\{.*\});/.exec(text)?.[1];
+    return build ? { build, version: get('VERSION'), game: get('GAME'), menu: get('MENU'), parts: parts ? JSON.parse(parts) : null } : null;
   } catch { return null; }
 }
 
-/** Свежий env.js: {build, version, game, menu} (null — не узнали). */
+/** Свежий env.js: {build, version, game, menu, parts} (null — не узнали). */
 function serverVersion() {
   if (!asked || Date.now() - askedAt > ASK_FOR) {
     askedAt = Date.now();
@@ -161,6 +162,12 @@ async function renew(build) {
 
 /** Скачать новую версию в кэш: адреса — те же, что возьмёт index.html. @returns {Promise<boolean>} всё ли доехало */
 function fetchNew(fresh) {
+  const pull = globalThis.__BOOT?.pull;
+  if (fresh.parts && pull) {
+    // Кусками, как и на запуске: зависшее соединение сменит сторож, доехавшее не пропадёт
+    const names = ['game', 'phaser', 'menu', ...(globalThis.Telegram?.WebApp ? ['sdk'] : [])];
+    return Promise.all(names.map((name) => pull(fresh.parts, name))).then(() => renew(fresh.build)).catch(() => false);
+  }
   const get = async (path) => {
     const res = await fetch(new URL(path, document.baseURI));
     if (!res.ok) throw new Error(`${path}: ${res.status}`);

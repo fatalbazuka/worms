@@ -79,6 +79,10 @@ js() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e "s/'/\\\\'/g"; }
     echo "window.WORMS_BUNDLE = true;"
     echo "window.WORMS_GAME = '$(md5sum < "$(dirname "$OUT")/game.js" | cut -c1-8)';"
   fi
+  # Файлы запуска кусками (tools/build_web.mjs): страница качает их вместо целых
+  if [ -s "$(dirname "$OUT")/parts/list.json" ]; then
+    echo "window.WORMS_PARTS = $(cat "$(dirname "$OUT")/parts/list.json");"
+  fi
   # Пачка картинок первого экрана (tools/build_web.mjs): есть — игра берёт её
   if [ -s "$(dirname "$OUT")/menu-pack.json" ]; then
     echo "window.WORMS_MENU = '$(cat "$(dirname "$OUT")"/menu-*.json | md5sum | cut -c1-8)';"

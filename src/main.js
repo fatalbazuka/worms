@@ -38,6 +38,7 @@ import { apiBase, loggedIn, telegramLogin, syncMe, track, guestStep, fetchShop, 
 import { applyUiClass } from './platform/device.js';
 import { installErrorReports, reportProblem } from './platform/report.js';
 import { installUpdateCheck } from './platform/update.js';
+import { installDetour } from './platform/detour.js';
 import { installTouchGuard } from './platform/touchGuard.js';
 import { mountSiteAuth, siteAuthStyles, collectLoginAsk } from './ui/SiteAuth.js';
 import { serverSaveRead } from './platform/cloud.js';
@@ -48,7 +49,7 @@ import { dailyState } from './platform/daily.js';
 import { dayKey, prevDay } from './core/daily.js';
 import { player, dropAccount } from './platform/player.js';
 import { installI18n, loadDictionary } from './i18n/index.js';
-import { loadMenuPack } from './core/menuPack.js';
+import { loadMenuPack, packFonts } from './core/menuPack.js';
 
 globalThis.__BOOT?.mark('modules');   // все файлы src/ загрузились
 initTelegram();
@@ -57,6 +58,7 @@ applyUiClass();
 installErrorReports();
 // Вышла новая версия — перезапуск в меню, чтобы бой не разошёлся с соперником
 installUpdateCheck();
+installDetour();
 // Английский — до того, как появится первый текст (экран входа тоже)
 await loadDictionary();
 installI18n(globalThis.Phaser);
@@ -111,8 +113,9 @@ async function showTelegramGate() {
 // останется криво расположенным. Прогресс на новом устройстве — тоже до меню:
 // имя, скин и монеты читаются синхронно. Движок их не ждёт: меню ждёт в BootScene
 const saves = startSaves();
-const ready = Promise.all([loadUiFont(), saves.known ? null : saves.done]);
-await loadMenuPack();
+const pack = loadMenuPack();
+const ready = Promise.all([pack.then(loadUiFont), saves.known ? null : saves.done]);
+await pack;
 
 // Аккаунт. Профиль помнит, что вход был, а токена уже нет (вышли в другой
 // вкладке, почистили хранилище) — значит, мы аноним. Иначе — освежаем
@@ -168,6 +171,7 @@ document.addEventListener('visibilitychange', () => {
 async function loadUiFont() {
   if (!document.fonts) return;
   try {
+    packFonts();
     await Promise.all([
       document.fonts.load('800 32px "Worms UI"', 'Ход1'),
       document.fonts.load('700 32px "Worms UI"', 'Ход1'),

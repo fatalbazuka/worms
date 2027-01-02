@@ -16,15 +16,16 @@ FROM node:22-alpine AS bundle
 WORKDIR /build
 COPY src ./src
 COPY assets ./assets
+COPY vendor ./vendor
 COPY index.html tools/build_web.mjs ./
 RUN mkdir -p /out \
  && (npx --yes esbuild@0.24.0 src/main.js --bundle --format=esm --minify --sourcemap \
        --outfile=/out/game.js && test -s /out/game.js \
      || { rm -f /out/game.js /out/game.js.map; touch /out/.nobundle; echo 'worms: склейка не вышла, образ без game.js'; })
-# Пачка картинок первого экрана и страница без пояснений. Не вышло — образ
-# собирается с обычной страницей, а картинки качаются по одной
+# Пачка картинок первого экрана, страница без пояснений, файлы запуска кусками.
+# Не вышло — образ собирается с обычной страницей, а картинки качаются по одной
 RUN node build_web.mjs . /out \
- || { rm -f /out/menu-*.json /out/index.html; echo 'worms: пачка картинок не вышла'; }
+ || { rm -rf /out/menu-*.json /out/index.html /out/parts; echo 'worms: пачка картинок не вышла'; }
 
 FROM nginx:1.27-alpine
 

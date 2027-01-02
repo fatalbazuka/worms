@@ -56,11 +56,11 @@
       try {
         var nav = performance.getEntriesByType('navigation')[0];
         if (nav && nav.responseStart > 0) B.stages.page = Math.round(nav.responseStart);
-        var list = performance.getEntriesByType('resource').filter(function (r) { return /(phaser\.min|game|menu-pack|telegram-web-app)\.js/.test(r.name); });
+        var list = performance.getEntriesByType('resource').filter(function (r) { return /(phaser\.min|game|menu-pack|telegram-web-app)\.js|\/parts\//.test(r.name); });
         if (!list.length) return '';
         var hit = list.filter(function (r) { return r.transferSize < 1000; }).length;
         var max = Math.max.apply(null, list.map(function (r) { return r.duration; }));
-        return 'кэш ' + hit + '/' + list.length + ' файлы ' + Math.round(max) + ' мс';
+        return 'кэш ' + hit + '/' + list.length + ' файлы ' + Math.round(max) + ' мс' + (B.stalls ? ' обрывов ' + B.stalls : '');
       } catch (e) { return ''; }
     }
 
@@ -161,8 +161,15 @@
     // Полоса загрузки: этап поднимает её до своей доли, а между этапами она
     // потихоньку ползёт к следующей — видно, что игра жива
     var STEPS = { html: 0.06, tg_sdk: 0.25, phaser: 0.45, modules: 0.6, game: 0.68, boot_scene: 0.94, menu: 0.97 };
-    var shown = 0.03, goal = 0.06;
+    var shown = 0.03, goal = 0.06, ahead = 0.16;
     B.progress = function (p) { goal = Math.max(goal, Math.min(1, p)); paint(); };
+    // Пока качаются файлы (pull ниже), полоса идёт по скачанному, а не по этапам
+    B.loading = function (part) {
+      delete STEPS.tg_sdk;
+      delete STEPS.phaser;
+      ahead = part < 1 ? 0.02 : 0.16;
+      B.progress(0.06 + 0.54 * part);
+    };
     function paint() {
       shown = Math.max(shown, Math.min(goal, 1));
       var bar = document.querySelector('#splash u');
@@ -172,7 +179,7 @@
       if (s && !B.slow) s.textContent = B.say('Загрузка…', 'Loading…') + ' ' + Math.round(shown * 100) + '%';
     }
     var creep = setInterval(function () {
-      if (shown < Math.min(0.96, goal + 0.16)) shown += (Math.min(0.96, goal + 0.16) - shown) * 0.04;
+      if (shown < Math.min(0.96, goal + ahead)) shown += (Math.min(0.96, goal + ahead) - shown) * 0.04;
       paint();
     }, 120);
     // Тексты заставки — до словаря: выбранный язык, ?lang= или язык Telegram (правило — src/i18n/index.js)
@@ -263,10 +270,7 @@
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
 <meta name="twitter:card" content="summary_large_image" />
-<style>
-  /* Шрифт интерфейса. Кириллица и латиница отдельными подмножествами:
-     браузер тянет только нужное. Системный моноширинный, который был
-     раньше, и делал интерфейс похожим на отладочный оверлей. */
+<style id="font-css">
   @font-face {
     font-family: 'Worms UI'; font-style: normal; font-weight: 700; font-display: block;
     src: url('./assets/font/nunito-700-cyrillic.woff2') format('woff2');
@@ -287,6 +291,11 @@
     src: url('./assets/font/nunito-800-latin.woff2') format('woff2');
     unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+2000-206F, U+2122, U+2191-2193, U+2212, U+2215;
   }
+</style>
+<style>
+  /* Шрифт интерфейса. Кириллица и латиница отдельными подмножествами:
+     браузер тянет только нужное. Системный моноширинный, который был
+     раньше, и делал интерфейс похожим на отладочный оверлей. */
   html, body {
     margin: 0;
     padding: 0;
@@ -400,7 +409,7 @@
   <p><u></u></p>
   <span>Загрузка…</span>
   <small></small>
-  <button type="button" onclick="location.reload()">Обновить</button>
+  <button type="button" onclick="__BOOT.again()">Обновить</button>
 </div>
 <script>
   // Telegram держит свою серую заглушку, пока страница не скажет «готова».
@@ -409,20 +418,30 @@
   try { window.TelegramWebviewProxy.postEvent('web_app_ready', '{}'); } catch (e) { /* не Telegram */ }
   (function () {
     var B = window.__BOOT, s = document.getElementById('splash');
-    // Игра ещё не скачана целиком (отметку ставит BootScene) — сказать, почему ждём
-    try {
-      if (localStorage.getItem('worms.warm.v1') !== '1') {
-        s.querySelector('small').textContent = B.say('Первый запуск дольше: скачиваю игру', 'First launch takes longer: downloading the game');
-      }
-    } catch (e) { /* — */ }
-    setTimeout(function () {
-      if (!s.isConnected) return;
-      B.slow = true;
-      B.renew();
+    var small = s.querySelector('small'), born = Date.now(), renewed = false;
+    // Файлы не из кэша — сказать, почему ждём: игрок уже бывал здесь или это первый раз
+    B.why = function () {
+      var old = false;
+      try { old = Boolean(localStorage.getItem('worms.player.v1')); } catch (e) { /* — */ }
+      small.textContent = old ? B.say('Скачиваю обновление игры', 'Downloading the game update')
+        : B.say('Первый запуск дольше: скачиваю игру', 'First launch takes longer: downloading the game');
+    };
+    B.note = function (text) { small.textContent = text; };
+    // Двенадцать секунд прошло, и ничего не едет — совет и кнопка. Едет, пусть
+    // и медленно, — не мешаем: видно по процентам
+    var look = setInterval(function () {
+      if (!s.isConnected) { clearInterval(look); return; }
+      var stuck = Date.now() - born > 12000 && !(B.pulling && Date.now() - B.beat < 4000);
+      if (stuck === Boolean(B.slow)) return;
+      B.slow = stuck;
+      if (!stuck) return;
+      if (!renewed) { renewed = true; B.renew(); }
       s.querySelector('span').textContent = B.say('Связь с сервером слабая. Попробуй Wi-Fi, включи или выключи VPN', 'The connection is weak. Try Wi-Fi, or turn your VPN on or off');
       s.querySelector('button').textContent = B.say('Обновить', 'Reload');
       s.querySelector('button').style.display = 'block';
-    }, 12000);
+    }, 1000);
+    // Кнопка: пока качаем — новое соединение, скачанное не бросаем
+    B.again = function () { if (B.pulling) B.kick(); else location.reload(); };
   })();
 </script>
 <div id="game"></div>
@@ -554,7 +573,8 @@
      запасной путь. -->
 <script>
   (function boot() {
-    if (window.__BOOT.stale) return;
+    var B = window.__BOOT;
+    if (B.stale) return;
     // Нужно ли грузить SDK Telegram. Telegram всегда передаёт параметры
     // запуска в адресе (#tgWebAppData…), а после перезагрузки SDK хранит их
     // в sessionStorage. В обычном браузере SDK не нужен вовсе: он лишь
@@ -596,6 +616,108 @@
       (module ? document.body : document.head).appendChild(s);
     }
 
+    // ---- Файлы запуска кусками (tools/build_web.mjs, WORMS_PARTS в env.js).
+    // Через VPN и мобильную сеть соединение порой замирает без ошибки: целый
+    // game.js так ждали минуту, а закрыл игру — качай с нуля. Кусок доехал —
+    // он в кэше; QUIET без единого байта — оставшиеся просим заново по другому
+    // соединению (credentials: omit — у Safari и Chrome для таких своё, куки нам
+    // не нужны). Ждать и спрашивать не устаём: сеть вернётся — доедет
+    var QUIET = 2500, LIVE = 6;
+    var queue = [], live = [], lane = 0, quiet = QUIET, got = 0, all = 0;
+    var noted = false;
+    var canPull = Boolean(window.fetch && window.AbortController && window.ReadableStream && window.Blob && Blob.prototype.arrayBuffer);
+    B.stalls = 0;
+    B.beat = Date.now();
+    function bytes(d) { got += d; if (!B.done) B.loading(all ? Math.min(1, got / all) : 1); }
+    function next() {
+      while (live.length < (B.stalls ? 2 : LIVE) && queue.length) ask(queue.shift());   // рвётся — по два: чаще доезжают целиком
+      B.pulling = live.length > 0;
+    }
+    function ask(job) {
+      var it = { job: job, stop: new AbortController(), got: 0, body: [] };
+      live.push(it);
+      fetch(job.url, { credentials: lane % 2 ? 'omit' : 'same-origin', signal: it.stop.signal }).then(function (res) {
+        if (!res.ok) throw new Error(String(res.status));
+        var from = res.body.getReader();
+        return (function more() {
+          return from.read().then(function (c) {
+            if (c.done || it.cut) return;
+            B.beat = Date.now();
+            quiet = QUIET;
+            if (noted) { noted = false; if (!B.done) B.why(); }
+            it.body.push(c.value);
+            it.got += c.value.length;
+            bytes(c.value.length);
+            return more();
+          });
+        })();
+      }).then(function () {
+        if (it.cut) return;
+        leave(it);
+        job.ok(new Blob(it.body));
+      }, function (e) {
+        if (it.cut) return;   // бросил сторож: кусок уже в очереди
+        leave(it);
+        bytes(-it.got);
+        if (/^4/.test(e.message) || ++job.fails > 4) { job.no(e); return; }
+        setTimeout(function () { queue.unshift(job); next(); }, 600 * job.fails);
+      });
+    }
+    function leave(it) {
+      live = live.filter(function (x) { return x !== it; });
+      next();
+    }
+    /** Тишина: бросить начатое и попросить заново по другому соединению. */
+    B.kick = function () {
+      var cut = live;
+      live = [];
+      lane++;
+      B.detour = lane % 2 === 1;   // и запросам самой игры — туда же (src/platform/detour.js)
+      B.beat = Date.now();
+      cut.reverse().forEach(function (it) {
+        it.cut = true;
+        it.stop.abort();
+        bytes(-it.got);
+        queue.unshift(it.job);
+      });
+      // Не сразу: пока Chrome не отпустил начатое, тот же адрес ждал бы его же
+      B.pulling = true;
+      setTimeout(next, 100);
+    };
+    setInterval(function () {
+      if (!live.length || Date.now() - B.beat < quiet) return;
+      B.stalls++;
+      quiet = Math.min(quiet * 1.5, 12000);
+      noted = true;
+      if (!B.done) B.note(B.say('Связь зависла — подключаюсь заново…', 'Connection stalled — reconnecting…'));
+      B.kick();
+    }, 300);
+    /** Файл из кусков. list — WORMS_PARTS этой или новой сборки. @returns {Promise<Blob>} */
+    B.pull = function (list, name) {
+      var p = canPull && list && list[name], jobs = [];
+      if (!p) return Promise.reject(new Error('нет кусков'));
+      if (!live.length) B.beat = Date.now();
+      for (var i = 0; i < p[1]; i++) {
+        jobs.push(new Promise(function (ok, no) {
+          queue.push({ url: './parts/' + p[0] + '.' + i + '.txt', ok: ok, no: no, fails: 0 });
+        }));
+      }
+      if (!B.done) all += p[2];
+      next();
+      return Promise.all(jobs).then(function (list) {
+        var blob = new Blob(list, { type: name === 'menu' ? 'application/json' : 'text/javascript' });
+        if (blob.size !== p[2]) throw new Error(name + ': ' + blob.size + ' из ' + p[2]);
+        return blob;
+      });
+    };
+    /** Адрес скрипта: собранный из кусков или, если не вышло, обычный. */
+    function script(name, url) {
+      return B.pull(window.WORMS_PARTS, name).then(function (blob) {
+        // Имя — для отчётов об ошибках: иначе в них был бы случайный blob:…
+        return URL.createObjectURL(new Blob([blob, '\n//# sourceURL=' + new URL(url, location.href).href.split('?')[0] + '\n'], { type: blob.type }));
+      }, function () { return url; });
+    }
+
     // Экран «не загрузилось»: текст и кнопка «Обновить». Экран — до
     // перевода игры (i18n подключает main.js), поэтому только по-русски
     function fatal(text) {
@@ -631,8 +753,10 @@
         fatal('Не удалось загрузить Phaser 3. Проверьте сеть и обновите страницу.');
         return;
       }
-      load(phaser[i], function () { phaserDone = true; maybeStart(); },
-        function () { loadPhaser(i + 1); });
+      (i ? Promise.resolve(phaser[i]) : script('phaser', phaser[0])).then(function (src) {
+        load(src, function () { phaserDone = true; maybeStart(); },
+          function () { loadPhaser(i + 1); });
+      });
     }
 
     // Код игры. Собранная версия (Dockerfile, npm run build) кладёт рядом
@@ -647,25 +771,12 @@
       };
       var fromSrc = function () { load('./src/main.js', null, failSrc, true); };
       if (!window.WORMS_BUNDLE) return fromSrc();
-      load(gameUrl(), null, fromSrc, true);
+      game.then(function (src) { load(src, null, fromSrc, true); });
     }
     function gameUrl() {
       var v = window.WORMS_GAME || '';
       return './game.js' + (v ? '?v=' + encodeURIComponent(v) : '');
     }
-    // Картинки первого экрана одной пачкой (src/core/menuPack.js) — тоже сразу
-    if (window.WORMS_MENU) {
-      window.__MENU = fetch('./menu-pack.json?v=' + window.WORMS_MENU)
-        .then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });
-    }
-    // Качать код сразу, рядом с Phaser и SDK, а выполнить — после них
-    if (window.WORMS_BUNDLE) {
-      var pre = document.createElement('link');
-      pre.rel = 'modulepreload';
-      pre.href = gameUrl();
-      document.head.appendChild(pre);
-    }
-
     // Без SDK игра всё равно запустится — как в обычном браузере
     if (!sdkDone) {
       // Один раз: загрузился, не загрузился или не ответил за SDK_WAIT —
@@ -673,19 +784,43 @@
       var SDK_WAIT = 7000;
       var sdkLoaded = function () {
         if (sdkDone) return;
-        window.__BOOT.mark('tg_sdk');
+        B.mark('tg_sdk');
         sdkDone = true;
         maybeStart();
       };
-      setTimeout(sdkLoaded, SDK_WAIT);
+      // Пока качаем куски — ждём: без SDK игрока встретил бы экран входа
+      setTimeout(function late() { if (B.pulling) setTimeout(late, 1000); else sdkLoaded(); }, SDK_WAIT);
       // Своя копия (обновить: скачать https://telegram.org/js/telegram-web-app.js
       // в vendor/): без VPN telegram.org у многих не открывается, хотя сам
       // Telegram работает, и запуск ждал его все 7 секунд
-      load('./vendor/telegram-web-app.js?v=' + encodeURIComponent(window.WORMS_VERSION || ''), sdkLoaded, function () {
-        load('https://telegram.org/js/telegram-web-app.js', sdkLoaded, sdkLoaded);
+      script('sdk', './vendor/telegram-web-app.js?v=' + encodeURIComponent(window.WORMS_VERSION || '')).then(function (src) {
+        load(src, sdkLoaded, function () {
+          load('https://telegram.org/js/telegram-web-app.js', sdkLoaded, sdkLoaded);
+        });
       });
     }
     loadPhaser(0);
+    // Качать код сразу, рядом с Phaser и SDK, а выполнить — после них
+    var game = window.WORMS_BUNDLE ? script('game', gameUrl()) : null;
+    if (game && !(canPull && window.WORMS_PARTS)) {
+      var pre = document.createElement('link');
+      pre.rel = 'modulepreload';
+      pre.href = gameUrl();
+      document.head.appendChild(pre);
+    }
+    // Картинки первого экрана одной пачкой (src/core/menuPack.js) — тоже сразу
+    if (window.WORMS_MENU) {
+      window.__MENU = B.pull(window.WORMS_PARTS, 'menu').then(function (blob) { return new Response(blob).json(); }, function () {
+        return fetch('./menu-pack.json?v=' + window.WORMS_MENU).then(function (r) { return r.ok ? r.json() : null; });
+      }).catch(function () { return null; });
+    }
+    // Сказать, что качаем, — только если куски и правда едут по сети, а не из кэша
+    var since = Date.now();
+    (function tell() {
+      if (!B.pulling || B.done) return;
+      var net = performance.getEntriesByType('resource').some(function (r) { return /\/parts\//.test(r.name) && r.transferSize > 1000; });
+      if (net || Date.now() - since > 2000) B.why(); else setTimeout(tell, 300);
+    })();
   })();
 </script>
 </body>
