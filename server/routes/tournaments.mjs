@@ -14,7 +14,7 @@ export function tournamentRoutes({ auth, players, tournaments }) {
   return [
     { method: 'GET', path: '/api/tournaments', run: ({ req }) => {
       const me = auth.me(req);
-      return { items: tournaments.list(me.id), admin: players.isAdmin(me) };
+      return { items: tournaments.list(me.id), admin: players.isAdmin(me) && !auth.gameOnly(req) };
     } },
     // auth — раньше разбора метода, как у дуэлей
     { method: '*', path: /^\/api\/tournaments\/(\d+)(?:\/(join|leave|start))?$/, run: async ({ req, match }) => {
@@ -38,6 +38,7 @@ export function tournamentRoutes({ auth, players, tournaments }) {
         }
         case 'POST start': {
           if (!players.isAdmin(me)) throw new HttpError(403, 'только для админа');
+          if (auth.gameOnly(req)) throw new HttpError(403, 'этот вход — только для игры: админка — по ссылке из бота, /admin');
           const r = tournaments.start(tid);
           if (!r.ok) throw new HttpError(409, r.error);
           return r;

@@ -41,8 +41,7 @@ export function accountRoutes({ auth, limits, players, saves, matches, analytics
       tooManyTries(ip);
       return auth.passwordLogin(await readJson(req));
     } },
-    { method: 'POST', path: '/api/me/app-link', run: ({ req }) => auth.appLink(auth.me(req)) },
-    // Манифест для иконки на iPhone: код — в адресе запуска
+    { method: 'POST', path: '/api/me/app-link', run: ({ req }) => auth.appLink(auth.me(req), req) },
     { method: 'POST', path: '/api/app-login', run: async ({ req, ip }) => {
       tooManyTries(ip);
       return auth.appLogin(await readJson(req));

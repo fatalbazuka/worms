@@ -36,8 +36,11 @@ const WAIT_TEXT = 'В Telegram нажми «Запустить», потом с�
  * сработать после возвращения. Ссылка готова заранее: адрес tg:// iPhone
  * открывает только прямо по нажатию.
  */
-function telegramBlock(done, fail, err) {
+function telegramBlock(done) {
   const box = el('div', { class: 'sa-tg', hidden: '' });
+  // Своя строка ошибки и вне блока: сервер занят — блок прячется, а причина видна
+  const oops = el('div', { class: 'sa-tg-error', role: 'alert' });
+  const whole = el('div', {}, box, oops);
   const link = el('a', { class: 'sa-main' }, 'Войти через Telegram');
   const num = el('b', {});
   const wait = el('div', { class: 'sa-note' });
@@ -80,7 +83,7 @@ function telegramBlock(done, fail, err) {
       if (await loginAskPoll(ask.id)) { stop(); forget(); done(); return; }
     } catch (e) {
       // Отказались или вышел срок — новая заявка; нет связи — спросим ещё раз
-      if ([403, 404, 410].includes(e.status)) { forget(); wait.textContent = ''; box.append(err); fail(e); await prepare(); }
+      if ([403, 404, 410].includes(e.status)) { forget(); wait.textContent = ''; oops.textContent = e.message; await prepare(); }
     } finally { polling = false; }
   }
   function stop() {
@@ -93,7 +96,7 @@ function telegramBlock(done, fail, err) {
     ask.sent = true;
     sentAt = Date.now();
     store();
-    err.textContent = '';
+    oops.textContent = '';
     wait.textContent = WAIT_TEXT;
   };
   link.addEventListener('click', sent);
@@ -109,7 +112,7 @@ function telegramBlock(done, fail, err) {
   document.addEventListener('visibilitychange', poll);
   globalThis.addEventListener('pageshow', poll);
   prepare().then(() => { if (ask?.sent) { wait.textContent = WAIT_TEXT; poll(); } });
-  return box;
+  return whole;
 }
 
 /**
@@ -137,7 +140,7 @@ export function mountSiteAuth(root, { guest = null, done = () => location.reload
   const busy = (form, on) => form.querySelectorAll('button, input').forEach((x) => { x.disabled = on; });
 
   // --- Telegram ---
-  const tg = telegramBlock(done, fail, err);
+  const tg = telegramBlock(done);
   // С иконки — ещё и код со страницы установки (platform/appLink.js)
   const byCode = standalone() ? codeForm(done, fail, busy, err) : null;
 
@@ -167,12 +170,14 @@ export function mountSiteAuth(root, { guest = null, done = () => location.reload
   login.addEventListener('submit', async (e) => {
     e.preventDefault();
     err.textContent = '';
+    root.append(err);   // могла остаться под формой кода
     busy(login, true);
     try { await passwordLogin(login.login.value.trim(), login.password.value); done(); } catch (ex) { fail(ex); busy(login, false); }
   });
   reg.addEventListener('submit', async (e) => {
     e.preventDefault();
     err.textContent = '';
+    root.append(err);   // могла остаться под формой кода
     busy(reg, true);
     try {
       await registerEmail(reg.email.value.trim(), reg.password.value, reg.name.value.trim());
@@ -244,6 +249,7 @@ export function siteAuthStyles() {
   .site-auth input:focus { outline: none; border-color: #e08a1e; }
   .site-auth button:disabled { opacity: 0.6; }
   .site-auth .sa-error { color: #b3261e; min-height: 1.2em; text-align: center; }
+  .site-auth .sa-tg-error { color: #b3261e; text-align: center; }
   .site-auth .sa-note { color: #7a5a36; font-size: 14px; text-align: center; line-height: 1.4; }
   `;
   document.head.append(css);

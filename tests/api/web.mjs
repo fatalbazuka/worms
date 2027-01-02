@@ -84,22 +84,35 @@ import { a } from './core.mjs';
       before.data.wait === true && keys.length === 4 && keys.includes(`login:${a.n}:${a.key}`)
         && got.every((r) => r.data?.player?.id === viaApp.data.player.id && r.data.token) && !late.length && gone.status === 410 && /Готово/.test(twice),
       JSON.stringify([before.data, keys, got.map((r) => r.status), late, gone.status]));
-    // Передумал после подтверждения: чужой не отменит, свой гасит уже выданный вход
+    // Впустил чужого: тот не заведёт себе запасного входа, «Это был не я» закрывает
+    // все входы и код иконки — и когда заявка давно истекла
+    const me2 = { id: 8811, first_name: 'Доверчивый' };
+    const own = (await call('POST', '/api/telegram', { initData: await signed(me2) })).data.token;
+    const spare = (await call('POST', '/api/me/app-link', {}, own)).data.code;
     const back = await ask();
-    await press(`login:${back.n}:${back.key}`);
+    await press(`login:${back.n}:${back.key}`, me2);
     const tok = (await poll(back)).data.token;
-    await press(`login:no:${back.key}`, { id: 8899, first_name: 'Чужой' });
+    const dig = [(await call('POST', '/api/me/app-link', {}, tok)).status,
+      (await call('POST', '/api/me/email', { email: 'evil@example.com', password: 'secret77' }, tok)).status];
+    await press(`login:undo:${back.key}`, { id: 8899, first_name: 'Чужой' });
     const still = (await call('GET', '/api/me', null, tok)).status;
-    await press(`login:no:${back.key}`);
-    const dead = [(await call('GET', '/api/me', null, tok)).status, (await poll(back)).status];
+    setClock(clock + 11 * 60_000);
+    await press(`login:undo:${back.key}`, me2);
+    const dead = [(await call('GET', '/api/me', null, tok)).status, (await call('POST', '/api/app-login', { code: spare })).status];
+    // То же кнопкой «Это не я» со второго сообщения, пока заявка жива
+    const two = await ask();
+    await press(`login:${two.n}:${two.key}`, me2);
+    const tok2 = (await poll(two)).data.token;
+    await press(`login:no:${two.key}`, me2);
+    dead.push((await call('GET', '/api/me', null, tok2)).status, (await poll(two)).status);
     // Вход с иконки у админа открывает игру, но не админку и не задаёт пароль
     const boss = await ask();
     await press(`login:${boss.n}:${boss.key}`, { id: ADMIN, first_name: 'Админ' });
     const bt = (await poll(boss)).data.token;
     const adm = [(await call('GET', '/api/me', null, bt)).status, (await call('GET', '/api/admin/overview', null, bt)).status,
       (await call('POST', '/api/me/email', { email: 'boss@example.com', password: 'secret77' }, bt)).status];
-    check('вход через бота: «Это был не я» гасит выданный вход; админку и почту админа такой вход не открывает',
-      still === 200 && dead.join() === '401,403' && adm.join() === '200,403,403', JSON.stringify([still, dead, adm]));
+    check('вход через бота: «Это был не я» закрывает все входы; админку, код иконки и первую почту такой вход не даёт',
+      dig.join() === '403,403' && still === 200 && dead.join() === '401,401,401,403' && adm.join() === '200,403,403', JSON.stringify([dig, still, dead, adm]));
     const wrong = await ask();
     const bad = (await buttons(wrong)).find((k) => !k.includes(`:${wrong.n}:`) && !k.includes(':no:'));
     await press(bad);

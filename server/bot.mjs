@@ -248,8 +248,13 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
     const en = enOf(cq.from);
     const [, pick, key] = cq.data.split(':');
     let text, undo;
-    if (pick === 'no') {
-      text = !auth()?.askDeny(key, cq.from) ? LATE(en) : en ? '✖️ Declined. Nobody got into your account.' : '✖️ Отклонено. В твой аккаунт никто не вошёл.';
+    const CLOSED = en ? '✖️ Cancelled. All sign-ins to your account on the website and icons are closed — sign in there again. The game in Telegram signs in by itself.'
+      : '✖️ Отменено. Все входы в твой аккаунт на сайте и с иконок закрыты — там войди заново. Игра в Telegram войдёт сама.';
+    if (pick === 'undo') {
+      auth()?.askUndo(key, cq.from);
+      text = CLOSED;
+    } else if (pick === 'no') {
+      text = { undone: CLOSED, denied: en ? '✖️ Declined. Nobody got into your account.' : '✖️ Отклонено. В твой аккаунт никто не вошёл.' }[auth()?.askDeny(key, cq.from)] ?? LATE(en);
     } else {
       try {
         const r = auth()?.askConfirm(key, pick, cq.from);
@@ -257,8 +262,8 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
           ok: en ? '✅ Done! Go back to the game: you are signed in.' : '✅ Готово! Вернись в игру, вход уже сработал.',
           wrong: en ? '✖️ Wrong number. Tap “Sign in with Telegram” in the game again.' : '✖️ Не то число. Нажми «Войти через Telegram» в игре ещё раз.',
         }[r] ?? LATE(en);
-        // Передумать можно и после: выданный вход гаснет (10 минут)
-        if (r === 'ok') undo = { inline_keyboard: [[{ text: en ? '✖️ It wasn’t me' : '✖️ Это был не я', callback_data: `login:no:${key}` }]] };
+        // Передумать можно и после, когда угодно: все входы закрываются
+        if (r === 'ok') undo = { inline_keyboard: [[{ text: en ? '✖️ It wasn’t me' : '✖️ Это был не я', callback_data: `login:undo:${key}` }]] };
       } catch (e) { text = `❌ ${e.message}`; }
     }
     await api.call('answerCallbackQuery', { callback_query_id: cq.id });
@@ -350,7 +355,7 @@ export function createBot({ db, api, players, tournaments, analytics = null, adm
       if (update.inline_query) return await inline.onInline(update.inline_query);
       // Группы: бота добавили/выгнали, кнопки карточек, команды в чате
       if (update.my_chat_member) return await groupBot.onMyChatMember(update.my_chat_member);
-      if (/^login:(\d\d|no):/.test(update.callback_query?.data ?? '')) return await onLoginButton(update.callback_query);
+      if (/^login:(\d\d|no|undo):/.test(update.callback_query?.data ?? '')) return await onLoginButton(update.callback_query);
       if (update.callback_query) return await groupBot.onCallback(update.callback_query);
       const msg = update.message;
       if (msg?.chat?.type === 'group' || msg?.chat?.type === 'supergroup') return await groupBot.onMessage(msg);

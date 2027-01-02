@@ -58,7 +58,8 @@ export function createAuth({ db, players, shop, duels, raids, botToken = '', not
                          on conflict(player_id) do update set code_hash = excluded.code_hash, expires_at = excluded.expires_at, uses = 0`),
     linkUse: db.prepare(`update app_link set uses = uses + 1 where code_hash = ? and expires_at > ? and uses < ${APP_LINK_USES} returning player_id`),
     linkPrune: db.prepare('delete from app_link where expires_at < ?'),
-    sessionDrop: db.prepare('delete from session where token_hash = ?'),
+    sessionsClose: db.prepare('delete from session where player_id = ?'),
+    linkClose: db.prepare('delete from app_link where player_id = ?'),
     prune: db.prepare('delete from session where seen_at < ?'),
   };
 
@@ -71,9 +72,10 @@ export function createAuth({ db, players, shop, duels, raids, botToken = '', not
   }
 
   /**
-   * Вход с иконки (код, подтверждение в боте) открывает игру, но не админку и
-   * не смену почты админа: такой вход можно выманить ссылкой. Метка — в
-   * самом токене: подделать нельзя, в базе хеш вместе с ней.
+   * Вход с иконки (код, подтверждение в боте) открывает игру, но не админку
+   * и не даёт завести новый вход (код иконки, первая почта с паролем): его
+   * можно выманить ссылкой, и «Это был не я» должно закрывать всё. Метка —
+   * в самом токене: подделать нельзя, в базе хеш вместе с ней.
    */
   const gameOnly = (req) => /^Bearer\s+game\./i.test(req?.headers.authorization ?? '');
 
@@ -93,7 +95,8 @@ export function createAuth({ db, players, shop, duels, raids, botToken = '', not
   }
 
   /** Код для ссылки «Игра без Telegram»: в базе — только хеш. */
-  function appLink(p) {
+  function appLink(p, req = null) {
+    if (gameOnly(req)) throw new HttpError(403, 'код для иконки берут в игре внутри Telegram');
     // Короткий: его вводят и руками. Перебор держат лимит входа по адресу, сутки жизни и десять входов
     const raw = Array.from({ length: 8 }, () => LINK_ABC[randomInt(LINK_ABC.length)]).join('');
     const code = `${raw.slice(0, 4)}-${raw.slice(4)}`;
@@ -191,11 +194,21 @@ export function createAuth({ db, players, shop, duels, raids, botToken = '', not
     asks.confirm(key, enterTgUser({ user, startParam: null }).id);
     return 'ok';
   }
-  /** «Это не я» — и до, и после подтверждения. false — отменять уже нечего. */
+  /** «Это не я»: 'denied' — никого не впустили, 'undone' — уже впустил сам, входы закрыты; 'late' — заявки нет. */
   function askDeny(key, user) {
-    const tokens = asks.deny(key, `tg${Number(user.id)}`);
-    for (const h of tokens ?? []) q.sessionDrop.run(h);
-    return Boolean(tokens);
+    const id = `tg${Number(user.id)}`;
+    if (asks.isBy(key, id)) { askUndo(key, user); return 'undone'; }
+    return asks.deny(key, id) ? 'denied' : 'late';
+  }
+  /**
+   * «Это был не я» после подтверждения. Закрывает все входы игрока и код
+   * иконки: чужой вход от своих по базе не отличить. Игра в Telegram войдёт сама.
+   */
+  function askUndo(key, user) {
+    const id = `tg${Number(user.id)}`;
+    asks.deny(key, id);
+    q.sessionsClose.run(id);
+    q.linkClose.run(id);
   }
   /** Страница спрашивает, подтвердили ли: {wait: true} или вход. */
   function askPoll({ id }) {
@@ -204,9 +217,7 @@ export function createAuth({ db, players, shop, duels, raids, botToken = '', not
     const p = players.byId(playerId);
     if (!p) throw new HttpError(401, 'аккаунт не найден');
     if (p.banned_at) throw new HttpError(403, 'аккаунт заблокирован');
-    const r = signIn(p, { gameOnly: true });
-    asks.issued(id, r.token);
-    return r;
+    return signIn(p, { gameOnly: true });
   }
 
   /** Регистрация с сайта: почта и пароль, без писем (подтверждения пока нет). */
@@ -244,9 +255,8 @@ export function createAuth({ db, players, shop, duels, raids, botToken = '', not
         ok = v.ok && me.tg_id != null && Number(v.user.id) === Number(me.tg_id);
       }
       if (!ok) throw new HttpError(403, 'неверный текущий пароль');
-    } else if (players.isAdmin(me) && gameOnly(req)) {
-      // Пароль открыл бы админку (см. gameOnly)
-      throw new HttpError(403, 'почту админа задают в Telegram');
+    } else if (gameOnly(req)) {
+      throw new HttpError(403, 'почту и пароль впервые задают в игре внутри Telegram');
     }
     const other = players.byEmail(body.email);
     if (other && other.id !== me.id) throw new HttpError(409, 'эта почта уже занята другим аккаунтом');
@@ -254,5 +264,5 @@ export function createAuth({ db, players, shop, duels, raids, botToken = '', not
     return { player: players.view(players.byId(me.id), { self: true }) };
   }
 
-  return { asks, askConfirm, askDeny, askPoll, gameOnly, me, prune, issueToken, signIn, appLink, appLogin, telegramLogin, register, passwordLogin, setEmailLogin };
+  return { asks, askConfirm, askDeny, askUndo, askPoll, gameOnly, me, prune, issueToken, signIn, appLink, appLogin, telegramLogin, register, passwordLogin, setEmailLogin };
 }

@@ -13,6 +13,8 @@
  * виден в ссылке. Присланную кем-то ссылку игрок мог бы подтвердить не глядя и
  * впустить чужого в свой аккаунт (у админа — и в админку): поэтому число надо
  * именно выбрать, верное бот не подсказывает, а промах гасит заявку.
+ * Ошибся — «Это был не я» под ответом бота закрывает все входы в аккаунт
+ * (auth.mjs askUndo); заявка для этого не нужна, кнопка работает и через день.
  * Заявки живут в памяти 10 минут: перезапуск сервера — страница берёт новую.
  */
 import { randomInt } from 'node:crypto';
@@ -49,7 +51,7 @@ export function createLoginAsks({ now = () => Date.now() } = {}) {
       const key = Array.from({ length: 12 }, () => ABC[randomInt(ABC.length)]).join('');
       const picks = new Set();
       while (picks.size < 3) picks.add(String(randomInt(10, 100)));
-      const a = { idHash: tokenHash(id), n: [...picks][0], picks: [...picks].sort(), until: now() + TTL, playerId: null, denied: false, tokens: [], takeUntil: 0 };
+      const a = { idHash: tokenHash(id), n: [...picks][0], picks: [...picks].sort(), until: now() + TTL, playerId: null, denied: false, takeUntil: 0 };
       byKey.set(key, a);
       byId.set(a.idHash, key);
       return { id, key, n: a.n, ttl: TTL };
@@ -62,17 +64,17 @@ export function createLoginAsks({ now = () => Date.now() } = {}) {
     isDone(key, n, playerId) { const a = live(key); return Boolean(a && !a.denied && a.playerId === playerId && a.n === n); },
     confirm(key, playerId) { live(key).playerId = playerId; },
     /**
-     * «Это не я». До подтверждения — любой, после — только подтвердивший, и тогда
-     * выданные входы надо погасить: возвращает их хеши. null — отменять нечего.
+     * «Это не я»: заявка погашена, забрать вход по ней больше нельзя. После
+     * подтверждения — только подтвердившему. false — заявки уже нет или она чужая.
      */
     deny(key, playerId) {
       const a = live(key);
-      if (!a || a.denied || (a.playerId && a.playerId !== playerId)) return null;
+      if (!a || (a.playerId && a.playerId !== playerId)) return false;
       a.denied = true;
-      return a.tokens;
+      return true;
     },
-    /** Запомнить выданный вход — для «Это не я» после подтверждения. */
-    issued(id, token) { byKey.get(byId.get(tokenHash(id)))?.tokens.push(tokenHash(token)); },
+    /** Подтвердил ли эту заявку этот игрок (вход мог быть уже выдан). */
+    isBy(key, playerId) { return live(key)?.playerId === playerId; },
     /** Кто подтвердил: id игрока или null — ещё ждём. */
     take(id) {
       const key = byId.get(tokenHash(String(id ?? '')));
