@@ -9,7 +9,7 @@
  *
  * Файл чистый: WebCrypto и одно сравнение из node:crypto, — его гоняет и
  * сервер (server/auth.mjs, server/players.mjs), и тесты (tests/server.mjs,
- * tests/api.mjs подписывают initData и виджет через sign*). В браузер не идёт.
+ * tests/api.mjs подписывают initData через signInitData). В браузер не идёт.
  *
  * Подпись сверяется с hash, а возраст — по auth_date (maxAgeSec, сутки):
  * старую подпись не принять. Ослаблять эти проверки нельзя: это весь вход.
