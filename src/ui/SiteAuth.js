@@ -7,32 +7,121 @@
  * копией сам (platform/cloud.js) — сыгранное без входа не пропадает.
  *
  * Экспорт: mountSiteAuth(root, {guest, done}), siteAuthStyles() — стили
- * блока, один раз на страницу.
+ * блока, один раз на страницу; collectLoginAsk() — забрать вход при запуске.
+ * Убрали блок со страницы — он сам перестаёт спрашивать сервер.
  *
  * Подводные камни:
- * - Кнопка Telegram — официальный виджет telegram.org. Он работает только
- *   на домене, который привязан к боту в @BotFather (/setdomain). Ответ
- *   приходит в глобальный __wormsTgAuth: каждый mountSiteAuth его
- *   перезаписывает и ставит ещё один скрипт виджета — получает последний блок.
+ * - «Войти через Telegram» — подтверждение в боте (server/loginask.mjs), а не
+ *   виджет telegram.org: тому нужны привязка домена в @BotFather и telegram.org
+ *   в браузере, которого без VPN у многих нет.
  * - Тесты (tgapp) ищут '#gate .sa-form:not([hidden]) input[name=login|password]'
  *   и '#gate .sa-error': имена полей и классы не менять.
  * - Тексты по-русски: на английском их переводит наблюдатель DOM из
  *   installI18n (main.js ставит его раньше, чем блок входа).
  * - CSS дощечек повторяет «девятку» ART из theme.js вручную (border-image).
  */
-import { appLogin, passwordLogin, registerEmail, telegramWidgetLogin, apiBase } from '../net/server.js';
-import { botLink } from '../platform/telegram.js';
+import { appLogin, passwordLogin, registerEmail, loginAsk, loginAskPoll } from '../net/server.js';
 import { standalone } from '../platform/appLink.js';
 import { el } from './Overlay.js';
 
-/** Имя бота для виджета: из ссылки на бота или с сервера (/api/config). */
-async function botName() {
-  const m = /t\.me\/([A-Za-z0-9_]+)/.exec(botLink() ?? '');
-  if (m) return m[1];
-  try {
-    const res = await fetch(new URL(`${apiBase()}/config`, document.baseURI));
-    return (await res.json())?.bot ?? null;
-  } catch { return null; }
+const ASK_KEY = 'worms.loginask.v1';
+const ASK_LIFE = 9 * 60_000;   // сервер держит заявку 10 минут (server/loginask.mjs)
+const POLL_EVERY = 2000;
+const WAIT_TEXT = 'В Telegram нажми «Запустить», потом своё число. Игра войдёт сама.';
+
+/**
+ * «Войти через Telegram»: кнопка открывает бота, там подтверждают вход, а
+ * страница спрашивает сервер, подтвердили ли. Заявка лежит в localStorage:
+ * пока игрок в Telegram, iPhone может выгрузить игру, и вход должен
+ * сработать после возвращения. Ссылка готова заранее: адрес tg:// iPhone
+ * открывает только прямо по нажатию.
+ */
+function telegramBlock(done, fail, err) {
+  const box = el('div', { class: 'sa-tg', hidden: '' });
+  const link = el('a', { class: 'sa-main' }, 'Войти через Telegram');
+  const num = el('b', {});
+  const wait = el('div', { class: 'sa-note' });
+  const web = el('a', { class: 'sa-alt', target: '_blank', rel: 'noopener' }, 'Telegram не открылся?');
+  box.append(link, el('div', { class: 'sa-note' }, el('span', {}, 'Бот покажет три числа. Твоё:'), ' ', num), wait, web);
+  let ask = null;
+  let timer = 0;
+  let polling = false;
+  let retryAt = Infinity;
+  let fails = 0;
+  let sentAt = 0;
+  let polledAt = 0;
+
+  const store = () => { try { localStorage.setItem(ASK_KEY, JSON.stringify(ask)); } catch { /* инкогнито */ } };
+  const forget = () => { ask = null; try { localStorage.removeItem(ASK_KEY); } catch { /* — */ } };
+  async function prepare() {
+    try { ask = JSON.parse(localStorage.getItem(ASK_KEY) ?? 'null'); } catch { ask = null; }
+    if (!ask?.id || Date.now() - ask.at > ASK_LIFE) {
+      ask = null;
+      // Нет связи, сервер перезапускается — спросим ещё раз, всё реже; пока есть остальные способы
+      try { ask = { ...await loginAsk(), at: Date.now() }; } catch (e) {
+        box.hidden = true;
+        retryAt = e.status === 0 || e.status >= 429 ? Date.now() + Math.min(60_000, 8000 * 2 ** fails++) : Infinity;
+        return;
+      }
+      fails = 0;
+      store();
+    }
+    link.href = `tg://resolve?domain=${ask.bot}&start=login_${ask.key}`;
+    web.href = `https://t.me/${ask.bot}?start=login_${ask.key}`;
+    num.textContent = ask.n;
+    box.hidden = false;
+  }
+  async function poll() {
+    if (polling || !ask?.sent || document.hidden) return;
+    if (!box.isConnected) { stop(); return; }
+    polling = true;
+    polledAt = Date.now();
+    try {
+      if (await loginAskPoll(ask.id)) { stop(); forget(); done(); return; }
+    } catch (e) {
+      // Отказались или вышел срок — новая заявка; нет связи — спросим ещё раз
+      if ([403, 404, 410].includes(e.status)) { forget(); wait.textContent = ''; box.append(err); fail(e); await prepare(); }
+    } finally { polling = false; }
+  }
+  function stop() {
+    clearInterval(timer);
+    document.removeEventListener('visibilitychange', poll);
+    globalThis.removeEventListener('pageshow', poll);
+  }
+  const sent = () => {
+    if (!ask) return;
+    ask.sent = true;
+    sentAt = Date.now();
+    store();
+    err.textContent = '';
+    wait.textContent = WAIT_TEXT;
+  };
+  link.addEventListener('click', sent);
+  web.addEventListener('click', sent);
+  timer = setInterval(() => {
+    if (!box.isConnected) { stop(); return; }
+    const stale = ask && !ask.sent && Date.now() - ask.at > ASK_LIFE;   // долго стояли на экране входа
+    const again = !ask && Date.now() > retryAt;
+    if (stale || again) { retryAt = Infinity; prepare(); }
+    // Долго не отвечают — спрашиваем реже; вернулись из Telegram — сразу (события ниже)
+    if (Date.now() - sentAt < 60_000 || Date.now() - polledAt > 5000) poll();
+  }, POLL_EVERY);
+  document.addEventListener('visibilitychange', poll);
+  globalThis.addEventListener('pageshow', poll);
+  prepare().then(() => { if (ask?.sent) { wait.textContent = WAIT_TEXT; poll(); } });
+  return box;
+}
+
+/**
+ * Вход подтвердили, пока игра была выгружена, — забрать его при запуске (main.js,
+ * до экрана входа). Иначе гость, вошедший из кабинета, открыл бы игру гостем.
+ */
+export async function collectLoginAsk() {
+  let ask = null;
+  try { ask = JSON.parse(localStorage.getItem(ASK_KEY) ?? 'null'); } catch { /* — */ }
+  if (!ask?.sent || Date.now() - ask.at > ASK_LIFE) return;
+  // Не вышло — блок входа спросит снова и сам скажет, в чём дело
+  try { if (await loginAskPoll(ask.id, 5000)) localStorage.removeItem(ASK_KEY); } catch { /* — */ }
 }
 
 /**
@@ -48,27 +137,9 @@ export function mountSiteAuth(root, { guest = null, done = () => location.reload
   const busy = (form, on) => form.querySelectorAll('button, input').forEach((x) => { x.disabled = on; });
 
   // --- Telegram ---
-  const tg = el('div', { class: 'sa-tg' });
-  // С иконки: вход по коду из Telegram, а виджет не нужен (ему самому нужен Telegram)
-  const icon = standalone();
-  const byCode = icon ? codeForm(done, fail, busy, err) : null;
-  if (icon) tg.remove();
-  else botName().then((name) => {
-    if (!name) { tg.remove(); return; }
-    globalThis.__wormsTgAuth = async (user) => {
-      err.textContent = '';
-      try { await telegramWidgetLogin(user); done(); } catch (e) { fail(e); }
-    };
-    const s = document.createElement('script');
-    s.async = true;
-    s.src = 'https://telegram.org/js/telegram-widget.js?22';
-    s.setAttribute('data-telegram-login', name);
-    s.setAttribute('data-size', 'large');
-    s.setAttribute('data-radius', '12');
-    s.setAttribute('data-onauth', '__wormsTgAuth(user)');
-    s.setAttribute('data-request-access', 'write');
-    tg.append(s);
-  });
+  const tg = telegramBlock(done, fail, err);
+  // С иконки — ещё и код со страницы установки (platform/appLink.js)
+  const byCode = standalone() ? codeForm(done, fail, busy, err) : null;
 
   // --- вкладки: вход / регистрация ---
   const login = el('form', { class: 'sa-form', autocomplete: 'on' },
@@ -113,9 +184,8 @@ export function mountSiteAuth(root, { guest = null, done = () => location.reload
     root.append(el('button', { type: 'button', class: 'sa-guest', onclick: guest }, 'Играть без входа'),
       el('div', { class: 'sa-note' }, 'Без входа — бои с ботом и кампания. Дуэли, рейтинг и покупки — после входа; сыгранное перенесётся.'));
   }
-  if (byCode) root.prepend(byCode);
+  root.prepend(tg, ...(byCode ? [byCode] : []));
   root.append(
-    ...(icon ? [] : [tg]),
     el('div', { class: 'sa-or' }, guest ? 'Войти, чтобы играть по сети' : 'или по почте'),
     el('div', { class: 'sa-tabs' }, tabLogin, tabReg),
     login, reg, err,
@@ -148,7 +218,12 @@ export function siteAuthStyles() {
   .site-auth { display: flex; flex-direction: column; align-items: stretch; gap: 10px; width: 100%; max-width: 340px; margin: 0 auto; box-sizing: border-box; }
   .site-auth * { box-sizing: border-box; }
   .site-auth input, .site-auth button { width: 100%; }
-  .site-auth .sa-tg { display: flex; justify-content: center; min-height: 44px; }
+  .site-auth .sa-tg { display: flex; flex-direction: column; gap: 6px; }
+  .site-auth .sa-tg[hidden] { display: none; }
+  .site-auth a.sa-main { display: flex; align-items: center; justify-content: center; text-decoration: none; }
+  .site-auth .sa-tg b { color: #2b1a10; font-size: 22px; letter-spacing: 1px; }
+  .site-auth .sa-tg .sa-note:empty { display: none; }
+  .site-auth .sa-alt { color: #7a5a36; font-size: 14px; text-align: center; }
   .site-auth .sa-or { color: #7a5a36; font-size: 14px; text-align: center; margin-top: 2px; }
   .site-auth .sa-tabs { display: flex; gap: 6px; }
   /* Дощечки из рисованного листа (assets/ui), режутся «девяткой» */

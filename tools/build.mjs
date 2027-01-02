@@ -30,6 +30,7 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildWeb } from './build_web.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 // resolve, а не join: абсолютный OUT_DIR (/tmp/…) иначе уезжал внутрь репозитория
@@ -56,6 +57,10 @@ for (const d of DIRS) {
 }
 
 const env = process.env;
+
+// Пачка картинок первого экрана и страница без пояснений (tools/build_web.mjs)
+await buildWeb(root, out);
+const menuHash = createHash('md5').update(readFileSync(join(out, 'menu-pack.json'))).update(readFileSync(join(out, 'menu-more.json'))).digest('hex').slice(0, 8);
 
 // Склейка (см. шапку). Сбой — не ошибка сборки: остаётся src/main.js
 const ESBUILD = 'esbuild@0.24.0';   // та же версия, что в Dockerfile
@@ -126,7 +131,7 @@ writeFileSync(join(out, 'env.js'), [
   'window.WORMS_NET = Object.assign({', net, '}, window.WORMS_NET || {});',
   'window.WORMS_TG = Object.assign({', tg, '}, window.WORMS_TG || {});',
   '',
-].filter((l) => l !== '').join('\n') + '\n' + ui + version + assets
+].filter((l) => l !== '').join('\n') + '\n' + ui + version + assets + `window.WORMS_MENU = '${menuHash}';\n`
   + (bundled ? `window.WORMS_BUNDLE = true;\nwindow.WORMS_GAME = '${createHash('md5').update(readFileSync(join(out, 'game.js'))).digest('hex').slice(0, 8)}';\n` : ''));
 
 if (!existsSync(join(out, 'vendor', 'phaser.min.js'))) {

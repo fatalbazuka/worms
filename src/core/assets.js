@@ -286,6 +286,15 @@ export function forMenu(key) {
 }
 
 /**
+ * Из картинок меню — те, что видны не на главном экране: значки мест и лиг,
+ * карта «Подъёма», сезон. Первый экран их не ждёт: едут второй пачкой, едва
+ * он показан (BootScene). Картинка нужна главному — убери её отсюда.
+ */
+export function forMenuRest(key) {
+  return forMenu(key) && /^(emoji_|mon_|shot_|ui_league_|ui_season|ui_ic_tours)/.test(key);
+}
+
+/**
  * Вторая очередь фоновой догрузки: скины и портреты боссов (1,5 МБ).
  * Доехали — событие игры 'worms-skins': меню и бой переоденут тех, кого
  * заменял обычный смайлик.
@@ -315,6 +324,14 @@ export function onDemand(key) { return key.startsWith('bg_') && key !== 'bg_clas
  */
 export const battleAssets = { ready: false, all: false, progress: 0, allProgress: 0 };
 const battleWatchers = new Set();
+/**
+ * Первый вход с устройства — минимум трафика: BootScene сама качает только
+ * картинки обычного боя, а скины и боссов (ещё 5 МБ) — когда они понадобились.
+ * askAllAssets() — «понадобились» (бой с боссами ждёт всех, game/setup.js).
+ */
+let allAsked = false;
+export const askAllAssets = () => { allAsked = true; };
+export const allAssetsAsked = () => allAsked;
 
 /** BootScene: новое состояние догрузки (поля battleAssets). */
 export function reportBattleAssets(state) {

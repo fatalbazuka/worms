@@ -7,7 +7,7 @@
  *
  * Способы входа (все кончаются signIn → {token, player}):
  *   • мини-приложение — подпись initData (lib/telegram.js verifyInitData);
- *   • сайт, «Войти через Telegram» — подпись виджета (verifyLoginWidget);
+ *   • сайт и иконка, «Войти через Telegram» — подтверждение в боте (loginask.mjs);
  *     тот же аккаунт tg<id>, что в мини-приложении;
  *   • сайт, логин (выдан ботом /web или админкой) или почта и пароль (scrypt);
  *   • регистрация с сайта по почте — аккаунт u<hex> без Telegram;
@@ -24,7 +24,8 @@
  */
 import { randomInt } from 'node:crypto';
 import { newToken, tokenHash, verifyPassword, hashPassword, checkEmail, checkPassword, cleanName } from './lib/accounts.js';
-import { verifyInitData, verifyLoginWidget } from './lib/telegram.js';
+import { createLoginAsks } from './loginask.mjs';
+import { verifyInitData } from './lib/telegram.js';
 import { HttpError } from './http.mjs';
 import { sourceOf } from './analytics.mjs';
 
@@ -33,8 +34,9 @@ const SEEN_EVERY = 2 * 60_000;
 /** Вход, которым не пользовались столько, больше не действует. */
 const SESSION_IDLE = 180 * 86400_000;
 /** Ссылка «Игра без Telegram»: сколько живёт и сколько раз по ней войти (иконка, браузер и запас на обрыв сети). */
-const APP_LINK_TTL = 3600_000;
-const APP_LINK_USES = 3;
+const APP_LINK_TTL = 86400_000;
+const APP_LINK_USES = 10;   // с запасом: ответ на слабой сети теряется, и вход повторяют
+const GAME_ONLY = 'game.';
 /** Буквы кода — без похожих друг на друга. */
 const LINK_ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const PRUNE_EVERY = 86400_000;
@@ -56,16 +58,24 @@ export function createAuth({ db, players, shop, duels, raids, botToken = '', not
                          on conflict(player_id) do update set code_hash = excluded.code_hash, expires_at = excluded.expires_at, uses = 0`),
     linkUse: db.prepare(`update app_link set uses = uses + 1 where code_hash = ? and expires_at > ? and uses < ${APP_LINK_USES} returning player_id`),
     linkPrune: db.prepare('delete from app_link where expires_at < ?'),
+    sessionDrop: db.prepare('delete from session where token_hash = ?'),
     prune: db.prepare('delete from session where seen_at < ?'),
   };
 
   /** Новая сессия игрока: токен отдаётся один раз, в базе — только хеш. */
-  function issueToken(playerId) {
-    const token = newToken();
+  function issueToken(playerId, prefix = '') {
+    const token = prefix + newToken();
     const t = now();
     q.sessionAdd.run(tokenHash(token), playerId, t, t);
     return token;
   }
+
+  /**
+   * Вход с иконки (код, подтверждение в боте) открывает игру, но не админку и
+   * не смену почты админа: такой вход можно выманить ссылкой. Метка — в
+   * самом токене: подделать нельзя, в базе хеш вместе с ней.
+   */
+  const gameOnly = (req) => /^Bearer\s+game\./i.test(req?.headers.authorization ?? '');
 
   let prunedAt = 0;
   /** Убрать давно забытые входы. Зовёт ticker.mjs; работает не чаще раза в сутки. */
@@ -78,13 +88,13 @@ export function createAuth({ db, players, shop, duels, raids, botToken = '', not
   }
 
   /** Ответ на вход: токен и игрок «для себя» (с кодом, почтой, логином). */
-  function signIn(p) {
-    return { token: issueToken(p.id), player: players.view(p, { self: true }) };
+  function signIn(p, { gameOnly: only = false } = {}) {
+    return { token: issueToken(p.id, only ? GAME_ONLY : ''), player: players.view(p, { self: true }) };
   }
 
   /** Код для ссылки «Игра без Telegram»: в базе — только хеш. */
   function appLink(p) {
-    // Короткий: его вводят и руками. Перебор держат лимит входа по адресу и час жизни
+    // Короткий: его вводят и руками. Перебор держат лимит входа по адресу, сутки жизни и десять входов
     const raw = Array.from({ length: 8 }, () => LINK_ABC[randomInt(LINK_ABC.length)]).join('');
     const code = `${raw.slice(0, 4)}-${raw.slice(4)}`;
     q.linkSet.run(p.id, tokenHash(raw), now() + APP_LINK_TTL);
@@ -97,7 +107,7 @@ export function createAuth({ db, players, shop, duels, raids, botToken = '', not
     const p = row && players.byId(row.player_id);
     if (!p) throw new HttpError(401, 'код не подошёл или устарел — в Telegram: профиль → «Добавить на экран „Домой“»');
     if (p.banned_at) throw new HttpError(403, 'аккаунт заблокирован');
-    return signIn(p);
+    return signIn(p, { gameOnly: true });
   }
 
   /** Хеш токена из заголовка Authorization; null — токена нет. */
@@ -132,24 +142,15 @@ export function createAuth({ db, players, shop, duels, raids, botToken = '', not
   }
 
   /**
-   * Вход с сайта кнопкой «Войти через Telegram» (виджет telegram.org):
-   * тот же аккаунт, что в мини-приложении, — по id пользователя Telegram.
-   */
-  async function telegramWidgetLogin(body) {
-    if (!botToken) throw new HttpError(503, 'вход через Telegram не настроен');
-    const v = await verifyLoginWidget(body, botToken, { now: now() });
-    if (!v.ok) throw new HttpError(401, v.reason);
-    return loginTgUser({ user: v.user, startParam: null });
-  }
-
-  /**
    * Пользователь Telegram с проверенной подписью: завести или освежить
    * игрока. Новичок (игру ещё не открывал; /start в чате не в счёт) по
    * ссылке друга ref_<tg id>, по ссылке на дуэль duel_<КОД> или в пати на босса raid_<КОД>, в комнату
    * башни (ZW…) или в «Лобби» (party_ZP…) — обоим по коробке
    * (shop.referral), пригласившему — сообщение от бота.
    */
-  function loginTgUser(v) {
+  const loginTgUser = (v) => signIn(enterTgUser(v));
+
+  function enterTgUser(v) {
     const photo = typeof v.user.photo_url === 'string' && /^https:\/\//.test(v.user.photo_url)
       ? v.user.photo_url.slice(0, 300) : null;
     const was = players.byId(`tg${Number(v.user.id)}`);
@@ -177,7 +178,35 @@ export function createAuth({ db, players, shop, duels, raids, botToken = '', not
             + 'Открой игру, коробка уже там.')).catch(() => {});
       }
     }
-    return signIn(p);
+    return p;
+  }
+
+  // «Войти через Telegram» с иконки или сайта: подтверждает бот (server/loginask.mjs)
+  const asks = createLoginAsks({ now });
+  /** Игрок выбрал в боте число: 'ok' — впустили, 'wrong' — не то число, 'late' — заявка уже не ждёт. */
+  function askConfirm(key, n, user) {
+    if (asks.isDone(key, n, `tg${Number(user.id)}`)) return 'ok';
+    if (!asks.picks(key)) return 'late';
+    if (!asks.guess(key, n)) return 'wrong';
+    asks.confirm(key, enterTgUser({ user, startParam: null }).id);
+    return 'ok';
+  }
+  /** «Это не я» — и до, и после подтверждения. false — отменять уже нечего. */
+  function askDeny(key, user) {
+    const tokens = asks.deny(key, `tg${Number(user.id)}`);
+    for (const h of tokens ?? []) q.sessionDrop.run(h);
+    return Boolean(tokens);
+  }
+  /** Страница спрашивает, подтвердили ли: {wait: true} или вход. */
+  function askPoll({ id }) {
+    const playerId = asks.take(id);
+    if (!playerId) return { wait: true };
+    const p = players.byId(playerId);
+    if (!p) throw new HttpError(401, 'аккаунт не найден');
+    if (p.banned_at) throw new HttpError(403, 'аккаунт заблокирован');
+    const r = signIn(p, { gameOnly: true });
+    asks.issued(id, r.token);
+    return r;
   }
 
   /** Регистрация с сайта: почта и пароль, без писем (подтверждения пока нет). */
@@ -215,6 +244,9 @@ export function createAuth({ db, players, shop, duels, raids, botToken = '', not
         ok = v.ok && me.tg_id != null && Number(v.user.id) === Number(me.tg_id);
       }
       if (!ok) throw new HttpError(403, 'неверный текущий пароль');
+    } else if (players.isAdmin(me) && gameOnly(req)) {
+      // Пароль открыл бы админку (см. gameOnly)
+      throw new HttpError(403, 'почту админа задают в Telegram');
     }
     const other = players.byEmail(body.email);
     if (other && other.id !== me.id) throw new HttpError(409, 'эта почта уже занята другим аккаунтом');
@@ -222,5 +254,5 @@ export function createAuth({ db, players, shop, duels, raids, botToken = '', not
     return { player: players.view(players.byId(me.id), { self: true }) };
   }
 
-  return { me, prune, issueToken, signIn, appLink, appLogin, telegramLogin, telegramWidgetLogin, register, passwordLogin, setEmailLogin };
+  return { asks, askConfirm, askDeny, askPoll, gameOnly, me, prune, issueToken, signIn, appLink, appLogin, telegramLogin, register, passwordLogin, setEmailLogin };
 }

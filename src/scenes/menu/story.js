@@ -250,6 +250,7 @@ export class StoryPart {
     const keep = (o) => { objs.push(o); this.items.push(o); return o; };
     // Обложка главы; пока не догрузилась — медаль с номером
     const cover = `story_ch_${ch.id}`;
+    this._lateIf(cover);
     if (this.textures.exists(cover)) {
       const side = medR * 2 + 6;
       keep(this.add.rectangle(mx, my, side + 8, side + 8, 0x3a1d00));
@@ -350,6 +351,7 @@ export class StoryPart {
   /** Картинка босса; пока его лист не нарисован — прежний тролль. */
   _storyBossKey(m) {
     const key = BOSS_ART[m.boss];
+    if (key) this._lateIf(key);
     return key && this.textures.exists(key) ? key : 'mon_boss';
   }
 
@@ -471,6 +473,7 @@ export class StoryPart {
     const savedMax = this.scrollMax;
     this.scrollMax = 0;   // окно поверх — не крутить экран под ним
     const { add, layer, shade, close } = this._modal(50, 0.72);
+    this.modalShade = null;   // карточка — часть раздела (this.section ниже): перерисовать с картинками можно
     const D = 52;
     const cw = wide ? Math.min(W - 80, 1000) : Math.min(W - 36, 660);
     const pad = wide ? 40 : 34;
@@ -507,7 +510,6 @@ export class StoryPart {
     }
     // Босс — портретом под описанием (в ландшафте там свободно)
     const bossKey = m.boss ? this._storyBossKey(m) : null;
-    if (bossKey && !this.textures.exists(bossKey)) this.lateArt = true;
     if (wide && bossKey && this.textures.exists(bossKey)) {
       const img = put(this.add.image(ax, y + 4, bossKey).setOrigin(0.5, 0));
       img.setScale(Math.min(130 / img.width, 130 / img.height));

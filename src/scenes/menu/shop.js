@@ -425,6 +425,7 @@ export class ShopPart {
     if (!res.skin) { back(); return; }
     const skin = SKIN_BY_ID[res.skin];
     this.scrollMax = 0;          // окно поверх — раздел под ним не крутится
+    this._skinSheet(skin.id);    // первый вход: лист ещё не скачан — попросить, пока коробка трясётся
     const W = this.W, H = this.H, cx = W / 2;
     // В альбомной экран низкий: всё окно чуть плотнее
     const zoom = Math.min(1, (H - 120) / 680);
@@ -515,6 +516,15 @@ export class ShopPart {
       const sheet = this._skinSheet(skin.id);
       const hero = add(this.add.sprite(cx, cy + 70 * zoom, sheet, 0).setOrigin(0.5, 0.92).setScale(0.2).setFlipX(true), 53);
       hero.play(`${sheet}_win`);
+      const wanted = SKIN_BY_ID[skin.id].sheet;
+      if (sheet !== wanted) {
+        const dress = () => {
+          if (hero.active && !this.textures.exists(wanted)) return;
+          this.game.events.off('worms-skins', dress);
+          if (hero.active) hero.setTexture(wanted, 0).play(`${wanted}_win`);
+        };
+        this.game.events.on('worms-skins', dress);
+      }
       this.tweens.add({ targets: hero, scale: 3 * zoom, duration: 560, ease: 'Back.easeOut' });
       this.tweens.add({ targets: hero, y: cy + 50 * zoom, duration: 360, delay: 600, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
 

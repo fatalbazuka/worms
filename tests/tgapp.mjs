@@ -335,6 +335,35 @@ check('башня дня в Telegram: попытка в таблице, мест
   await W.close();
 }
 
+// --- иконка на iPhone: своё хранилище, из Safari приезжают только куки ---
+{
+  const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148';
+  const open = async (path, cookies = [], icon = false) => {
+    const ctx = await browsers[1].newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, userAgent: iphone });
+    await ctx.addCookies(cookies);
+    const p = await ctx.newPage();
+    p.on('pageerror', (e) => errors.push(`[иконка] pageerror: ${e.message}`));
+    await p.addInitScript((on) => {
+      globalThis.WORMS_TELEGRAM_ONLY = true;
+      if (on) Object.defineProperty(navigator, 'standalone', { get: () => true });
+    }, icon);
+    await p.goto(`${URL}${path}`, { waitUntil: 'domcontentloaded' });
+    return p;
+  };
+  const { code } = app.auth.appLink(app.players.byId(`tg${ADMIN}`));
+  const safari = await open(`/?app=${code}`);
+  await safari.waitForSelector('#app-page', { timeout: 20000 });
+  const start = await safari.evaluate(async () => (await (await fetch(document.querySelector('link[rel=manifest]').href)).json()).start_url);
+  const cookies = await safari.context().cookies();
+  await safari.context().close();
+  const I = await open('/', cookies, true);
+  await I.waitForFunction(() => window.__WORMS__?.scene.isActive('Menu'), null, { timeout: 40000 }).catch(() => {});
+  const id = await I.evaluate(async () => (await import('/src/platform/player.js')).player().id);
+  check('иконка на iPhone: открывает простой адрес и входит в свой аккаунт по куке из Safari',
+    start === './' && id === `tg${ADMIN}` && (await I.context().cookies()).length === 0, JSON.stringify({ start, id, n: cookies.length }));
+  await I.context().close();
+}
+
 // --- аккаунт только для сайта (без Telegram): вход, меню, бой ---
 {
   app.players.createWeb('exs', 'Экс', hashPassword('exs123'));

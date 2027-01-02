@@ -37,6 +37,7 @@ export const TOO_MANY_TRIES = 'слишком много попыток, под�
  *           общим лимитом записи с одного адреса можно было писать ~250 МБ в сутки).
  *   guest — 40 шагов гостя за 10 минут с адреса (/api/guest без входа: устройство
  *           шлёт каждый шаг раз в день);
+ *   ask — 30 заявок на вход через бота в минуту с адреса, askpoll — 600 опросов заявки;
  *   report — 30 отчётов об ошибках за 10 минут с адреса (/api/report без входа:
  *           игра сама шлёт не больше 20 за запуск), bug — 5 жалоб за 10 минут;
  *   battle — 60 записей боя за 10 минут с адреса (/api/battle, можно без входа).
@@ -46,6 +47,8 @@ export function createLimits({ loginLimit = 10 } = {}) {
   const buckets = {
     write: limiter(120, 60_000),
     login: limiter(loginLimit, 60_000),
+    ask: limiter(30, 60_000),
+    askpoll: limiter(600, 60_000),
     media: limiter(30, 3600_000),
     clip: limiter(20, 3600_000),
     promo: limiter(10, 60_000),

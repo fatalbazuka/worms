@@ -9,7 +9,7 @@ import { mustUpdate } from '../platform/update.js';
  * запросов — договор с server/index.mjs.
  *
  * Аккаунт — это Telegram: вход сам, сервер проверяет подпись initData и
- * заводит игрока tg<id>. С сайта — почта и пароль или виджет Telegram.
+ * заводит игрока tg<id>. С сайта и иконки — почта и пароль, код или подтверждение в боте.
  * Токен входа лежит в localStorage; на сервере только его хэш.
  *
  * Рейтинг на сервере главный. Бой засчитывается, когда оба игрока
@@ -99,13 +99,13 @@ export class ApiError extends Error {
  * Долгих запросов (длинный опрос, загрузки) через call() нет — медиа идёт мимо.
  */
 const CALL_TIMEOUT_MS = 25000;
-const timeoutSignal = () => (typeof AbortSignal !== 'undefined' && AbortSignal.timeout
-  ? AbortSignal.timeout(CALL_TIMEOUT_MS) : undefined);
+const timeoutSignal = (ms) => (typeof AbortSignal !== 'undefined' && AbortSignal.timeout
+  ? AbortSignal.timeout(ms) : undefined);
 
 /** Запрос к API с токеном. Не 2xx или не JSON — ApiError с текстом сервера; сеть и срок — «сервер недоступен». */
-async function call(method, path, body) {
+async function call(method, path, body, ms = CALL_TIMEOUT_MS) {
   let res;
-  const signal = timeoutSignal();
+  const signal = timeoutSignal(ms);
   try {
     res = await fetch(apiUrl(path), {
       signal,
@@ -190,13 +190,19 @@ export async function appLinkCode() {
 }
 
 /** Вход по такому коду (platform/appLink.js). */
-export async function appLogin(code) {
-  return signedIn(await call('POST', '/app-login', { code }));
+export async function appLogin(code, ms) {
+  return signedIn(await call('POST', '/app-login', { code }, ms));
 }
 
-/** «Войти через Telegram» на сайте: данные от виджета telegram.org. */
-export async function telegramWidgetLogin(data) {
-  return signedIn(await call('POST', '/telegram/widget', data));
+/** «Войти через Telegram» с иконки и сайта — заявка, которую подтверждают в боте: {id, key, n, bot, ttl}. */
+export const loginAsk = () => call('POST', '/login-ask', {});
+
+/** Подтвердили ли заявку: true — вошли, false — ещё ждём. Бросает ApiError: устарела (410), отклонена (403). */
+export async function loginAskPoll(id, ms) {
+  const data = await call('POST', '/login-ask/poll', { id }, ms);
+  if (data.wait) return false;
+  signedIn(data);
+  return true;
 }
 
 /**

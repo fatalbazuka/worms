@@ -2,12 +2,12 @@
  * Маршруты: вход, профиль, прогресс на сервере, служебное.
  *
  *   POST /api/telegram {initData}              → {token, player}   вход по подписи мини-приложения (без лимита входа)
- *   POST /api/telegram/widget {id, …, hash}    → {token, player}   «Войти через Telegram» на сайте   · лимит login по IP
  *   POST /api/register {email, password, name} → {token, player}   регистрация с сайта по почте      · лимит login по IP
  *   POST /api/login {login, password}          → {token, player}   логин (/web) или почта            · лимит login по IP
  *   POST /api/me/app-link                      → {code}            код входа в браузере («Игра без Telegram»)
- *   GET  /api/app.webmanifest?app=КОД          → манифест иконки iPhone с кодом в start_url
  *   POST /api/app-login {code}                 → {token, player}   вход по нему                      · лимит login по IP
+ *   POST /api/login-ask                        → {id, key, n, bot} заявка на вход через бота        · лимит ask по IP
+ *   POST /api/login-ask/poll {id}              → {wait} | {token, player}                             · лимит askpoll по IP
  *   POST /api/me/email {email, password, current?|initData?} → {player}  auth, потом лимит login по IP
  *   GET  /api/me                               → {player}
  *   GET  /api/me/history                       → {items}           бои: по сети, турниры, дуэли
@@ -33,10 +33,6 @@ export function accountRoutes({ auth, limits, players, saves, matches, analytics
     { method: 'GET', path: '/api/config', run: () => ({ bot: bot.username || null }) },
 
     { method: 'POST', path: '/api/telegram', run: async ({ req }) => auth.telegramLogin(await readJson(req)) },
-    { method: 'POST', path: '/api/telegram/widget', run: async ({ req, ip }) => {
-      tooManyTries(ip);
-      return auth.telegramWidgetLogin(await readJson(req));
-    } },
     { method: 'POST', path: '/api/register', run: async ({ req, ip }) => {
       tooManyTries(ip);
       return auth.register(await readJson(req));
@@ -47,15 +43,19 @@ export function accountRoutes({ auth, limits, players, saves, matches, analytics
     } },
     { method: 'POST', path: '/api/me/app-link', run: ({ req }) => auth.appLink(auth.me(req)) },
     // Манифест для иконки на iPhone: код — в адресе запуска
-    { method: 'GET', path: '/api/app.webmanifest', run: ({ url }) => {
-      const code = String(url.searchParams.get('app') ?? '').replace(/[^A-Za-z0-9-]/g, '').slice(0, 20);
-      return { name: 'Smiles', short_name: 'Smiles', start_url: `../?app=${code}`, scope: '../', display: 'standalone',
-        background_color: '#0b1021', theme_color: '#0b1021',
-        icons: [192, 512].map((n) => ({ src: `../assets/promo/icon-${n}.png`, sizes: `${n}x${n}`, type: 'image/png' })) };
-    } },
     { method: 'POST', path: '/api/app-login', run: async ({ req, ip }) => {
       tooManyTries(ip);
       return auth.appLogin(await readJson(req));
+    } },
+    // Вход с иконки или сайта подтверждением в боте (server/loginask.mjs)
+    { method: 'POST', path: '/api/login-ask', run: ({ ip }) => {
+      limits.check('ask', ip, TOO_MANY_TRIES);
+      if (!bot.username) throw new HttpError(503, 'вход через Telegram не настроен');
+      return { ...auth.asks.create(), bot: bot.username };
+    } },
+    { method: 'POST', path: '/api/login-ask/poll', run: async ({ req, ip }) => {
+      limits.check('askpoll', ip, TOO_MANY_TRIES);
+      return auth.askPoll(await readJson(req, 1024));
     } },
     { method: 'POST', path: '/api/me/email', run: async ({ req, ip }) => {
       const me = auth.me(req);

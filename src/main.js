@@ -39,7 +39,7 @@ import { applyUiClass } from './platform/device.js';
 import { installErrorReports, reportProblem } from './platform/report.js';
 import { installUpdateCheck } from './platform/update.js';
 import { installTouchGuard } from './platform/touchGuard.js';
-import { mountSiteAuth, siteAuthStyles } from './ui/SiteAuth.js';
+import { mountSiteAuth, siteAuthStyles, collectLoginAsk } from './ui/SiteAuth.js';
 import { prefetchServerSave, serverSaveRead } from './platform/cloud.js';
 import { syncAllClouds, resyncServerSave } from './platform/sync.js';
 import { applyServerOwned } from './platform/skins.js';
@@ -47,7 +47,8 @@ import { noteInvited } from './platform/achievements.js';
 import { dailyState } from './platform/daily.js';
 import { dayKey, prevDay } from './core/daily.js';
 import { loadCloudProfile, player, dropAccount } from './platform/player.js';
-import { installI18n } from './i18n/index.js';
+import { installI18n, loadDictionary } from './i18n/index.js';
+import { loadMenuPack } from './core/menuPack.js';
 
 globalThis.__BOOT?.mark('modules');   // все файлы src/ загрузились
 initTelegram();
@@ -57,6 +58,7 @@ installErrorReports();
 // Вышла новая версия — перезапуск в меню, чтобы бой не разошёлся с соперником
 installUpdateCheck();
 // Английский — до того, как появится первый текст (экран входа тоже)
+await loadDictionary();
 installI18n(globalThis.Phaser);
 
 // На сервере env.js включает WORMS_TELEGRAM_ONLY: в обычном браузере сначала
@@ -67,6 +69,7 @@ const GUEST_KEY = 'worms.guest.v1';
 const guestChosen = () => { try { return localStorage.getItem(GUEST_KEY) === '1'; } catch { return false; } };
 // Открыли ссылку «Игра без Telegram» или иконку с ней — войти по коду
 await enterByAppLink();
+if (!inTelegram() && !loggedIn()) await collectLoginAsk();
 if (globalThis.WORMS_TELEGRAM_ONLY && !inTelegram() && !loggedIn() && !guestChosen()) {
   await showTelegramGate();
 }
@@ -96,6 +99,7 @@ async function showTelegramGate() {
       guest: () => {
         try { localStorage.setItem(GUEST_KEY, '1'); } catch { /* инкогнито — до закрытия вкладки */ }
         gate.style.display = 'none';
+        gate.querySelector('#gate-auth').replaceChildren();   // и больше не ждать вход: он перезагрузил бы игру посреди боя
         resolve();
       },
     });
@@ -109,7 +113,7 @@ async function showTelegramGate() {
 // Копия прогресса с сервера — до сведения облаков: с сайта по логину она
 // единственная, в Telegram — вторая к облаку Telegram
 // Шрифт и профиль от сервера не зависят — ждём их параллельно с ним
-const fontAndProfile = Promise.all([loadUiFont(), loadCloudProfile()]);
+const fontAndProfile = Promise.all([loadUiFont(), loadCloudProfile(), loadMenuPack()]);
 await prefetchServerSave();
 globalThis.__BOOT?.mark('save');
 await Promise.all([fontAndProfile, syncAllClouds()]);

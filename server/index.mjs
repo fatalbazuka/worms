@@ -161,7 +161,7 @@ export function createApp({
   // Дуэли заводятся ниже (им нужны друзья, а друзьям — бот): боту — ссылка
   let groups = null;
   bot = createBot({ db, api, players, tournaments, analytics, admin, adminIds: admins, publicUrl, tz, now, log, appName, promos,
-    duels: () => duels, bootlog, reports, battles, simbots: () => simbots, seasons: () => seasons, groups: () => groups, groupLimits });
+    duels: () => duels, bootlog, reports, battles, auth: () => auth, simbots: () => simbots, seasons: () => seasons, groups: () => groups, groupLimits });
   const notify = (...a) => bot.notify(...a);
   weekly = createWeekly({ db, tournaments, shop, notify, tz, now, log });
   const news = createNews({ db, notify, notifyAdmins: (...a) => bot.notifyAdmins(...a), tz, now, log });
@@ -237,7 +237,9 @@ export function createApp({
       await bot.handleUpdate(await readJson(req, 256 * 1024));
       return { ok: true };
     }
-    if ((req.method === 'POST' || req.method === 'PUT') && !limits.write.hit(ip)) throw new HttpError(429, TOO_OFTEN);
+    // Ожидание входа спрашивает раз в пару секунд — у него свой лимит (askpoll),
+    // иначе соседи по одному адресу (VPN, мобильная сеть) съедали бы общий
+    if ((req.method === 'POST' || req.method === 'PUT') && url.pathname !== '/api/login-ask/poll' && !limits.write.hit(ip)) throw new HttpError(429, TOO_OFTEN);
     return dispatch(req, url, ip);
   }
 

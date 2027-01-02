@@ -74,6 +74,7 @@ export function adminRoutes({ auth, limits, players, admin, tournaments, promos 
     { method: '*', path: /^\/api\/admin\//, run: async ({ req, url }) => {
       const me = auth.me(req);
       if (!players.isAdmin(me)) throw new HttpError(403, 'только для админа');
+      if (auth.gameOnly(req)) throw new HttpError(403, 'этот вход — только для игры: админка — по ссылке из бота, /admin');
       const body = req.method === 'POST' ? await readJson(req) : null;
       const key = `${req.method} ${url.pathname}`;
       if (!Object.hasOwn(actions, key)) throw notFound();
@@ -92,6 +93,7 @@ export function createAdminBackup({ auth, players, admin, log = console }) {
     try {
       const me = auth.me(req);
       if (!players.isAdmin(me)) throw new HttpError(403, 'только для админа');
+      if (auth.gameOnly(req)) throw new HttpError(403, 'этот вход — только для игры: админка — по ссылке из бота, /admin');
     } catch (e) {
       send(res, e.status ?? 500, { error: e.message });
       return;

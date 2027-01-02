@@ -10,20 +10,23 @@
  *
  * Подводные камни:
  * - iPhone: у иконки с экрана «Домой» СВОЁ хранилище, вход из Safari туда не
- *   попадает. Код должен попасть в адрес иконки: он в start_url манифеста
- *   (/api/app.webmanifest), а canonical и og:url убраны (index.html). Поэтому
- *   адрес в Safari не чистим никогда. Запас на случай, если iPhone всё же
- *   запомнит адрес без кода: код короткий, показан на странице, и его можно
- *   ввести на экране входа иконки (ui/SiteAuth.js).
+ *   попадает. Копируются только куки (iOS 17.2+), в момент «На экран „Домой“»:
+ *   код кладёт в куку index.html, иконка входит по ней. Запас: код показан на
+ *   странице, его можно ввести на экране входа иконки, а ещё там есть «Войти
+ *   через Telegram» (ui/SiteAuth.js).
+ * - Код в start_url манифеста НЕ класть: с таким манифестом иконка на iPhone
+ *   открывала чёрный, потом белый экран и до сервера не доходила (январь 2027).
+ *   Иконка открывает простой «./», как и до этого.
  * - Android: хранилище у иконки и Chrome общее — входим сразу в браузере.
- * - Код живёт час (server/auth.mjs). Иконка на iPhone хранит его всегда, но
- *   после первого входа он больше не нужен.
+ * - Код живёт сутки (server/auth.mjs), кука — столько же.
  */
 import { appLogin, appLinkCode, loggedIn } from '../net/server.js';
 import { inTelegram, tgApi } from './telegram.js';
 import { el } from '../ui/Overlay.js';
 
 const code = () => new URLSearchParams(location.search).get('app');
+/** Код, который иконка iPhone получила в куке от страницы установки. */
+const cookieCode = () => /(?:^|;\s*)smiles_app=([A-Za-z0-9-]+)/.exec(document.cookie)?.[1] ?? null;
 const isIphone = () => /iPhone|iPad|iPod/.test(navigator.userAgent)
   || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const isAndroid = () => /Android/.test(navigator.userAgent);
@@ -56,6 +59,7 @@ globalThis.addEventListener?.('beforeinstallprompt', (e) => {
 });
 
 function dropCode() {
+  document.cookie = `smiles_app=; path=${location.pathname.replace(/[^/]*$/, '')}; max-age=0`;
   const url = new URL(location.href);
   url.searchParams.delete('app');
   history.replaceState(null, '', url.href);
@@ -63,17 +67,26 @@ function dropCode() {
 
 /** Войти по коду из адреса и, если игра во вкладке телефона, показать, как поставить иконку. */
 export async function enterByAppLink() {
-  const c = code();
-  if (!c || inTelegram()) return;
+  if (inTelegram()) return;
+  const c = code() ?? (standalone() && !loggedIn() ? cookieCode() : null);
+  if (!c) return;
   const phonePage = !standalone() && (isIphone() || isAndroid());
   const enter = async () => {
-    if (!loggedIn()) await appLogin(c);
+    // Обрыв связи на первом запуске — не повод показывать экран входа; но и
+    // держать на заставке дольше 15 секунд нельзя
+    for (let i = 0; !loggedIn(); i++) {
+      try { await appLogin(c, 7000); } catch (e) { if (e.status !== 0 || i) throw e; }
+    }
   };
   // Открыто в Safari: код бережём для иконки
   if (phonePage && isIphone()) { globalThis.__BOOT?.cancel(); await installPage(enter); return; }
   let error = '';
-  try { await enter(); } catch (e) { error = e.message; }
-  // Код из адреса убираем и при неудаче: экран входа отдаёт адрес страницы виджету Telegram
+  try { await enter(); } catch (e) {
+    // С иконки: код устарел — сразу экран входа, там есть все способы; нет
+    // связи — код пригодится в следующий запуск
+    if (standalone()) { if ([401, 403].includes(e.status)) dropCode(); return; }
+    error = e.message;
+  }
   dropCode();
   if (error || phonePage) { globalThis.__BOOT?.cancel(); await installPage(null, error); }
 }
@@ -92,7 +105,7 @@ function installPage(enter, error = '') {
         step(1, 'Нажми «Поделиться» — квадрат со стрелкой внизу или вверху экрана'),
         step(2, 'Выбери «На экран „Домой“»'),
         step(3, 'Открой игру с новой иконки: вход сработает сам'),
-        el('p', {}, 'Нет такого пункта? Открой эту страницу в Safari. Иконку нужно открыть в течение часа.'),
+        el('p', {}, 'Нет такого пункта? Открой эту страницу в Safari. Иконку нужно открыть в течение суток.'),
         el('p', { class: 'app-lead' }, 'Если иконка попросит войти, введи код:'),
         el('div', { class: 'app-code' }, code()),
       ] : installPrompt ? [
