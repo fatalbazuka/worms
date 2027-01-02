@@ -69,7 +69,7 @@ export function equippedSkin() {
   return SKIN_BY_ID[load().equipped] ?? SKIN_BY_ID[DEFAULT_SKIN];
 }
 
-export function equipSkin(id) { return save(equip(load(), id)); }
+export function equipSkin(id) { return save({ ...equip(load(), id), eqAt: Date.now() }); }
 
 /**
  * Открыть коробку. Повтор — монеты назад в кошелёк.
@@ -91,7 +91,7 @@ export function buySkin(id) {
   const st = load();
   if (st.owned.includes(id)) return 'owned';
   if (!payCoins(skinPrice(id))) return 'poor';
-  save(equip(addSkin(load(), id), id));
+  save({ ...equip(addSkin(load(), id), id), eqAt: Date.now() });
   return 'ok';
 }
 
@@ -130,7 +130,7 @@ export function grantChapterSkins() {
   const done = ascentDone();
   const st = load();
   const fresh = SKINS.filter((s) => s.chapter && !st.owned.includes(s.id) && chapterCleared(s.chapter, done)).map((s) => s.id);
-  if (fresh.length) save(equip(fresh.reduce(addSkin, st), fresh[fresh.length - 1]));
+  if (fresh.length) save({ ...equip(fresh.reduce(addSkin, st), fresh[fresh.length - 1]), eqAt: Date.now() });
   return fresh;
 }
 

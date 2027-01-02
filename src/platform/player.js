@@ -79,6 +79,9 @@ export async function loadCloudProfile() {
   }
 }
 
+/** На этом устройстве уже играли под аккаунтом (профиль сохранён) — без обращения к player(). */
+export function knownAccount() { return load()?.account === true; }
+
 function randomId() {
   return `g${Math.random().toString(36).slice(2, 10)}`;
 }

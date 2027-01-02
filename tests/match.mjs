@@ -263,6 +263,12 @@ check('срок из инлайн-запроса бота: 10м, 1ч, 3d — д�
     m.owned.join() === 'classic,ice,devil' && m.equipped === 'ice' && m.boxes === 3
       && m.claimed.join() === 'm0,m2' && m.paidSeen === 5, JSON.stringify(m));
 
+  const worn = (a, b) => K.mergeSkins({ owned: ['ice', 'devil'], ...a }, { owned: ['ice', 'devil'], ...b }).equipped;
+  check('надетый скин: новое устройство его не снимает, а выбранное позже — главнее',
+    worn({}, { equipped: 'devil' }) === 'devil' && worn({ equipped: 'ice' }, {}) === 'ice'
+      && worn({ equipped: K.DEFAULT_SKIN, eqAt: 9 }, { equipped: 'devil', eqAt: 5 }) === K.DEFAULT_SKIN
+      && worn({ equipped: 'ice', eqAt: 5 }, { equipped: 'devil', eqAt: 9 }) === 'devil');
+
   let st = K.emptyState();
   let r = K.applyOwned(st, { boxes: 5, skins: ['devil'] });
   check('купленные коробки и скин ложатся в профиль', r.boxes === 5 && r.state.boxes === 5

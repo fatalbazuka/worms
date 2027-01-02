@@ -26,7 +26,7 @@ export function buyCosmetic(kind, id) {
   const res = buyCos(st, kind, id, coins());
   if (!res.ok) return 'poor';
   if (!payCoins(res.price)) return 'poor';
-  save(res.state);
+  save({ ...res.state, eqAt: Date.now() });
   return 'ok';
 }
 
@@ -42,7 +42,7 @@ export function grantCosmetic(kind, id) {
 }
 
 export function equipCosmetic(kind, id) {
-  save(equipCos(load(), kind, id));
+  save({ ...equipCos(load(), kind, id), eqAt: Date.now() });
 }
 
 /** Подтянуть облачную копию и свести с местной. */

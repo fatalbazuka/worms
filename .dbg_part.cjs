@@ -1,0 +1,9 @@
+// renew() из index.html: веб-версия Telegram (вложенное окно чужого сайта, кэш разделён) и обычная вкладка
+const http=require('http'),fs=require('fs'),path=require('path'); const { chromium } = require('playwright');
+const html=fs.readFileSync('index.html','utf8'); const a=html.indexOf('B.renew = function'), b=html.indexOf('function hideSplash()'); const body=html.slice(a,b); let ver=1; const log=[];
+const srv=http.createServer((q,r)=>{ if(q.url.startsWith('/top')){r.setHeader('content-type','text/html');r.end('<iframe src="http://localhost:'+srv.address().port+'/?duel=5#x"></iframe>');return;}
+ if(q.url==='/favicon.ico'){r.statusCode=404;r.end();return;} log.push(q.url+' '+q.headers['sec-fetch-dest']+' v'+ver); r.setHeader('content-type','text/html');r.setHeader('cache-control','public, max-age=1209600'); r.end(`<body>v${ver}<script>window.V=${ver};(function(){var B=window.B={};${body}})()</script>`);}).listen(0,async()=>{ const P=srv.address().port;
+ for(const args of [[],['--enable-features=SplitCacheByNetworkIsolationKey']])for(const mode of ['вкладка','окно в чужом сайте']){ ver=1;log.length=0; const dir=fs.mkdtempSync(process.env.S+'/prof-'); const ctx=await chromium.launchPersistentContext(dir,{headless:true,args});
+  const open=async()=>{const p=await ctx.newPage(); if(mode==='вкладка'){await p.goto(`http://localhost:${P}/?duel=5#a`);return[p,p.mainFrame()];} await p.goto(`http://127.0.0.1:${P}/top`);await p.waitForTimeout(300);return[p,p.frames()[1]];};
+  let [p,f]=await open();await p.close();ver=2;[p,f]=await open();const was=await f.evaluate('V');const ok=await f.evaluate('B.renew()');await p.close();[p,f]=await open();const now=await f.evaluate('V');await p.close(); console.log(was===1&&now===2&&ok?'✓':'✗',args.length?'кэш разделён':'как есть',mode,'до',was,'после',now,ok,log.join(' | ')); await ctx.close(); }
+ srv.close();});

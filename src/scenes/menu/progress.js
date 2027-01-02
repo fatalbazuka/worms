@@ -330,9 +330,11 @@ export class ProgressPart {
       const rx = cx + cw / 2 - 80;
       if (done && !t.claimed) {
         this._button(`task-${t.id}`, rx, y + ch / 2, `+${def.coins}`, 'взять', () => {
-          const got = claimDailyTask(t.id);
-          if (got) { haptic('win'); sfx.play('coin'); this._coinBurst(rx, y + ch / 2); }
-          this.showTasks();
+          this._afterSaves(() => {
+            const got = claimDailyTask(t.id);
+            if (got) { haptic('win'); sfx.play('coin'); this._coinBurst(rx, y + ch / 2); }
+            this.showTasks();
+          });
         }, { w: 140, h: 84, variant: 'primary', titleSize: 26, hintSize: this.portrait ? 13 : 16, depth: 2 });
       } else {
         this.items.push(this.add.image(rx - 34, y + ch / 2, this._coinTexture()).setScale(0.8).setAlpha(t.claimed ? 0.5 : 1));

@@ -36,6 +36,7 @@ import { UI, font, hasArt, ensureArt, ensureButton } from '../../ui/theme.js';
 import { towerMatch, rookieMatch, tutorialMatch } from '../../core/match.js';
 import { LESSON_COUNT, onboardStage, tutorialLesson, tutorialSkipped } from '../../platform/onboard.js';
 import { pathState, claimPath } from '../../platform/path.js';
+import { savesSettled } from '../../platform/sync.js';
 import { pendingSession, forgetSession } from '../../net/session.js';
 import { loggedIn } from '../../net/server.js';
 import { player } from '../../platform/player.js';
@@ -425,11 +426,15 @@ export class RootPart {
     // ответ про дуэли, вход), и тогда оно планируется снова. streakShown —
     // «забрано или не показывать» (тесты ставят его, чтобы окно не мешало)
     if (!tutorial && streakReady(dailyState(), dayKey()) && !this.streakShown && !this.streakWait) {
-      this.streakWait = this.time.delayedCall(350, () => {
+      const later = () => {
         this.streakWait = null;
-        // За 350 мс бонус могли забрать или окно выключить (streakShown)
-        if (this.section === this.showRoot && !this.streakShown) this._streakPopup();
-      });
+        if (this.section !== this.showRoot || this.streakShown) return;
+        // Свод с сервером ещё идёт: бонус могли забрать на другом устройстве
+        if (!savesSettled()) this.streakWait = this.time.delayedCall(350, later);
+        // За это время бонус могли забрать или окно выключить (streakShown)
+        else if (streakReady(dailyState(), dayKey())) this._streakPopup();
+      };
+      this.streakWait = this.time.delayedCall(350, later);
     }
   }
 
@@ -474,16 +479,17 @@ export class RootPart {
       if (this._dragging) return;
       haptic('tap');
       if (ready) {
-        const got = claimPath(cur.id, { duelsLive: this.duelsLive ?? 0, pastTutorial: !tutorialSkipped() });
-        this.showRoot();
-        if (got) {
+        this._afterSaves(() => {
+          const got = claimPath(cur.id, { duelsLive: this.duelsLive ?? 0, pastTutorial: !tutorialSkipped() });
+          this.showRoot();
+          if (!got) return;
           haptic('win');
           sfx.play('pickup');
           // Поверх нового экрана и мимо списка items: showRoot его чистит
           const msg = this.add.text(cx, top + h / 2, got.coins ? `+${got.coins} монет` : '🎁 Коробка — открой в «Скинах»',
             font(this.fz(30), 900, '#8ef0a0')).setOrigin(0.5).setStroke('#10131a', 6).setDepth(80);
           this.tweens.add({ targets: msg, y: msg.y - 60, alpha: 0, delay: 700, duration: 700, onComplete: () => msg.destroy() });
-        }
+        });
         return;
       }
       const go = {

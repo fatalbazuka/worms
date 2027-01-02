@@ -6,7 +6,8 @@
 # Переменные: SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_LEGACY_KEY →
 # window.WORMS_NET; TELEGRAM_BOT, TELEGRAM_APP → window.WORMS_TG; WORMS_API,
 # WORMS_UI (desktop|touch); TELEGRAM_ONLY (1 по умолчанию) →
-# window.WORMS_TELEGRAM_ONLY; window.WORMS_VERSION — отпечаток src/ и
+# window.WORMS_TELEGRAM_ONLY; window.WORMS_BUILD и WORMS_BUILT — отпечаток и время
+# всей сборки (см. ниже); window.WORMS_VERSION — отпечаток src/ и
 # index.html (версия сборки для отчётов об ошибках); window.WORMS_ASSETS —
 # отпечаток assets/ (сброс кэша картинок), window.WORMS_ASSET_DIRS — то же по
 # папкам, window.WORMS_ASSET_FILES — по файлам (скины и items/); window.WORMS_BUNDLE = true — рядом
@@ -16,6 +17,11 @@
 set -eu
 
 OUT="${WORMS_ENV_FILE:-/usr/share/nginx/html/env.js}"
+# Страница без вклеенных настроек — образец: контейнер могут перезапустить, а
+# отпечаток версии и вклейка должны считаться от чистой страницы (см. конец)
+PAGE="$(dirname "$OUT")/index.html"
+CLEAN="$(dirname "$OUT")/index.clean.html"
+[ -s "$CLEAN" ] || cp "$PAGE" "$CLEAN" 2>/dev/null || true
 
 # Строка для JS: экранируем обратную косую и кавычку
 js() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e "s/'/\\\\'/g"; }
@@ -38,7 +44,7 @@ js() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e "s/'/\\\\'/g"; }
   esac
   # Версия сборки — отпечаток кода игры: видна в отчётах об ошибках и жалобах
   # (src/platform/report.js), по ней понятно, на старой ли версии игрок
-  ver=$(cd "$(dirname "$OUT")" && find src index.html -type f 2>/dev/null | sort | xargs cat 2>/dev/null | md5sum | cut -c1-8)
+  ver=$(cd "$(dirname "$OUT")" && find src index.clean.html -type f 2>/dev/null | sort | xargs cat 2>/dev/null | md5sum | cut -c1-8)
   [ -n "$ver" ] && echo "window.WORMS_VERSION = '$ver';"
   # Отпечаток картинок и звуков: игра дописывает его к адресам assets/
   # (?v=…, core/assets.js assetUrl). Картинки кэшируются на год
@@ -82,4 +88,37 @@ js() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e "s/'/\\\\'/g"; }
   esac
 } > "$OUT"
 
+# WORMS_BUILD — отпечаток всего, что видит игрок: страницы, кода, картинок и
+# настроек. Страница лежит в кэше телефона, и по нему игра узнаёт, что пора
+# обновиться (platform/update.js), — даже если поменялся один .env.
+# WORMS_BUILT — когда запущена: из двух сборок новее та, что запущена позже
+build=$(grep -v '^//' "$OUT" | cat - "$CLEAN" 2>/dev/null | md5sum | cut -c1-8)
+{
+  echo "window.WORMS_BUILD = '$build';"
+  echo "window.WORMS_BUILT = $(date +%s);"
+} >> "$OUT"
+
 echo "worms: env.js записан в $OUT"
+
+# Отпечатки для nginx (deploy/nginx.conf map $worms_code_cache): на год в кэш —
+# только файл, у которого ?v= и правда его. Старая страница из кэша просит
+# game.js?v=<прежний>, получает новый код, и под старым адресом он остался бы навсегда
+MAP="${WORMS_CACHE_MAP:-/etc/nginx/worms-cache.map}"
+if ! { sed -nE "s/^window\.WORMS_(VERSION|GAME|MENU) = '([0-9a-f]+)';$/\2 \"public, max-age=31536000, immutable\";/p" "$OUT" \
+    | sort -u > "$MAP"; } 2>/dev/null; then
+  echo "worms: $MAP не записан — код игры телефоны будут переспрашивать"
+fi
+
+# Настройки — ещё и прямо в странице, вместо <script src="./env.js">: без этого
+# запроса игра начинает качать код сразу, а через VPN это до секунды на каждом
+# запуске. env.js остаётся: по нему игра узнаёт о новой версии (platform/update.js).
+# Не вышло — страница остаётся прежней и берёт env.js файлом
+TAG='<script src="./env.js"></script>'
+if [ "$(grep -cF "$TAG" "$CLEAN" 2>/dev/null)" = 1 ]; then
+  if awk -v tag="$TAG" -v env="$OUT" '
+      index($0, tag) { print "<script>"; while ((getline line < env) > 0) print line; print "</script>"; next }
+      { print }' "$CLEAN" > "$PAGE.new" && grep -q 'window.WORMS_TG' "$PAGE.new"; then
+    cat "$PAGE.new" > "$PAGE" && echo 'worms: настройки вклеены в index.html'
+  fi
+  rm -f "$PAGE.new"
+fi

@@ -12,8 +12,12 @@
  *   lost      — прошлый запуск оборвался без отчёта (iOS закрыл WebView,
  *               не дав отправить); досылается при следующем открытии.
  *
- * Этапы по порядку: html → tg_sdk → phaser → modules → tg_ready → save →
- * clouds → game → boot_scene → menu (menu — первый экран, меню или бой).
+ * Этапы: page (первый байт страницы) → html → tg_sdk → phaser → modules →
+ * tg_ready → game → boot_scene → menu (первый экран, меню или бой) → shown
+ * (его кадр нарисован, заставка убрана). save и clouds — серверная копия и
+ * облако Telegram — идут параллельно и на знакомом устройстве приходят уже
+ * после меню. В net — кроме сети, сколько файлов взято из кэша, сколько ждали
+ * самый долгий и сколько прошло от нажатия в Telegram до страницы («тг N с»).
  * Отметки ставят index.html, src/platform/telegram.js, src/main.js и
  * BootScene.js (__BOOT.mark); теста сверки нет: незнакомый этап молча
  * отбрасывается.
@@ -28,11 +32,18 @@
  * удаляются сами.
  */
 
-export const STAGES = ['html', 'tg_sdk', 'phaser', 'modules', 'tg_ready', 'save', 'clouds', 'game', 'boot_scene', 'menu'];
+export const STAGES = ['page', 'html', 'tg_sdk', 'phaser', 'modules', 'tg_ready', 'save', 'clouds', 'game', 'boot_scene', 'menu', 'shown'];
 const OUTCOMES = new Set(['ok', 'stuck', 'error', 'closed', 'lost']);
 const KEEP_MS = 14 * 24 * 3600_000;
 const str = (v, n) => (v == null ? null : String(v).slice(0, n));
 const num = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Math.round(Number(v)));
+
+/** Этапы запуска по времени: [имя, мс от предыдущего]. Порядок бывает любой: свод облаков идёт параллельно. */
+function steps(row) {
+  let prev = 0;
+  return Object.entries(JSON.parse(row.stages || '{}')).sort((a, b) => a[1] - b[1])
+    .map(([s, at]) => { const d = at - prev; prev = at; return [s, d]; });
+}
 
 export function createBootLog({ db, now = () => Date.now(), log = console }) {
   const q = {
@@ -57,7 +68,7 @@ export function createBootLog({ db, now = () => Date.now(), log = console }) {
       tg_id: num(body.tg_id),
       platform: str(body.platform, 20),
       tg_version: str(body.tg_version, 10),
-      net: str(body.net, 20),
+      net: str(body.net, 60),
       ua: str(body.ua, 300),
       error: str(body.error, 1000),
     };
@@ -127,17 +138,17 @@ export function createBootLog({ db, now = () => Date.now(), log = console }) {
     for (const list of byBoot.values()) {
       const done = list.find((r) => r.outcome === 'ok');
       if (!done) continue;
-      let prev = 0;
-      const st = JSON.parse(done.stages || '{}');
-      for (const s of STAGES) {
-        if (st[s] == null) continue;
-        (slow[s] ??= []).push(st[s] - prev);
-        prev = st[s];
-      }
+      for (const [s, ms] of steps(done)) (slow[s] ??= []).push(ms);
     }
     const med = (a) => a.sort((x, y) => x - y)[Math.floor(a.length / 2)];
     const parts = STAGES.filter((s) => slow[s]?.length).map((s) => `${s} ${med(slow[s])}`);
     if (parts.length) lines.push('', `Медиана этапов, мс: ${parts.join(' → ')}`);
+    const last = [...byBoot.values()].map((list) => list.find((r) => r.outcome === 'ok')).filter(Boolean).slice(-5);
+    if (last.length) lines.push('', 'Последние запуски:');
+    for (const r of last) {
+      const os = /OS (\d+_\d+)|Android (\d+)/.exec(r.ua ?? '')?.[0] ?? '';
+      lines.push(`  • ${sec(r.ms ?? 0)} ${r.platform ?? '?'} ${os} ${r.net ?? ''}: ${steps(r).filter(([, ms]) => ms >= 200).map(([s, ms]) => `${s} ${ms}`).join(', ')}`);
+    }
     return lines.join('\n');
   }
 
